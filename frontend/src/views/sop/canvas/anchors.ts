@@ -59,6 +59,13 @@ export function computeEdgeAnchors(
   return { source: toPoint(fromEl), target: toPoint(toEl) };
 }
 
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface MiniBox {
   minX: number;
   minY: number;
@@ -66,23 +73,45 @@ export interface MiniBox {
   height: number;
 }
 
+/** 视口（平移 + 缩放）换算成画布坐标下的可见矩形，供小地图画视口框。 */
+export function viewportToRect(viewport: Viewport, width: number, height: number): Rect {
+  const zoom = viewport.zoom || 1;
+  return {
+    x: -viewport.x / zoom,
+    y: -viewport.y / zoom,
+    width: width / zoom,
+    height: height / zoom,
+  };
+}
+
+/** 两个矩形取并集：小地图内容 = 节点范围 ∪ 当前视口。 */
+export function unionRect(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+}
+
 /**
- * 小地图归一化：按节点 bbox（含卡尺寸）算视口框，并给出把画布坐标
- * 映射到缩略图坐标的换算函数。纯函数，便于单独校验。
+ * 小地图归一化：内容矩形按比例补边，再按面板宽高比扩成同一比例。
+ * 这样缩略图能铺满面板（不再被压成一条细线），内容也保持居中。
  */
-export function minimapTransform(
-  nodes: { position?: { x: number; y: number } }[],
-  cardWidth: number,
-  cardHeight: number,
-): MiniBox {
-  if (!nodes.length) return { minX: 0, minY: 0, width: 1, height: 1 };
-  const xs = nodes.map((node) => node.position?.x || 0);
-  const ys = nodes.map((node) => node.position?.y || 0);
-  const minX = Math.min(...xs) - 40;
-  const minY = Math.min(...ys) - 40;
-  const width = Math.max(...xs) + cardWidth + 40 - minX;
-  const height = Math.max(...ys) + cardHeight + 40 - minY;
-  return { minX, minY, width: Math.max(width, 1), height: Math.max(height, 1) };
+export function minimapTransform(content: Rect, aspect: number, paddingRatio = 0.06): MiniBox {
+  const padding = Math.max(content.width, content.height) * paddingRatio;
+  const paddedW = Math.max(content.width, 1) + padding * 2;
+  const paddedH = Math.max(content.height, 1) + padding * 2;
+  const width = paddedW / paddedH < aspect ? paddedH * aspect : paddedW;
+  const height = width / aspect;
+  return {
+    minX: content.x + content.width / 2 - width / 2,
+    minY: content.y + content.height / 2 - height / 2,
+    width,
+    height,
+  };
 }
 
 /** 画布坐标 → 小地图 viewBox 坐标（同一坐标系，直接可用）。 */

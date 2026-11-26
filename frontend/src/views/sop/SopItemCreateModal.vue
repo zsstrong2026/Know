@@ -207,7 +207,8 @@ interface ChatMessage {
 
 const form = reactive({
   title: '',
-  description: '',
+  // 初步想法默认带一份可编辑的结构化模板，用户在此基础上补充即可
+  description: t('sop.create.ideaTemplate'),
   source: 'internal',
   proposer: '',
   priority: 'P2',
@@ -261,7 +262,7 @@ watch(
   (open) => {
     if (!open) return;
     form.title = '';
-    form.description = '';
+    form.description = t('sop.create.ideaTemplate');
     form.source = 'internal';
     form.proposer = '';
     form.priority = 'P2';

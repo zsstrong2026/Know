@@ -114,7 +114,12 @@
           @toggle-minimap="minimap = !minimap"
         />
 
-        <svg v-if="minimap && minimapBox" class="sop-minimap" :viewBox="minimapBox">
+        <svg
+          v-if="minimap && minimapViewBox"
+          class="sop-minimap"
+          :viewBox="minimapViewBox"
+          @pointerdown="onMinimapPointerDown"
+        >
           <line
             v-for="(edge, index) in miniEdges"
             :key="index"
@@ -124,6 +129,7 @@
             :y2="edge.y2"
             class="sop-mini-edge"
             :class="{ reject: edge.reject }"
+            vector-effect="non-scaling-stroke"
           />
           <rect
             v-for="rect in miniNodes"
@@ -134,6 +140,16 @@
             :height="rect.h"
             rx="6"
             class="sop-mini-node"
+            vector-effect="non-scaling-stroke"
+          />
+          <!-- 当前视口框：随画布平移/缩放实时变化，也可点/拖小地图反向定位 -->
+          <rect
+            :x="visibleRect.x"
+            :y="visibleRect.y"
+            :width="visibleRect.width"
+            :height="visibleRect.height"
+            class="sop-mini-viewport"
+            vector-effect="non-scaling-stroke"
           />
         </svg>
       </div>
@@ -193,7 +209,13 @@ import SopInspector from './components/SopInspector.vue';
 import SopAiPanel from './components/SopAiPanel.vue';
 import { SnapshotHistory } from './canvas/history';
 import { autoLayout } from './canvas/layout';
-import { minimapTransform } from './canvas/anchors';
+import {
+  minimapTransform,
+  unionRect,
+  viewportToRect,
+  type MiniBox,
+  type Rect,
+} from './canvas/anchors';
 
 const route = useRoute();
 const router = useRouter();
@@ -212,7 +234,8 @@ const dragType = ref('');
 const selectedNodeId = ref('');
 const sidePanel = ref<'inspector' | 'ai'>('inspector');
 
-const { fitView, setViewport, onViewportChange } = useVueFlow();
+const { fitView, setViewport, zoomTo, onViewportChange, viewport, dimensions, nodeLookup } =
+  useVueFlow();
 
 onViewportChange((viewport) => {
   zoom.value = viewport.zoom;
@@ -283,49 +306,107 @@ const flowEdges = computed<Edge[]>(() => {
   return edges;
 });
 
-const minimapBox = computed(() => {
-  const nodes = definition.value.nodes || [];
-  if (!nodes.length) return '';
-  const box = minimapTransform(nodes, 220, 150);
-  return `${box.minX} ${box.minY} ${box.width} ${box.height}`;
-});
+/** 小地图面板尺寸（与 less 中 .sop-minimap 保持一致），用于锁定缩略图宽高比。 */
+const MINIMAP_W = 180;
+const MINIMAP_H = 120;
+
+/** 画布当前可见区域（画布坐标），视口框据此绘制。 */
+const visibleRect = computed(() =>
+  viewportToRect(viewport.value, dimensions.value.width, dimensions.value.height),
+);
+
+/** 迷你节点尺寸优先取 Vue Flow 实测值，首帧未测量时用卡片默认尺寸兜底。 */
+function miniSize(id: string): { w: number; h: number } {
+  const measured = nodeLookup.value.get(id)?.dimensions;
+  return { w: measured?.width || 220, h: measured?.height || 150 };
+}
 
 const miniNodes = computed(() =>
-  (definition.value.nodes || []).map((node) => ({
-    id: node.id,
-    x: node.position?.x || 0,
-    y: node.position?.y || 0,
-    w: 220,
-    h: 150,
-  })),
+  (definition.value.nodes || []).map((node) => {
+    const { w, h } = miniSize(node.id);
+    return { id: node.id, x: node.position?.x || 0, y: node.position?.y || 0, w, h };
+  }),
 );
 
-const miniEdges = computed(() =>
-  (definition.value.edges || []).map((edge) => {
-    const from = (definition.value.nodes || []).find((n) => n.id === edge.source);
-    const to = (definition.value.nodes || []).find((n) => n.id === edge.target);
-    return {
-      x1: (from?.position?.x || 0) + 220,
-      y1: (from?.position?.y || 0) + 60,
-      x2: (to?.position?.x || 0) + 220,
-      y2: (to?.position?.y || 0) + 60,
-      reject: false,
-    };
-  }).concat(
-    (definition.value.nodes || [])
-      .filter((n) => n.reject_to)
-      .map((node) => {
-        const to = (definition.value.nodes || []).find((n) => n.id === node.reject_to);
-        return {
-          x1: (node.position?.x || 0) + 220,
-          y1: (node.position?.y || 0) + 100,
-          x2: (to?.position?.x || 0) + 220,
-          y2: (to?.position?.y || 0) + 100,
-          reject: true,
-        };
-      }),
-  ),
-);
+const miniEdges = computed(() => {
+  const nodes = definition.value.nodes || [];
+  /** 连线端点：右缘出、左缘入；yRatio 用于区分成功线与打回线的高度。 */
+  const point = (id: string, side: 'left' | 'right', yRatio = 0.5) => {
+    const node = nodes.find((n) => n.id === id);
+    const { w, h } = miniSize(id);
+    const x = node?.position?.x || 0;
+    return { x: side === 'right' ? x + w : x, y: (node?.position?.y || 0) + h * yRatio };
+  };
+  const success = (definition.value.edges || []).map((edge) => {
+    const from = point(edge.source, 'right');
+    const to = point(edge.target, 'left');
+    return { x1: from.x, y1: from.y, x2: to.x, y2: to.y, reject: false };
+  });
+  const reject = nodes
+    .filter((node) => node.reject_to && nodes.some((n) => n.id === node.reject_to))
+    .map((node) => {
+      const from = point(node.id, 'right', 0.8);
+      const to = point(node.reject_to, 'left', 0.8);
+      return { x1: from.x, y1: from.y, x2: to.x, y2: to.y, reject: true };
+    });
+  return [...success, ...reject];
+});
+
+/** 拖动小地图时冻结坐标框，避免"拖动→视口变→框变"的反馈抖动。 */
+const frozenMinimapBox = ref<MiniBox | null>(null);
+
+/** 小地图范围 = 节点 bbox ∪ 当前视口，平移到空白区时缩略图也会跟着移动。 */
+const minimapBox = computed<MiniBox | null>(() => {
+  if (frozenMinimapBox.value) return frozenMinimapBox.value;
+  const [first, ...rest] = miniNodes.value;
+  if (!first) return null;
+  const nodeRect = rest.reduce<Rect>(
+    (acc, rect) => unionRect(acc, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }),
+    { x: first.x, y: first.y, width: first.w, height: first.h },
+  );
+  return minimapTransform(unionRect(nodeRect, visibleRect.value), MINIMAP_W / MINIMAP_H);
+});
+
+const minimapViewBox = computed(() => {
+  const box = minimapBox.value;
+  return box ? `${box.minX} ${box.minY} ${box.width} ${box.height}` : '';
+});
+
+/** 点/拖小地图：把对应的画布坐标移到画布中心，让小地图真正能导航。 */
+function onMinimapPointerDown(event: PointerEvent) {
+  const box = minimapBox.value;
+  const el = event.currentTarget as SVGSVGElement | null;
+  if (!box || !el) return;
+  el.setPointerCapture(event.pointerId);
+  frozenMinimapBox.value = box;
+
+  const centerAt = (e: PointerEvent) => {
+    const rect = el.getBoundingClientRect();
+    // 面板与 viewBox 同宽高比，等比换算即可
+    const scale = box.width / rect.width;
+    const flowX = box.minX + (e.clientX - rect.left) * scale;
+    const flowY = box.minY + (e.clientY - rect.top) * scale;
+    const currentZoom = viewport.value.zoom;
+    const { width, height } = dimensions.value;
+    void setViewport({
+      x: width / 2 - flowX * currentZoom,
+      y: height / 2 - flowY * currentZoom,
+      zoom: currentZoom,
+    });
+  };
+
+  centerAt(event);
+  const onMove = (e: PointerEvent) => centerAt(e);
+  const onUp = () => {
+    frozenMinimapBox.value = null;
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerup', onUp);
+    el.removeEventListener('pointercancel', onUp);
+  };
+  el.addEventListener('pointermove', onMove);
+  el.addEventListener('pointerup', onUp);
+  el.addEventListener('pointercancel', onUp);
+}
 
 function commit(next: SopDefinition) {
   definition.value = next;
@@ -533,10 +614,11 @@ function redo() {
   if (snap) definition.value = snap;
 }
 
+/** 缩放围绕画布中心进行：旧实现 setViewport({x:0,y:0}) 会把视角直接跳回原点。 */
 function zoomBy(factor: number) {
   const next = Math.min(1.6, Math.max(0.2, zoom.value * factor));
-  void setViewport({ x: 0, y: 0, zoom: next });
-  zoom.value = next;
+  // zoomTo 内部用 d3 scaleTo（以容器中心为锚点），zoom 数值由 onViewportChange 回写
+  void zoomTo(next);
 }
 
 function doAutoLayout() {

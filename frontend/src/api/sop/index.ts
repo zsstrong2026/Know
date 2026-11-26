@@ -600,6 +600,8 @@ export interface CLIStatus {
   installed: boolean;
   version?: string;
   guidance?: string;
+  /** 该 CLI 有内置安装源，展示「一键安装」按钮 */
+  installable?: boolean;
 }
 
 // ---- PM 归档 ----
@@ -1075,6 +1077,16 @@ export async function deleteCredential(kind: string): Promise<void> {
 
 export async function cliStatus(): Promise<CLIStatus[]> {
   return get<{ data: CLIStatus[] }>(`${SOP_BASE}/cli-status`).then((r) => r.data);
+}
+
+/** 一键把 CLI 装进后端运行环境（容器）；返回安装日志尾部。 */
+export async function installCLI(kind: string): Promise<{ kind: string; output: string }> {
+  return post<{ data: { kind: string; output: string } }>(
+    `${SOP_BASE}/cli/${kind}/install`,
+    {},
+    // npm 全局安装通常 1–3 分钟，默认 30s 超时会导致刚点就报「请求超时」
+    { timeout: 10 * 60 * 1000 },
+  ).then((r) => r.data);
 }
 
 export async function pmArchiveSummary(): Promise<PMArchiveSummary> {

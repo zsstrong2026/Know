@@ -14,7 +14,7 @@
     <div class="sop-trig-form">
       <div class="sop-field">
         <span>{{ $t('sop.trig.mode') }}</span>
-        <t-radio-group v-model="form.mode" variant="default-filled">
+        <t-radio-group v-model="form.mode" class="sop-choice" variant="default-filled">
           <t-radio-button value="interval">{{ $t('sop.trig.modeInterval') }}</t-radio-button>
           <t-radio-button value="cron">{{ $t('sop.trig.modeCron') }}</t-radio-button>
         </t-radio-group>
@@ -213,6 +213,8 @@ async function submit() {
 </script>
 
 <style lang="less" scoped>
+@import '../sopChoice.less';
+
 .sop-trig-form {
   display: flex;
   flex-direction: column;

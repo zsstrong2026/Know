@@ -15,6 +15,88 @@ FROM ${BASE_IMAGE}
 
 WORKDIR /app
 
+# ---------------------------------------------------------------------------
+# Node 24 运行时 + 官方 AI CLI（固化进镜像）
+#
+# 设置页的「一键安装」写的是容器可写层：容器重建即丢失，离线环境也装不了。
+# 这里把 Node 与 6 个官方 npm CLI 烘进镜像，重建后直接可用。
+#
+# 放在 COPY 之前：这层只随版本常量变化，不会因为每次换二进制就重装 1GB+ 的 CLI。
+# node_ver 必须与 internal/application/service/sop/credential.go 的
+# nodeRuntimeVersion 保持一致，否则页面提示的版本与镜像不符。
+#
+# 注意：ENV PATH 必须在 RUN 之前，否则 npm 会用系统 Node 18 执行安装脚本，
+# pi / codebuddy 的 postinstall 会按错误版本运行（EBADENGINE）。
+# Node 选 24 LTS：dsh 要求 >=24.9，其余 CLI 只需 >=18/22，取最高下限。
+# ---------------------------------------------------------------------------
+ARG TARGETARCH=amd64
+# dsh 的 latest 指向 rc 预发布版，npm 10 解析 `*` 时不认预发布，必须锁版本。
+ARG DSH_VERSION=0.2.2-rc.5
+ENV PATH=/opt/node/bin:${PATH}
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) node_arch=x64 ;; \
+      arm64) node_arch=arm64 ;; \
+      *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    node_ver=v24.22.3; \
+    curl -fsSL "https://npmmirror.com/mirrors/node/${node_ver}/node-${node_ver}-linux-${node_arch}.tar.gz" -o /tmp/node.tgz; \
+    mkdir -p /opt/node; \
+    tar -xzf /tmp/node.tgz -C /opt/node --strip-components=1; \
+    rm -f /tmp/node.tgz; \
+    node -v; \
+    npm config set fetch-retries 5; \
+    npm config set fetch-retry-mintimeout 20000; \
+    npm config set fetch-retry-maxtimeout 120000; \
+    npm config set fetch-timeout 600000
+
+# 每个 CLI 单独一层：npmmirror 偶发大包下载超时，分层后已装好的包不会因后续失败重下。
+# 镜像源失败时回退官方源；单包最多 3 次尝试。
+# 注意用 if 而非 `[ ] && cmd`：后者在条件不成立时会让 set -e 整层退出。
+RUN set -eux; \
+    for i in 1 2 3; do \
+      if npm install -g --no-fund --no-audit --registry=https://registry.npmmirror.com @anthropic-ai/claude-code; then break; fi; \
+      if [ "${i}" = 3 ]; then npm install -g --no-fund --no-audit @anthropic-ai/claude-code; fi; \
+    done; \
+    test -x /opt/node/bin/claude
+
+RUN set -eux; \
+    for i in 1 2 3; do \
+      if npm install -g --no-fund --no-audit --registry=https://registry.npmmirror.com opencode-ai; then break; fi; \
+      if [ "${i}" = 3 ]; then npm install -g --no-fund --no-audit opencode-ai; fi; \
+    done; \
+    test -x /opt/node/bin/opencode
+
+RUN set -eux; \
+    for i in 1 2 3; do \
+      if npm install -g --no-fund --no-audit --registry=https://registry.npmmirror.com @earendil-works/pi-coding-agent; then break; fi; \
+      if [ "${i}" = 3 ]; then npm install -g --no-fund --no-audit @earendil-works/pi-coding-agent; fi; \
+    done; \
+    test -x /opt/node/bin/pi
+
+RUN set -eux; \
+    for i in 1 2 3; do \
+      if npm install -g --no-fund --no-audit --registry=https://registry.npmmirror.com "@deepseek-ai/dsh@${DSH_VERSION}"; then break; fi; \
+      if [ "${i}" = 3 ]; then npm install -g --no-fund --no-audit "@deepseek-ai/dsh@${DSH_VERSION}"; fi; \
+    done; \
+    test -x /opt/node/bin/dsh
+
+RUN set -eux; \
+    for i in 1 2 3; do \
+      if npm install -g --no-fund --no-audit --registry=https://registry.npmmirror.com @tencent-ai/codebuddy-code; then break; fi; \
+      if [ "${i}" = 3 ]; then npm install -g --no-fund --no-audit @tencent-ai/codebuddy-code; fi; \
+    done; \
+    test -x /opt/node/bin/codebuddy
+
+RUN set -eux; \
+    for i in 1 2 3; do \
+      if npm install -g --no-fund --no-audit --registry=https://registry.npmmirror.com @openai/codex; then break; fi; \
+      if [ "${i}" = 3 ]; then npm install -g --no-fund --no-audit @openai/codex; fi; \
+    done; \
+    test -x /opt/node/bin/codex; \
+    npm cache clean --force || true; \
+    rm -rf /root/.npm
+
 # 只替换后端二进制本身
 COPY WeKnora /app/WeKnora
 

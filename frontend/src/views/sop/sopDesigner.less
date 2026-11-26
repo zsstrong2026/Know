@@ -184,13 +184,18 @@
   position: absolute;
   top: var(--app-space-3);
   right: var(--app-space-3);
+  z-index: 4;
   width: 180px;
   height: 120px;
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-md);
   background: color-mix(in srgb, var(--td-bg-color-container) 88%, transparent);
+  cursor: pointer;
+  /* 小地图支持按住拖动定位，避免浏览器手势抢走指针事件 */
+  touch-action: none;
 }
 
+/* viewBox 会被缩小几十倍，描边由 SVG 的 vector-effect="non-scaling-stroke" 保持清晰 */
 .sop-mini-node {
   fill: var(--td-brand-color-1);
   stroke: var(--td-brand-color);
@@ -205,4 +210,11 @@
     stroke: var(--td-error-color);
     stroke-dasharray: 6 4;
   }
+}
+
+/* 当前可见区域：画在最上层，随平移/缩放实时更新 */
+.sop-mini-viewport {
+  fill: color-mix(in srgb, var(--td-brand-color) 8%, transparent);
+  stroke: var(--td-brand-color);
+  stroke-width: 1.5;
 }

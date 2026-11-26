@@ -185,4 +185,6 @@ func RegisterSOPAdminRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacG
 	manage.GET("/cli-credentials", g.Contributor(), h.ListCredentials)
 	manage.PUT("/cli-credentials/:kind", g.Contributor(), h.PutCredential)
 	manage.DELETE("/cli-credentials/:kind", g.Contributor(), h.DeleteCredential)
+	// 一键安装会往运行环境里写全局 npm 包，属于写操作，与凭据同权限。
+	manage.POST("/cli/:kind/install", g.Contributor(), h.InstallCLI)
 }

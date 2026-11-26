@@ -96,6 +96,9 @@
 }
 
 .sop-textarea {
+  /* 原生 textarea 默认 content-box：width:100% 之外再加 padding/border 会横向溢出，
+  与 t-input / t-select（border-box）右边界对不齐，所以显式声明。 */
+  box-sizing: border-box;
   width: 100%;
   margin-bottom: var(--app-space-2);
   padding: 8px 10px;

@@ -9,6 +9,7 @@
     </header>
 
     <div class="sop-notice">{{ $t('sop.cli.securityNotice') }}</div>
+    <p class="sop-hint">{{ $t('sop.cli.installHint') }}</p>
 
     <div class="sop-cli-grid">
       <article v-for="item in cards" :key="item.kind" class="sop-cli-card">
@@ -19,6 +20,22 @@
           </span>
         </div>
         <div class="sop-cli-binary mono">{{ item.binary }}</div>
+
+        <!-- 未安装时：有内置安装源就给一键安装，否则只提示按指引手动装 -->
+        <div v-if="!item.installed" class="sop-cli-install">
+          <t-button
+            v-if="item.installable"
+            size="small"
+            theme="primary"
+            variant="outline"
+            :loading="installingKind === item.kind"
+            :disabled="!!installingKind && installingKind !== item.kind"
+            @click="install(item)"
+          >
+            {{ $t('sop.cli.install') }}
+          </t-button>
+          <span v-else class="sop-hint">{{ $t('sop.cli.installUnsupported') }}</span>
+        </div>
 
         <div class="sop-cli-cred">
           <span class="sop-tag" :class="item.credential ? 'sop-tag--brand' : 'sop-tag--gray'">
@@ -113,6 +130,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import {
   cliStatus,
   deleteCredential,
+  installCLI,
   listCredentials,
   saveCredential,
   type CLICredentialMasked,
@@ -131,6 +149,7 @@ const statuses = ref<CLIStatus[]>([]);
 const credentials = ref<CLICredentialMasked[]>([]);
 const refreshing = ref(false);
 const saving = ref(false);
+const installingKind = ref('');
 const credentialVisible = ref(false);
 const credentialTarget = ref<{ kind: string; label: string } | null>(null);
 const credentialForm = reactive({ name: '', api_key: '', base_url: '', model: '' });
@@ -182,6 +201,20 @@ async function refresh() {
     MessagePlugin.error(error?.message || t('sop.cli.loadFailed'));
   } finally {
     refreshing.value = false;
+  }
+}
+
+/** 一键安装：装进后端运行环境（容器），完成后立刻刷新探测结果。 */
+async function install(item: { kind: string }) {
+  installingKind.value = item.kind;
+  try {
+    await installCLI(item.kind);
+    MessagePlugin.success(t('sop.cli.installDone'));
+    await refresh();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.cli.installFailed'));
+  } finally {
+    installingKind.value = '';
   }
 }
 
