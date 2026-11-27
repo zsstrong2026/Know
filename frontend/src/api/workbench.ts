@@ -8,9 +8,13 @@
  *   - 错误码统一用 workbenchErrorCode() 读取，不要在别处再抄一份判断。
  */
 import { get, getDown, patch, post, postUpload, put, del } from '@/utils/request'
+import { uploadTimeoutMs } from '@/utils/requestTimeouts'
 import { WORKBENCH_ERROR, workbenchConflictVersion, workbenchErrorCode } from '@/workbench/error-code'
+import { meetingRecordingPath, meetingStatusLabel } from './workbench.meeting'
 import type {
   ArchiveSourceType,
+  MeetingRecording,
+  MeetingStartMicResult,
   SaveWorkbenchContentResult,
   WorkbenchArchiveState,
   WorkbenchAsset,
@@ -622,4 +626,109 @@ export function markWorkbenchNoticeRead(id: string): Promise<void> {
 
 export function markAllWorkbenchNoticesRead(): Promise<void> {
   return post<{ success: boolean }>(`${NOTICE_BASE}/read-all`, {}).then(() => undefined)
+}
+
+// ---- 会议录音（kind=meeting） ----
+// 纯函数（路径与状态标签）在 workbench.meeting.ts：本文件静态依赖 axios 与 i18n，
+// 单测加载不起来。这里再导出一次，业务侧仍然只从 @/api/workbench 导入。
+
+export { meetingRecordingPath, meetingStatusLabel }
+
+/**
+ * 会议记录列表：后端按 created_at 倒序，limit 缺省由服务层兜底。
+ *
+ * 响应外层是 `{recordings}` 而不是裸数组。列表刻意不含 segments/summary
+ * （体积大），所以这些字段只在详情里有值；slice_state 在列表里，用来画进度条。
+ */
+export function listMeetingRecordings(limit = 50): Promise<MeetingRecording[]> {
+  return get<{ success: boolean; data: { recordings: MeetingRecording[] } }>(
+    `${BASE}/meeting-recordings?limit=${limit}`,
+  ).then((r) => r.data.recordings ?? [])
+}
+
+export function getMeetingRecording(id: string): Promise<MeetingRecording> {
+  return get<{ success: boolean; data: MeetingRecording }>(meetingRecordingPath(id))
+    .then((r) => r.data)
+}
+
+/** 单文件上传：multipart 的 file/item_id/title/language/hotwords。 */
+export function uploadMeetingRecording(form: FormData): Promise<MeetingRecording> {
+  return postUpload(meetingRecordingPath(), form).then((r) => r.data as MeetingRecording)
+}
+
+/**
+ * 开一条麦克风录音：返回记录与期望分片长度（后端 MicChunkMs）。
+ *
+ * 记录先以 uploading 落库，分片上传期间详情页就能显示「录音中」。
+ */
+export function startMicRecording(body: {
+  item_id: string
+  title?: string
+}): Promise<MeetingStartMicResult> {
+  return post<{ success: boolean; data: MeetingStartMicResult }>(
+    `${BASE}/meeting-recordings/mic`,
+    body,
+  ).then((r) => r.data)
+}
+
+/**
+ * 上传一片录音（multipart 的 file/start_ms），同一 seq 幂等。
+ *
+ * 必须手动带 multipart 头：axios 实例默认是 application/json，而 transformRequest
+ * 见到 FormData + JSON 类型会把整个表单序列化成 JSON（见 axios defaults），
+ * 服务端就收不到文件。带上 multipart/form-data 后 axios 会交给浏览器补 boundary。
+ * 超时沿用上传预算（instance 默认 30s 传不完 8MB 的分片）。
+ */
+export function putMeetingChunk(id: string, seq: number, form: FormData): Promise<void> {
+  return put(`${meetingRecordingPath(id)}/chunks/${seq}`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: uploadTimeoutMs(form),
+  }).then(() => undefined)
+}
+
+/** 结束录音：拼装分片入队转写，返回已进入 queued 的记录。 */
+export function finalizeMeetingRecording(id: string): Promise<MeetingRecording> {
+  return post<{ success: boolean; data: MeetingRecording }>(
+    `${meetingRecordingPath(id)}/finalize`,
+    {},
+  ).then((r) => r.data)
+}
+
+/** 取消录音：清理已上传分片。后端也返回记录，这里只关心是否成功。 */
+export function cancelMeetingRecording(id: string): Promise<void> {
+  return post<{ success: boolean; data: MeetingRecording }>(
+    `${meetingRecordingPath(id)}/cancel`,
+    {},
+  ).then(() => undefined)
+}
+
+/**
+ * 按范围重跑：不传 scope 即整条重转，`summary` 只重生成纪要，
+ * `slice:N` 只重跑第 N 片（N 从 0 起）。
+ */
+export function retryMeetingRecording(
+  id: string,
+  scope?: 'summary' | `slice:${number}`,
+): Promise<MeetingRecording> {
+  const q = scope ? `?scope=${encodeURIComponent(scope)}` : ''
+  return post<{ success: boolean; data: MeetingRecording }>(
+    `${meetingRecordingPath(id)}/retry${q}`,
+    {},
+  ).then((r) => r.data)
+}
+
+/** 改名说话人；recompute=1 时后端按新映射重算摘要里的 owner。 */
+export function renameMeetingSpeakers(
+  id: string,
+  map: Record<string, string>,
+  recompute = false,
+): Promise<MeetingRecording> {
+  return put<{ success: boolean; data: MeetingRecording }>(
+    `${meetingRecordingPath(id)}/speakers?recompute=${recompute ? 1 : 0}`,
+    { map },
+  ).then((r) => r.data)
+}
+
+export function deleteMeetingRecording(id: string): Promise<void> {
+  return del<{ success: boolean }>(meetingRecordingPath(id)).then(() => undefined)
 }
