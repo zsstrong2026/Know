@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func writeTempWav(t *testing.T) string {
@@ -60,6 +63,9 @@ func TestTranscribeSendsOffsetAndParsesSegments(t *testing.T) {
 	if len(res.Segments) != 1 || res.Segments[0].Speaker != "spk0" {
 		t.Fatalf("segments = %+v", res.Segments)
 	}
+	// sidecar 的假响应里 startMs 已经是绝对时间（含 offset）。若客户端又叠加一次
+	// offset_ms，这个断言会失败 —— 客户端必须原样透传。
+	require.EqualValues(t, 1201240, res.Segments[0].StartMs)
 }
 
 func TestTranscribeSortsAndDropsBadSegments(t *testing.T) {
@@ -128,4 +134,96 @@ func TestTranscribeUnreachableIsUnavailable(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("want ErrUnavailable, got %v", err)
 	}
+}
+
+// 单次请求超时（这里是客户端自己的 Config.Timeout 到了）必须归 ErrUnavailable，
+// 且**不能**被当成调用方取消 —— 否则任务队列会把一次超时记成「用户撤销」。
+func TestTranscribeTimeoutIsUnavailableNotCallerCancel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 故意比客户端的 100ms 期限慢，让 per-request 超时先到。
+		time.Sleep(600 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"text":"太晚了"}`))
+	}))
+	defer srv.Close()
+
+	c := New(Config{Addr: addrOf(srv), Timeout: 100 * time.Millisecond})
+	_, err := c.Transcribe(context.Background(), TranscribeRequest{
+		FilePath: writeTempWav(t), FileName: "a.wav", MimeType: "audio/wav",
+	})
+	require.Error(t, err)
+	require.True(t, errors.Is(err, ErrUnavailable), "timeout must be ErrUnavailable, got %v", err)
+	require.False(t, errors.Is(err, context.Canceled), "timeout must not look like caller cancel, got %v", err)
+}
+
+// 调用方主动取消（任务被撤销）必须原样上抛 context.Canceled，且**不能**归
+// ErrUnavailable —— 这不是 sidecar 故障，不该消耗重试预算。
+func TestTranscribeCallerCancelIsCanceledNotUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 有限等待：handler 必须自己结束，否则 srv.Close() 会卡在活动连接上。
+		select {
+		case <-r.Context().Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}))
+	defer srv.Close()
+
+	c := New(Config{Addr: addrOf(srv), Timeout: 5 * time.Second})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+
+	_, err := c.Transcribe(ctx, TranscribeRequest{
+		FilePath: writeTempWav(t), FileName: "a.wav", MimeType: "audio/wav",
+	})
+	require.Error(t, err)
+	require.True(t, errors.Is(err, context.Canceled), "cancel must surface context.Canceled, got %v", err)
+	require.False(t, errors.Is(err, ErrUnavailable), "cancel must not be ErrUnavailable, got %v", err)
+}
+
+// 5xx 是引擎侧问题：可重试，因此与 4xx 的 ErrRejected 必须区分开。
+func TestTranscribeMaps5xxToEngine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"code":"engine_failed","message":"boom"}}`))
+	}))
+	defer srv.Close()
+
+	c := New(Config{Addr: addrOf(srv), Timeout: 5 * time.Second})
+	_, err := c.Transcribe(context.Background(), TranscribeRequest{
+		FilePath: writeTempWav(t), FileName: "a.wav", MimeType: "audio/wav",
+	})
+	require.Error(t, err)
+	require.True(t, errors.Is(err, ErrEngine), "5xx must be ErrEngine, got %v", err)
+	require.False(t, errors.Is(err, ErrRejected), "5xx must not be ErrRejected, got %v", err)
+	require.Contains(t, err.Error(), "engine_failed")
+}
+
+// 本地文件打不开时没有发出任何请求：仍归 ErrRejected（不重试），但必须带
+// *RejectedError 与可判别 code，Task 12 才能拼出面向用户的提示。
+func TestTranscribeLocalFileUnreadableIsRejectedWithCode(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	c := New(Config{Addr: addrOf(srv), Timeout: 2 * time.Second})
+	_, err := c.Transcribe(context.Background(), TranscribeRequest{
+		FilePath: filepath.Join(t.TempDir(), "缺失.wav"), FileName: "a.wav", MimeType: "audio/wav",
+	})
+	require.Error(t, err)
+	require.True(t, errors.Is(err, ErrRejected), "unreadable file must be ErrRejected, got %v", err)
+
+	var rej *RejectedError
+	require.True(t, errors.As(err, &rej), "must carry *RejectedError, got %T", err)
+	require.Equal(t, "local_file_unreadable", rej.Code)
+	require.NotEmpty(t, rej.Message)
+
+	// 底层原因仍可判别，日志里能看出是权限还是文件不存在。
+	require.True(t, errors.Is(err, fs.ErrNotExist), "underlying error must stay wrapped, got %v", err)
+	require.Zero(t, calls, "no HTTP request should be made for an unreadable file")
 }

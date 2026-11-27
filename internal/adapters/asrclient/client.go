@@ -33,10 +33,14 @@ var (
 // maxErrorBody 限制错误体读取量：sidecar 的错误体很小，异常时也不该被大响应拖垮。
 const maxErrorBody = 8 << 10
 
-// RejectedError 是 sidecar 明确拒绝请求时的错误（4xx）。
+// RejectedError 是「重试无用」的请求错误（sidecar 的 4xx）。
 //
 // 保留 sidecar 的 code，调用方才能把 unsupported_format / empty_file 这类
 // 情况映射成面向用户的提示，而不是笼统的「转写失败」。
+//
+// 它也覆盖本地的、调用方自己就能修的前提不满足（例如输入文件打不开，
+// code=local_file_unreadable）：这类错误没有走到 sidecar，但对调用方的
+// 处置与 4xx 相同 —— 立刻失败、不重试。
 type RejectedError struct {
 	Code    string
 	Message string
@@ -178,8 +182,10 @@ func (c *Client) Transcribe(ctx context.Context, req TranscribeRequest) (*Transc
 	}
 	src, err := os.Open(req.FilePath)
 	if err != nil {
-		// 读不到本地文件不是 sidecar 的问题，但重试同样无用，归到「被拒」。
-		return nil, fmt.Errorf("%w: %w", ErrRejected, err)
+		// 读不到本地文件时请求根本没发出去：仍归 ErrRejected（重试无用），
+		// 但必须带上 *RejectedError，Task 12 才能取 code 拼用户提示；
+		// 底层错误一并保留，日志里能看到具体原因（权限 / 不存在 / 被占用）。
+		return nil, fmt.Errorf("%w: %w", &RejectedError{Code: "local_file_unreadable", Message: err.Error()}, err)
 	}
 	defer func() { _ = src.Close() }()
 
