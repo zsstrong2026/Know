@@ -21,7 +21,17 @@ if [ ! -d "$MODEL_CACHE/hub" ]; then
 fi
 
 tar -czf "$TARGET" -C "$MODEL_CACHE" hub
-echo "已生成 $TARGET"
+echo "已生成 $TARGET（顶层条目为 hub/）"
+echo ""
 echo "内网部署："
+echo "  # 1) 解包。目标目录必须先存在，tar -C 不会替你创建。"
+echo "  mkdir -p ./asr-models"
 echo "  tar -xzf $(basename "$TARGET") -C ./asr-models"
-echo "  # compose 里把 asr-models 卷改成 ./asr-models:/models:ro"
+echo "  # 解包后模型位于 ./asr-models/hub/<model-id>/..."
+echo ""
+echo "  # 2) 让容器看到它们（二选一）："
+echo "  #    a) bind mount（推荐）：把 compose 里的 asr-models:/models 换成"
+echo "  #       ./asr-models:/models:ro"
+echo "  #    b) 保留命名卷/其他挂载：把 MODELSCOPE_CACHE 指向包含 hub/ 的那一层目录"
+echo "  #       （容器内默认 /models，即模型需位于 /models/hub；宿主目录则是 ./asr-models）。"
+echo "  #       只把 hub/ 本身挂到 /models 是错的，那样会变成 /models/hub/hub。"

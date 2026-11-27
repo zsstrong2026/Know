@@ -85,3 +85,6 @@ miniprogram/project.private.config.json
 
 # 根目录的立项汇报大纲文档（本地业务资料，不入库）
 /安防集成平台产品化改造_立项汇报大纲*.docx
+
+# scripts/asr-models-bundle.sh 的默认产物目录（离线模型包，体积大）
+/out/

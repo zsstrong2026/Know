@@ -20,8 +20,11 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} \
 COPY app/ /srv/app/
 COPY tests/ /srv/tests/
 
+# ModelScope 默认往 ~/.cache/modelscope 下载，那样挂到 /models 的命名卷永远是空的。
+# 指到 /models 后权重落在 /models/hub，与离线包（tar 内顶层 hub/）的路径一致。
 ENV ASR_DEVICE=auto \
     ASR_MODEL_DIR=/models \
+    MODELSCOPE_CACHE=/models \
     ASR_MAX_CONCURRENCY=1 \
     ASR_MAX_AUDIO_SECONDS=2400 \
     ASR_ENABLE_SPEAKER=true \

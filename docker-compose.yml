@@ -614,6 +614,8 @@ services:
       - ASR_MAX_CONCURRENCY=${ASR_MAX_CONCURRENCY:-1}
       - ASR_MAX_AUDIO_SECONDS=${ASR_MAX_AUDIO_SECONDS:-2400}
       - ASR_ENABLE_SPEAKER=${ASR_ENABLE_SPEAKER:-true}
+      # 与 Dockerfile 的 ENV 保持一致：ModelScope 权重必须落进 /models，否则 asr-models 卷是空的。
+      - MODELSCOPE_CACHE=/models
       - MODEL_SCOPE=${MODEL_SCOPE:-}
       - HF_ENDPOINT=${HF_ENDPOINT:-}
     healthcheck:

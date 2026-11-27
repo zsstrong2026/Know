@@ -7,6 +7,11 @@ python-multipart==0.0.20
 # 决定（同版本下带 local label 的 2.5.1+cpu / 2.5.1+cu121 排序高于 PyPI 上的 2.5.1，
 # 因此 CPU 镜像不会退回到自带 CUDA 的默认 wheel）。
 torch==2.5.1
+# torchaudio 同样是 funasr 的隐式硬依赖：funasr/utils/load_utils.py 与
+# funasr/frontends/wav_frontend.py 都在模块顶层无条件 import torchaudio，
+# 缺了会在 AutoModel(...) 处直接 ModuleNotFoundError。版本必须与 torch 对齐
+# （torchaudio 2.5.1 对应 torch 2.5.1），同样由 TORCH_VARIANT 决定装 +cpu 还是 +cu121。
+torchaudio==2.5.1
 funasr==1.2.6
 modelscope==1.22.0
 numpy<2
