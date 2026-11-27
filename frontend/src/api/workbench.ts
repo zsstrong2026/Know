@@ -10,7 +10,7 @@
 import { get, getDown, patch, post, postUpload, put, del } from '@/utils/request'
 import { uploadTimeoutMs } from '@/utils/requestTimeouts'
 import { WORKBENCH_ERROR, workbenchConflictVersion, workbenchErrorCode } from '@/workbench/error-code'
-import { meetingRecordingPath, meetingStatusLabel } from './workbench.meeting'
+import { meetingRecordingPath, meetingStatusKey, meetingStatusLabel } from './workbench.meeting'
 import type {
   ArchiveSourceType,
   MeetingRecording,
@@ -632,7 +632,7 @@ export function markAllWorkbenchNoticesRead(): Promise<void> {
 // 纯函数（路径与状态标签）在 workbench.meeting.ts：本文件静态依赖 axios 与 i18n，
 // 单测加载不起来。这里再导出一次，业务侧仍然只从 @/api/workbench 导入。
 
-export { meetingRecordingPath, meetingStatusLabel }
+export { meetingRecordingPath, meetingStatusKey, meetingStatusLabel }
 
 /**
  * 会议记录列表：后端按 created_at 倒序，limit 缺省由服务层兜底。

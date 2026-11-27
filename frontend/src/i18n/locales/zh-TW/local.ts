@@ -1370,7 +1370,6 @@ export default {
         "language": "辨識語言",
         "hotwords": "熱詞（選填）",
         "hotwordsPlaceholder": "與會人名、專案代號，以逗號分隔",
-        "micHotwordsPlaceholder": "與會人名，以逗號分隔",
         "hotwordsHint": "填入人名可降低專有名詞錯誤，並影響紀要裡的負責人辨識。"
       },
       "language": {
@@ -1414,6 +1413,18 @@ export default {
         "backpressure": "網路跟不上錄製速度，已停止錄音以避免遺失更多內容。",
         "finalize": "收尾請求失敗，已上傳的分片仍在，可在詳情頁重試。"
       },
+      "status": {
+        "uploading": "上傳中",
+        "queued": "排隊中",
+        "preprocessing": "前處理中",
+        "transcribing": "轉寫中",
+        "summarizing": "生成紀要",
+        "ready": "已就緒",
+        "partial": "部分完成",
+        "failed": "失敗",
+        "cancelled": "已取消"
+      },
+      "staleUploading": "上傳中斷（可能已關閉頁面）",
       "detailPlaceholderTitle": "會議詳情",
       "detailPlaceholderHint": "音訊、時間軸與紀要將在這裡顯示",
       "detailPlaceholderTask16": "詳情頁由 Task 16 實作，目前為佔位檢視"

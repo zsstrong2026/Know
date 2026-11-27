@@ -125,15 +125,6 @@
           </template>
         </div>
 
-        <div class="mnd-field">
-          <span class="mnd-label">{{ t('workbench.meeting.field.hotwords') }}</span>
-          <t-input
-            v-model="hotwords"
-            :placeholder="t('workbench.meeting.field.micHotwordsPlaceholder')"
-            :disabled="recorderLive"
-          />
-        </div>
-
         <p class="mnd-note">
           <t-icon name="info-circle" size="13px" />
           <span>{{ t('workbench.meeting.rec.note') }}</span>
@@ -198,6 +189,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
+  deleteWorkbenchItem,
   finalizeMeetingRecording,
   putMeetingChunk,
   startMicRecording,
@@ -224,6 +216,11 @@ const store = useWorkbenchStore()
 const tab = ref<'upload' | 'mic'>('upload')
 const title = ref('')
 const language = ref('zh')
+/**
+ * 热词只对「上传」生效：`startMicRecording` 只收 item_id / title，后端开麦接口
+ * 没有热词参数，所以麦克风 Tab 不再展示这个输入框（否则用户以为填了会生效）。
+ * 要支持麦克风热词得先给后端加参数，属于后端改动，本任务不做。
+ */
 const hotwords = ref('')
 const file = ref<File | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -271,10 +268,6 @@ const failureText = computed(() => {
   return reason ? t(`workbench.meeting.failReason.${reason}`) : ''
 })
 
-watch(failureText, (text) => {
-  if (text) MessagePlugin.error(text)
-})
-
 onBeforeUnmount(() => {
   // 组件销毁时录音器自己会停麦并取消收尾；这里只清掉本地 id，避免旧值被下次读到。
   micRecordingId.value = null
@@ -312,12 +305,36 @@ async function createMeetingItem(): Promise<string> {
   return item.id
 }
 
+/**
+ * 回滚刚建的空条目。
+ *
+ * 建条目与建录音记录是两步，第二步失败时条目会变成一个正文永远不会有的
+ * 「会议」空文档。做法与 `saveMarkdownAsWorkbenchDoc` 的失败路径一致：
+ * 调 `deleteWorkbenchItem` 硬删，再清掉本地列表里的那一行。
+ *
+ * 整体 try/catch 吞掉异常：清理失败不能盖住调用方要报的原始错误（用户
+ * 看到的应该是「上传失败」而不是「删除失败」），残留条目也能手动删。
+ */
+async function discardMeetingItem(itemId: string): Promise<void> {
+  try {
+    await deleteWorkbenchItem(itemId)
+    store.removeItem(itemId)
+  } catch {
+    // 有意忽略：见函数注释
+  }
+}
+
 async function submitUpload() {
   const picked = file.value
   if (!picked || submitting.value) return
   submitting.value = true
+  const itemId = await createMeetingItem().catch(() => null)
+  if (!itemId) {
+    submitting.value = false
+    MessagePlugin.error(t('workbench.meeting.upload.failed'))
+    return
+  }
   try {
-    const itemId = await createMeetingItem()
     const form = new FormData()
     form.append('file', picked)
     form.append('item_id', itemId)
@@ -331,6 +348,8 @@ async function submitUpload() {
     visible.value = false
     reset()
   } catch {
+    // 录音记录没建起来：条目留着就是空会议文档，必须回滚
+    await discardMeetingItem(itemId)
     MessagePlugin.error(t('workbench.meeting.upload.failed'))
   } finally {
     submitting.value = false
@@ -341,16 +360,28 @@ async function startMic() {
   if (starting.value) return
   starting.value = true
   failureReason.value = null
+  const itemId = await createMeetingItem().catch(() => null)
+  if (!itemId) {
+    starting.value = false
+    MessagePlugin.error(t('workbench.meeting.micFailed'))
+    return
+  }
+  // 本地标记而不是读 micRecordingId：它可能还留着上一条已结束的录音 id，
+  // 拿它当「这次是否建成」会让回滚判断失灵。
+  let recordingCreated = false
   try {
-    const itemId = await createMeetingItem()
     const result = await startMicRecording({
       item_id: itemId,
       title: title.value.trim() || undefined,
     })
+    recordingCreated = true
     micRecordingId.value = result.recording.id
     emit('created', result.recording.id)
     await recorder.start()
   } catch {
+    // 只有录音记录也没建起来时才回滚条目：若记录已建（失败的只是开麦），
+    // 它仍挂在条目下，删条目会让那条记录失去宿主。
+    if (!recordingCreated) await discardMeetingItem(itemId)
     MessagePlugin.error(t('workbench.meeting.micFailed'))
   } finally {
     starting.value = false

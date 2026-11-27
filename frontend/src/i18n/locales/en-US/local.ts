@@ -1120,7 +1120,6 @@ export default {
         "language": "Spoken language",
         "hotwords": "Hotwords (optional)",
         "hotwordsPlaceholder": "Attendee names and project codes, comma separated",
-        "micHotwordsPlaceholder": "Attendee names, comma separated",
         "hotwordsHint": "Names reduce proper-noun mistakes and improve owner detection in the summary."
       },
       "language": {
@@ -1164,6 +1163,18 @@ export default {
         "backpressure": "The network cannot keep up with recording, so capture was stopped to avoid losing more audio.",
         "finalize": "The finish request failed; uploaded chunks are kept and can be retried from the detail page."
       },
+      "status": {
+        "uploading": "Uploading",
+        "queued": "Queued",
+        "preprocessing": "Preprocessing",
+        "transcribing": "Transcribing",
+        "summarizing": "Writing summary",
+        "ready": "Ready",
+        "partial": "Partially complete",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "staleUploading": "Upload interrupted (the tab was probably closed)",
       "detailPlaceholderTitle": "Meeting detail",
       "detailPlaceholderHint": "Audio, timeline and summary will appear here",
       "detailPlaceholderTask16": "The detail view ships with Task 16; this is a placeholder"

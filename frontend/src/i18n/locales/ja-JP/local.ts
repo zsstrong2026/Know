@@ -1120,7 +1120,6 @@ export default {
         "language": "認識言語",
         "hotwords": "ホットワード（任意）",
         "hotwordsPlaceholder": "参加者名・プロジェクト名をカンマ区切りで",
-        "micHotwordsPlaceholder": "参加者名をカンマ区切りで",
         "hotwordsHint": "人名を入れると固有名詞の誤りが減り、議事録の担当者判定も改善します。"
       },
       "language": {
@@ -1164,6 +1163,18 @@ export default {
         "backpressure": "ネットワークが録音に追いつかないため、それ以上の欠落を避けて録音を停止しました。",
         "finalize": "終了リクエストに失敗しました。送信済みの片は残っているので、詳細画面で再試行できます。"
       },
+      "status": {
+        "uploading": "アップロード中",
+        "queued": "待機中",
+        "preprocessing": "前処理中",
+        "transcribing": "文字起こし中",
+        "summarizing": "議事録を生成中",
+        "ready": "準備完了",
+        "partial": "一部のみ完了",
+        "failed": "失敗",
+        "cancelled": "キャンセル済み"
+      },
+      "staleUploading": "アップロード中断(ページを閉じた可能性)",
       "detailPlaceholderTitle": "会議の詳細",
       "detailPlaceholderHint": "音声・タイムライン・議事録をここに表示します",
       "detailPlaceholderTask16": "詳細画面は Task 16 で実装予定です。現在はプレースホルダーです"

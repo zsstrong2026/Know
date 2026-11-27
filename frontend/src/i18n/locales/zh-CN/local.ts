@@ -1370,7 +1370,6 @@ export default {
         "language": "识别语言",
         "hotwords": "热词（可选）",
         "hotwordsPlaceholder": "参会人名、项目代号，逗号分隔",
-        "micHotwordsPlaceholder": "参会人名，逗号分隔",
         "hotwordsHint": "填入人名可降低专有名词错误，并影响纪要里的负责人识别。"
       },
       "language": {
@@ -1414,6 +1413,18 @@ export default {
         "backpressure": "网络跟不上录制速度，已停止录音以避免丢失更多内容。",
         "finalize": "收尾请求失败，已上传的分片仍在，可在详情页重试。"
       },
+      "status": {
+        "uploading": "上传中",
+        "queued": "排队中",
+        "preprocessing": "预处理中",
+        "transcribing": "转写中",
+        "summarizing": "生成纪要",
+        "ready": "已就绪",
+        "partial": "部分完成",
+        "failed": "失败",
+        "cancelled": "已取消"
+      },
+      "staleUploading": "上传中断（可能已关闭页面）",
       "detailPlaceholderTitle": "会议详情",
       "detailPlaceholderHint": "音频、时间轴与纪要将在这里展示",
       "detailPlaceholderTask16": "详情页由 Task 16 实现，当前为占位视图"

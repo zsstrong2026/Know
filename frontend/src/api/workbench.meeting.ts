@@ -16,16 +16,40 @@ export function meetingRecordingPath(id?: string): string {
 }
 
 /**
- * 状态 → 中文标签。partial 是终态而非错误，必须与后端建模一致。
+ * 状态 → i18n 键。
  *
- * 注意：中文暂时硬编码，Task 16 会改成 i18n 键；这里先保证可运行，
- * 避免测试依赖 i18n 初始化。
+ * 写全量字面量而不是拼模板串：i18n 审计只认完整的字面量键，拼接出来的
+ * `workbench.meeting.status.` 前缀一旦不被引用，重新生成语言包时会被整组剪掉。
+ * partial 是终态而非错误，与后端建模一致。
  */
-export function meetingStatusLabel(status: MeetingStatus): string {
-  const map: Record<MeetingStatus, string> = {
-    uploading: '上传中', queued: '排队中', preprocessing: '预处理中',
-    transcribing: '转写中', summarizing: '生成纪要', ready: '已就绪',
-    partial: '部分完成', failed: '失败', cancelled: '已取消',
-  }
-  return map[status]
+const STATUS_KEYS: Record<MeetingStatus, string> = {
+  uploading: 'workbench.meeting.status.uploading',
+  queued: 'workbench.meeting.status.queued',
+  preprocessing: 'workbench.meeting.status.preprocessing',
+  transcribing: 'workbench.meeting.status.transcribing',
+  summarizing: 'workbench.meeting.status.summarizing',
+  ready: 'workbench.meeting.status.ready',
+  partial: 'workbench.meeting.status.partial',
+  failed: 'workbench.meeting.status.failed',
+  cancelled: 'workbench.meeting.status.cancelled',
+}
+
+/** 状态对应的稳定 i18n 键；测试与排查时用它，而不是拿标签文案反查。 */
+export function meetingStatusKey(status: MeetingStatus): string {
+  return STATUS_KEYS[status]
+}
+
+/**
+ * 状态 → 本地化标签。
+ *
+ * translate 由调用方传入（组件里的 vue-i18n `t`）：本文件必须能在没有 i18n
+ * 初始化的 `tsx --test` 下加载，所以不引 i18n。未知状态退回原始值而不是空串，
+ * 后端加了新状态时界面至少不会「什么都不显示」。
+ */
+export function meetingStatusLabel(
+  status: MeetingStatus,
+  translate: (key: string) => string,
+): string {
+  const key = STATUS_KEYS[status]
+  return key ? translate(key) : status
 }

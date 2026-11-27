@@ -93,8 +93,6 @@
               <t-icon :name="row.source === 'mic' ? 'microphone' : 'upload'" size="12px" />
               {{ $t(`workbench.meeting.source.${row.source}`) }}
             </span>
-            <span class="sep" />
-            <span class="mcard-dur">{{ formatDuration(row.duration_ms) }}</span>
             <template v-if="failureNote(row)">
               <span class="sep" />
               <span class="mcard-note">{{ failureNote(row) }}</span>
@@ -106,13 +104,14 @@
           <div v-if="progressOf(row) !== null" class="bar">
             <i :style="{ width: `${progressOf(row)}%` }" />
           </div>
-          <span class="tag" :class="tagTone(row.status)">{{ meetingStatusLabel(row.status) }}</span>
+          <span class="tag" :class="tagTone(row)">{{ statusLabel(row) }}</span>
         </div>
 
         <div class="mcard-right">
           <span class="mcard-date">{{ formatDate(row.created_at) }}</span>
           <span class="mcard-dur">{{ formatDuration(row.duration_ms) }}</span>
-        </div>      </article>
+        </div>
+      </article>
     </div>
 
     <MeetingNewDrawer v-model:visible="drawerOpen" @created="onCreated" />
@@ -126,6 +125,10 @@
  * 轮询策略：只有存在非终态记录时才每 2 秒回源一次。终态（ready / partial /
  * failed / cancelled）不会自行变化，继续轮询只会白白打接口；全部终态后
  * 立刻清掉定时器，用户下次进来或新建记录时再启动。
+ *
+ * 列表与详情共用本组件，而 `WorkbenchLayout` 的 `<RouterView />` 不带 key，
+ * 路由切换时 Vue 会复用同一个实例：`onMounted` 只跑一次，所以必须监听
+ * `recordingId` 自己收拾轮询与列表数据（见下面的 watch）。
  *
  * 列表接口一次最多 50 条且不含 segments/summary（体积大），筛选与搜索
  * 都在前端做，不再引入分页状态。
@@ -145,6 +148,16 @@ const props = defineProps<{
 
 const POLL_MS = 2000
 
+/**
+ * 「上传中」多久没动静就算废弃（毫秒）。
+ *
+ * 录音器每 30 秒上传一片，而每片落库都会刷新 updated_at；30 分钟没有任何
+ * 更新只可能是浏览器已经关掉——后端不会有人替它 finalize，状态永远停在
+ * uploading。没有这个阈值，列表会为一条永远不动的记录每 2 秒打一次接口。
+ * 30 分钟 = 60 个分片周期，足够容忍后台标签页被节流或一次长时间断网。
+ */
+const STALE_UPLOADING_MS = 30 * 60 * 1000
+
 /** 终态：这些状态下服务端不会再推进，轮询可以停。 */
 const TERMINAL: ReadonlySet<MeetingStatus> = new Set<MeetingStatus>([
   'ready',
@@ -162,20 +175,62 @@ const filter = ref<'all' | 'active' | 'ready'>('all')
 const drawerOpen = ref(false)
 
 let timer: ReturnType<typeof setInterval> | null = null
+/** 组件是否已销毁：迟到的异步结果不得再写状态、重启轮询。 */
+let disposed = false
+/** 请求代次：详情分支的旧请求晚到时，不能把列表数据又填回去。 */
+let loadToken = 0
+
+/** 上传中断的判定：uploading 且 updated_at 早于阈值。 */
+function isAbandonedUploading(row: MeetingRecording): boolean {
+  if (row.status !== 'uploading') return false
+  const updated = new Date(row.updated_at).getTime()
+  if (!Number.isFinite(updated)) return false
+  return Date.now() - updated > STALE_UPLOADING_MS
+}
+
+/** 还会自己变化的记录：非终态且不是被遗弃的 uploading。 */
+function isAlive(row: MeetingRecording): boolean {
+  return !TERMINAL.has(row.status) && !isAbandonedUploading(row)
+}
 
 const visible = computed(() => {
+  // 「进行中」按状态过滤（含上传中断的那条，它确实还没就绪）；
+  // 只有「是否还该轮询」才需要排除它，见 hasRunning。
   if (filter.value === 'active') return records.value.filter((row) => !TERMINAL.has(row.status))
   if (filter.value === 'ready') return records.value.filter((row) => row.status === 'ready')
   return records.value
 })
 
-const hasRunning = computed(() => records.value.some((row) => !TERMINAL.has(row.status)))
+const hasRunning = computed(() => records.value.some(isAlive))
 
 /** 有非终态记录才需要轮询；watch 而不是在 load 里判断，避免重复起两个定时器。 */
 watch(hasRunning, (running) => {
   if (running) startPolling()
   else stopPolling()
 })
+
+/**
+ * 列表 ⇄ 详情切换。
+ *
+ * 进详情时列表的定时器与数据都失去意义，必须停掉并清空——否则详情占位页上
+ * 仍有 2 秒一次的请求在跑；回到列表时实例被复用、`onMounted` 不会再触发，
+ * 所以这里补一次 `load()`，`hasRunning` 随结果变化自动起重启轮询。
+ */
+watch(
+  () => props.recordingId,
+  (id) => {
+    if (disposed) return
+    if (id) {
+      stopPolling()
+      // 代次 +1 让还在飞的列表响应作废，避免它把 records 填回来又拉起轮询
+      loadToken += 1
+      records.value = []
+      loading.value = false
+      return
+    }
+    void load()
+  },
+)
 
 function startPolling() {
   if (timer !== null) return
@@ -191,22 +246,32 @@ function stopPolling() {
 }
 
 async function load(silent = false) {
+  const token = ++loadToken
   if (!silent) loading.value = true
   try {
-    records.value = await listMeetingRecordings()
+    const rows = await listMeetingRecordings()
+    // 已销毁 / 已切到详情 / 被更新的请求超越：丢弃这次结果
+    if (token !== loadToken || disposed || props.recordingId) return
+    records.value = rows
   } catch {
     // 轮询失败不打断界面：保留上一份数据，下一次 tick 再试
-    if (!silent) MessagePlugin.error(t('workbench.meeting.loadFailed'))
+    if (!silent && token === loadToken && !disposed && !props.recordingId) {
+      MessagePlugin.error(t('workbench.meeting.loadFailed'))
+    }
   } finally {
-    if (!silent) loading.value = false
+    if (!silent && token === loadToken && !disposed) loading.value = false
   }
 }
 
 onMounted(() => {
-  void load()
+  // 详情路由直链进入时不要先为空列表打一次接口
+  if (!props.recordingId) void load()
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  // 销毁后即使还有迟到的响应也不会再启动新的定时器
+  loadToken += 1
   stopPolling()
 })
 
@@ -236,13 +301,29 @@ function glyphTone(row: MeetingRecording): string {
   return ''
 }
 
-/** 状态标签配色：与原型标签同一套语义（绿=就绪、蓝=进行中、橙=部分、红=失败）。 */
-function tagTone(status: MeetingStatus): string {
+/**
+ * 状态标签配色：与原型标签同一套语义（绿=就绪、蓝=进行中、橙=部分、红=失败）。
+ * 上传中断的记录用灰色：它不会再自己动，不该继续显示成「进行中」的蓝。
+ */
+function tagTone(row: MeetingRecording): string {
+  if (isAbandonedUploading(row)) return 'is-gray'
+  const status = row.status
   if (status === 'ready') return 'is-green'
   if (status === 'partial') return 'is-amber'
   if (status === 'failed') return 'is-red'
   if (status === 'cancelled') return 'is-gray'
   return 'is-blue'
+}
+
+/**
+ * 卡片上的状态文案。
+ *
+ * 被遗弃的 uploading 单独给一句「上传中断」：它和正在录像的「上传中」在
+ * 界面上必须能区分，否则用户会一直等一个永远不会结束的转圈。
+ */
+function statusLabel(row: MeetingRecording): string {
+  if (isAbandonedUploading(row)) return t('workbench.meeting.staleUploading')
+  return meetingStatusLabel(row.status, t)
 }
 
 /**

@@ -1370,7 +1370,6 @@ export default {
         "language": "인식 언어",
         "hotwords": "핫워드(선택)",
         "hotwordsPlaceholder": "참석자 이름, 프로젝트 코드(쉼표 구분)",
-        "micHotwordsPlaceholder": "참석자 이름(쉼표 구분)",
         "hotwordsHint": "이름을 넣으면 고유명사 오류가 줄고 회의록의 담당자 인식도 좋아집니다."
       },
       "language": {
@@ -1414,6 +1413,18 @@ export default {
         "backpressure": "네트워크가 녹음 속도를 따라가지 못해 더 잃지 않도록 녹음을 중지했습니다.",
         "finalize": "마무리 요청이 실패했습니다. 업로드된 조각은 남아 있으니 상세 화면에서 재시도할 수 있습니다."
       },
+      "status": {
+        "uploading": "업로드 중",
+        "queued": "대기 중",
+        "preprocessing": "전처리 중",
+        "transcribing": "변환 중",
+        "summarizing": "회의록 생성 중",
+        "ready": "준비 완료",
+        "partial": "일부 완료",
+        "failed": "실패",
+        "cancelled": "취소됨"
+      },
+      "staleUploading": "업로드 중단됨(페이지가 닫혔을 수 있음)",
       "detailPlaceholderTitle": "회의 상세",
       "detailPlaceholderHint": "오디오, 타임라인, 회의록이 여기에 표시됩니다",
       "detailPlaceholderTask16": "상세 화면은 Task 16에서 구현됩니다. 현재는 자리표시자입니다"
