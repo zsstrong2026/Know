@@ -32,6 +32,12 @@ type Slice struct {
 //
 // 每片末尾多带 SliceOverlapMs 的重叠尾巴，避免切点吞字；长度再被
 // 剩余时长夹住，所以最后一片不会越界，且一定能覆盖到 totalMs。
+//
+// 尾片保护：总时长刚好越过 SliceLengthMs 的整数倍（例如
+// SliceThresholdMs+1）时，按上面的算术会得到一个只有几毫秒的尾片，
+// ffmpeg 对这种区间可能直接报错。因此尾片长度小于 SliceOverlapMs 时
+// 不单独成片，而是把上一片的 LengthMs 拉长到覆盖到 totalMs，并少返回
+// 一片——片数与 StartMs 仍是连续的。
 func PlanSlices(totalMs int64) []Slice {
 	if totalMs <= SliceThresholdMs {
 		return nil
@@ -46,23 +52,36 @@ func PlanSlices(totalMs int64) []Slice {
 		}
 		slices = append(slices, Slice{Index: i, StartMs: start, LengthMs: length})
 	}
+	// totalMs > SliceThresholdMs 时 count >= 3，所以 last-1 一定存在，
+	// 合并后 Index 仍从 0 连续递增。
+	if last := len(slices) - 1; slices[last].LengthMs < SliceOverlapMs {
+		tail := slices[last]
+		prev := &slices[last-1]
+		prev.LengthMs = tail.StartMs + tail.LengthMs - prev.StartMs
+		slices = slices[:last]
+	}
 	return slices
 }
 
-// MergeSegments 合并多片结果：按 start 排序、单调修正、去重。
+// MergeSegments 合并多片结果：按 start 排序、单调修正。
 //
 // 顺序是有意为之：
 //  1. 展平后按 (StartMs, EndMs) 稳定排序——同一时刻的段保持引擎给出的先后。
 //  2. 先丢弃零长/倒挂段与空白文本，后面每一步都只面对有效段。
 //  3. 再做单调修正，把与前一段重叠的 start 推到前一段的 end。修正后变成
-//     零长的段（整句都被前一段吃掉）同样丢弃，否则时间轴上会留下空洞。
-//  4. 最后才去重，且键用修正后的 StartMs。理由：去重键要描述「真正写进
-//     时间轴的那一句」，而不是引擎原始值；先修正后去重，两条原始时间不同、
-//     但修正后落成同一起止与同文的句子才能收敛成一条。反过来（先去重后
-//     修正）会留下一对修正后完全相同的段，前端按时间轴渲染就会重复。
+//     零长的段（整句都被前一段吃掉）同样丢弃。
 //
-// 注意边界重叠的重复句通常在第 3 步就因零长被丢掉，第 4 步是兜底：
-// 只有本来就与前一段不重叠的同文重复才会走到这里。
+// 取舍：被前一段完全包住的段（修正后零长）会被丢掉，这是刻意的。前端靠
+// 单调不降的时间轴做音频跳转与逐句高亮，如果保留重叠段，时间轴就会倒退，
+// 跳转和高亮的定位都会错乱；代价是多人串话（crosstalk）里被盖住的那半句
+// 丢失，不进入转写。宁可少一句，也不要时间轴不自洽。
+//
+// 这里没有再挂一张去重 map：第 3 步已经证明了「键相同的一对无法同时存活」。
+// 设先被接受的段为 (S, E)，E > S；后一个段在排序里 StartMs 相同、EndMs 相同，
+// 故它的 StartMs = S < prevEnd（prevEnd >= E > S），会被夹到 prevEnd >= E，
+// 于是 EndMs <= StartMs 被第 3 步丢弃。也就是说 (start,end,text) 完全相同的
+// 重复只可能来自「时间轴上的重叠」，而那已经在第 3 步收敛了；时间不同、文本
+// 相同的两句本来就该各自保留，用键也去不掉。因此去重 map 是不可达代码。
 func MergeSegments(slices [][]types.MeetingSegment) []types.MeetingSegment {
 	total := 0
 	for _, s := range slices {
@@ -85,7 +104,6 @@ func MergeSegments(slices [][]types.MeetingSegment) []types.MeetingSegment {
 	})
 
 	merged := make([]types.MeetingSegment, 0, len(flat))
-	seen := make(map[string]struct{}, len(flat))
 	for _, seg := range flat {
 		if seg.EndMs <= seg.StartMs || strings.TrimSpace(seg.Text) == "" {
 			continue
@@ -98,11 +116,6 @@ func MergeSegments(slices [][]types.MeetingSegment) []types.MeetingSegment {
 				continue
 			}
 		}
-		key := fmt.Sprintf("%d|%d|%s", seg.StartMs, seg.EndMs, seg.Text)
-		if _, dup := seen[key]; dup {
-			continue
-		}
-		seen[key] = struct{}{}
 		merged = append(merged, seg)
 	}
 	if len(merged) == 0 {
@@ -114,8 +127,12 @@ func MergeSegments(slices [][]types.MeetingSegment) []types.MeetingSegment {
 // BuildTranscript 渲染成 "HH:MM:SS 说话人: 文本" 的全文。
 //
 // 一段一行、以 \n 连接、结尾不留换行：前端直接把整串贴进只读文本框，
-// 尾部空行会变成一条可见的空行。空白文本的段不渲染，避免出现
-// "00:00:00 张三: " 这样的空句。
+// 尾部空行会变成一条可见的空行。
+//
+// 空白/纯空格的段整段跳过，所以永远不会渲染出 "00:00:00 张三: " 这种只有
+// 前缀没有内容的空句。代价是：转写行与传入的 segments 下标不再一一对应，
+// 下游若要按行回查 segments（例如逐句高亮）必须自己跳过空白段，不能拿行号
+// 当 slice 下标。
 func BuildTranscript(segments []types.MeetingSegment, speakerMap map[string]string) string {
 	lines := make([]string, 0, len(segments))
 	for _, seg := range segments {
