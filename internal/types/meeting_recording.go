@@ -1,0 +1,180 @@
+package types
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// 会议记录的采集来源。
+const (
+	MeetingSourceUpload = "upload"
+	MeetingSourceMic    = "mic"
+)
+
+// 会议记录状态机（spec §3.4）。
+//
+// partial 是终态而不是错误码：转写已产出可用内容，但有片段缺失。
+// 这样前端只读一个字段就能决定展示方式，不用同时看 status 与 error_code。
+const (
+	MeetingStatusUploading     = "uploading"
+	MeetingStatusQueued        = "queued"
+	MeetingStatusPreprocessing = "preprocessing"
+	MeetingStatusTranscribing  = "transcribing"
+	MeetingStatusSummarizing   = "summarizing"
+	MeetingStatusReady         = "ready"
+	MeetingStatusPartial       = "partial"
+	MeetingStatusFailed        = "failed"
+	MeetingStatusCancelled     = "cancelled"
+)
+
+// 错误码（spec §9）。片段缺失不占错误码，记在 SliceState.Failed。
+const (
+	MeetingErrEngineUnavailable = "engine_unavailable"
+	MeetingErrUnsupportedFormat = "unsupported_format"
+	MeetingErrAudioTooLarge     = "audio_too_large"
+	MeetingErrSummaryFailed     = "summary_failed"
+	MeetingErrQuotaExceeded     = "quota_exceeded"
+)
+
+var (
+	ErrMeetingUnknownStatus = errors.New("unknown meeting recording status")
+	ErrMeetingUnknownSource = errors.New("unknown meeting recording source")
+	ErrMeetingMissingItem   = errors.New("meeting recording requires item_id")
+	ErrMeetingMissingID     = errors.New("meeting recording requires id")
+)
+
+// MeetingSegment 是时间轴上的一句话。
+type MeetingSegment struct {
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	Text    string `json:"text"`
+	Speaker string `json:"speaker"`
+}
+
+// MeetingPoint 是纪要里带时间点的一条。
+//
+// 每条都带 AtMs 是本方案与 AFFiNE 的核心差异：结论必须能回听核对。
+type MeetingPoint struct {
+	Text string `json:"text"`
+	AtMs int64  `json:"atMs"`
+}
+
+// MeetingActionItem 是事项候选。
+//
+// Evidence 必须是原文摘录，用来挡住模型自由发挥；Owner 来自说话人映射，
+// 未识别时为空串，前端显示「负责人待补」。
+type MeetingActionItem struct {
+	Description string `json:"description"`
+	Owner       string `json:"owner"`
+	Due         string `json:"due,omitempty"`
+	Evidence    string `json:"evidence"`
+	AtMs        int64  `json:"atMs"`
+}
+
+// MeetingSummary 是结构化纪要（spec §3.5）。
+type MeetingSummary struct {
+	Title         string              `json:"title"`
+	DurationMin   int                 `json:"durationMinutes"`
+	Attendees     []string            `json:"attendees"`
+	KeyPoints     []MeetingPoint      `json:"keyPoints"`
+	Decisions     []MeetingPoint      `json:"decisions"`
+	OpenQuestions []MeetingPoint      `json:"openQuestions"`
+	Blockers      []MeetingPoint      `json:"blockers"`
+	ActionItems   []MeetingActionItem `json:"actionItems"`
+}
+
+// SliceState 记录切片转写进度与失败片号。
+type SliceState struct {
+	Total  int   `json:"total"`
+	Done   int   `json:"done"`
+	Failed []int `json:"failed"`
+}
+
+// MeetingRecording 是一条会议录音的元数据与产物。
+//
+// 音频与转写体积大、更新频繁，因此独立成表，不复用 workbench_items 的 YDoc。
+type MeetingRecording struct {
+	ID       string `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID uint64 `json:"tenant_id"`
+	OwnerID  string `json:"owner_id" gorm:"type:varchar(36);index"`
+	ItemID   string `json:"item_id" gorm:"type:varchar(36);index"`
+	Source   string `json:"source" gorm:"type:varchar(16);not null"`
+	Status   string `json:"status" gorm:"type:varchar(24);not null"`
+	Title    string `json:"title" gorm:"type:text;not null"`
+
+	AudioPath      string     `json:"-" gorm:"column:audio_path;type:text"`
+	AudioMime      string     `json:"audio_mime" gorm:"type:varchar(64)"`
+	AudioBytes     int64      `json:"audio_bytes"`
+	DurationMs     int64      `json:"duration_ms"`
+	AudioExpiresAt *time.Time `json:"audio_expires_at"`
+
+	Language    string `json:"language" gorm:"type:varchar(16);not null;default:'zh'"`
+	ASRModelID  string `json:"asr_model_id" gorm:"type:varchar(64)"`
+	ChatModelID string `json:"chat_model_id" gorm:"type:varchar(64)"`
+	Hotwords    string `json:"hotwords" gorm:"type:text"`
+
+	Segments    JSON `json:"segments,omitempty" gorm:"column:segments;type:jsonb"`
+	SpeakerMap  JSON `json:"speaker_map,omitempty" gorm:"column:speaker_map;type:jsonb"`
+	SummaryJSON JSON `json:"summary,omitempty" gorm:"column:summary_json;type:jsonb"`
+	SliceState  JSON `json:"slice_state,omitempty" gorm:"column:slice_state;type:jsonb"`
+
+	ErrorCode    string `json:"error_code" gorm:"type:varchar(32)"`
+	ErrorMessage string `json:"error_message" gorm:"type:text"`
+
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
+}
+
+// Validate 只校验能独立判定的不变量；归属由服务层校验。
+func (r *MeetingRecording) Validate() error {
+	if r == nil || r.ID == "" {
+		return ErrMeetingMissingID
+	}
+	if r.ItemID == "" {
+		return ErrMeetingMissingItem
+	}
+	switch r.Source {
+	case MeetingSourceUpload, MeetingSourceMic:
+	default:
+		return fmt.Errorf("%w: %q", ErrMeetingUnknownSource, r.Source)
+	}
+	switch r.Status {
+	case MeetingStatusUploading, MeetingStatusQueued, MeetingStatusPreprocessing,
+		MeetingStatusTranscribing, MeetingStatusSummarizing, MeetingStatusReady,
+		MeetingStatusPartial, MeetingStatusFailed, MeetingStatusCancelled:
+	default:
+		return fmt.Errorf("%w: %q", ErrMeetingUnknownStatus, r.Status)
+	}
+	return nil
+}
+
+// IsTerminal 报告状态是否已不再变化。
+func (r *MeetingRecording) IsTerminal() bool {
+	switch r.Status {
+	case MeetingStatusReady, MeetingStatusPartial, MeetingStatusFailed, MeetingStatusCancelled:
+		return true
+	}
+	return false
+}
+
+// HasTranscript 报告是否已有可用转写（用于「只重跑摘要」）。
+func (r *MeetingRecording) HasTranscript() bool {
+	return len(r.Segments) > 0
+}
+
+// MeetingRecordingChunk 是边录边传的一片。
+//
+// 唯一索引 (recording_id, seq) 让重传天然幂等：同一片传两次不会产生两行。
+type MeetingRecordingChunk struct {
+	ID          string    `json:"id" gorm:"type:varchar(36);primaryKey"`
+	RecordingID string    `json:"recording_id" gorm:"type:varchar(36);index"`
+	Seq         int       `json:"seq"`
+	StartMs     int64     `json:"start_ms"`
+	Bytes       int64     `json:"bytes"`
+	StoragePath string    `json:"-" gorm:"column:storage_path;type:text"`
+	CreatedAt   time.Time `json:"created_at"`
+}
