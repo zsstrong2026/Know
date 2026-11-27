@@ -932,6 +932,7 @@ export default {
       "beta": "BETA",
       "recent": "最近",
       "insights": "インサイト",
+      "meetings": "会議",
       "databases": "事項",
       "favorites": "お気に入り",
       "templates": "テンプレート",
@@ -1078,6 +1079,94 @@ export default {
       "restoreFailed": "復元に失敗しました",
       "favoriteFailed": "お気に入りの更新に失敗しました",
       "more": "その他の操作"
+    },
+    "meeting": {
+      "title": "会議記録",
+      "subtitle": "録音は自動で文字起こしされ、AI が議事録と ToDo を作成します",
+      "new": "新規",
+      "total": "{count} 件の記録",
+      "loadFailed": "会議記録を読み込めませんでした。再読み込みしてください",
+      "backToList": "一覧に戻る",
+      "partialNote": "第 {slices} 片が欠落",
+      "failedNote": "文字起こしに失敗しました",
+      "source": {
+        "mic": "マイク録音",
+        "upload": "ファイルをアップロード"
+      },
+      "filter": {
+        "all": "すべて",
+        "active": "進行中",
+        "ready": "準備完了"
+      },
+      "filterEmpty": {
+        "title": "この絞り込みに一致する記録はありません",
+        "hint": "別の条件にするか、新しい会議記録を作成してください。"
+      },
+      "empty": {
+        "title": "会議記録はまだありません",
+        "hint": "会議の録音をアップロードするか、マイクで打ち合わせを録音してください。文字起こしと議事録はバックグラウンドで進みます。",
+        "action": "会議記録を作成"
+      },
+      "tab": {
+        "upload": "音声・動画をアップロード",
+        "uploadHint": "会議アプリから書き出した録音・録画ファイル",
+        "mic": "マイク録音",
+        "micHint": "対面の会議や打ち合わせ"
+      },
+      "field": {
+        "title": "会議タイトル",
+        "titlePlaceholder": "例：Q4 製品計画 週次会議",
+        "file": "音声・動画ファイル",
+        "language": "認識言語",
+        "hotwords": "ホットワード（任意）",
+        "hotwordsPlaceholder": "参加者名・プロジェクト名をカンマ区切りで",
+        "micHotwordsPlaceholder": "参加者名をカンマ区切りで",
+        "hotwordsHint": "人名を入れると固有名詞の誤りが減り、議事録の担当者判定も改善します。"
+      },
+      "language": {
+        "zh": "中国語",
+        "en": "英語",
+        "auto": "自動検出"
+      },
+      "upload": {
+        "pick": "ファイルを選択",
+        "pickHint": "m4a / mp3 / wav / mp4 / mov に対応。動画は自動で音声を抽出します",
+        "formats": "1 ファイルあたり既定で最大 500MB",
+        "remove": "ファイルを削除",
+        "submitted": "送信しました。音声を前処理しています…",
+        "failed": "アップロードに失敗しました。形式とサイズを確認してください"
+      },
+      "rec": {
+        "ready": "録音の準備",
+        "readyHint": "下の「録音開始」を押すとマイクの許可を求められます。30 秒ごとに自動アップロードします。",
+        "note": "録音しながら送信します。途中でページを閉じても送信済みの内容は残ります。終了後に結合して文字起こしを始めます。",
+        "counts": "{uploaded} 片送信済み · {pending} 片待機",
+        "stopFirst": "録音中です。先に録音を終了してください",
+        "state": {
+          "preparing": "マイクを開いています",
+          "recording": "録音中",
+          "uploading": "終了処理中"
+        }
+      },
+      "drawer": {
+        "title": "会議記録を作成",
+        "cancel": "キャンセル",
+        "submitUpload": "文字起こし開始",
+        "startMic": "録音開始",
+        "stopMic": "終了して文字起こし"
+      },
+      "micFailed": "録音を開始できませんでした。マイクの許可を確認してください",
+      "failReason": {
+        "unsupported": "このブラウザはマイク録音に対応していません。ファイルのアップロードをご利用ください。",
+        "permission": "マイクの許可が拒否されたか、デバイスを利用できません。",
+        "no-recording": "録音記録がまだ作成されていません。もう一度開始してください。",
+        "network": "一部の片の送信に失敗しました。録音済みの内容はサーバーに残っています。",
+        "backpressure": "ネットワークが録音に追いつかないため、それ以上の欠落を避けて録音を停止しました。",
+        "finalize": "終了リクエストに失敗しました。送信済みの片は残っているので、詳細画面で再試行できます。"
+      },
+      "detailPlaceholderTitle": "会議の詳細",
+      "detailPlaceholderHint": "音声・タイムライン・議事録をここに表示します",
+      "detailPlaceholderTask16": "詳細画面は Task 16 で実装予定です。現在はプレースホルダーです"
     },
     "noteDetail": {
       "title": "ドキュメントの詳細",

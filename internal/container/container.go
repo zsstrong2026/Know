@@ -328,6 +328,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 				Journals:  cfg.Workbench.JournalsEnabled,
 				AI:        cfg.Workbench.AIEnabled,
 				DualMode:  cfg.Workbench.DualModeEnabled,
+				Meetings:  cfg.Workbench.MeetingsEnabled,
 			}
 		}
 		svc := workbenchservice.NewService(repo).

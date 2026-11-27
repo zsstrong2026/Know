@@ -143,6 +143,7 @@ const navEntries = computed(() =>
     { name: 'workbenchJournals', labelKey: 'workbench.nav.journals', icon: 'calendar', match: 'workbenchJournals', gate: 'journals' },
     { name: 'workbenchDatabases', labelKey: 'workbench.nav.databases', icon: 'table', match: 'workbenchDatabases' },
     { name: 'workbenchInsights', labelKey: 'workbench.nav.insights', icon: 'chart-analytics', match: 'workbenchInsights' },
+    { name: 'workbenchMeetings', labelKey: 'workbench.nav.meetings', icon: 'microphone', match: 'workbenchMeetings', gate: 'meetings' },
     { name: 'workbenchFavorites', labelKey: 'workbench.nav.favorites', icon: 'star', match: 'workbenchFavorites' },
     { name: 'workbenchTemplates', labelKey: 'workbench.nav.templates', icon: 'template', match: 'workbenchTemplates', gate: 'templates' },
     { name: 'workbenchTrash', labelKey: 'workbench.nav.trash', icon: 'delete', match: 'workbenchTrash' },
@@ -171,6 +172,10 @@ function isActive(match: string): boolean {
   if (match === 'workbenchDatabases') return onThings
   if (match === 'workbenchJournals') {
     return name === 'workbenchJournals' || name === 'workbenchJournalDay'
+  }
+  // 会议详情页仍属于「会议」语境，保持侧栏选中态
+  if (match === 'workbenchMeetings') {
+    return name === 'workbenchMeetings' || name === 'workbenchMeetingDetail'
   }
   return name === match
 }

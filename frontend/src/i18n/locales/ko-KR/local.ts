@@ -1182,6 +1182,7 @@ export default {
       "beta": "BETA",
       "recent": "최근",
       "insights": "인사이트",
+      "meetings": "회의",
       "databases": "항목",
       "favorites": "즐겨찾기",
       "templates": "템플릿",
@@ -1328,6 +1329,94 @@ export default {
       "restoreFailed": "복원하지 못했습니다",
       "favoriteFailed": "즐겨찾기를 갱신하지 못했습니다",
       "more": "추가 작업"
+    },
+    "meeting": {
+      "title": "회의 기록",
+      "subtitle": "녹음은 자동으로 전사되고 AI가 회의록과 할 일을 작성합니다",
+      "new": "새로 만들기",
+      "total": "기록 {count}개",
+      "loadFailed": "회의 기록을 불러오지 못했습니다. 새로고침해 주세요",
+      "backToList": "목록으로",
+      "partialNote": "{slices}번 조각 누락",
+      "failedNote": "전사 실패",
+      "source": {
+        "mic": "마이크 녹음",
+        "upload": "파일 업로드"
+      },
+      "filter": {
+        "all": "전체",
+        "active": "진행 중",
+        "ready": "준비됨"
+      },
+      "filterEmpty": {
+        "title": "이 필터에 맞는 기록이 없습니다",
+        "hint": "다른 조건으로 바꾸거나 새 회의 기록을 만드세요."
+      },
+      "empty": {
+        "title": "아직 회의 기록이 없습니다",
+        "hint": "회의 녹음을 업로드하거나 마이크로 현장 논의를 녹음하세요. 전사와 회의록은 백그라운드에서 진행됩니다.",
+        "action": "회의 기록 만들기"
+      },
+      "tab": {
+        "upload": "음성/영상 업로드",
+        "uploadHint": "회의 앱에서 내보낸 녹음·화면 녹화 파일",
+        "mic": "마이크 녹음",
+        "micHint": "대면 회의, 직접 대화"
+      },
+      "field": {
+        "title": "회의 제목",
+        "titlePlaceholder": "예: Q4 제품 기획 주간회의",
+        "file": "음성/영상 파일",
+        "language": "인식 언어",
+        "hotwords": "핫워드(선택)",
+        "hotwordsPlaceholder": "참석자 이름, 프로젝트 코드(쉼표 구분)",
+        "micHotwordsPlaceholder": "참석자 이름(쉼표 구분)",
+        "hotwordsHint": "이름을 넣으면 고유명사 오류가 줄고 회의록의 담당자 인식도 좋아집니다."
+      },
+      "language": {
+        "zh": "중국어",
+        "en": "영어",
+        "auto": "자동 감지"
+      },
+      "upload": {
+        "pick": "파일 선택",
+        "pickHint": "m4a / mp3 / wav / mp4 / mov 지원, 영상은 자동으로 음성을 추출합니다",
+        "formats": "파일당 기본 최대 500MB",
+        "remove": "파일 제거",
+        "submitted": "제출했습니다. 오디오를 전처리하는 중…",
+        "failed": "업로드에 실패했습니다. 형식과 크기를 확인하세요"
+      },
+      "rec": {
+        "ready": "녹음 준비",
+        "readyHint": "아래 «녹음 시작»을 누르면 브라우저가 마이크 권한을 요청합니다. 30초마다 한 조각씩 자동 업로드합니다.",
+        "note": "녹음과 동시에 업로드합니다. 도중에 페이지를 닫아도 이미 업로드된 내용은 남습니다. 종료하면 이어 붙여 전사를 시작합니다.",
+        "counts": "{uploaded}조각 업로드됨 · {pending}조각 대기",
+        "stopFirst": "녹음 중입니다. 먼저 녹음을 종료하세요",
+        "state": {
+          "preparing": "마이크를 여는 중",
+          "recording": "녹음 중",
+          "uploading": "마무리 중"
+        }
+      },
+      "drawer": {
+        "title": "회의 기록 만들기",
+        "cancel": "취소",
+        "submitUpload": "전사 시작",
+        "startMic": "녹음 시작",
+        "stopMic": "종료 후 전사"
+      },
+      "micFailed": "녹음을 시작하지 못했습니다. 마이크 권한을 확인하세요",
+      "failReason": {
+        "unsupported": "이 브라우저는 마이크 녹음을 지원하지 않습니다. 파일 업로드를 사용하세요.",
+        "permission": "마이크 권한이 거부되었거나 장치를 사용할 수 없습니다.",
+        "no-recording": "녹음 기록이 아직 만들어지지 않았습니다. 다시 시작하세요.",
+        "network": "일부 조각 업로드에 실패했습니다. 녹음된 내용은 서버에 남아 있습니다.",
+        "backpressure": "네트워크가 녹음 속도를 따라가지 못해 더 잃지 않도록 녹음을 중지했습니다.",
+        "finalize": "마무리 요청이 실패했습니다. 업로드된 조각은 남아 있으니 상세 화면에서 재시도할 수 있습니다."
+      },
+      "detailPlaceholderTitle": "회의 상세",
+      "detailPlaceholderHint": "오디오, 타임라인, 회의록이 여기에 표시됩니다",
+      "detailPlaceholderTask16": "상세 화면은 Task 16에서 구현됩니다. 현재는 자리표시자입니다"
     },
     "noteDetail": {
       "title": "문서 상세",

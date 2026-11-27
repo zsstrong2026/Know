@@ -386,6 +386,23 @@ const router = createRouter({
               meta: { requiresInit: true, requiresAuth: true },
             },
             {
+              // 会议记录列表：录音转写 + 纪要，卡片按状态轮询
+              path: "meetings",
+              name: "workbenchMeetings",
+              component: () => import("../views/workbench/MeetingsView.vue"),
+              meta: { requiresInit: true, requiresAuth: true },
+            },
+            {
+              // 单条会议详情：与列表共用同一个视图组件，靠 recordingId prop 分流
+              path: "meetings/:recordingId",
+              name: "workbenchMeetingDetail",
+              component: () => import("../views/workbench/MeetingsView.vue"),
+              props: (route: RouteLocationNormalized) => ({
+                recordingId: String(route.params.recordingId || ""),
+              }),
+              meta: { requiresInit: true, requiresAuth: true },
+            },
+            {
               path: "journals",
               name: "workbenchJournals",
               component: () => import("../views/workbench/JournalsView.vue"),

@@ -1182,6 +1182,7 @@ export default {
       "beta": "BETA",
       "recent": "最近",
       "insights": "洞察",
+      "meetings": "會議",
       "databases": "事項",
       "favorites": "收藏",
       "templates": "範本",
@@ -1328,6 +1329,94 @@ export default {
       "restoreFailed": "還原失敗",
       "favoriteFailed": "更新收藏失敗",
       "more": "更多操作"
+    },
+    "meeting": {
+      "title": "會議記錄",
+      "subtitle": "錄音自動轉寫，AI 產生紀要與待辦",
+      "new": "新建",
+      "total": "共 {count} 筆記錄",
+      "loadFailed": "會議記錄載入失敗，請重新整理",
+      "backToList": "返回列表",
+      "partialNote": "缺少第 {slices} 片",
+      "failedNote": "轉寫失敗",
+      "source": {
+        "mic": "麥克風錄音",
+        "upload": "上傳檔案"
+      },
+      "filter": {
+        "all": "全部",
+        "active": "進行中",
+        "ready": "已就緒"
+      },
+      "filterEmpty": {
+        "title": "此篩選下沒有記錄",
+        "hint": "換一個篩選條件，或新建一筆會議記錄。"
+      },
+      "empty": {
+        "title": "還沒有會議記錄",
+        "hint": "上傳一段會議錄音，或直接用麥克風記錄現場討論；轉寫與紀要在背景完成。",
+        "action": "新建會議記錄"
+      },
+      "tab": {
+        "upload": "上傳音視訊",
+        "uploadHint": "會議軟體匯出的錄音、錄影檔",
+        "mic": "麥克風錄音",
+        "micHint": "現場會議、當面溝通"
+      },
+      "field": {
+        "title": "會議標題",
+        "titlePlaceholder": "例如：Q4 產品規劃週會",
+        "file": "音視訊檔案",
+        "language": "辨識語言",
+        "hotwords": "熱詞（選填）",
+        "hotwordsPlaceholder": "與會人名、專案代號，以逗號分隔",
+        "micHotwordsPlaceholder": "與會人名，以逗號分隔",
+        "hotwordsHint": "填入人名可降低專有名詞錯誤，並影響紀要裡的負責人辨識。"
+      },
+      "language": {
+        "zh": "中文",
+        "en": "英文",
+        "auto": "自動偵測"
+      },
+      "upload": {
+        "pick": "點擊選擇檔案",
+        "pickHint": "支援 m4a / mp3 / wav / mp4 / mov，影片會自動擷取音軌",
+        "formats": "單檔預設上限 500MB",
+        "remove": "移除檔案",
+        "submitted": "已提交，正在預處理音訊…",
+        "failed": "上傳失敗，請檢查檔案格式與大小"
+      },
+      "rec": {
+        "ready": "準備錄音",
+        "readyHint": "點擊下方「開始錄音」，瀏覽器會請求麥克風權限；每 30 秒自動上傳一片。",
+        "note": "邊錄邊傳：中途關閉頁面已錄內容不會遺失；結束後自動拼裝並開始轉寫。",
+        "counts": "已上傳 {uploaded} 片 · 待上傳 {pending} 片",
+        "stopFirst": "錄音進行中，請先結束錄音",
+        "state": {
+          "preparing": "正在開啟麥克風",
+          "recording": "錄音中",
+          "uploading": "正在收尾"
+        }
+      },
+      "drawer": {
+        "title": "新建會議記錄",
+        "cancel": "取消",
+        "submitUpload": "開始轉寫",
+        "startMic": "開始錄音",
+        "stopMic": "結束並轉寫"
+      },
+      "micFailed": "錄音啟動失敗，請檢查麥克風權限",
+      "failReason": {
+        "unsupported": "目前瀏覽器不支援麥克風錄音，請改用上傳檔案。",
+        "permission": "麥克風權限被拒絕或裝置無法使用。",
+        "no-recording": "錄音記錄尚未建立，請重新開始。",
+        "network": "部分分片上傳失敗，已錄內容仍保留在伺服器。",
+        "backpressure": "網路跟不上錄製速度，已停止錄音以避免遺失更多內容。",
+        "finalize": "收尾請求失敗，已上傳的分片仍在，可在詳情頁重試。"
+      },
+      "detailPlaceholderTitle": "會議詳情",
+      "detailPlaceholderHint": "音訊、時間軸與紀要將在這裡顯示",
+      "detailPlaceholderTask16": "詳情頁由 Task 16 實作，目前為佔位檢視"
     },
     "noteDetail": {
       "title": "文件詳情",

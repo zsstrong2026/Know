@@ -1182,6 +1182,7 @@ export default {
       "beta": "BETA",
       "recent": "最近",
       "insights": "洞察",
+      "meetings": "会议",
       "databases": "事项",
       "favorites": "收藏",
       "templates": "模板",
@@ -1328,6 +1329,94 @@ export default {
       "restoreFailed": "恢复失败",
       "favoriteFailed": "更新收藏失败",
       "more": "更多操作"
+    },
+    "meeting": {
+      "title": "会议记录",
+      "subtitle": "录音自动转写，AI 生成纪要与待办",
+      "new": "新建",
+      "total": "共 {count} 条记录",
+      "loadFailed": "会议记录加载失败，请刷新重试",
+      "backToList": "返回列表",
+      "partialNote": "缺失第 {slices} 片",
+      "failedNote": "转写失败",
+      "source": {
+        "mic": "麦克风录音",
+        "upload": "上传文件"
+      },
+      "filter": {
+        "all": "全部",
+        "active": "进行中",
+        "ready": "已就绪"
+      },
+      "filterEmpty": {
+        "title": "该筛选下没有记录",
+        "hint": "换一个筛选条件，或新建一条会议记录。"
+      },
+      "empty": {
+        "title": "还没有会议记录",
+        "hint": "上传一段会议录音，或直接用麦克风记录现场讨论；转写与纪要在后台完成。",
+        "action": "新建会议记录"
+      },
+      "tab": {
+        "upload": "上传音视频",
+        "uploadHint": "会议软件导出的录音、录屏文件",
+        "mic": "麦克风录音",
+        "micHint": "现场会议、当面沟通"
+      },
+      "field": {
+        "title": "会议标题",
+        "titlePlaceholder": "例如：Q4 产品规划周会",
+        "file": "音视频文件",
+        "language": "识别语言",
+        "hotwords": "热词（可选）",
+        "hotwordsPlaceholder": "参会人名、项目代号，逗号分隔",
+        "micHotwordsPlaceholder": "参会人名，逗号分隔",
+        "hotwordsHint": "填入人名可降低专有名词错误，并影响纪要里的负责人识别。"
+      },
+      "language": {
+        "zh": "中文",
+        "en": "英语",
+        "auto": "自动检测"
+      },
+      "upload": {
+        "pick": "点击选择文件",
+        "pickHint": "支持 m4a / mp3 / wav / mp4 / mov，视频会自动抽取音轨",
+        "formats": "单文件默认上限 500MB",
+        "remove": "移除文件",
+        "submitted": "已提交，正在预处理音频…",
+        "failed": "上传失败，请检查文件格式与大小"
+      },
+      "rec": {
+        "ready": "准备录音",
+        "readyHint": "点击下方「开始录音」，浏览器会请求麦克风权限；每 30 秒自动上传一片。",
+        "note": "边录边传：中途关闭页面已录内容不会丢；结束后自动拼装并开始转写。",
+        "counts": "已上传 {uploaded} 片 · 待上传 {pending} 片",
+        "stopFirst": "录音进行中，请先结束录音",
+        "state": {
+          "preparing": "正在打开麦克风",
+          "recording": "录音中",
+          "uploading": "正在收尾"
+        }
+      },
+      "drawer": {
+        "title": "新建会议记录",
+        "cancel": "取消",
+        "submitUpload": "开始转写",
+        "startMic": "开始录音",
+        "stopMic": "结束并转写"
+      },
+      "micFailed": "录音启动失败，请检查麦克风权限",
+      "failReason": {
+        "unsupported": "当前浏览器不支持麦克风录音，请改用上传文件。",
+        "permission": "麦克风权限被拒绝或设备不可用。",
+        "no-recording": "录音记录尚未创建，请重新开始。",
+        "network": "部分分片上传失败，已录内容仍保留在服务器。",
+        "backpressure": "网络跟不上录制速度，已停止录音以避免丢失更多内容。",
+        "finalize": "收尾请求失败，已上传的分片仍在，可在详情页重试。"
+      },
+      "detailPlaceholderTitle": "会议详情",
+      "detailPlaceholderHint": "音频、时间轴与纪要将在这里展示",
+      "detailPlaceholderTask16": "详情页由 Task 16 实现，当前为占位视图"
     },
     "noteDetail": {
       "title": "文档详情",

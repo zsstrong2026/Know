@@ -1,0 +1,557 @@
+<template>
+  <!--
+    会议记录：列表与详情共用同一个视图组件（路由 props 分流）。
+
+    详情页本体由 Task 16 的 MeetingDetail 实现；本任务只保留一个明确标记的
+    占位块，保证 /meetings/:recordingId 这条路由现在就能解析、能深链。
+  -->
+  <section v-if="recordingId" class="wb-page">
+    <header class="page-head">
+      <div>
+        <div class="page-title">{{ $t('workbench.meeting.detailPlaceholderTitle') }}</div>
+        <div class="page-sub">{{ $t('workbench.meeting.detailPlaceholderHint') }}</div>
+      </div>
+      <span class="spacer" />
+      <t-button variant="outline" @click="backToList">
+        <template #icon><t-icon name="chevron-left" /></template>
+        {{ $t('workbench.meeting.backToList') }}
+      </t-button>
+    </header>
+
+    <!-- TODO(Task 16): 换成 <MeetingDetail :recording-id="recordingId" /> -->
+    <div class="mt-placeholder">
+      <t-icon name="microphone" size="28px" />
+      <p class="mt-placeholder-id">{{ recordingId }}</p>
+      <p class="mt-placeholder-note">{{ $t('workbench.meeting.detailPlaceholderTask16') }}</p>
+    </div>
+  </section>
+
+  <section v-else class="wb-page">
+    <header class="page-head">
+      <div>
+        <div class="page-title">{{ $t('workbench.meeting.title') }}</div>
+        <div class="page-sub">{{ $t('workbench.meeting.subtitle') }}</div>
+      </div>
+      <span class="spacer" />
+      <t-button theme="primary" @click="drawerOpen = true">
+        <template #icon><t-icon name="add" /></template>
+        {{ $t('workbench.meeting.new') }}
+      </t-button>
+    </header>
+
+    <div class="list-toolbar">
+      <!-- 前端过滤，不做服务端分页：列表一次最多 50 条 -->
+      <t-radio-group v-model="filter" variant="default-filled" size="small">
+        <t-radio-button value="all">{{ $t('workbench.meeting.filter.all') }}</t-radio-button>
+        <t-radio-button value="active">{{ $t('workbench.meeting.filter.active') }}</t-radio-button>
+        <t-radio-button value="ready">{{ $t('workbench.meeting.filter.ready') }}</t-radio-button>
+      </t-radio-group>
+      <span class="spacer" />
+      <span class="toolbar-meta">{{ $t('workbench.meeting.total', { count: visible.length }) }}</span>
+    </div>
+
+    <div v-if="loading && records.length === 0" class="wb-loading">
+      <t-loading :loading="true" size="small" />
+    </div>
+
+    <div v-else-if="records.length === 0" class="wb-empty">
+      <div class="empty-glyph"><t-icon name="microphone" size="26px" /></div>
+      <div class="empty-title">{{ $t('workbench.meeting.empty.title') }}</div>
+      <div class="empty-sub">{{ $t('workbench.meeting.empty.hint') }}</div>
+      <t-button size="small" theme="primary" @click="drawerOpen = true">
+        {{ $t('workbench.meeting.empty.action') }}
+      </t-button>
+    </div>
+
+    <div v-else-if="visible.length === 0" class="wb-empty">
+      <div class="empty-title">{{ $t('workbench.meeting.filterEmpty.title') }}</div>
+      <div class="empty-sub">{{ $t('workbench.meeting.filterEmpty.hint') }}</div>
+      <t-button size="small" variant="outline" @click="filter = 'all'">
+        {{ $t('workbench.meeting.filter.all') }}
+      </t-button>
+    </div>
+
+    <div v-else class="list-scroll">
+      <article
+        v-for="row in visible"
+        :key="row.id"
+        class="mcard"
+        role="button"
+        tabindex="0"
+        @click="openDetail(row.id)"
+        @keydown.enter.prevent="openDetail(row.id)"
+        @keydown.space.prevent="openDetail(row.id)"
+      >
+        <div class="mcard-glyph" :class="glyphTone(row)">
+          <t-icon :name="glyphIcon(row)" size="20px" />
+        </div>
+
+        <div class="mcard-main">
+          <div class="mcard-title">{{ row.title || $t('workbench.item.untitled') }}</div>
+          <div class="mcard-meta">
+            <span class="mcard-src">
+              <t-icon :name="row.source === 'mic' ? 'microphone' : 'upload'" size="12px" />
+              {{ $t(`workbench.meeting.source.${row.source}`) }}
+            </span>
+            <span class="sep" />
+            <span class="mcard-dur">{{ formatDuration(row.duration_ms) }}</span>
+            <template v-if="failureNote(row)">
+              <span class="sep" />
+              <span class="mcard-note">{{ failureNote(row) }}</span>
+            </template>
+          </div>
+        </div>
+
+        <div class="mcard-prog">
+          <div v-if="progressOf(row) !== null" class="bar">
+            <i :style="{ width: `${progressOf(row)}%` }" />
+          </div>
+          <span class="tag" :class="tagTone(row.status)">{{ meetingStatusLabel(row.status) }}</span>
+        </div>
+
+        <div class="mcard-right">
+          <span class="mcard-date">{{ formatDate(row.created_at) }}</span>
+          <span class="mcard-dur">{{ formatDuration(row.duration_ms) }}</span>
+        </div>      </article>
+    </div>
+
+    <MeetingNewDrawer v-model:visible="drawerOpen" @created="onCreated" />
+  </section>
+</template>
+
+<script setup lang="ts">
+/**
+ * 会议记录列表。
+ *
+ * 轮询策略：只有存在非终态记录时才每 2 秒回源一次。终态（ready / partial /
+ * failed / cancelled）不会自行变化，继续轮询只会白白打接口；全部终态后
+ * 立刻清掉定时器，用户下次进来或新建记录时再启动。
+ *
+ * 列表接口一次最多 50 条且不含 segments/summary（体积大），筛选与搜索
+ * 都在前端做，不再引入分页状态。
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { MessagePlugin } from 'tdesign-vue-next'
+import MeetingNewDrawer from './components/MeetingNewDrawer.vue'
+import { listMeetingRecordings, meetingStatusLabel } from '@/api/workbench'
+import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
+
+const props = defineProps<{
+  /** 详情路由注入；列表路由为空串 */
+  recordingId?: string
+}>()
+
+const POLL_MS = 2000
+
+/** 终态：这些状态下服务端不会再推进，轮询可以停。 */
+const TERMINAL: ReadonlySet<MeetingStatus> = new Set<MeetingStatus>([
+  'ready',
+  'partial',
+  'failed',
+  'cancelled',
+])
+
+const router = useRouter()
+const { t, locale } = useI18n()
+
+const records = ref<MeetingRecording[]>([])
+const loading = ref(false)
+const filter = ref<'all' | 'active' | 'ready'>('all')
+const drawerOpen = ref(false)
+
+let timer: ReturnType<typeof setInterval> | null = null
+
+const visible = computed(() => {
+  if (filter.value === 'active') return records.value.filter((row) => !TERMINAL.has(row.status))
+  if (filter.value === 'ready') return records.value.filter((row) => row.status === 'ready')
+  return records.value
+})
+
+const hasRunning = computed(() => records.value.some((row) => !TERMINAL.has(row.status)))
+
+/** 有非终态记录才需要轮询；watch 而不是在 load 里判断，避免重复起两个定时器。 */
+watch(hasRunning, (running) => {
+  if (running) startPolling()
+  else stopPolling()
+})
+
+function startPolling() {
+  if (timer !== null) return
+  timer = setInterval(() => {
+    void load(true)
+  }, POLL_MS)
+}
+
+function stopPolling() {
+  if (timer === null) return
+  clearInterval(timer)
+  timer = null
+}
+
+async function load(silent = false) {
+  if (!silent) loading.value = true
+  try {
+    records.value = await listMeetingRecordings()
+  } catch {
+    // 轮询失败不打断界面：保留上一份数据，下一次 tick 再试
+    if (!silent) MessagePlugin.error(t('workbench.meeting.loadFailed'))
+  } finally {
+    if (!silent) loading.value = false
+  }
+}
+
+onMounted(() => {
+  void load()
+})
+
+onBeforeUnmount(() => {
+  stopPolling()
+})
+
+function openDetail(id: string) {
+  void router.push({ name: 'workbenchMeetingDetail', params: { recordingId: id } })
+}
+
+function backToList() {
+  void router.push({ name: 'workbenchMeetings' })
+}
+
+/** 新建完成：抽屉已在录音/上传后跳转，这里只做一次回源保证卡片就位。 */
+function onCreated() {
+  void load(true)
+}
+
+/** 卡片图标：失败优先用告警色，否则按采集方式区分麦克风与文件。 */
+function glyphIcon(row: MeetingRecording): string {
+  if (row.status === 'failed') return 'error-circle'
+  if (row.status === 'partial') return 'time'
+  return row.source === 'mic' ? 'microphone' : 'file'
+}
+
+function glyphTone(row: MeetingRecording): string {
+  if (row.status === 'failed') return 'is-err'
+  if (row.status === 'partial') return 'is-warn'
+  return ''
+}
+
+/** 状态标签配色：与原型标签同一套语义（绿=就绪、蓝=进行中、橙=部分、红=失败）。 */
+function tagTone(status: MeetingStatus): string {
+  if (status === 'ready') return 'is-green'
+  if (status === 'partial') return 'is-amber'
+  if (status === 'failed') return 'is-red'
+  if (status === 'cancelled') return 'is-gray'
+  return 'is-blue'
+}
+
+/**
+ * 进度百分比：仅转写中且有 slice_state 时给出，其余状态不画进度条。
+ *
+ * done/total 是切片粒度的进度；后端未写 slice_state 时返回 null，
+ * 让卡片退化成「只有状态标签」，不画一条永远 0% 的假进度。
+ */
+function progressOf(row: MeetingRecording): number | null {
+  if (row.status !== 'transcribing') return null
+  const state = row.slice_state
+  if (!state || state.total <= 0) return null
+  return Math.min(100, Math.round((state.done / state.total) * 100))
+}
+
+/** partial / failed 的内联说明：前者缺片区间，后者服务端错误文案。 */
+function failureNote(row: MeetingRecording): string {
+  if (row.status === 'partial') {
+    const failed = row.slice_state?.failed ?? []
+    if (failed.length === 0) return ''
+    return t('workbench.meeting.partialNote', { slices: failed.map((n) => n + 1).join(', ') })
+  }
+  if (row.status === 'failed') return row.error_message || t('workbench.meeting.failedNote')
+  return ''
+}
+
+/** 时长 mm:ss / h:mm:ss；未知（0）显示破折号，避免出现 00:00 的误导。 */
+function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—'
+  const total = Math.round(ms / 1000)
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`
+}
+
+/** 日期：当语言环境可本地化就用短日期，非法值留空。 */
+function formatDate(raw: string): string {
+  const time = new Date(raw)
+  if (!Number.isFinite(time.getTime())) return ''
+  return time.toLocaleDateString(locale.value, { month: 'numeric', day: 'numeric' })
+}
+</script>
+
+<style lang="less" scoped>
+.wb-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--app-space-5) var(--app-space-6) 0;
+  overflow: hidden;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-4);
+}
+
+.page-title {
+  font-size: var(--app-text-3xl);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--td-text-color-primary);
+}
+
+.page-sub {
+  margin-top: 3px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-4);
+}
+
+.toolbar-meta {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
+}
+
+.list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--app-space-1) var(--app-space-6);
+}
+
+/* 原型 .mcard：图标 / 主信息 / 进度 / 日期四列 */
+.mcard {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 168px 92px;
+  align-items: center;
+  gap: var(--app-space-3);
+  padding: var(--app-space-3);
+  margin-top: 10px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-lg);
+  background: var(--td-bg-color-container);
+  cursor: pointer;
+  transition:
+    border-color var(--app-motion-fast) ease,
+    box-shadow var(--app-motion-fast) ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--td-brand-color-4);
+    box-shadow: 0 8px 20px rgba(22, 32, 26, 0.06);
+    outline: none;
+  }
+}
+
+.mcard-glyph {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--app-radius-lg);
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color-7);
+
+  &.is-warn {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color-7);
+  }
+
+  &.is-err {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color-7);
+  }
+}
+
+.mcard-main {
+  min-width: 0;
+}
+
+.mcard-title {
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mcard-meta {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+}
+
+.mcard-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mcard-meta .sep {
+  width: 1px;
+  height: 10px;
+  background: var(--td-component-stroke);
+}
+
+.mcard-note {
+  color: var(--td-warning-color-7);
+}
+
+.mcard-dur {
+  font-variant-numeric: tabular-nums;
+}
+
+.mcard-prog {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.bar {
+  width: 128px;
+  height: 5px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-secondarycontainer);
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    border-radius: var(--app-radius-pill);
+    background: var(--td-brand-color);
+    transition: width 0.4s ease;
+  }
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--app-radius-pill);
+  font-size: var(--app-text-2xs);
+  font-weight: 500;
+  line-height: 1.6;
+  white-space: nowrap;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+
+  &.is-green {
+    background: var(--td-success-color-1);
+    color: var(--td-success-color-7);
+  }
+
+  &.is-blue {
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color-7);
+  }
+
+  &.is-amber {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color-7);
+  }
+
+  &.is-red {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color-7);
+  }
+}
+
+.mcard-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+}
+
+.wb-loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
+.wb-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-2);
+  text-align: center;
+}
+
+.empty-glyph {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  margin-bottom: var(--app-space-1);
+  border-radius: var(--app-radius-xl);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-placeholder);
+}
+
+.empty-title {
+  font-size: var(--app-text-xl);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.empty-sub {
+  max-width: 420px;
+  font-size: var(--app-text-md);
+  color: var(--td-text-color-placeholder);
+}
+
+.mt-placeholder {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-2);
+  color: var(--td-text-color-placeholder);
+}
+
+.mt-placeholder-id {
+  margin: 0;
+  font-family: var(--app-font-mono, monospace);
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+}
+
+.mt-placeholder-note {
+  margin: 0;
+  font-size: var(--app-text-xs);
+}
+</style>

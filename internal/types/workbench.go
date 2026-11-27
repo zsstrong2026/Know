@@ -664,6 +664,9 @@ type WorkbenchFeatureToggles struct {
 	Journals  bool `json:"journals"`
 	AI        bool `json:"ai"`
 	DualMode  bool `json:"dual_mode"`
+	// Meetings 会议记录：与 WEKNORA_WORKBENCH_MEETINGS_ENABLED 同源。
+	// 关闭时前端隐藏侧栏入口，服务端也不注册 /meeting-recordings 端点。
+	Meetings bool `json:"meetings"`
 }
 
 // WorkbenchBootstrap 工作台启动聚合响应。

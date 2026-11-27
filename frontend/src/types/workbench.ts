@@ -7,7 +7,11 @@
  *   - current_mode 为 null 时按 kind 兜底为 edgeless（后端 DefaultModeForKind 同口径）。
  */
 
-export type WorkbenchItemKind = 'canvas' | 'database'
+/**
+ * 条目类型。meeting 是会议记录（录音转写 + 纪要），只能由会议流程创建，
+ * 不出现在画布/数据库的常规入口里。
+ */
+export type WorkbenchItemKind = 'canvas' | 'database' | 'meeting'
 
 export type WorkbenchScope = 'recent' | 'database' | 'folder' | 'favorites' | 'trash'
 
@@ -65,6 +69,8 @@ export interface WorkbenchFeatureToggles {
   journals: boolean
   ai: boolean
   dual_mode: boolean
+  /** 会议记录：与 WEKNORA_WORKBENCH_MEETINGS_ENABLED 同源，关闭时侧栏不出现入口 */
+  meetings: boolean
 }
 
 export interface WorkbenchBootstrap {

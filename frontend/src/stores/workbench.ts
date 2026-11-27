@@ -143,6 +143,7 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
     journals: false,
     ai: false,
     dual_mode: false,
+    meetings: false,
   })
 
   async function fetchBootstrap() {

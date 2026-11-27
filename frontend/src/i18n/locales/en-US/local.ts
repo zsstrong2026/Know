@@ -932,6 +932,7 @@ export default {
       "beta": "BETA",
       "recent": "Recent",
       "insights": "Insights",
+      "meetings": "Meetings",
       "databases": "Items",
       "favorites": "Favorites",
       "templates": "Templates",
@@ -1078,6 +1079,94 @@ export default {
       "restoreFailed": "Restore failed",
       "favoriteFailed": "Failed to update favorite",
       "more": "More actions"
+    },
+    "meeting": {
+      "title": "Meetings",
+      "subtitle": "Recordings are transcribed automatically; AI drafts the summary and action items",
+      "new": "New",
+      "total": "{count} recordings",
+      "loadFailed": "Could not load meeting recordings, please refresh",
+      "backToList": "Back to list",
+      "partialNote": "Slices missing: {slices}",
+      "failedNote": "Transcription failed",
+      "source": {
+        "mic": "Microphone",
+        "upload": "Uploaded file"
+      },
+      "filter": {
+        "all": "All",
+        "active": "In progress",
+        "ready": "Ready"
+      },
+      "filterEmpty": {
+        "title": "No recordings match this filter",
+        "hint": "Try a different filter, or start a new meeting recording."
+      },
+      "empty": {
+        "title": "No meeting recordings yet",
+        "hint": "Upload a meeting recording, or capture the discussion with the microphone. Transcription and summaries run in the background.",
+        "action": "New meeting recording"
+      },
+      "tab": {
+        "upload": "Upload audio or video",
+        "uploadHint": "Recordings and screen captures exported from meeting apps",
+        "mic": "Microphone",
+        "micHint": "In-room meetings and face-to-face talks"
+      },
+      "field": {
+        "title": "Meeting title",
+        "titlePlaceholder": "e.g. Q4 product planning weekly",
+        "file": "Audio or video file",
+        "language": "Spoken language",
+        "hotwords": "Hotwords (optional)",
+        "hotwordsPlaceholder": "Attendee names and project codes, comma separated",
+        "micHotwordsPlaceholder": "Attendee names, comma separated",
+        "hotwordsHint": "Names reduce proper-noun mistakes and improve owner detection in the summary."
+      },
+      "language": {
+        "zh": "Chinese",
+        "en": "English",
+        "auto": "Auto detect"
+      },
+      "upload": {
+        "pick": "Choose a file",
+        "pickHint": "m4a / mp3 / wav / mp4 / mov supported; video tracks are extracted automatically",
+        "formats": "500MB per file by default",
+        "remove": "Remove file",
+        "submitted": "Submitted, preprocessing the audio…",
+        "failed": "Upload failed, please check the file format and size"
+      },
+      "rec": {
+        "ready": "Ready to record",
+        "readyHint": "Press “Start recording” and allow microphone access; a chunk is uploaded every 30 seconds.",
+        "note": "Streamed while recording: closing the page does not lose what was already uploaded. Finishing assembles the audio and starts transcription.",
+        "counts": "{uploaded} chunks uploaded · {pending} pending",
+        "stopFirst": "Recording is in progress, stop it first",
+        "state": {
+          "preparing": "Opening the microphone",
+          "recording": "Recording",
+          "uploading": "Finishing up"
+        }
+      },
+      "drawer": {
+        "title": "New meeting recording",
+        "cancel": "Cancel",
+        "submitUpload": "Start transcription",
+        "startMic": "Start recording",
+        "stopMic": "Stop and transcribe"
+      },
+      "micFailed": "Could not start recording, please check microphone permission",
+      "failReason": {
+        "unsupported": "This browser cannot record audio, please upload a file instead.",
+        "permission": "Microphone permission was denied or the device is unavailable.",
+        "no-recording": "The recording has not been created yet, please start again.",
+        "network": "Some chunks failed to upload; what was recorded is still kept on the server.",
+        "backpressure": "The network cannot keep up with recording, so capture was stopped to avoid losing more audio.",
+        "finalize": "The finish request failed; uploaded chunks are kept and can be retried from the detail page."
+      },
+      "detailPlaceholderTitle": "Meeting detail",
+      "detailPlaceholderHint": "Audio, timeline and summary will appear here",
+      "detailPlaceholderTask16": "The detail view ships with Task 16; this is a placeholder"
     },
     "noteDetail": {
       "title": "Document details",
