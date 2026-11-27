@@ -147,6 +147,10 @@ type fakeFiles struct {
 	// saves 记录 SaveBytes 的调用次数：假实现按同一个 key 落同一个 map 项，
 	// 只看 objects 的条数发现不了「重传又写了一次」，必须数调用。
 	saves int
+	// seekable 为真时把对象包成可 seek 的 reader，用来冒充本地存储
+	// （localFileService.GetFile 返回 *os.File，本身就是 io.ReadSeeker）。
+	// 默认 false：对象存储那条单向流路径也仍被既有用例覆盖。
+	seekable bool
 }
 
 func newFakeFiles() *fakeFiles { return &fakeFiles{objects: map[string][]byte{}} }
@@ -173,8 +177,17 @@ func (f *fakeFiles) GetFile(_ context.Context, path string) (io.ReadCloser, erro
 	if !ok {
 		return nil, io.EOF
 	}
+	if f.seekable {
+		return seekableReader{bytes.NewReader(data)}, nil
+	}
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
+
+// seekableReader 同时满足 io.ReadCloser 与 io.ReadSeeker：
+// 模拟本地存储 GetFile 返回的 *os.File，使 handler 走 ServeContent 分支。
+type seekableReader struct{ *bytes.Reader }
+
+func (seekableReader) Close() error { return nil }
 
 func (f *fakeFiles) GetFileURL(_ context.Context, path string) (string, error) {
 	return path, nil
@@ -390,6 +403,35 @@ func TestMeetingAudioStreamsOwnRecording(t *testing.T) {
 	require.Equal(t, "bytes", rec.Header().Get("Accept-Ranges"))
 	require.Equal(t, "inline", rec.Header().Get("Content-Disposition"))
 	require.Equal(t, "RIFF", rec.Body.String(), "必须原样流出音频字节")
+}
+
+// 带 Range 的音频请求必须回 206 + Content-Range：前端点转写时间戳要跳到
+// 对应秒数，只会发分段请求；若端点始终回整段 200，seek 永远落不回去。
+//
+// 假文件服务在这里返回可 seek 的 reader（等价于本地存储的 *os.File），
+// 覆盖 handler 的 ServeContent 分支。
+func TestMeetingAudioRangeRequestReturns206(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.files.seekable = true
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+		AudioPath: "local://meeting/mine/audio.wav", AudioMime: "audio/wav", AudioBytes: 10,
+	}
+	f.files.objects["local://meeting/mine/audio.wav"] = []byte("0123456789")
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/workbench/meeting-recordings/mine/audio", nil)
+	req.Header.Set("Range", "bytes=2-5")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusPartialContent, rec.Code, "body=%s", rec.Body.String())
+	require.Equal(t, "bytes 2-5/10", rec.Header().Get("Content-Range"))
+	require.Equal(t, "2345", rec.Body.String(), "只应流出请求的那 4 个字节")
+	// 显式设置的 Content-Type 不能被 ServeContent 的嗅探覆盖。
+	require.Equal(t, "audio/wav", rec.Header().Get("Content-Type"))
 }
 
 // 别人的音频必须 404：与详情同一套归属口径，且响应里不能出现存储路径。

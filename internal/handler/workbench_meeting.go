@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -197,8 +198,8 @@ func (h *WorkbenchMeetingHandler) Get(c *gin.Context) {
 // 音频是「按属主私有」的资源，不能交给 CDN 缓存：所以 Cache-Control 用
 // private + must-revalidate，换一台设备/换一个账号都拿不到别人的那份。
 //
-// 用 DataFromReader 而不是 c.File：字节流已经在服务层按归属校验打开了，
-// 再把路径交给文件系统等于绕过那次校验；DataFromReader 也自带 Content-Length。
+// 不能用 c.File：字节流已经在服务层按归属校验打开了，再把路径交给文件系统
+// 等于绕过那次校验。
 func (h *WorkbenchMeetingHandler) GetAudio(c *gin.Context) {
 	reader, contentType, size, err := h.service.AudioStream(c.Request.Context(), c.Param("id"))
 	if err != nil {
@@ -217,7 +218,22 @@ func (h *WorkbenchMeetingHandler) GetAudio(c *gin.Context) {
 	c.Header("Content-Disposition", "inline")
 	c.Header("Cache-Control", "private, max-age=0, must-revalidate")
 	c.Header("Accept-Ranges", "bytes")
-	// size <= 0 时传 -1，让 gin 不写 Content-Length：
+
+	// 播放器点转写时间戳要跳转到对应秒数，靠的是 Range/206：所以能 seek 的
+	// reader 交给 ServeContent 处理，它会解析 Range、回 Content-Range，并处理
+	// If-Range 与越界区间（416）。本地存储的 GetFile 返回 *os.File，正属于这一类。
+	// 对象存储是单向流，无法 seek，只能保持原来的整段转发（200）。
+	if seeker, ok := reader.(io.ReadSeeker); ok {
+		// ServeContent 只在没有 Content-Type 时才去嗅探前 512 字节，
+		// 上面没设、这里显式给：sniff 出来的可能不是真正的音频类型。
+		c.Header("Content-Type", contentType)
+		// 服务层没有暴露 modtime，传零值：ServeContent 因此不写 Last-Modified，
+		// 但仍然完整处理 Range / 206 / Content-Range / If-Range。
+		http.ServeContent(c.Writer, c.Request, "", time.Time{}, seeker)
+		return
+	}
+
+	// 不支持 seek 的流：整段 200。size <= 0 时传 -1，让 gin 不写 Content-Length：
 	// 声明成 0 会让播放器认为文件是空的，比不给这个头更糟。
 	length := size
 	if length <= 0 {
