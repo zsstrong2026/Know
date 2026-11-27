@@ -354,6 +354,8 @@ export interface MeetingRecording {
   /** 音频保留到期的时刻；null 表示未计算或永久保留 */
   audio_expires_at: string | null
   language: string
+  /** 转写用的 ASR 模型 id；未配置时为空串，侧栏按「默认模型」展示 */
+  asr_model_id?: string
   segments?: MeetingSegment[] | null
   speaker_map?: Record<string, string> | null
   summary?: MeetingSummary | null

@@ -1425,6 +1425,18 @@ export default {
         "cancelled": "취소됨"
       },
       "staleUploading": "업로드 중단됨(페이지가 닫혔을 수 있음)",
+      "summary": {
+        "aiNote": "AI 생성, 편집 가능",
+        "actionCount": "할 일 {count}건",
+        "lead": "이번 회의 주제: {title}",
+        "points": "요점",
+        "decisions": "결정",
+        "questions": "미확인",
+        "blockers": "차단 사항",
+        "actions": "할 일",
+        "viewAll": "전체",
+        "empty": "이 기록에는 아직 회의록이 생성되지 않았습니다"
+      },
       "detail": {
         "back": "회의 목록으로 돌아가기",
         "loading": "회의를 불러오는 중…",
@@ -1480,9 +1492,62 @@ export default {
           "speakerUnknown": "알 수 없는 화자",
           "sliceGap": "{index}번 조각({range}) 변환 실패"
         },
-        "placeholder": {
-          "summary": "회의록(요점·결정·미확인·차단 사항)은 Task 16b에서 구현됩니다.",
-          "actions": "할 일 추출과 할 일 라이브러리 동기화는 Task 16b에서 구현됩니다."
+        "side": {
+          "speakers": "화자",
+          "speakersHint": "이름을 바꾼 뒤 회의록을 재계산할 수 있습니다",
+          "renameLabel": "화자 {label} 이름 변경",
+          "sentenceCount": "{count}문장",
+          "jumpToFirst": "첫 등장 {time}으로 이동",
+          "longMeetingHint": "긴 회의는 조각으로 나눠 변환하므로 40분을 넘으면 같은 사람이 두 개의 번호로 나뉠 수 있습니다. 담당자를 정하기 전에 확인하세요.",
+          "recompute": "새 이름으로 회의록 재계산",
+          "recomputeQueued": "회의록 재생성을 대기열에 넣었습니다. 진행 상황은 자동으로 갱신됩니다",
+          "recomputeFailed": "회의록 재계산에 실패했습니다. 잠시 후 다시 시도하세요",
+          "renameFailed": "화자 이름 변경에 실패했습니다. 잠시 후 다시 시도하세요",
+          "source": "소스 정보",
+          "mode": "수집 방식",
+          "duration": "길이",
+          "asrModel": "변환 모델",
+          "asrDefault": "기본 모델",
+          "audioRetention": "오디오 보관",
+          "audioUntil": "{date}에 삭제",
+          "audioKeptForever": "장기 보관",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "할 일 {count}건 감지",
+          "selectHint": "선택한 뒤 오른쪽 위 '할 일 동기화'로 할 일 라이브러리에 기록합니다",
+          "sync": "할 일 동기화",
+          "empty": "실행할 수 있는 항목을 찾지 못했습니다",
+          "ownerMissing": "담당자 미정",
+          "due": "마감 {date}",
+          "targets": "기록 대상",
+          "targetLibrary": "할 일 라이브러리 · 기본 보기",
+          "targetLinkedDoc": "연결된 문서 '{title}'에도 기록",
+          "targetLinkedDocNote": "회의 기록은 회의 컨테이너에 연결되어 있습니다. 문서에 기록하려면 먼저 '문서로 내보내기'로 생성한 뒤 동기화하세요.",
+          "syncTitle": "할 일 {count}건 동기화",
+          "syncLead": "확인하면 할 일 라이브러리에 기록합니다. 담당자는 화자 이름에서 가져오며, 인식되지 않은 항목은 비워 둡니다.",
+          "syncEmpty": "아직 선택한 항목이 없습니다",
+          "syncConfirm": "동기화",
+          "syncFailed": "동기화에 실패했습니다. 잠시 후 다시 시도하세요",
+          "cancel": "취소"
+        },
+        "export": {
+          "entry": "문서로 내보내기",
+          "title": "문서로 내보내기",
+          "titleSuffix": "회의록",
+          "lead": "墨匣에 새 문서를 만들고 회의록 본문과 시간 표시가 포함된 전체 변환 내용을 담습니다. 원본 오디오는 복사하지 않습니다.",
+          "docTitle": "문서 제목",
+          "folder": "저장 폴더",
+          "includeSummary": "구조화된 회의록 포함(요점 / 결정 / 미확인 / 차단 사항)",
+          "includeTranscript": "타임라인 전체 변환 포함",
+          "includeActions": "할 일 목록 포함(할 일 라이브러리에도 기록)",
+          "actionsNote": "선택하면 문서 생성이 끝난 뒤 '할 일 동기화' 확인 창이 열립니다.",
+          "confirm": "문서 생성",
+          "cancel": "취소",
+          "done": "문서 '{title}'을(를) 생성했습니다",
+          "failed": "문서 생성에 실패했습니다. 잠시 후 다시 시도하세요",
+          "empty": "이 기록에는 아직 내보낼 내용이 없습니다",
+          "moveFailed": "문서는 생성되었지만 선택한 폴더로 이동하지 못했습니다"
         }
       }
     },

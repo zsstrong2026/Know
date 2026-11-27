@@ -1175,6 +1175,18 @@ export default {
         "cancelled": "Cancelled"
       },
       "staleUploading": "Upload interrupted (the tab was probably closed)",
+      "summary": {
+        "aiNote": "AI generated, editable",
+        "actionCount": "{count} action items",
+        "lead": "Topic of this meeting: {title}",
+        "points": "Key points",
+        "decisions": "Decisions",
+        "questions": "Open questions",
+        "blockers": "Blockers",
+        "actions": "Action items",
+        "viewAll": "All",
+        "empty": "No summary content has been generated for this recording yet"
+      },
       "detail": {
         "back": "Back to meetings",
         "loading": "Loading the meeting…",
@@ -1230,9 +1242,62 @@ export default {
           "speakerUnknown": "Unknown speaker",
           "sliceGap": "Slice {index} ({range}) failed to transcribe"
         },
-        "placeholder": {
-          "summary": "The summary (key points, decisions, open questions, blockers) ships with Task 16b.",
-          "actions": "Extracting action items and syncing them to the task library ships with Task 16b."
+        "side": {
+          "speakers": "Speakers",
+          "speakersHint": "Rename, then recompute",
+          "renameLabel": "Rename speaker {label}",
+          "sentenceCount": "{count} lines",
+          "jumpToFirst": "Jump to first appearance at {time}",
+          "longMeetingHint": "Long meetings are transcribed in slices; above 40 minutes the same person may be split into two labels. Verify before assigning owners.",
+          "recompute": "Recompute summary with new names",
+          "recomputeQueued": "Summary regeneration queued; progress refreshes automatically",
+          "recomputeFailed": "Could not recompute the summary, please try again later",
+          "renameFailed": "Could not rename the speaker, please try again later",
+          "source": "Source",
+          "mode": "Captured via",
+          "duration": "Duration",
+          "asrModel": "Transcription model",
+          "asrDefault": "Default model",
+          "audioRetention": "Audio retention",
+          "audioUntil": "Deleted on {date}",
+          "audioKeptForever": "Kept indefinitely",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "{count} action items found",
+          "selectHint": "Select items, then use “Sync items” to write them to the task library",
+          "sync": "Sync items",
+          "empty": "No actionable items were found",
+          "ownerMissing": "Owner to fill in",
+          "due": "Due {date}",
+          "targets": "Write to",
+          "targetLibrary": "Task library · default view",
+          "targetLinkedDoc": "Also write to the linked document “{title}”",
+          "targetLinkedDocNote": "Meeting records hang off their own meeting container; to write into a document, export it as a document first, then sync.",
+          "syncTitle": "Sync {count} action items",
+          "syncLead": "They will be written to the task library. Owners come from speaker names; unrecognized ones stay blank for you to fill in.",
+          "syncEmpty": "No action items selected yet",
+          "syncConfirm": "Sync",
+          "syncFailed": "Sync failed, please try again later",
+          "cancel": "Cancel"
+        },
+        "export": {
+          "entry": "Export as document",
+          "title": "Export as document",
+          "titleSuffix": "Meeting notes",
+          "lead": "A new document will be created in 墨匣 with the summary and the full timed transcript. The original audio is not copied.",
+          "docTitle": "Document title",
+          "folder": "Folder",
+          "includeSummary": "Include the structured summary (key points / decisions / open questions / blockers)",
+          "includeTranscript": "Include the full timed transcript",
+          "includeActions": "Include the action item list (also writes them to the task library)",
+          "actionsNote": "When checked, the “Sync items” confirmation opens after the document is created.",
+          "confirm": "Create document",
+          "cancel": "Cancel",
+          "done": "Document “{title}” created",
+          "failed": "Could not create the document, please try again later",
+          "empty": "This recording has nothing to export yet",
+          "moveFailed": "The document was created, but moving it into the chosen folder failed"
         }
       }
     },

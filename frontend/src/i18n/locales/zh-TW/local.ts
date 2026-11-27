@@ -1425,6 +1425,18 @@ export default {
         "cancelled": "已取消"
       },
       "staleUploading": "上傳中斷（可能已關閉頁面）",
+      "summary": {
+        "aiNote": "AI 產生，可編輯",
+        "actionCount": "{count} 條事項",
+        "lead": "本次會議主題：{title}",
+        "points": "要點",
+        "decisions": "決定",
+        "questions": "待確認",
+        "blockers": "阻塞",
+        "actions": "事項",
+        "viewAll": "全部",
+        "empty": "這條記錄還沒有產生紀要內容"
+      },
       "detail": {
         "back": "返回會議列表",
         "loading": "正在載入會議記錄…",
@@ -1480,9 +1492,62 @@ export default {
           "speakerUnknown": "未知說話人",
           "sliceGap": "第 {index} 片（{range}）轉寫失敗"
         },
-        "placeholder": {
-          "summary": "紀要（含要點、決定、待確認與阻塞）將在 Task 16b 實作。",
-          "actions": "事項抽取與同步到事項庫將在 Task 16b 實作。"
+        "side": {
+          "speakers": "說話人",
+          "speakersHint": "改名後可重算紀要",
+          "renameLabel": "重新命名說話人 {label}",
+          "sentenceCount": "{count} 句",
+          "jumpToFirst": "跳轉到首次出現 {time}",
+          "longMeetingHint": "長會議按片段轉寫，超過 40 分鐘可能出現同一人被拆成兩個編號，請核對後再改負責人。",
+          "recompute": "按新名字重算紀要",
+          "recomputeQueued": "已重新產生紀要，進度會自動重新整理",
+          "recomputeFailed": "重算紀要失敗，請稍後重試",
+          "renameFailed": "說話人改名失敗，請稍後重試",
+          "source": "來源資訊",
+          "mode": "採集方式",
+          "duration": "時長",
+          "asrModel": "轉寫模型",
+          "asrDefault": "預設模型",
+          "audioRetention": "音訊保留",
+          "audioUntil": "{date} 到期刪除",
+          "audioKeptForever": "長期保留",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "已識別 {count} 條事項",
+          "selectHint": "勾選後點右上「同步事項」寫入事項庫",
+          "sync": "同步事項",
+          "empty": "沒有識別到可執行事項",
+          "ownerMissing": "負責人待補",
+          "due": "截止 {date}",
+          "targets": "寫入目標",
+          "targetLibrary": "事項庫 · 預設視圖",
+          "targetLinkedDoc": "同時寫入關聯文件「{title}」",
+          "targetLinkedDocNote": "會議記錄目前掛在會議容器上；需要寫進文件時請用「匯出為文件」產生後再同步。",
+          "syncTitle": "同步 {count} 條事項",
+          "syncLead": "確認後寫入事項庫。負責人來自說話人名，未識別的留空由你補充。",
+          "syncEmpty": "還沒有勾選任何事項",
+          "syncConfirm": "確認同步",
+          "syncFailed": "同步失敗，請稍後重試",
+          "cancel": "取消"
+        },
+        "export": {
+          "entry": "匯出為文件",
+          "title": "匯出為文件",
+          "titleSuffix": "會議紀要",
+          "lead": "將在墨匣新建一篇文件，包含紀要正文與帶時間點的完整轉寫。原始音訊不複製。",
+          "docTitle": "文件標題",
+          "folder": "歸屬資料夾",
+          "includeSummary": "包含結構化紀要（要點 / 決定 / 待確認 / 阻塞）",
+          "includeTranscript": "包含完整時間軸轉寫",
+          "includeActions": "包含事項清單（同時寫入事項庫）",
+          "actionsNote": "勾選後會在文件產生完成時繼續開啟「同步事項」確認。",
+          "confirm": "產生文件",
+          "cancel": "取消",
+          "done": "已產生文件「{title}」",
+          "failed": "產生文件失敗，請稍後重試",
+          "empty": "這條記錄還沒有可匯出的內容",
+          "moveFailed": "文件已產生，但移動到所選資料夾失敗"
         }
       }
     },

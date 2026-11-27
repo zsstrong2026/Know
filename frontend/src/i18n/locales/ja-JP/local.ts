@@ -1175,6 +1175,18 @@ export default {
         "cancelled": "キャンセル済み"
       },
       "staleUploading": "アップロード中断(ページを閉じた可能性)",
+      "summary": {
+        "aiNote": "AI 生成・編集可",
+        "actionCount": "アクション項目 {count} 件",
+        "lead": "今回の会議テーマ：{title}",
+        "points": "要点",
+        "decisions": "決定",
+        "questions": "未確認",
+        "blockers": "ブロッカー",
+        "actions": "アクション項目",
+        "viewAll": "すべて",
+        "empty": "この記録にはまだ議事録が生成されていません"
+      },
       "detail": {
         "back": "会議一覧に戻る",
         "loading": "会議を読み込み中…",
@@ -1230,9 +1242,62 @@ export default {
           "speakerUnknown": "不明な話者",
           "sliceGap": "{index} 番目の片（{range}）の文字起こしに失敗"
         },
-        "placeholder": {
-          "summary": "議事録（要点・決定・未確認・ブロッカー）は Task 16b で実装予定です。",
-          "actions": "アクション項目の抽出とタスクライブラリへの同期は Task 16b で実装予定です。"
+        "side": {
+          "speakers": "話者",
+          "speakersHint": "改名後に議事録を再計算できます",
+          "renameLabel": "話者 {label} を改名",
+          "sentenceCount": "{count} 文",
+          "jumpToFirst": "初出 {time} へ移動",
+          "longMeetingHint": "長い会議は分割して文字起こしするため、40 分を超えると同じ人が 2 つの番号に分かれることがあります。担当者を決める前にご確認ください。",
+          "recompute": "新しい名前で議事録を再計算",
+          "recomputeQueued": "議事録の再生成をキューに追加しました。進捗は自動で更新されます",
+          "recomputeFailed": "議事録の再計算に失敗しました。しばらくしてから再試行してください",
+          "renameFailed": "話者の改名に失敗しました。しばらくしてから再試行してください",
+          "source": "ソース情報",
+          "mode": "収録方法",
+          "duration": "長さ",
+          "asrModel": "文字起こしモデル",
+          "asrDefault": "既定モデル",
+          "audioRetention": "音声の保存",
+          "audioUntil": "{date} に削除",
+          "audioKeptForever": "長期保存",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "{count} 件のアクション項目を検出",
+          "selectHint": "選択して右上の「アクション項目を同期」からタスクライブラリへ書き込みます",
+          "sync": "アクション項目を同期",
+          "empty": "実行可能なアクション項目は見つかりませんでした",
+          "ownerMissing": "担当者未定",
+          "due": "期限 {date}",
+          "targets": "書き込み先",
+          "targetLibrary": "タスクライブラリ · 既定ビュー",
+          "targetLinkedDoc": "関連ドキュメント「{title}」にも書き込む",
+          "targetLinkedDocNote": "会議記録は会議用コンテナに紐づいています。ドキュメントへ書き込むには、先に「ドキュメントとして書き出す」で生成してから同期してください。",
+          "syncTitle": "{count} 件のアクション項目を同期",
+          "syncLead": "確定するとタスクライブラリへ書き込みます。担当者は話者名から取り、未認識のものは空欄のまま残します。",
+          "syncEmpty": "まだ項目が選択されていません",
+          "syncConfirm": "同期する",
+          "syncFailed": "同期に失敗しました。しばらくしてから再試行してください",
+          "cancel": "キャンセル"
+        },
+        "export": {
+          "entry": "ドキュメントとして書き出す",
+          "title": "ドキュメントとして書き出す",
+          "titleSuffix": "議事録",
+          "lead": "墨匣に新しいドキュメントを作成し、議事録本文とタイムスタンプ付きの全文文字起こしを含めます。元の音声はコピーしません。",
+          "docTitle": "ドキュメント名",
+          "folder": "保存先フォルダー",
+          "includeSummary": "構造化議事録を含める（要点 / 決定 / 未確認 / ブロッカー）",
+          "includeTranscript": "タイムライン付きの全文文字起こしを含める",
+          "includeActions": "アクション項目一覧を含める（タスクライブラリにも書き込みます）",
+          "actionsNote": "チェックすると、ドキュメント作成後に「アクション項目を同期」の確認が開きます。",
+          "confirm": "ドキュメントを作成",
+          "cancel": "キャンセル",
+          "done": "ドキュメント「{title}」を作成しました",
+          "failed": "ドキュメントの作成に失敗しました。しばらくしてから再試行してください",
+          "empty": "この記録にはまだ書き出せる内容がありません",
+          "moveFailed": "ドキュメントは作成されましたが、選択したフォルダーへの移動に失敗しました"
         }
       }
     },

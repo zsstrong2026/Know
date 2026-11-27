@@ -1425,6 +1425,18 @@ export default {
         "cancelled": "已取消"
       },
       "staleUploading": "上传中断（可能已关闭页面）",
+      "summary": {
+        "aiNote": "AI 生成，可编辑",
+        "actionCount": "{count} 条事项",
+        "lead": "本次会议主题：{title}",
+        "points": "要点",
+        "decisions": "决定",
+        "questions": "待确认",
+        "blockers": "阻塞",
+        "actions": "事项",
+        "viewAll": "全部",
+        "empty": "这条记录还没有生成纪要内容"
+      },
       "detail": {
         "back": "返回会议列表",
         "loading": "正在加载会议记录…",
@@ -1480,9 +1492,62 @@ export default {
           "speakerUnknown": "未知说话人",
           "sliceGap": "第 {index} 片（{range}）转写失败"
         },
-        "placeholder": {
-          "summary": "纪要（含要点、决定、待确认与阻塞）将在 Task 16b 实现。",
-          "actions": "事项抽取与同步到事项库将在 Task 16b 实现。"
+        "side": {
+          "speakers": "说话人",
+          "speakersHint": "改名后可重算纪要",
+          "renameLabel": "重命名说话人 {label}",
+          "sentenceCount": "{count} 句",
+          "jumpToFirst": "跳转到首次出现 {time}",
+          "longMeetingHint": "长会议按片段转写，超过 40 分钟可能出现同一人被拆成两个编号，请核对后再改负责人。",
+          "recompute": "按新名字重算纪要",
+          "recomputeQueued": "已重新生成纪要，进度会自动刷新",
+          "recomputeFailed": "重算纪要失败，请稍后重试",
+          "renameFailed": "说话人改名失败，请稍后重试",
+          "source": "来源信息",
+          "mode": "采集方式",
+          "duration": "时长",
+          "asrModel": "转写模型",
+          "asrDefault": "默认模型",
+          "audioRetention": "音频保留",
+          "audioUntil": "{date} 到期删除",
+          "audioKeptForever": "长期保留",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "已识别 {count} 条事项",
+          "selectHint": "勾选后点右上「同步事项」写入事项库",
+          "sync": "同步事项",
+          "empty": "没有识别到可执行事项",
+          "ownerMissing": "负责人待补",
+          "due": "截止 {date}",
+          "targets": "写入目标",
+          "targetLibrary": "事项库 · 默认视图",
+          "targetLinkedDoc": "同时写入关联文档「{title}」",
+          "targetLinkedDocNote": "会议记录目前挂在会议容器上；需要写进文档时用「导出为文档」生成后再同步。",
+          "syncTitle": "同步 {count} 条事项",
+          "syncLead": "确认后写入事项库。负责人来自说话人名，未识别的留空由你补充。",
+          "syncEmpty": "还没有勾选任何事项",
+          "syncConfirm": "确认同步",
+          "syncFailed": "同步失败，请稍后重试",
+          "cancel": "取消"
+        },
+        "export": {
+          "entry": "导出为文档",
+          "title": "导出为文档",
+          "titleSuffix": "会议纪要",
+          "lead": "将在墨匣新建一篇文档，包含纪要正文与带时间点的完整转写。原始音频不复制。",
+          "docTitle": "文档标题",
+          "folder": "归属文件夹",
+          "includeSummary": "包含结构化纪要（要点 / 决定 / 待确认 / 阻塞）",
+          "includeTranscript": "包含完整时间轴转写",
+          "includeActions": "包含事项清单（同时写入事项库）",
+          "actionsNote": "勾选后会在文档生成完成时继续打开「同步事项」确认。",
+          "confirm": "生成文档",
+          "cancel": "取消",
+          "done": "已生成文档「{title}」",
+          "failed": "生成文档失败，请稍后重试",
+          "empty": "这条记录还没有可导出的内容",
+          "moveFailed": "文档已生成，但移动到所选文件夹失败"
         }
       }
     },

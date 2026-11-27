@@ -24,6 +24,13 @@
           </span>
         </div>
       </div>
+      <!-- 导出与同步是两个独立按钮（spec §6.5）：分开才能避免「只想导出却顺手写了事项」 -->
+      <div v-if="record" class="mdt-actions">
+        <t-button size="small" variant="outline" :disabled="!canExport" @click="exportOpen = true">
+          <template #icon><t-icon name="file-paste" size="13px" /></template>
+          {{ t('workbench.meeting.detail.export.entry') }}
+        </t-button>
+      </div>
     </header>
 
     <div v-if="loading && !record" class="mdt-loading">
@@ -174,28 +181,48 @@
         </div>
       </div>
 
-      <!-- Tabs：本任务只实现时间轴；纪要 / 事项是 Task 16b 的占位 -->
-      <t-tabs v-model="activeTab" class="mdt-tabs">
-        <t-tab-panel value="summary" :label="t('workbench.meeting.detail.tabs.summary')">
-          <!-- Task 16b -->
-          <div class="mdt-placeholder">{{ t('workbench.meeting.detail.placeholder.summary') }}</div>
-        </t-tab-panel>
-        <t-tab-panel value="timeline" :label="t('workbench.meeting.detail.tabs.timeline')">
-          <MeetingTimeline
-            :segments="record.segments"
-            :speaker-map="record.speaker_map"
-            :slice-state="record.slice_state"
-            :duration-ms="record.duration_ms"
-            :current-ms="currentMs"
-            @seek="seekTo"
-          />
-        </t-tab-panel>
-        <t-tab-panel value="actions" :label="t('workbench.meeting.detail.tabs.actions')">
-          <!-- Task 16b -->
-          <div class="mdt-placeholder">{{ t('workbench.meeting.detail.placeholder.actions') }}</div>
-        </t-tab-panel>
-      </t-tabs>
+      <!-- 主区（Tab）与右栏（说话人 / 来源）两列；窄屏时右栏落到下方 -->
+      <div class="mdt-grid">
+        <t-tabs v-model="activeTab" class="mdt-tabs">
+          <t-tab-panel value="summary" :label="t('workbench.meeting.detail.tabs.summary')">
+            <MeetingSummary :record="record" :summary="record.summary ?? null" @seek="seekTo" @show-actions="activeTab = 'actions'" />
+          </t-tab-panel>
+          <t-tab-panel value="timeline" :label="t('workbench.meeting.detail.tabs.timeline')">
+            <MeetingTimeline
+              :segments="record.segments"
+              :speaker-map="record.speaker_map"
+              :slice-state="record.slice_state"
+              :duration-ms="record.duration_ms"
+              :current-ms="currentMs"
+              @seek="seekTo"
+            />
+          </t-tab-panel>
+          <t-tab-panel value="actions" :label="t('workbench.meeting.detail.tabs.actions')">
+            <MeetingActions
+              ref="actionsRef"
+              :record="record"
+              :linked-doc-title="linkedDocTitle"
+              @seek="seekTo"
+              @synced="onActionsSynced"
+            />
+          </t-tab-panel>
+        </t-tabs>
+
+        <MeetingSidePanel
+          :record="record"
+          @seek="seekTo"
+          @updated="onRecordUpdated"
+          @recompute-started="syncPolling"
+        />
+      </div>
     </div>
+
+    <MeetingExportDialog
+      v-if="record"
+      v-model:visible="exportOpen"
+      :record="record"
+      @exported="onExported"
+    />
 
     <!-- 隐藏的 <audio>：只是解码与时钟源，交互全部走上面的自绘播放条 -->
     <audio
@@ -224,13 +251,18 @@
  * 用 axios 拉成 Blob 再 createObjectURL。代价是整段音频进内存、丢掉 Range，
  * 但 blob URL 在本地可 seek，拖动进度与点击跳播都不受影响。
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import MeetingTimeline from './MeetingTimeline.vue'
+import MeetingSummary from './MeetingSummary.vue'
+import MeetingActions from './MeetingActions.vue'
+import MeetingSidePanel from './MeetingSidePanel.vue'
+import MeetingExportDialog from './MeetingExportDialog.vue'
 import {
   fetchMeetingAudio,
   getMeetingRecording,
+  getWorkbenchItem,
   meetingStatusLabel,
   retryMeetingRecording,
 } from '@/api/workbench'
@@ -275,10 +307,23 @@ const record = ref<MeetingRecording | null>(null)
 const loading = ref(false)
 const retrying = ref(false)
 /**
- * 默认落在时间轴：纪要 / 事项两个 Tab 目前只有「Task 16b」占位，把默认页
- * 停在一个空壳上会让人以为详情页坏了。16b 补齐后改回 'summary' 即可。
+ * 默认落在纪要：录音转写的主要产出就是纪要，时间轴是「回听核对」时的第二落点。
+ * （16a 期间纪要与事项还是占位，才临时默认到时间轴。）
  */
-const activeTab = ref<'summary' | 'timeline' | 'actions'>('timeline')
+const activeTab = ref<'summary' | 'timeline' | 'actions'>('summary')
+
+/** 导出弹窗；只有转写成功的记录才给入口（failed / 转写中没有可导出的正文）。 */
+const exportOpen = ref(false)
+/**
+ * 关联文档标题。
+ *
+ * 会议记录自带一个 kind=meeting 的容器条目（新建时创建，正文是录音元数据），
+ * 它不算「关联文档」——导出/同步写到它上面没有意义。只有 item_id 指向别的
+ * 形态（用户把会议挂到普通文档上）时才展示「同时写入关联文档」。
+ */
+const linkedDocTitle = ref('')
+/** 「包含事项」导出完成后要接着打开同步确认，靠这个句柄拉起子组件的弹窗。 */
+const actionsRef = ref<{ openConfirm: () => void } | null>(null)
 
 const audioRef = ref<HTMLAudioElement | null>(null)
 const barRef = ref<HTMLElement | null>(null)
@@ -293,6 +338,8 @@ const playbackRate = ref<number>(1)
 let timer: ReturnType<typeof setInterval> | null = null
 /** 组件是否已销毁：迟到的异步结果不得再写状态、重启轮询。 */
 let disposed = false
+/** 关联文档标题是否已尝试加载：轮询期间不必重复取。 */
+let linkedLoaded = false
 /** 请求代次：recordingId 换掉后，旧请求晚到不能把数据写回来。 */
 let loadToken = 0
 /**
@@ -475,6 +522,58 @@ const progressPercent = computed(() => {
   return Math.min(100, Math.max(0, (currentMs.value / displayTotalMs.value) * 100))
 })
 
+/** 有转写与纪要才有可导出的正文；failed / 转写中只给重试入口。 */
+const canExport = computed(() => {
+  const rec = record.value
+  if (!rec) return false
+  if (rec.status !== 'ready' && rec.status !== 'partial') return false
+  return Boolean(rec.summary) || (rec.segments?.length ?? 0) > 0
+})
+
+/** 侧栏改名成功：用服务端返回的记录直接覆盖，不额外回源一次。 */
+function onRecordUpdated(next: MeetingRecording) {
+  if (disposed) return
+  record.value = next
+  syncPolling()
+}
+
+/**
+ * 同步事项后回源一次。
+ *
+ * 事项页消费暂存是异步的（要等数据视图就绪），这里只是把本条记录的最新
+ * 状态取回来——会议记录本身不会因同步而变化，回源是为了把「刚离开又返回」
+ * 期间可能错过的轮询结果补齐。
+ */
+function onActionsSynced() {
+  void load(true)
+}
+
+/**
+ * 导出完成。
+ *
+ * 「包含事项」勾了就在这里接着拉起同步确认弹窗：用户明确表示要把事项也带上，
+ * 再让他自己回事项 Tab 点一次是多余的一步；弹窗仍是同一个确认流程。
+ */
+function onExported(_itemId: string, wantActions: boolean) {
+  if (!wantActions) return
+  activeTab.value = 'actions'
+  // 子组件在 Tab 切换后才挂载，等一个 tick 再调它的 openConfirm
+  void nextTick(() => actionsRef.value?.openConfirm())
+}
+
+/** 关联文档标题：只有条目不是会议容器时才取，失败静默（侧栏少一行不影响主流程）。 */
+async function loadLinkedDocTitle(itemId: string) {
+  linkedDocTitle.value = ''
+  if (!itemId) return
+  try {
+    const item = await getWorkbenchItem(itemId)
+    if (disposed) return
+    linkedDocTitle.value = item.kind === 'meeting' ? '' : item.title
+  } catch {
+    // 条目可能已被删除：没有关联文档就不显示那一行
+  }
+}
+
 function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '—'
   return formatMeetingTimestamp(ms)
@@ -517,6 +616,11 @@ async function load(silent = false) {
     const rec = await getMeetingRecording(props.recordingId)
     if (token !== loadToken || disposed) return
     record.value = rec
+    // 关联文档标题只在首次加载时取：轮询每 3 秒一次，没必要为一行标题重复请求
+    if (!linkedLoaded) {
+      linkedLoaded = true
+      void loadLinkedDocTitle(rec.item_id)
+    }
     syncPolling()
   } catch {
     if (token === loadToken && !disposed && !silent) {
@@ -831,6 +935,10 @@ watch(
     loading.value = false
     // 「本次会话试过哪些片」属于上一条记录，换 id 后必须清空
     attemptedSlices.value = new Set()
+    // 关联文档标题同理：上一条的标题不能留在这一条的侧栏里
+    linkedLoaded = false
+    linkedDocTitle.value = ''
+    exportOpen.value = false
     if (!id) return
     void (async () => {
       await load()
@@ -1176,14 +1284,36 @@ defineExpose({
 
 .mdt-tabs {
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 
-.mdt-placeholder {
-  padding: 40px 0;
-  text-align: center;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+/*
+ * 主区 + 右栏（原型 .detail-body 的 1fr / 320px）。
+ *
+ * 用 grid 而不是 flex：右栏宽度固定，主区拿走剩下的全部；窄屏（<1100px）
+ * 收起成单列并把右栏落到下方——两列挤在手机上会让时间轴的说话人列被压没。
+ */
+.mdt-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--app-space-5);
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .mdt-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 导出 / 同步按钮：头部右侧，与标题同一行 */
+.mdt-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding-top: 2px;
 }
 
 .mdt-audio {
