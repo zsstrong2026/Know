@@ -1,5 +1,14 @@
 <template>
     <div class="dialogue-wrap">
+        <!-- 背景光：顶部聚焦、底部与左侧淡出，浅色下作为极淡的品牌色氛围 -->
+        <div class="dialogue-backdrop" aria-hidden="true">
+            <div class="dialogue-backdrop__inner">
+                <GradientASCII shape="horizon" :colors="['#0f7a45', '#bfeed3', '#cfe2ff', '#8fc7ff']"
+                    :dark-colors="['#0c3b26', '#17995f', '#123f2c', '#18505c']" :cell-size="18" :density="0.55"
+                    :glyph-opacity="0.32" :gradient-opacity="0.62" :glow="0.12" :grain="0.03" :flicker="0.08"
+                    :speed="0.6" :scale="1" :scramble-radius="0.08" click-effect="none" />
+            </div>
+        </div>
         <div class="dialogue-answers">
             <div class="dialogue-title" style="--wails-draggable: drag">
                 <span style="--wails-draggable: drag">{{ $t('createChat.title') }}</span>
@@ -57,7 +66,14 @@
                     <button v-if="selectedProjectDir" type="button" class="project-dir-bar__clear"
                         :aria-label="$t('createChat.clearProject')" @click="clearProjectDir">×</button>
                 </div>
-                <InputField ref="inputFieldRef" @send-msg="sendMsg"></InputField>
+                <!-- 输入框聚焦时沿边缘通电，失焦自动熄灭；仅深色主题展示，浅色主题与不支持 WebGL2 时退化为普通输入框 -->
+                <div ref="composerBorderRef" class="composer-border" @focusin="onComposerFocusIn"
+                    @focusout="onComposerFocusOut">
+                    <ElectricBorder dark-only :border-radius="12" :thickness="1.4" :strands="3" :glow="0.55"
+                        :intensity="0.9" :chaos="0.55" :spread="0.55" :active="composerActive" :cursor-radius="80">
+                        <InputField ref="inputFieldRef" @send-msg="sendMsg"></InputField>
+                    </ElectricBorder>
+                </div>
             </div>
         </div>
     </div>
@@ -72,6 +88,8 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, nextTick, computed } from 'vue';
 import ContextualGuide from '@/components/ContextualGuide.vue';
+import ElectricBorder from '@/components/ElectricBorder.vue';
+import GradientASCII from '@/components/GradientASCII.vue';
 import InputField from '@/components/Input-field.vue';
 import { createSessions } from "@/api/chat/index";
 import { pickHostProjectDir } from '@/utils/desktopProjectDir';
@@ -235,6 +253,25 @@ onMounted(() => {
 
 const inputFieldRef = ref();
 
+/**
+ * 电流边框只在输入区域内获得焦点时通电：聚焦时从顶部跑一圈，
+ * 失焦后缓慢熄灭。点击按钮等非文本区域也会触发 focusin，
+ * 因此用 contains(activeElement) 再确认一次焦点是否仍在框内。
+ */
+const composerActive = ref(false);
+const composerBorderRef = ref();
+
+const onComposerFocusIn = () => {
+    composerActive.value = true;
+};
+
+const onComposerFocusOut = (event: FocusEvent) => {
+    const next = event.relatedTarget as Node | null;
+    // 焦点在输入框内部转移（如点选模型下拉）时保持通电
+    if (next && composerBorderRef.value?.contains(next)) return;
+    composerActive.value = false;
+};
+
 // The suggestion's source rides with this send to the new session's first
 // request, so the agent searches it before answering.
 const handleSuggestedQuestionClick = (item: SuggestedQuestion) => {
@@ -317,14 +354,72 @@ async function openProjectDir() {
 </script>
 <style lang="less" scoped>
 .dialogue-wrap {
+    position: relative;
     flex: 1;
     display: flex;
     justify-content: center;
     align-items: center;
-    // position: relative;
+    isolation: isolate;
+}
+
+/* 背景光层：铺满容器，靠遮罩把底部与左侧淡出 */
+.dialogue-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    transition: opacity 0.4s ease;
+    /* 上半屏保留光带，底部输入框区域回到纯色 */
+    mask-image: linear-gradient(to bottom,
+            rgba(0, 0, 0, 0.92) 0%,
+            rgba(0, 0, 0, 0.7) 34%,
+            rgba(0, 0, 0, 0.2) 60%,
+            transparent 80%);
+    -webkit-mask-image: linear-gradient(to bottom,
+            rgba(0, 0, 0, 0.92) 0%,
+            rgba(0, 0, 0, 0.7) 34%,
+            rgba(0, 0, 0, 0.2) 60%,
+            transparent 80%);
+}
+
+.dialogue-backdrop__inner {
+    position: absolute;
+    inset: 0;
+    /* 左侧淡出并入侧栏背景，避免与菜单区出现分界线 */
+    mask-image: linear-gradient(to right, transparent 0%, #000 8%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8%);
+}
+
+/* 深色主题下减弱，避免与输入框电流边框抢视觉 */
+:root[theme-mode='dark'] .dialogue-backdrop {
+    opacity: 0.45;
+}
+
+/* 浅色主题：背景光区域内的卡片改成半透明白，让光透出来，
+   避免纯白块像贴纸。不用 backdrop-filter，省掉每帧重绘的合成开销 */
+:root[theme-mode='light'] .dialogue-answers .suggested-question-card:not(.sq-card-skeleton) {
+    background: rgba(255, 255, 255, 0.76);
+    border-color: rgba(0, 0, 0, 0.08);
+
+    &:hover {
+        background: rgba(255, 255, 255, 0.92);
+        border-color: rgba(0, 0, 0, 0.14);
+    }
+
+    &:active {
+        background: rgba(255, 255, 255, 0.98);
+    }
+}
+
+/* 输入框是子组件内部元素，提高一级特异性，避免依赖样式注入顺序 */
+:root[theme-mode='light'] .dialogue-answers .composer-border :deep(.rich-input-container) {
+    background: rgba(255, 255, 255, 0.92);
 }
 
 .dialogue-answers {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-flow: column;
     align-items: center;
@@ -344,6 +439,13 @@ async function openProjectDir() {
     align-items: stretch;
     gap: 8px;
     width: 100%;
+}
+
+/* 电流边框只包住输入框本身，宽度与输入框一致 */
+.composer-border {
+    width: 100%;
+    max-width: 960px;
+    align-self: center;
 }
 
 .project-dir-bar {
