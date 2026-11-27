@@ -140,7 +140,7 @@ func TestListVersionsMissingItemIsNotFound(t *testing.T) {
 	require.Error(t, err)
 	appErr, ok := err.(*apperrors.AppError)
 	require.True(t, ok, "缺失条目应映射为 AppError，got %T", err)
-	assert.Equal(t, 2400, int(appErr.Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNotFound), int(appErr.Code))
 	assert.Equal(t, 404, appErr.HTTPCode)
 }
 

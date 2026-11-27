@@ -120,8 +120,8 @@ func validSaveRequest(baseVersion int) types.SaveWorkbenchContentRequest {
 	}
 }
 
-// 服务层必须把仓储的版本冲突翻译成 2401，并在 details 里带上 current_version。
-func TestWorkbenchSaveContent_MapsConflictTo2401(t *testing.T) {
+// 服务层必须把仓储的版本冲突翻译成 ErrWorkbenchVersionConflict(9001)，并在 details 里带上 current_version。
+func TestWorkbenchSaveContent_MapsConflictToVersionConflict(t *testing.T) {
 	repo := newStubRepo()
 	svc := NewService(repo)
 
@@ -130,7 +130,7 @@ func TestWorkbenchSaveContent_MapsConflictTo2401(t *testing.T) {
 	require.Error(t, err)
 	appErr, ok := err.(*apperrors.AppError)
 	require.True(t, ok, "服务层必须返回 AppError，got %T", err)
-	assert.Equal(t, 2401, int(appErr.Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchVersionConflict), int(appErr.Code))
 	assert.Equal(t, 409, appErr.HTTPCode)
 
 	details, ok := appErr.Details.(map[string]any)
@@ -152,7 +152,7 @@ func TestWorkbenchSaveContent_RetryWithCurrentVersionSucceeds(t *testing.T) {
 	assert.Equal(t, 2, result.SnapshotVersion)
 }
 
-// 条目不存在/越权 → 2400；不能退化成 500 或 409。
+// 条目不存在/越权 → ErrWorkbenchNotFound(9000)；不能退化成 500 或 409。
 func TestWorkbenchSaveContent_MissingItemIsNotFound(t *testing.T) {
 	repo := newStubRepo()
 	repo.missing = true
@@ -162,11 +162,11 @@ func TestWorkbenchSaveContent_MissingItemIsNotFound(t *testing.T) {
 	require.Error(t, err)
 	appErr, ok := err.(*apperrors.AppError)
 	require.True(t, ok)
-	assert.Equal(t, 2400, int(appErr.Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNotFound), int(appErr.Code))
 	assert.Equal(t, 404, appErr.HTTPCode)
 }
 
-// 体积超限 → 2402；schema 越界 → 2409。
+// 体积超限 → ErrWorkbenchTooLarge(9002)；schema 越界 → ErrWorkbenchDecodeFailed(9009)。
 func TestWorkbenchSaveContent_SizeAndSchemaGuards(t *testing.T) {
 	svc := NewService(newStubRepo())
 	ctx := newTestContext()
@@ -178,18 +178,18 @@ func TestWorkbenchSaveContent_SizeAndSchemaGuards(t *testing.T) {
 		_, err := svc.SaveContent(ctx, "item-1", req)
 		appErr, ok := err.(*apperrors.AppError)
 		require.True(t, ok)
-		assert.Equal(t, 2402, int(appErr.Code))
+		assert.Equal(t, int(apperrors.ErrWorkbenchTooLarge), int(appErr.Code))
 		assert.Equal(t, 413, appErr.HTTPCode)
 	})
 
 	t.Run("schema version out of range", func(t *testing.T) {
 		req := validSaveRequest(1)
-		// 边界值：高出一档就必须 2409，而不是只挡住明显伪造的大数。
+		// 边界值：高出一档就必须 ErrWorkbenchDecodeFailed，而不是只挡住明显伪造的大数。
 		req.EditorSchemaVersion = types.SupportedEditorSchemaVersion + 1
 		_, err := svc.SaveContent(ctx, "item-1", req)
 		appErr, ok := err.(*apperrors.AppError)
 		require.True(t, ok)
-		assert.Equal(t, 2409, int(appErr.Code))
+		assert.Equal(t, int(apperrors.ErrWorkbenchDecodeFailed), int(appErr.Code))
 		assert.Equal(t, 422, appErr.HTTPCode)
 	})
 
@@ -199,7 +199,7 @@ func TestWorkbenchSaveContent_SizeAndSchemaGuards(t *testing.T) {
 		_, err := svc.SaveContent(ctx, "item-1", req)
 		appErr, ok := err.(*apperrors.AppError)
 		require.True(t, ok)
-		assert.Equal(t, 2409, int(appErr.Code))
+		assert.Equal(t, int(apperrors.ErrWorkbenchDecodeFailed), int(appErr.Code))
 	})
 }
 

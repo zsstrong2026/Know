@@ -6,19 +6,19 @@
  * api/workbench.ts 把这些函数再导出一次，业务侧仍然只从一处导入。
  */
 
-/** 后端错误码（2400–2499，见 internal/errors/errors.go）。 */
+/** 后端错误码（9000–9099，见 internal/errors/errors.go）。 */
 export const WORKBENCH_ERROR = {
-  notFound: 2400,
-  versionConflict: 2401,
-  payloadTooLarge: 2402,
-  archiveBusy: 2404,
-  archiveStale: 2405,
-  noEmbeddingModel: 2406,
-  noModel: 2408,
-  schemaUnsupported: 2409,
-  streamBroken: 2410,
-  invalidField: 2411,
-  systemKB: 2412,
+  notFound: 9000,
+  versionConflict: 9001,
+  payloadTooLarge: 9002,
+  archiveBusy: 9004,
+  archiveStale: 9005,
+  noEmbeddingModel: 9006,
+  noModel: 9008,
+  schemaUnsupported: 9009,
+  streamBroken: 9010,
+  invalidField: 9011,
+  systemKB: 9012,
 } as const
 
 /** request.ts 会把后端 error 对象原样带到 reject 值上。 */

@@ -9,31 +9,43 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/datasource"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
 // longBody is longer than the default min_content_length (200 runes).
 var longBody = strings.Repeat("WeKnora 主题网络搜索正文。", 30)
 
-// fakeSearch is a fake searchRunner returning canned results per topic.
+// fakeSearch 是可注入的 searchService：按主题返回预置结果，并记录调用。
 type fakeSearch struct {
 	results      map[string][]*types.WebSearchResult
 	errs         map[string]error
 	calls        []string
-	lastConfig   *types.WebSearchConfig
 	lastProvider string
 }
 
-func (f *fakeSearch) Search(
-	_ context.Context, providerID string, cfg *types.WebSearchConfig, query string,
-) ([]*types.WebSearchResult, error) {
-	f.calls = append(f.calls, query)
-	f.lastConfig = cfg
+func (f *fakeSearch) Resolve(_ context.Context, providerID string) (interfaces.WebClient, error) {
 	f.lastProvider = providerID
-	if err := f.errs[query]; err != nil {
+	return &fakeClient{parent: f}, nil
+}
+
+// fakeClient 把 Search 请求转回父级 fakeSearch，模拟解析出的 provider 客户端。
+type fakeClient struct {
+	parent *fakeSearch
+}
+
+func (c *fakeClient) Search(_ context.Context, req types.WebSearchRequest) ([]*types.WebSearchResult, error) {
+	c.parent.calls = append(c.parent.calls, req.Query)
+	if err := c.parent.errs[req.Query]; err != nil {
 		return nil, err
 	}
-	return f.results[query], nil
+	return c.parent.results[req.Query], nil
 }
+
+func (c *fakeClient) Fetch(_ context.Context, _ string) (*types.WebPage, error) {
+	return nil, errors.New("fakeClient.Fetch unused by topic search connector")
+}
+
+func (c *fakeClient) Capabilities() types.WebSearchCapabilities { return types.WebSearchCapabilities{} }
 
 // fakeProviders is a fake defaultProviderResolver.
 type fakeProviders struct {
@@ -390,18 +402,26 @@ func TestQuotaLimitsProducedItems(t *testing.T) {
 	}
 }
 
-func TestBlacklistPassedToSearchProvider(t *testing.T) {
-	search := &fakeSearch{results: map[string][]*types.WebSearchResult{"RAG": nil}}
-	c := NewConnector(search, defaultProviders(), &fakeFetcher{})
-	_, _, err := c.FetchIncremental(tenantCtx(), makeConfig(map[string]interface{}{
+func TestBlacklistFiltersSearchResults(t *testing.T) {
+	search := &fakeSearch{results: map[string][]*types.WebSearchResult{"RAG": {
+		makeResult("广告", "https://a.spam.com/page", "s"),
+		makeResult("旧站点", "https://example.org/keep", "s"),
+		makeResult("正常", "https://good.com/ok", "s"),
+	}}}
+	fetcher := &fakeFetcher{pages: map[string]string{"https://good.com/ok": longBody}}
+	c := NewConnector(search, defaultProviders(), fetcher)
+	items, _, err := c.FetchIncremental(tenantCtx(), makeConfig(map[string]interface{}{
 		"topics":    "RAG",
 		"blacklist": "*://*.spam.com/*\n/example\\.(net|org)/",
 	}), nil)
 	if err != nil {
 		t.Fatalf("FetchIncremental() error = %v", err)
 	}
-	if search.lastConfig == nil || len(search.lastConfig.Blacklist) != 2 {
-		t.Fatalf("blacklist = %v, want 2 rules forwarded to the search service", search.lastConfig)
+	if len(items) != 1 || items[0].ExternalID != "https://good.com/ok" {
+		t.Fatalf("items = %+v, want only good.com/ok", items)
+	}
+	if len(fetcher.urls) != 1 || fetcher.urls[0] != "https://good.com/ok" {
+		t.Fatalf("fetcher.urls = %v, blocked URLs must not be fetched", fetcher.urls)
 	}
 }
 

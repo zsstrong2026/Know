@@ -50,19 +50,27 @@ const (
 	// parsing the backwards-compatible English error message.
 	ErrModelInUse ErrorCode = 2300
 
-	// Workbench errors (2400-2499). 错误码是对外稳定契约，客户端按 code 分支，
-	// 新增语义时请追加新值，不要复用已有 code。
-	ErrWorkbenchNotFound        ErrorCode = 2400 // 404：条目不存在或不属于当前用户
-	ErrWorkbenchVersionConflict ErrorCode = 2401 // 409：内容快照版本冲突
-	ErrWorkbenchTooLarge        ErrorCode = 2402 // 413：内容超出体积上限
-	ErrWorkbenchArchiveBusy     ErrorCode = 2404 // 409：同一归档分片正被另一请求处理
-	ErrWorkbenchArchiveStale    ErrorCode = 2405 // 409：归档基线版本已过期
-	ErrWorkbenchNoEmbedding     ErrorCode = 2406 // 409：没有可用的 Embedding 模型
-	ErrWorkbenchNoModel         ErrorCode = 2408 // 409：租户没有可用的聊天模型
-	ErrWorkbenchDecodeFailed    ErrorCode = 2409 // 422：快照无法解码 / schema 版本不支持
-	ErrWorkbenchStreamBroken    ErrorCode = 2410 // 502：模型流式回答中途中断
-	ErrWorkbenchInvalidField    ErrorCode = 2411 // 400：日历/形态等字段非法（details.field 指明字段）
-	ErrWorkbenchSystemKB        ErrorCode = 2412 // 400：系统知识库不允许普通用户操作
+	// Import prerequisite errors (2400-2499).
+	// The dedicated code lets the datasource sync path distinguish permanent
+	// configuration-mismatch rejections (VLM/ASR not configured for an
+	// image/audio import) from retryable ingest failures without parsing
+	// message text. HTTP semantics are identical to a bad request.
+	ErrImportPrerequisiteMissing ErrorCode = 2400
+
+	// Workbench errors (9000-9099)。本地分支私有功能，单独占用高位段，
+	// 避免与上游顺序分配的 2xxx 段撞号。错误码是对外稳定契约，客户端按 code
+	// 分支，新增语义时请追加新值，不要复用已有 code。
+	ErrWorkbenchNotFound        ErrorCode = 9000 // 404：条目不存在或不属于当前用户
+	ErrWorkbenchVersionConflict ErrorCode = 9001 // 409：内容快照版本冲突
+	ErrWorkbenchTooLarge        ErrorCode = 9002 // 413：内容超出体积上限
+	ErrWorkbenchArchiveBusy     ErrorCode = 9004 // 409：同一归档分片正被另一请求处理
+	ErrWorkbenchArchiveStale    ErrorCode = 9005 // 409：归档基线版本已过期
+	ErrWorkbenchNoEmbedding     ErrorCode = 9006 // 409：没有可用的 Embedding 模型
+	ErrWorkbenchNoModel         ErrorCode = 9008 // 409：租户没有可用的聊天模型
+	ErrWorkbenchDecodeFailed    ErrorCode = 9009 // 422：快照无法解码 / schema 版本不支持
+	ErrWorkbenchStreamBroken    ErrorCode = 9010 // 502：模型流式回答中途中断
+	ErrWorkbenchInvalidField    ErrorCode = 9011 // 400：日历/形态等字段非法（details.field 指明字段）
+	ErrWorkbenchSystemKB        ErrorCode = 9012 // 400：系统知识库不允许普通用户操作
 
 	// Add more error codes here
 )
@@ -90,6 +98,19 @@ func (e *AppError) WithDetails(details any) *AppError {
 func NewBadRequestError(message string) *AppError {
 	return &AppError{
 		Code:     ErrBadRequest,
+		Message:  message,
+		HTTPCode: http.StatusBadRequest,
+	}
+}
+
+// NewImportPrerequisiteError creates the typed HTTP 400 returned when an
+// import requires a model (VLM for images, ASR for audio) that the target
+// knowledge base has not configured. The message stays user-facing; the code
+// lets the datasource sync path treat the rejection as permanent instead of
+// retrying a task that cannot succeed until the operator configures a model.
+func NewImportPrerequisiteError(message string) *AppError {
+	return &AppError{
+		Code:     ErrImportPrerequisiteMissing,
 		Message:  message,
 		HTTPCode: http.StatusBadRequest,
 	}

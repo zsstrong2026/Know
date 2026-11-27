@@ -12,17 +12,16 @@ import (
 	"github.com/Tencent/WeKnora/internal/datasource"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
 // Compile-time proof that *Connector satisfies the datasource.Connector interface.
 var _ datasource.Connector = (*Connector)(nil)
 
-// searchRunner is the connector's minimal dependency on web search
-// (satisfied by *service.WebSearchService).
-type searchRunner interface {
-	Search(
-		ctx context.Context, providerID string, config *types.WebSearchConfig, query string,
-	) ([]*types.WebSearchResult, error)
+// searchService is the connector's minimal dependency on web search: it
+// resolves a provider into a WebClient (satisfied by *service.WebSearchService).
+type searchService interface {
+	Resolve(ctx context.Context, providerID string) (interfaces.WebClient, error)
 }
 
 // defaultProviderResolver resolves a tenant's default search provider
@@ -40,14 +39,14 @@ type pageFetcher interface {
 // Connector implements datasource.Connector: it searches the public web by topic
 // and writes the fetched page text into a knowledge base.
 type Connector struct {
-	search    searchRunner
+	search    searchService
 	providers defaultProviderResolver
 	fetcher   pageFetcher
 }
 
 // NewConnector creates the connector. All three dependencies are minimal
 // interfaces so unit tests can inject fakes.
-func NewConnector(search searchRunner, providers defaultProviderResolver, fetcher pageFetcher) *Connector {
+func NewConnector(search searchService, providers defaultProviderResolver, fetcher pageFetcher) *Connector {
 	return &Connector{search: search, providers: providers, fetcher: fetcher}
 }
 
@@ -65,10 +64,31 @@ func (c *Connector) Validate(ctx context.Context, config *types.DataSourceConfig
 	if err != nil {
 		return err
 	}
-	if _, err := c.search.Search(ctx, providerID, cfg.searchConfig(), cfg.Topics[0]); err != nil {
+	if _, err := c.searchTopic(ctx, providerID, cfg, cfg.Topics[0]); err != nil {
 		return fmt.Errorf("web search probe failed: %w", err)
 	}
 	return nil
+}
+
+// searchTopic 解析租户 provider 后执行一次主题搜索，并在本地应用黑名单规则
+// （上游已把黑名单过滤移出 WebSearchService，这里保留 connector 自身口径）。
+func (c *Connector) searchTopic(
+	ctx context.Context, providerID string, cfg *Config, topic string,
+) ([]*types.WebSearchResult, error) {
+	client, err := c.search.Resolve(ctx, providerID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve web search provider: %w", err)
+	}
+	sc := cfg.searchConfig()
+	results, err := client.Search(ctx, types.WebSearchRequest{
+		Query:       topic,
+		MaxResults:  sc.MaxResults,
+		IncludeDate: sc.IncludeDate,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return filterBlacklist(results, sc.Blacklist), nil
 }
 
 // ListResources exposes every configured topic as a selectable resource.
@@ -245,7 +265,7 @@ func (c *Connector) walk(
 		if produced >= cfg.MaxItemsPerRun {
 			break
 		}
-		results, searchErr := c.search.Search(ctx, providerID, cfg.searchConfig(), topic)
+		results, searchErr := c.searchTopic(ctx, providerID, cfg, topic)
 		if searchErr != nil {
 			failedTopics++
 			logger.Warnf(ctx, "[TopicSearch] search topic %q failed: %v", topic, searchErr)

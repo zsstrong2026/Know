@@ -255,11 +255,16 @@ export function resolveFilePreviewExt(fileName?: string, fileType?: string): str
   if (normalizedType && !normalizedType.includes('/')) return normalizedType
   const name = String(fileName || '')
   const dot = name.lastIndexOf('.')
-  if (dot >= 0 && dot !== name.length - 1) return name.slice(dot + 1).toLowerCase()
-  if (normalizedType.includes('/')) {
-    return EXT_BY_MIME[normalizedType.split(';')[0].trim()] || ''
+  if (dot < 0 || dot === name.length - 1) {
+    const base = name.toLowerCase()
+    // 无扩展名的常见构建文件按原名识别；其余回退到 MIME 映射。
+    if (dot < 0 && (base === 'dockerfile' || base === 'makefile')) return base
+    if (normalizedType.includes('/')) {
+      return EXT_BY_MIME[normalizedType.split(';')[0].trim()] || ''
+    }
+    return ''
   }
-  return ''
+  return name.slice(dot + 1).toLowerCase()
 }
 
 export function resolvePreviewKind(ext: string): FilePreviewKind {

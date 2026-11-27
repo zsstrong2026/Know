@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { createSaveQueue, type SaveQueueOptions } from './save-queue.ts'
+import { WORKBENCH_ERROR } from './error-code.ts'
 
 /** 构造一个不依赖真实接口的队列；save 立即返回指定结果或抛出指定错误。 */
 function makeQueue(overrides: Partial<SaveQueueOptions> & {
@@ -59,10 +60,10 @@ test('连续 markDirty 只写一次（防抖）', async () => {
   assert.equal(calls.length, 1, '同一个防抖窗口内只应写一次')
 })
 
-test('2401 冲突时不自动重试，状态变 conflict', async () => {
+test('版本冲突时不自动重试，状态变 conflict', async () => {
   const { queue, calls } = makeQueue({
     saveImpl: async () => {
-      throw { error: { code: 2401, details: { current_version: 9 } } }
+      throw { error: { code: WORKBENCH_ERROR.versionConflict, details: { current_version: 9 } } }
     },
   })
   queue.markDirty()
@@ -78,7 +79,7 @@ test('冲突后 forceSave 以 force=true 重写并推进基线', async () => {
     saveImpl: async () => {
       if (conflictOnce) {
         conflictOnce = false
-        throw { error: { code: 2401 } }
+        throw { error: { code: WORKBENCH_ERROR.versionConflict } }
       }
       return { snapshot_version: 10 }
     },
@@ -112,7 +113,7 @@ test('setBaseVersion 让下一次保存带上新基线', async () => {
 test('其他错误只标记 error，不进入 conflict', async () => {
   const { queue } = makeQueue({
     saveImpl: async () => {
-      throw { error: { code: 2402 } }
+      throw { error: { code: WORKBENCH_ERROR.payloadTooLarge } }
     },
   })
   queue.markDirty()

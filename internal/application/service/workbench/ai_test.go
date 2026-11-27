@@ -186,7 +186,7 @@ func TestInlineStream_RejectsOversizeText(t *testing.T) {
 	})
 	require.Error(t, err)
 	appErr := mustAppError(t, err)
-	assert.Equal(t, 2402, int(appErr.Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchTooLarge), int(appErr.Code))
 	assert.Equal(t, int64(types.WorkbenchAITextMaxRunes), appErr.Details.(map[string]any)["limit"])
 }
 
