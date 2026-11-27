@@ -4,10 +4,16 @@
  * 单独成模块而不是写进组件：导出文档与「同步事项」都不依赖 Vue 或
  * BlockSuite，纯函数才能单测；也让「导出里带哪几段」这一份口径只有一处，
  * 不会出现文档里有决定、同步弹窗里没有的错位。
+ *
+ * 文案不写死中文：导出文档跟界面语言走，`t` 由调用方（组件里的 useI18n）
+ * 注入，单测传一个恒等 stub。键只用完整字面量，i18n 审计才能把引用数住。
  */
 import { formatMeetingTimestamp } from './meeting-slice'
 import type { ItemCandidate } from './ai/item-candidates'
 import type { MeetingActionItem, MeetingRecording, MeetingSummary } from '@/types/workbench'
+
+/** 导出文案的翻译函数：与 vue-i18n 的 `t` 同签名（参数表可选）。 */
+export type MeetingExportTranslate = (key: string, params?: Record<string, unknown>) => string
 
 export interface MeetingExportOptions {
   includeSummary: boolean
@@ -25,9 +31,11 @@ function pointLine(text: string, atMs: number): string {
   return `- ${formatMeetingTimestamp(atMs)} ${text}`
 }
 
-function actionLine(item: MeetingActionItem): string {
-  const owner = item.owner?.trim() || '负责人待补'
-  const due = item.due?.trim() ? ` · 截止 ${item.due.trim()}` : ''
+function actionLine(item: MeetingActionItem, t: MeetingExportTranslate): string {
+  const owner = item.owner?.trim() || t('workbench.meeting.detail.actions.ownerMissing')
+  const due = item.due?.trim()
+    ? ` · ${t('workbench.meeting.detail.actions.due', { date: item.due.trim() })}`
+    : ''
   return `- [ ] ${item.description}（${owner}${due} · ${formatMeetingTimestamp(item.atMs)}）`
 }
 
@@ -41,23 +49,39 @@ export function buildMeetingMarkdown(input: {
   record: MeetingRecording
   summary: MeetingSummary | null
   options: MeetingExportOptions
+  /** 翻译函数；缺省时用键本身，宁可露出键名也不要猜一种语言的文案 */
+  t?: MeetingExportTranslate
 }): string {
   const { record, summary, options } = input
-  const lines: string[] = [`# ${record.title || '会议纪要'}`, '']
+  const t: MeetingExportTranslate = input.t ?? ((key) => key)
+  const lines: string[] = [
+    `# ${record.title || t('workbench.meeting.detail.export.titleSuffix')}`,
+    '',
+  ]
 
-  const facts = [`时长 ${formatMeetingTimestamp(record.duration_ms)}`]
-  if (summary?.attendees?.length) facts.push(`${summary.attendees.length} 位参会人`)
-  if (summary?.actionItems?.length) facts.push(`${summary.actionItems.length} 条事项`)
-  facts.push(`采集方式 ${record.source === 'mic' ? '麦克风录音' : '上传文件'}`)
+  const facts = [
+    `${t('workbench.meeting.detail.side.duration')} ${formatMeetingTimestamp(record.duration_ms)}`,
+  ]
+  if (summary?.attendees?.length) {
+    facts.push(t('workbench.meeting.detail.export.attendees', { count: summary.attendees.length }))
+  }
+  if (summary?.actionItems?.length) {
+    facts.push(
+      t('workbench.meeting.summary.actionCount', { count: summary.actionItems.length }),
+    )
+  }
+  facts.push(
+    `${t('workbench.meeting.detail.side.mode')} ${t(`workbench.meeting.source.${record.source}`)}`,
+  )
   lines.push(facts.join(' · '), '')
 
   if (options.includeSummary && summary) {
-    lines.push('## 纪要', '')
+    lines.push(`## ${t('workbench.meeting.detail.tabs.summary')}`, '')
     const sections: Array<[string, Array<{ text: string; atMs: number }>]> = [
-      ['要点', summary.keyPoints ?? []],
-      ['决定', summary.decisions ?? []],
-      ['待确认', summary.openQuestions ?? []],
-      ['阻塞', summary.blockers ?? []],
+      [t('workbench.meeting.summary.points'), summary.keyPoints ?? []],
+      [t('workbench.meeting.summary.decisions'), summary.decisions ?? []],
+      [t('workbench.meeting.summary.questions'), summary.openQuestions ?? []],
+      [t('workbench.meeting.summary.blockers'), summary.blockers ?? []],
     ]
     for (const [title, points] of sections) {
       if (!points.length) continue
@@ -68,13 +92,13 @@ export function buildMeetingMarkdown(input: {
   }
 
   if (options.includeActions && summary?.actionItems?.length) {
-    lines.push('## 事项', '')
-    for (const item of summary.actionItems) lines.push(actionLine(item))
+    lines.push(`## ${t('workbench.meeting.detail.tabs.actions')}`, '')
+    for (const item of summary.actionItems) lines.push(actionLine(item, t))
     lines.push('')
   }
 
   if (options.includeTranscript) {
-    lines.push('## 转写全文', '')
+    lines.push(`## ${t('workbench.meeting.detail.export.transcriptHeading')}`, '')
     const speakerMap = record.speaker_map ?? {}
     for (const segment of record.segments ?? []) {
       const text = (segment.text ?? '').trim()
@@ -82,7 +106,8 @@ export function buildMeetingMarkdown(input: {
       // segments 在落库前已经就地套过映射（见 pipeline.applySpeakerMap），
       // 但历史数据可能只有原始标签，这里再兜一次，导出不会出现 spk0。
       const mapped = speakerMap[segment.speaker]?.trim()
-      const speaker = mapped || segment.speaker || '未知说话人'
+      const speaker =
+        mapped || segment.speaker || t('workbench.meeting.detail.timeline.speakerUnknown')
       lines.push(`${formatMeetingTimestamp(segment.startMs)} ${speaker}: ${text}`)
     }
     lines.push('')

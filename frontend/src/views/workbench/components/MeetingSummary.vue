@@ -47,10 +47,12 @@
     </section>
 
     <!-- 事项预览：与事项 Tab 同一个行组件，但这里不可勾选 -->
+    <!-- 不跟四个固定分区共用编号：分区是 1-4 的固定顺序（空分区不渲染也不重排），
+         事项是另一类内容，编号只能靠 sections.length 猜，猜出来还会撞车（只剩阻塞时
+         是 4，事项也变成 2）。给它一个固定文字标签，不再参与数字序号。 -->
     <section v-if="actionItems.length > 0" class="msum-sec is-actions">
       <h4>
-        <span class="msum-n">{{ sections.length + 1 }}</span>
-        {{ t('workbench.meeting.summary.actions') }}
+        <span class="msum-tag">{{ t('workbench.meeting.summary.actions') }}</span>
         <span class="msum-count">{{ actionItems.length }}</span>
         <button type="button" class="msum-more" @click="emit('showActions')">
           {{ t('workbench.meeting.summary.viewAll') }}
@@ -81,6 +83,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MeetingActionRow from './MeetingActionRow.vue'
 import { formatMeetingTimestamp } from '@/workbench/meeting-slice'
+import { buildMeetingSpeakerRows } from '@/workbench/meeting-speakers'
 import type { MeetingPoint, MeetingRecording, MeetingSummary } from '@/types/workbench'
 
 const props = defineProps<{
@@ -102,15 +105,15 @@ const actionItems = computed(() => props.summary?.actionItems ?? [])
  * 参会人数。
  *
  * 优先用纪要里的 attendees（模型按发言人映射提炼的真实姓名），它比
- * speaker_map 的键数更贴近「来了几个人」；模型没给时退回映射键数。
+ * 说话人行数更贴近「来了几个人」；模型没给时退回与侧栏同一份行集。
  */
 const attendeeCount = computed(() => {
   const attendees = props.summary?.attendees ?? []
   if (attendees.length > 0) return attendees.length
-  return Object.keys(props.record.speaker_map ?? {}).length
+  return buildMeetingSpeakerRows(props.record).length
 })
 
-/** 分区顺序与编号固定：空分区不渲染，但编号仍按固定顺序给（不重新连号）。 */
+/** 分区顺序与编号固定 1-4：空分区不渲染，但编号仍按固定顺序给（不重新连号）。 */
 const sections = computed(() => {
   const summary = props.summary
   if (!summary) return []
@@ -225,6 +228,19 @@ const leadText = computed(() => {
   font-size: var(--app-text-2xs);
   font-weight: 400;
   color: var(--td-text-color-placeholder);
+}
+
+/* 事项分区的固定文字标签：与数字序号同尺寸，让两行标题的基线对齐 */
+.msum-tag {
+  padding: 0 5px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--app-radius-xs);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-2xs);
+  font-weight: 600;
 }
 
 .msum-more {

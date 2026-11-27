@@ -275,6 +275,7 @@ import {
   meetingErrorHintKey,
   meetingSliceRanges,
 } from '@/workbench/meeting-slice'
+import { buildMeetingSpeakerRows } from '@/workbench/meeting-speakers'
 import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
 
 const props = defineProps<{
@@ -386,8 +387,13 @@ const stateTone = computed(() => {
   return ''
 })
 
-/** 说话人数量：speaker_map 的键数，没跑过说话人分离时为空。 */
-const speakerCount = computed(() => Object.keys(record.value?.speaker_map ?? {}).length)
+/**
+ * 说话人数量：与右侧栏同一份行集（`buildMeetingSpeakerRows`）。
+ *
+ * 只数 `speaker_map` 的键会少算：没跑过说话人分离、或映射缺一条时，时间轴里
+ * 明明有人，头部却说「1 位说话人」；两处口径必须一致，否则用户不知道该信哪个。
+ */
+const speakerCount = computed(() => buildMeetingSpeakerRows(record.value).length)
 
 const audioReady = computed(() => !!audioUrl.value)
 

@@ -79,6 +79,10 @@
  * 只列映射会在「没跑过说话人分离 / 映射缺一条」时漏人：时间轴里明明有
  * spk2，侧栏却没有它，用户会以为那句是无主的。
  *
+ * 但并集不能直接拿来建行：`pipeline.applySpeakerMap` 落库时会把句子的
+ * speaker 就地改写成姓名，于是同一个人的「spk0」与「张三」会被算成两行、
+ * 各数一遍同样的句子。去重规则与头部计数共用 `buildMeetingSpeakerRows`。
+ *
  * 改名两条路径：
  *   - 失焦 / 回车 → `renameMeetingSpeakers(recompute=false)`，只改映射，立刻生效；
  *   - 「按新名字重算纪要」→ `recompute=true`，后端异步入队一次摘要（几十秒），
@@ -89,6 +93,7 @@ import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { renameMeetingSpeakers } from '@/api/workbench'
 import { formatMeetingTimestamp } from '@/workbench/meeting-slice'
+import { buildMeetingSpeakerRows, type MeetingSpeakerRow } from '@/workbench/meeting-speakers'
 import type { MeetingRecording } from '@/types/workbench'
 
 const props = defineProps<{
@@ -111,61 +116,9 @@ const { t } = useI18n()
 /** 超过 40 分钟才提示编号错位：切片按 20 分钟切，两片以上才有拆人的可能。 */
 const LONG_MEETING_MS = 40 * 60 * 1000
 
-interface SpeakerRow {
-  label: string
-  name: string
-  count: number
-  firstMs: number
-  /** 配色下标：与时间轴的 spk-0..3 同一套，按标签序稳定分配 */
-  tone: number
-}
-
 const draft = ref<Record<string, string>>({})
 
-/** 说话人标签排序：spk0、spk1… 按数字，其余按字典序，避免列表顺序随机跳。 */
-function labelOrder(a: string, b: string): number {
-  const na = /^spk(\d+)$/i.exec(a)
-  const nb = /^spk(\d+)$/i.exec(b)
-  if (na && nb) return Number(na[1]) - Number(nb[1])
-  if (na) return -1
-  if (nb) return 1
-  return a.localeCompare(b)
-}
-
-const speakers = computed<SpeakerRow[]>(() => {
-  const map = props.record.speaker_map ?? {}
-  const segments = props.record.segments ?? []
-  const labels = new Set<string>(Object.keys(map))
-  for (const segment of segments) {
-    const label = (segment.speaker ?? '').trim()
-    if (label) labels.add(label)
-  }
-
-  const rows: SpeakerRow[] = []
-  const sorted = [...labels].sort(labelOrder)
-  sorted.forEach((label, index) => {
-    // segments 落库前已把映射就地套进去了，所以「按原始标签统计」与
-    // 「按姓名统计」可能都对不上；两种都算一次，取句数多的那个。
-    const mapped = (map[label] ?? '').trim()
-    let count = 0
-    let firstMs = Number.POSITIVE_INFINITY
-    for (const segment of segments) {
-      const speaker = (segment.speaker ?? '').trim()
-      if (speaker !== label && (!mapped || speaker !== mapped)) continue
-      if (!(segment.text ?? '').trim()) continue
-      count += 1
-      if (segment.startMs < firstMs) firstMs = segment.startMs
-    }
-    rows.push({
-      label,
-      name: mapped || label,
-      count,
-      firstMs: Number.isFinite(firstMs) ? firstMs : 0,
-      tone: index % 4,
-    })
-  })
-  return rows
-})
+const speakers = computed<MeetingSpeakerRow[]>(() => buildMeetingSpeakerRows(props.record))
 
 const asrModel = computed(() => {
   // asr_model_id 是可选的：未配置时后端留空，界面给一个明确的「默认模型」而不是空行
@@ -200,6 +153,14 @@ function onInput(label: string, value: string) {
 
 let renameTimer: ReturnType<typeof setTimeout> | null = null
 let renameInFlight = false
+/**
+ * 在途期间又收到一次提交（失焦/回车赶上了上一个请求）。
+ *
+ * 早退丢弃会让用户「敲完回车、切走焦点」的那次改名静默消失：服务端存的还是
+ * 上一次的值，草稿却留在框里，看起来像是保存了。这里记一个待办标志，等在途
+ * 请求落定后立刻用**当前草稿**再提交一次；草稿本身就是最新值，不需要排队多份。
+ */
+let renameQueued = false
 
 /**
  * 提交改名（防抖 400ms）。
@@ -217,7 +178,10 @@ function flushRename() {
 }
 
 async function submitRename() {
-  if (renameInFlight) return
+  if (renameInFlight) {
+    renameQueued = true
+    return
+  }
   const changes = speakers.value.filter((row) => {
     const pending = draft.value[row.label]
     return pending !== undefined && pending.trim() !== (row.name ?? '').trim()
@@ -240,6 +204,11 @@ async function submitRename() {
     MessagePlugin.error(t('workbench.meeting.detail.side.renameFailed'))
   } finally {
     renameInFlight = false
+    if (renameQueued) {
+      // 在途期间新的输入已经进了 draft；草稿被成功清空时这里自然早退
+      renameQueued = false
+      void submitRename()
+    }
   }
 }
 
@@ -269,6 +238,7 @@ watch(
   () => props.record.id,
   () => {
     draft.value = {}
+    renameQueued = false
   },
 )
 

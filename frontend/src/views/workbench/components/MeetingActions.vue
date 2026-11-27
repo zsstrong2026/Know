@@ -36,7 +36,7 @@
       />
     </div>
 
-    <!-- 写入目标：事项库是唯一落点，「同时写入关联文档」只在该录音挂了条目时出现 -->
+    <!-- 写入目标：事项库是唯一落点。关联文档只给提示，不给一个永远点不亮的复选框 -->
     <section class="mact-target">
       <h4>
         <t-icon name="layers" size="13px" />
@@ -45,10 +45,6 @@
       <label class="mact-row is-on">
         <t-checkbox :model-value="true" disabled />
         <span>{{ t('workbench.meeting.detail.actions.targetLibrary') }}</span>
-      </label>
-      <label v-if="linkedDocTitle" class="mact-row">
-        <t-checkbox :model-value="false" disabled />
-        <span class="mact-row-text">{{ t('workbench.meeting.detail.actions.targetLinkedDoc', { title: linkedDocTitle }) }}</span>
       </label>
       <p v-if="linkedDocTitle" class="mact-target-note">
         {{ t('workbench.meeting.detail.actions.targetLinkedDocNote') }}
@@ -94,9 +90,10 @@
  * （列 id / 选项文案随建库语言变化，只有它知道怎么落库）。这条链路与
  * WorkbenchItemView 的「识别事项」完全同一套，因此不需要额外适配层。
  *
- * 为什么「同时写入关联文档」不做成第二个写入动作：会议条目的正文是录音元数据，
- * 纪要正文在导出文档时才产生；把候选写进关联文档需要先有文档，属于导出链路
- * 的职责。这里显式告知用户该选项在导出时生效，不在本弹窗里静默多写一处。
+ * 为什么「同时写入关联文档」只给一行提示、不给复选框：会议条目的正文是录音
+ * 元数据，纪要正文在导出文档时才产生；把候选写进关联文档需要先有文档，属于
+ * 导出链路的职责。给一个永远点不亮的复选框比不给更糟——用户会反复点它，
+ * 以为功能坏了。这里只说明「要写进文档请走导出」，真正的写入动作在导出链路。
  */
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -109,7 +106,7 @@ import type { MeetingActionItem, MeetingRecording } from '@/types/workbench'
 
 const props = defineProps<{
   record: MeetingRecording
-  /** 关联文档标题：非空时才显示「同时写入关联文档」 */
+  /** 关联文档标题：非空时才显示「写入文档请先导出」的提示 */
   linkedDocTitle?: string
 }>()
 

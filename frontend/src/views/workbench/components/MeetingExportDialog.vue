@@ -124,6 +124,8 @@ async function onConfirm() {
       includeTranscript: includeTranscript.value,
       includeActions: includeActions.value,
     },
+    // 文档正文跟界面语言走：导出后粘给同事时，标签不该突然回到中文
+    t,
   })
   if (!markdown.trim()) {
     MessagePlugin.warning(t('workbench.meeting.detail.export.empty'))
