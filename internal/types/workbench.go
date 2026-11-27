@@ -93,7 +93,13 @@ const WorkbenchItemTitleMaxRunes = 200
 
 // DefaultModeForKind 是 current_mode 为 NULL 时的唯一兜底口径，
 // 服务层、handler、前端都必须走它，不要各自写 if kind == "canvas"。
-func DefaultModeForKind(kind string) string { return WorkbenchModeEdgeless }
+// 会议没有画布形态（没有 Y.Doc），只可能是 page。
+func DefaultModeForKind(kind string) string {
+	if kind == WorkbenchKindMeeting {
+		return WorkbenchModePage
+	}
+	return WorkbenchModeEdgeless
+}
 
 // 工作台域错误。前两个的错误文本是规格固定值，不得改动。
 var (

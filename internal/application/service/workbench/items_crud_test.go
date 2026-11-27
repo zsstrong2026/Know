@@ -94,6 +94,14 @@ func (m *memWorkbenchRepo) UpdateItem(
 	} else if folderID, ok := fields["folder_id"].(string); ok {
 		item.FolderID = &folderID
 	}
+	// journal_date 在真实仓储里是「nil = 写 NULL」的三态；这里照抄，便于断言未落库。
+	if date, ok := fields["journal_date"]; ok {
+		if date == nil {
+			item.JournalDate = types.DateOnly{}
+		} else if s, isStr := date.(string); isStr {
+			item.JournalDate = types.DateOnly{Valid: true, Date: s}
+		}
+	}
 	return item, nil
 }
 
@@ -393,6 +401,45 @@ func TestUpdateItemIgnoresUnknownFields(t *testing.T) {
 	assert.Equal(t, "新标题", updated.Title)
 	assert.True(t, updated.IsFavorite)
 	assert.Equal(t, created.SnapshotVersion, updated.SnapshotVersion)
+}
+
+// 会议没有画布形态：创建期即便前端传 current_mode=edgeless，落库也必须是 page。
+func TestCreateItemMeetingModeNormalisedToPage(t *testing.T) {
+	svc, repo := newServiceWithRepo()
+	ctx := newTestContext()
+
+	edgeless := types.WorkbenchModeEdgeless
+	created, err := svc.CreateItem(ctx, &types.CreateWorkbenchItemRequest{
+		Kind: types.WorkbenchKindMeeting, Title: "周会", CurrentMode: &edgeless,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created.CurrentMode)
+	assert.Equal(t, types.WorkbenchModePage, *created.CurrentMode, "响应里必须是 page")
+
+	stored := repo.items[created.ID]
+	require.NotNil(t, stored, "条目应落库")
+	require.NotNil(t, stored.CurrentMode, "落库的 current_mode 不得为 NULL")
+	assert.Equal(t, types.WorkbenchModePage, *stored.CurrentMode, "落库值必须是 page")
+}
+
+// 更新路径不得给非画布条目写 journal_date：创建期的约束必须在 PUT 上同样生效。
+func TestUpdateItemRejectsJournalDateOnMeeting(t *testing.T) {
+	svc, repo := newServiceWithRepo()
+	ctx := newTestContext()
+
+	created, err := svc.CreateItem(ctx, &types.CreateWorkbenchItemRequest{
+		Kind: types.WorkbenchKindMeeting, Title: "周会",
+	})
+	require.NoError(t, err)
+
+	journalDate := "2026-11-27"
+	_, err = svc.UpdateItem(ctx, created.ID, &types.UpdateWorkbenchItemRequest{
+		JournalDate: &journalDate,
+	})
+	appErr, ok := apperrors.IsAppError(err)
+	require.True(t, ok, "必须是 AppError，got %v", err)
+	assert.Equal(t, apperrors.ErrWorkbenchInvalidField, appErr.Code)
+	assert.False(t, repo.items[created.ID].JournalDate.Valid, "journal_date 不得落库")
 }
 
 // 回收站状态机：重复软删 400、未删除不能 restore 400、不在回收站不能 purge 400。

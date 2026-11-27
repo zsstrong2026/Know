@@ -132,7 +132,9 @@ func (s *Service) UpdateItem(
 		return nil, apperrors.NewBadRequestError("request body is required")
 	}
 	// 先用 GetItemMeta 判存在性：回收站里的条目对 PUT 而言就是 404/2400。
-	if _, err := s.repo.GetItemMeta(ctx, tenantID, ownerID, id); err != nil {
+	// 同时留住 kind，供下面的 journal_date 校验用。
+	existing, err := s.repo.GetItemMeta(ctx, tenantID, ownerID, id)
+	if err != nil {
 		return nil, mapItemError(err)
 	}
 
@@ -160,6 +162,11 @@ func (s *Service) UpdateItem(
 	// journal_date 三态：nil 不改；"" 取消钉（写 NULL，由仓储换成显式 NULL）；
 	// "YYYY-MM-DD" 钉/改期，必须校验格式与 kind。
 	if req.JournalDate != nil {
+		// 与创建期同口径：Journals 只包含画布条目（§3.5 不变量 12），
+		// 因此对 meeting / database 既不能钉日历，也不能用 "" 取消钉。
+		if existing.Kind != types.WorkbenchKindCanvas {
+			return nil, apperrors.NewWorkbenchInvalidField("journal_date", "canvas items only")
+		}
 		if *req.JournalDate == "" {
 			fields["journal_date"] = nil
 		} else {
