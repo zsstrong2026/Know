@@ -634,6 +634,10 @@ export default {
     "designer": {
       "back": "返回模板库",
       "untitled": "未命名流程",
+      "renameHint": "点击重命名",
+      "renamePlaceholder": "输入模板名称",
+      "renamed": "模板名称已更新",
+      "renameFailed": "重命名失败，请稍后重试",
       "builtinReadonly": "内置只读",
       "builtinBanner": "内置模板只读：创建副本后可编辑与发布。",
       "saveDraft": "保存草稿",

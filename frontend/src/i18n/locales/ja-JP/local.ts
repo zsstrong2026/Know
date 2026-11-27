@@ -384,6 +384,10 @@ export default {
     "designer": {
       "back": "テンプレート一覧へ",
       "untitled": "無題のフロー",
+      "renameHint": "クリックして名前を変更",
+      "renamePlaceholder": "テンプレート名を入力",
+      "renamed": "テンプレート名を更新しました",
+      "renameFailed": "名前の変更に失敗しました",
       "builtinReadonly": "組み込み（読み取り専用）",
       "builtinBanner": "組み込みテンプレートは読み取り専用です。複製して編集・公開してください。",
       "saveDraft": "下書き保存",

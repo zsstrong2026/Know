@@ -634,6 +634,10 @@ export default {
     "designer": {
       "back": "템플릿 목록으로",
       "untitled": "제목 없는 흐름",
+      "renameHint": "클릭하여 이름 변경",
+      "renamePlaceholder": "템플릿 이름 입력",
+      "renamed": "템플릿 이름을 변경했습니다",
+      "renameFailed": "이름 변경에 실패했습니다",
       "builtinReadonly": "내장(읽기 전용)",
       "builtinBanner": "내장 템플릿은 읽기 전용입니다. 복제 후 편집/게시하세요.",
       "saveDraft": "초안 저장",

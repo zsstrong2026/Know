@@ -634,6 +634,10 @@ export default {
     "designer": {
       "back": "返回範本庫",
       "untitled": "未命名流程",
+      "renameHint": "點擊重新命名",
+      "renamePlaceholder": "輸入範本名稱",
+      "renamed": "範本名稱已更新",
+      "renameFailed": "重新命名失敗，請稍後再試",
       "builtinReadonly": "內建唯讀",
       "builtinBanner": "內建範本唯讀：建立副本後可編輯與發佈。",
       "saveDraft": "儲存草稿",

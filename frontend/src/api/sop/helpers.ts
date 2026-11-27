@@ -624,3 +624,28 @@ export function noteSourceLabel(source: string): string {
 export function briefSeqStale(renderedSeq: number, notesMaxSeq: number): boolean {
   return notesMaxSeq > renderedSeq;
 }
+
+/** 检查器下拉需要的最小技能目录形状（避免依赖 api/skill 的具体类型）。 */
+export interface SkillCatalogLike {
+  name: string;
+  installations?: { status: string; enabled: boolean }[];
+}
+
+/**
+ * 把技能目录收敛成节点检查器的「真实可用技能」下拉项：
+ * 只保留至少一个沙箱安装已 ready 且启用的技能，按名称去重并排序。
+ * 同名技能可能有多条定义（重复导入），以名字作为唯一标识。
+ */
+export function installedSkillOptions(
+  catalog: SkillCatalogLike[] | null | undefined,
+): { value: string; label: string }[] {
+  const names = new Set<string>();
+  for (const item of catalog || []) {
+    if (!item?.name) continue;
+    const usable = (item.installations || []).some(
+      (install) => install?.status === 'ready' && install?.enabled,
+    );
+    if (usable) names.add(item.name);
+  }
+  return [...names].sort().map((name) => ({ value: name, label: name }));
+}

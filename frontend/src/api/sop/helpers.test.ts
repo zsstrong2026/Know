@@ -32,6 +32,7 @@ import {
   noteKindLabel,
   noteSourceLabel,
   briefSeqStale,
+  installedSkillOptions,
   shortSha,
   formatBytes,
 } from './helpers';
@@ -278,4 +279,27 @@ test('黑板标签与序差判定', () => {
   assert.equal(briefSeqStale(4, 4), false);
   assert.equal(briefSeqStale(0, 0), false);
   assert.equal(briefSeqStale(5, 4), false);
+});
+
+test('installedSkillOptions 只列已就绪且启用的技能', () => {
+  const options = installedSkillOptions([
+    { name: 'b-skill', installations: [{ status: 'ready', enabled: true }] },
+    {
+      name: 'a-skill',
+      installations: [
+        { status: 'removing', enabled: true },
+        { status: 'ready', enabled: true },
+      ],
+    },
+    { name: 'c-skill', installations: [{ status: 'ready', enabled: false }] },
+    // 同名重复定义不应产生重复项
+    { name: 'a-skill', installations: [{ status: 'ready', enabled: true }] },
+    { name: '', installations: [{ status: 'ready', enabled: true }] },
+    { name: 'd-skill' },
+  ]);
+  assert.deepEqual(options, [
+    { value: 'a-skill', label: 'a-skill' },
+    { value: 'b-skill', label: 'b-skill' },
+  ]);
+  assert.deepEqual(installedSkillOptions(null), []);
 });

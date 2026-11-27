@@ -3,7 +3,27 @@
     <header class="sop-designer-head">
       <div class="sop-designer-title">
         <button type="button" class="sop-back" @click="backToList">← {{ $t('sop.designer.back') }}</button>
-        <b>{{ template?.name || $t('sop.designer.untitled') }}</b>
+        <!-- 模板名支持点击就地重命名；内置模板只读，仍按纯文本展示 -->
+        <input
+          v-if="editingName"
+          ref="nameInputEl"
+          v-model="nameDraft"
+          class="sop-title-input"
+          type="text"
+          maxlength="80"
+          :placeholder="$t('sop.designer.renamePlaceholder')"
+          :disabled="renaming"
+          @keydown.enter.prevent="commitName"
+          @keydown.esc.prevent="cancelNameEdit"
+          @blur="commitName"
+        />
+        <b
+          v-else
+          class="sop-title-text"
+          :class="{ editable: !readonly }"
+          :title="readonly ? '' : $t('sop.designer.renameHint')"
+          @click="startNameEdit"
+        >{{ template?.name || $t('sop.designer.untitled') }}</b>
         <span v-if="template?.is_builtin" class="sop-tag">{{ $t('sop.designer.builtinReadonly') }}</span>
       </div>
       <div class="sop-designer-actions">
@@ -160,6 +180,7 @@
         :node="selectedNode"
         :def="definition"
         :readonly="readonly"
+        :inventory="{ skills: skillInventory }"
         @change="onInspectorChange"
         @ai-configure="onAiConfigure"
       />
@@ -179,7 +200,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -200,6 +221,8 @@ import {
   type SopNode,
   type SopTemplate,
 } from '@/api/sop';
+import { installedSkillOptions } from '@/api/sop/helpers';
+import { useEditorResourcesStore } from '@/stores/editorResources';
 import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
 import SopNodeCard from './components/SopNodeCard.vue';
@@ -220,6 +243,10 @@ import {
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
+const editorResources = useEditorResourcesStore();
+
+/** 节点技能下拉的候选：只列真实安装到沙箱且已就绪的技能。 */
+const skillInventory = computed(() => installedSkillOptions(editorResources.skillCatalog));
 
 const template = ref<SopTemplate | null>(null);
 const definition = shallowRef<SopDefinition>({ nodes: [], edges: [], input_schema: [], on_success_item_status: '' });
@@ -242,6 +269,52 @@ onViewportChange((viewport) => {
 });
 
 const readonly = computed(() => !!template.value?.is_builtin);
+
+// 标题就地重命名：草稿态可编辑，内置模板只读
+const editingName = ref(false);
+const renaming = ref(false);
+const nameDraft = ref('');
+const nameBeforeEdit = ref('');
+const nameInputEl = ref<HTMLInputElement | null>(null);
+
+function startNameEdit() {
+  if (!template.value || readonly.value || renaming.value) return;
+  nameBeforeEdit.value = template.value?.name || '';
+  nameDraft.value = nameBeforeEdit.value;
+  editingName.value = true;
+  // 等输入框挂载后再聚焦并全选，方便直接覆盖旧名
+  void nextTick(() => {
+    nameInputEl.value?.focus();
+    nameInputEl.value?.select();
+  });
+}
+
+function cancelNameEdit() {
+  if (renaming.value) return;
+  editingName.value = false;
+}
+
+/** 失焦或回车提交；空名与未变更都视为取消，不打扰后端。 */
+async function commitName() {
+  if (!editingName.value || renaming.value || !template.value) return;
+  const next = nameDraft.value.trim();
+  if (!next || next === nameBeforeEdit.value) {
+    editingName.value = false;
+    return;
+  }
+  renaming.value = true;
+  try {
+    // 只提交 name，后端按字段覆盖，不会碰到未保存的画布定义
+    const tpl = await updateTemplate(template.value.id, { name: next });
+    template.value = tpl;
+    editingName.value = false;
+    MessagePlugin.success(t('sop.designer.renamed'));
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.designer.renameFailed'));
+  } finally {
+    renaming.value = false;
+  }
+}
 
 const selectedNode = computed(
   () => (definition.value.nodes || []).find((node) => node.id === selectedNodeId.value) || null,
@@ -691,7 +764,11 @@ function backToList() {
   void router.push({ name: 'sopTemplates' });
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  // 技能目录拉取失败时下拉为空，不影响画布编辑
+  void editorResources.ensureSkillCatalog();
+});
 </script>
 
 <style lang="less" scoped src="./sopDesigner.less"></style>

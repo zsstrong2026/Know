@@ -38,6 +38,39 @@
   }
 }
 
+// 标题：可点击时给一点可编辑暗示，悬停出现浅底
+.sop-title-text {
+  max-width: 360px;
+  overflow: hidden;
+  color: var(--td-text-color-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.editable {
+    padding: 1px 4px;
+    margin-left: -4px;
+    border-radius: var(--app-radius-sm);
+    cursor: text;
+
+    &:hover {
+      background: var(--td-bg-color-secondarycontainer);
+    }
+  }
+}
+
+.sop-title-input {
+  width: 220px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--td-brand-color);
+  border-radius: var(--app-radius-sm);
+  outline: none;
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font: inherit;
+  font-weight: 600;
+}
+
 .sop-tag {
   padding: 1px 8px;
   border-radius: var(--app-radius-pill);

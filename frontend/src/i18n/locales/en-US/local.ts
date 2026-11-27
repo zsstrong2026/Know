@@ -384,6 +384,10 @@ export default {
     "designer": {
       "back": "Back to templates",
       "untitled": "Untitled flow",
+      "renameHint": "Click to rename",
+      "renamePlaceholder": "Template name",
+      "renamed": "Template renamed",
+      "renameFailed": "Rename failed, please try again",
       "builtinReadonly": "Built-in, read-only",
       "builtinBanner": "Built-in templates are read-only — duplicate one to edit and publish.",
       "saveDraft": "Save draft",
