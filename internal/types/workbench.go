@@ -16,6 +16,9 @@ import (
 const (
 	WorkbenchKindCanvas   = "canvas"
 	WorkbenchKindDatabase = "database"
+	// WorkbenchKindMeeting 是会议记录（录音转写 + 纪要 + 事项）。
+	// 它不进 Journals，current_mode 只允许 page：会议没有画布形态。
+	WorkbenchKindMeeting = "meeting"
 
 	WorkbenchSourceDoc  = "doc"
 	WorkbenchSourceItem = "item"
@@ -284,6 +287,11 @@ func (it *WorkbenchItem) IsDatabase() bool {
 	return it != nil && it.Kind == WorkbenchKindDatabase
 }
 
+// IsMeeting 判断是否为会议记录条目。
+func (it *WorkbenchItem) IsMeeting() bool {
+	return it != nil && it.Kind == WorkbenchKindMeeting
+}
+
 // EnsureDefaults 兜底可空默认值，保持幂等；不猜测 kind（kind 由 Validate 校验）。
 func (it *WorkbenchItem) EnsureDefaults() {
 	if it == nil {
@@ -306,7 +314,8 @@ func (it *WorkbenchItem) Validate() error {
 	if it == nil {
 		return ErrWorkbenchInvalidKind
 	}
-	if it.Kind != WorkbenchKindCanvas && it.Kind != WorkbenchKindDatabase {
+	if it.Kind != WorkbenchKindCanvas && it.Kind != WorkbenchKindDatabase &&
+		it.Kind != WorkbenchKindMeeting {
 		return fmt.Errorf("%w: %q", ErrWorkbenchInvalidKind, it.Kind)
 	}
 	n := utf8.RuneCountInString(strings.TrimSpace(it.Title))

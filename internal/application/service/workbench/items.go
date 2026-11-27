@@ -29,8 +29,9 @@ func (s *Service) CreateItem(
 		return nil, apperrors.NewBadRequestError("request body is required")
 	}
 	kind := strings.TrimSpace(req.Kind)
-	if kind != types.WorkbenchKindCanvas && kind != types.WorkbenchKindDatabase {
-		return nil, apperrors.NewBadRequestError("kind must be canvas or database")
+	if kind != types.WorkbenchKindCanvas && kind != types.WorkbenchKindDatabase &&
+		kind != types.WorkbenchKindMeeting {
+		return nil, apperrors.NewBadRequestError("kind must be canvas, database or meeting")
 	}
 	title, err := normalizeTitle(req.Title)
 	if err != nil {
@@ -73,7 +74,8 @@ func (s *Service) CreateItem(
 // 规则（§7.4 三态）：
 //   - journal_date 缺省或 "" → 不钉日历（Valid=false，写 NULL）；
 //   - "YYYY-MM-DD" → 钉到该日，必须是真实日历日，且 kind 必须是 canvas；
-//   - current_mode 缺省 → 不写，读取时按 kind 兜底。
+//   - current_mode 缺省 → 不写，读取时按 kind 兜底；
+//   - kind 为 meeting → 无视传入值，一律写 page（会议没有画布形态）。
 func applyJournalAndMode(item *types.WorkbenchItem, journalDate, currentMode *string) error {
 	if journalDate != nil && *journalDate != "" {
 		parsed, err := types.ParseDateOnly(*journalDate)
@@ -91,6 +93,12 @@ func applyJournalAndMode(item *types.WorkbenchItem, journalDate, currentMode *st
 			return apperrors.NewWorkbenchInvalidField("current_mode", "page | edgeless")
 		}
 		mode := *currentMode
+		item.CurrentMode = &mode
+	}
+	if item.Kind == types.WorkbenchKindMeeting {
+		// 会议不是画布：忽略前端传来的 mode，统一按 page 存，
+		// 避免有人用 edgeless 打开一条没有 YDoc 的会议条目。
+		mode := types.WorkbenchModePage
 		item.CurrentMode = &mode
 	}
 	return nil
