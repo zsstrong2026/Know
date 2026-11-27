@@ -1,0 +1,171 @@
+// 会议录音的 ffmpeg/ffprobe 调用层。
+//
+// 这里只做三件事：探测时长、把任意来源转成 ASR 能吃的形状、按计划切片。
+// 参数拼装被抽成 normalizeArgs / cutSliceArgs 两个纯函数，这样 CI 机器上
+// 没装 ffmpeg 也能跑到它们，参数改动立刻被断言抓住。
+package meetingrecording
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const (
+	ffmpegBin  = "ffmpeg"
+	ffprobeBin = "ffprobe"
+
+	// 错误里只带 stderr 末尾这么多字节：ffmpeg 的报错关键信息都在最后几行，
+	// 而它偶尔会把整条流的警告刷屏，全量塞进 error 会把日志撑爆。
+	errTailLimit = 2048
+)
+
+// ProbeDuration 返回音频时长（毫秒）。
+//
+// 只问容器层的 format=duration，不扫流：会议录音就是单一音轨，逐包扫描
+// 在几百 MB 的文件上会慢一个数量级，而我们要的量级（毫秒）容器头足够。
+func ProbeDuration(ctx context.Context, path string) (int64, error) {
+	out, err := runTool(ctx, ffprobeBin, []string{
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "default=nw=1:nk=1",
+		path,
+	})
+	if err != nil {
+		return 0, err
+	}
+	raw := strings.TrimSpace(string(out))
+	sec, parseErr := strconv.ParseFloat(raw, 64)
+	if parseErr != nil {
+		return 0, fmt.Errorf("解析 ffprobe 时长失败（输出 %q）: %w", clip(raw), parseErr)
+	}
+	// NaN/Inf/负数说明容器头坏掉了。直接返回 0 会让上层把整段录音当空文件
+	// 静默跳过，所以宁可报错。
+	if math.IsNaN(sec) || math.IsInf(sec, 0) || sec < 0 {
+		return 0, fmt.Errorf("ffprobe 返回了非法时长 %q（文件可能损坏）", clip(raw))
+	}
+	return int64(math.Round(sec * 1000)), nil
+}
+
+// Normalize 转成 16k 单声道 s16le wav，返回临时文件路径（调用方负责删）。
+//
+// 为什么定死 16k 单声道 s16le：Paraformer 只接受这个形状，采样率不符会
+// 直接报错或静默转写出乱码；而 m4a/mp3 的容器解码方式各家不同，先统一成
+// 裸 PCM 后，切片才能用 -c copy 零转码。
+//
+// 调用方必须先建好 workDir；这里不做 MkdirAll，是因为静默建目录会掩盖
+// 「临时目录没准备好」这类本应在调度层暴露的问题。
+func Normalize(ctx context.Context, src, workDir string) (string, error) {
+	out := filepath.Join(workDir, "norm.wav")
+	if _, err := runTool(ctx, ffmpegBin, normalizeArgs(src, out)); err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// CutSlice 从已规范化的 wav 切一片（不重编码）。
+//
+// 前提是 wav 已由 Normalize 产出：wav 里没有帧间预测，-c copy 才切得准。
+// 调用方负责保证 workDir 已存在。
+func CutSlice(ctx context.Context, wav, workDir string, s Slice) (string, error) {
+	out := filepath.Join(workDir, fmt.Sprintf("slice_%d.wav", s.Index))
+	if _, err := runTool(ctx, ffmpegBin, cutSliceArgs(wav, out, s)); err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// normalizeArgs 拼 Normalize 的参数。
+//
+// -vn 显式丢视频流：会议录音常从视频里扒音轨，不丢的话 mp4 输入会带上
+// 一整路视频去转码，凭空慢几倍。
+func normalizeArgs(src, out string) []string {
+	return []string{
+		"-y", // 临时目录可能残留上次失败的文件，直接覆盖而不是停下来问
+		"-i", src,
+		"-vn",
+		"-ac", "1",
+		"-ar", "16000",
+		"-c:a", "pcm_s16le",
+		"-f", "wav",
+		out,
+	}
+}
+
+// cutSliceArgs 拼 CutSlice 的参数。
+//
+// -ss 放在 -i 之后：放在 -i 之前是「快速定位」，对带关键帧的视频要靠跳到
+// 最近关键帧再解码，时间会偏；放在之后是精确 seek。wav 无关键帧概念，
+// 精确 seek 也只是跳过字节，代价可以忽略，所以选精确。
+func cutSliceArgs(wav, out string, s Slice) []string {
+	return []string{
+		"-y",
+		"-i", wav,
+		"-ss", formatSeconds(s.StartMs),
+		"-t", formatSeconds(s.LengthMs),
+		"-c", "copy",
+		out,
+	}
+}
+
+// formatSeconds 把毫秒渲染成 ffmpeg 认的小数秒，保留三位。
+//
+// 毫秒本身就是三位小数，多给位数是噪音；不足三位则会被 %.3f 补齐，
+// 避免 "1200.0" 这类在不同 ffmpeg 版本上解析行为不一致的写法。
+func formatSeconds(ms int64) string {
+	return fmt.Sprintf("%.3f", float64(ms)/1000)
+}
+
+// runTool 跑一个外部命令并返回 stdout。
+//
+// stderr 单独收：ProbeDuration 要拿 stdout 当时长解析，和 stderr 混在
+// 一起就解析不出来了；出错时再把 stderr 尾巴拼进 error。
+func runTool(ctx context.Context, bin string, args []string) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		// 未安装是最常见的部署事故，单独给一句人话，别让运维去猜 exit status 1。
+		var execErr *exec.Error
+		if errors.As(err, &execErr) && errors.Is(execErr.Err, exec.ErrNotFound) {
+			return nil, fmt.Errorf("%s 未安装或不在 PATH 中，会议转写需要 ffmpeg: %w", bin, err)
+		}
+		// 上下文取消（任务被删/超时）不是 ffmpeg 的错，原样透出 ctx 的原因，
+		// 否则排障时会误以为是音频文件有问题。
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("%s 被取消: %w", bin, ctxErr)
+		}
+		tail := stderrTail(stderr.Bytes())
+		if tail == "" {
+			tail = stderrTail(stdout.Bytes())
+		}
+		return nil, fmt.Errorf("%s %s 失败: %w（stderr 末尾 %d 字节: %s）",
+			bin, strings.Join(args, " "), err, errTailLimit, tail)
+	}
+	return stdout.Bytes(), nil
+}
+
+// stderrTail 取末尾 errTailLimit 字节。
+func stderrTail(b []byte) string {
+	if len(b) > errTailLimit {
+		b = b[len(b)-errTailLimit:]
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// clip 把短文本截断到合理长度，防止把整段 ffprobe 输出塞进 error。
+func clip(s string) string {
+	const limit = 128
+	if len(s) > limit {
+		return s[:limit] + "..."
+	}
+	return s
+}
