@@ -447,7 +447,8 @@ function formatDate(raw: string): string {
   white-space: nowrap;
 }
 
-.list-scroll {  flex: 1;
+.list-scroll {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 0 var(--app-space-1) var(--app-space-6);

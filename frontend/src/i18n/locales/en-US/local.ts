@@ -1180,7 +1180,6 @@ export default {
         "loading": "Loading the meeting…",
         "loadFailed": "Could not load the meeting, please try again later",
         "notFound": "This meeting no longer exists or was deleted",
-        "duration": "Duration",
         "speakers": "{count} speakers",
         "statebar": {
           "transcribing": "Transcribing",
@@ -1192,10 +1191,17 @@ export default {
           },
           "partial": "Slice {slices} failed ({ranges}); the other slices are usable. Missing ranges are marked in the timeline.",
           "retrySlice": "Retry slice",
-          "failedHint": "The audio is kept, so you can retry once the service is back — no need to upload again.",
+          "failedHint": "The transcription service is not running. The audio is saved — you can retry.",
+          "error": {
+            "unsupportedFormat": "Unsupported audio format",
+            "audioTooLarge": "The file exceeds the size limit",
+            "summaryFailed": "Transcription finished but the summary failed — you can regenerate just the summary",
+            "localFileUnreadable": "The local audio file cannot be read"
+          },
           "retry": "Retry",
-          "retrying": "Retrying…",
           "retryQueued": "Re-queued; progress refreshes automatically",
+          "retrySummary": "Regenerate summary",
+          "retrySummaryQueued": "Summary regeneration queued; progress refreshes automatically",
           "retryFailed": "Retry failed, please try again later",
           "cancelled": "This recording was cancelled and cannot be transcribed again."
         },
@@ -1205,7 +1211,6 @@ export default {
         "player": {
           "play": "Play",
           "pause": "Pause",
-          "rate": "Playback speed",
           "seek": "Drag to seek",
           "loading": "Loading audio…",
           "unavailable": "Audio unavailable (expired or cleaned up)"

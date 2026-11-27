@@ -8,7 +8,7 @@
  *   - 错误码统一用 workbenchErrorCode() 读取，不要在别处再抄一份判断。
  */
 import { get, getDown, patch, post, postUpload, put, del } from '@/utils/request'
-import { uploadTimeoutMs } from '@/utils/requestTimeouts'
+import { downloadTimeoutMs, uploadTimeoutMs } from '@/utils/requestTimeouts'
 import { WORKBENCH_ERROR, workbenchConflictVersion, workbenchErrorCode } from '@/workbench/error-code'
 import {
   meetingAudioUrl,
@@ -662,9 +662,13 @@ export function getMeetingRecording(id: string): Promise<MeetingRecording> {
  * 不能把 meetingAudioUrl(id) 直接塞进 `src`：`<audio>` 不会带 Authorization，
  * 服务端按属主鉴权，直连必然 401。代价是整段音频先进内存并且丢掉 Range 能力
  * （拖动仍可用，因为 blob URL 是可 seek 的本地资源）。
+ *
+ * `expectedBytes` 取记录的 `audio_bytes`：axios 默认 30s 是给 JSON 调的，后端
+ * 允许 500MB 音频，按默认超时整段录音必然报超时、播放器只剩「音频不可用」。
+ * 超时预算按体积线性放大（见 requestTimeouts.downloadTimeoutMs）。
  */
-export function fetchMeetingAudio(id: string): Promise<Blob> {
-  return getDown(meetingAudioUrl(id))
+export function fetchMeetingAudio(id: string, expectedBytes = 0): Promise<Blob> {
+  return getDown(meetingAudioUrl(id), { timeout: downloadTimeoutMs(expectedBytes) })
 }
 
 /** 单文件上传：multipart 的 file/item_id/title/language/hotwords。 */

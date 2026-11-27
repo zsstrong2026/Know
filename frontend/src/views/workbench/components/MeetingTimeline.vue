@@ -75,6 +75,8 @@ const props = defineProps<{
   segments?: MeetingSegment[] | null
   speakerMap?: Record<string, string> | null
   sliceState?: MeetingSliceState | null
+  /** 录音总时长（毫秒）：只用来夹住最后一片的片尾，避免占位行报出不存在的区间 */
+  durationMs?: number
   /** 当前播放位置（毫秒），由详情页的 <audio> 驱动 */
   currentMs: number
 }>()
@@ -137,7 +139,7 @@ const segmentRows = computed<SegmentRow[]>(() =>
 
 /** 全部行（转写 + 缺片占位），按起点排序，让占位落在它真正缺失的位置。 */
 const rows = computed<Row[]>(() => {
-  const gaps: GapRow[] = meetingSliceRanges(props.sliceState).map((range) => ({
+  const gaps: GapRow[] = meetingSliceRanges(props.sliceState, props.durationMs ?? 0).map((range) => ({
     kind: 'gap',
     key: `g-${range.index}`,
     index: range.index,

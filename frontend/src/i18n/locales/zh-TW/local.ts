@@ -1430,7 +1430,6 @@ export default {
         "loading": "正在載入會議記錄…",
         "loadFailed": "會議記錄載入失敗，請稍後重試",
         "notFound": "會議記錄不存在或已被刪除",
-        "duration": "時長",
         "speakers": "{count} 位說話人",
         "statebar": {
           "transcribing": "正在轉寫",
@@ -1442,10 +1441,17 @@ export default {
           },
           "partial": "第 {slices} 片轉寫失敗（{ranges}），其餘片段可用；缺失區間已在時間軸中以佔位標出。",
           "retrySlice": "重試片段",
-          "failedHint": "音訊已保留，服務恢復後可直接重試，無需重新上傳。",
+          "failedHint": "轉寫服務未啟動，音訊已保留，可重試。",
+          "error": {
+            "unsupportedFormat": "不支援的音訊格式",
+            "audioTooLarge": "檔案超過大小上限",
+            "summaryFailed": "轉寫已完成，紀要生成失敗，可只重跑摘要",
+            "localFileUnreadable": "本機音訊檔案無法讀取"
+          },
           "retry": "重試",
-          "retrying": "正在重試…",
           "retryQueued": "已重新排入佇列，進度會自動刷新",
+          "retrySummary": "重跑摘要",
+          "retrySummaryQueued": "已重新生成紀要，進度會自動刷新",
           "retryFailed": "重試失敗，請稍後重試",
           "cancelled": "這條錄音已取消，無法繼續轉寫。"
         },
@@ -1455,7 +1461,6 @@ export default {
         "player": {
           "play": "播放",
           "pause": "暫停",
-          "rate": "播放速度",
           "seek": "拖動調整播放位置",
           "loading": "正在載入音訊…",
           "unavailable": "音訊不可用（可能已過期或被清理）"

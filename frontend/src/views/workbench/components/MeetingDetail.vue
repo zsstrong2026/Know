@@ -68,24 +68,50 @@
                 ranges: failedSliceRanges,
               })
             }}
+            <div v-if="summaryFailed" class="mdt-state-sub">
+              {{ t('workbench.meeting.detail.statebar.error.summaryFailed') }}
+            </div>
+          </template>
+          <template v-else-if="record.status === 'ready' && summaryFailed">
+            <div>{{ t('workbench.meeting.detail.statebar.error.summaryFailed') }}</div>
           </template>
           <template v-else-if="record.status === 'failed'">
-            <div>{{ record.error_message || t('workbench.meeting.failedNote') }}</div>
-            <div class="mdt-state-sub">{{ t('workbench.meeting.detail.statebar.failedHint') }}</div>
+            <div>{{ failedHeadline }}</div>
           </template>
           <template v-else-if="record.status === 'cancelled'">
             {{ t('workbench.meeting.detail.statebar.cancelled') }}
           </template>
         </div>
-        <div v-if="canRetry" class="mdt-state-right">
+        <div v-if="canRetrySlices || canRetrySummary || canRetryFailed" class="mdt-state-right mdt-state-actions">
           <t-button
+            v-if="canRetrySlices"
             size="small"
             variant="outline"
             :loading="retrying"
-            @click="retry"
+            @click="retry('slice')"
           >
             <template #icon><t-icon name="refresh" size="13px" /></template>
-            {{ retryLabel }}
+            {{ t('workbench.meeting.detail.statebar.retrySlice') }}
+          </t-button>
+          <t-button
+            v-if="canRetrySummary"
+            size="small"
+            variant="outline"
+            :loading="retrying"
+            @click="retry('summary')"
+          >
+            <template #icon><t-icon name="refresh" size="13px" /></template>
+            {{ t('workbench.meeting.detail.statebar.retrySummary') }}
+          </t-button>
+          <t-button
+            v-if="canRetryFailed"
+            size="small"
+            variant="outline"
+            :loading="retrying"
+            @click="retry(failedRetryScope)"
+          >
+            <template #icon><t-icon name="refresh" size="13px" /></template>
+            {{ t('workbench.meeting.detail.statebar.retry') }}
           </t-button>
         </div>
       </div>
@@ -159,6 +185,7 @@
             :segments="record.segments"
             :speaker-map="record.speaker_map"
             :slice-state="record.slice_state"
+            :duration-ms="record.duration_ms"
             :current-ms="currentMs"
             @seek="seekTo"
           />
@@ -207,7 +234,15 @@ import {
   meetingStatusLabel,
   retryMeetingRecording,
 } from '@/api/workbench'
-import { formatMeetingTimestamp, meetingSliceRanges } from '@/workbench/meeting-slice'
+import {
+  MEETING_ERR_AUDIO_TOO_LARGE,
+  MEETING_ERR_LOCAL_FILE_UNREADABLE,
+  MEETING_ERR_SUMMARY_FAILED,
+  MEETING_ERR_UNSUPPORTED_FORMAT,
+  formatMeetingTimestamp,
+  meetingErrorHintKey,
+  meetingSliceRanges,
+} from '@/workbench/meeting-slice'
 import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
 
 const props = defineProps<{
@@ -260,6 +295,13 @@ let timer: ReturnType<typeof setInterval> | null = null
 let disposed = false
 /** 请求代次：recordingId 换掉后，旧请求晚到不能把数据写回来。 */
 let loadToken = 0
+/**
+ * 待落地的跳播目标（毫秒）。
+ *
+ * 用户可能在音频还没加载完时点时间轴（尤其是 blob 刚换、metadata 未到）；
+ * 那时写 `currentTime` 不生效，先存这里，等 `loadedmetadata` 再设。
+ */
+let pendingSeekMs: number | null = null
 
 const tagTone = computed(() => {
   const status = record.value?.status
@@ -274,9 +316,10 @@ const stateTone = computed(() => {
   const status = record.value?.status
   if (status === 'transcribing' || status === 'summarizing') return 'inflight'
   if (status === 'uploading' || status === 'queued' || status === 'preprocessing') return 'inflight'
-  if (status === 'partial') return 'warn'
-  if (status === 'failed') return 'err'
-  if (status === 'cancelled') return 'err'
+  if (status === 'failed' || status === 'cancelled') return 'err'
+  // 转写成功但纪要失败是终态 ready/partial + error_code=summary_failed：
+  // 状态本身不是错误，但用户需要看到「纪要没生成」与重跑入口。
+  if (summaryFailed.value || status === 'partial') return 'warn'
   return ''
 })
 
@@ -295,6 +338,40 @@ const audioReady = computed(() => !!audioUrl.value)
  */
 const summarizing = computed(() => record.value?.status === 'summarizing')
 
+/**
+ * 纪要失败但转写还在：状态停在 ready/partial，只有 error_code 说明问题。
+ *
+ * 排除 failed：`runSummaryOnly` 在「没有可用转写」时也会写 summary_failed，
+ * 那时整条记录是失败的，只重跑摘要必然再失败一次，不能给「重跑摘要」按钮。
+ */
+const summaryFailed = computed(() => {
+  const rec = record.value
+  if (!rec || rec.status === 'failed') return false
+  return rec.error_code === MEETING_ERR_SUMMARY_FAILED
+})
+
+/**
+ * 失败态的头部文案按 error_code 分流。
+ *
+ * 后端只给稳定错误码 + 一句面向开发者的 error_message；直接展示原文会让用户
+ * 看到英文堆栈。认不出的码退回 error_message（至少是服务端的真实描述），
+ * 再退回通用「转写失败」。
+ *
+ * summary_failed 单独处理：它在「转写成功、纪要失败」时是 ready/partial，
+ * 文案是「可只重跑摘要」；但 `runSummaryOnly` 发现没有转写时会把状态落到
+ * failed，这时说「转写已完成」就是假的，退回 error_message 更诚实。
+ */
+const failedHeadline = computed(() => {
+  const rec = record.value
+  if (!rec) return ''
+  if (rec.error_code === MEETING_ERR_SUMMARY_FAILED) {
+    return rec.error_message || t('workbench.meeting.failedNote')
+  }
+  const key = meetingErrorHintKey(rec.error_code)
+  if (key) return t(key)
+  return rec.error_message || t('workbench.meeting.failedNote')
+})
+
 const failedSliceNumbers = computed(() => {
   const failed = record.value?.slice_state?.failed ?? []
   // 后端片号从 0 起，文案里给人看的是从 1 起
@@ -302,23 +379,57 @@ const failedSliceNumbers = computed(() => {
 })
 
 const failedSliceRanges = computed(() =>
-  meetingSliceRanges(record.value?.slice_state)
+  meetingSliceRanges(record.value?.slice_state, record.value?.duration_ms ?? 0)
     .map((range) => range.label)
     .join(', '),
 )
 
-/** 部分完成重试第一个失败片；失败态整单重试。 */
-const canRetry = computed(() => {
-  const status = record.value?.status
-  if (status === 'failed') return true
-  return status === 'partial' && (record.value?.slice_state?.failed?.length ?? 0) > 0
+/**
+ * 本次会话已经点过重试的片号。
+ *
+ * 后端重试接口会先把记录推回 queued，成功返回后按钮就消失了；但如果那片又
+ * 失败（记录回到 partial），再点一次会重新打同一个 `slice:N`。记下已试过的
+ * 片号，让连续点击依次覆盖所有失败片，而不是在原地打转。
+ */
+const attemptedSlices = ref<Set<number>>(new Set())
+
+/** partial 下可重试的下一片；全都试过就回到第一个（引擎恢复后仍值得再试）。 */
+const nextFailedSlice = computed<number | null>(() => {
+  const failed = record.value?.slice_state?.failed ?? []
+  if (failed.length === 0) return null
+  const fresh = failed.find((index) => !attemptedSlices.value.has(index))
+  return fresh ?? failed[0]
 })
 
-const retryLabel = computed(() =>
-  record.value?.status === 'partial'
-    ? t('workbench.meeting.detail.statebar.retrySlice')
-    : t('workbench.meeting.detail.statebar.retry'),
+const canRetrySlices = computed(
+  () => record.value?.status === 'partial' && (record.value?.slice_state?.failed?.length ?? 0) > 0,
 )
+
+/** 只重跑纪要：转写已在，失败的是摘要。 */
+const canRetrySummary = computed(() => summaryFailed.value)
+
+/**
+ * 失败态是否给「重试」按钮。
+ *
+ * unsupported_format / audio_too_large / local_file_unreadable 三种码重试也不会
+ * 变（换文件 / 换小文件 / 重传才有用），后端 meetingErrorCode 的注释也是这个
+ * 口径：只对「引擎不可用」这一档显示重试。其余码（含空串、认不出的新码）
+ * 仍给整单重试——第一次失败没带码时，让用户无处可点更糟。
+ */
+const NON_RETRYABLE_FAILED_CODES: ReadonlySet<string> = new Set([
+  MEETING_ERR_UNSUPPORTED_FORMAT,
+  MEETING_ERR_AUDIO_TOO_LARGE,
+  MEETING_ERR_LOCAL_FILE_UNREADABLE,
+])
+
+const canRetryFailed = computed(() => {
+  const rec = record.value
+  if (!rec || rec.status !== 'failed') return false
+  return !NON_RETRYABLE_FAILED_CODES.has(rec.error_code)
+})
+
+/** 失败态一律整单重跑（不传 scope），免得把整条失败只重跑了一片。 */
+const failedRetryScope = 'whole' as const
 
 /** 距到期不足 7 天：还没过期且确实给了时间。 */
 const audioExpiringSoon = computed(() => {
@@ -388,13 +499,19 @@ async function load(silent = false) {
   }
 }
 
-/** 拉音频字节；失败只提示「音频不可用」，文字与时间轴仍可看。 */
+/**
+ * 拉音频字节；失败只提示「音频不可用」，文字与时间轴仍可看。
+ *
+ * 超时预算按记录的 `audio_bytes` 推算：后端允许 500MB，axios 默认 30s 只够
+ * 小文件，真正长的录音会整段超时、播放器只剩「音频不可用」。
+ */
 async function loadAudio() {
   releaseAudio()
   const id = props.recordingId
+  const expectedBytes = record.value?.audio_bytes ?? 0
   audioLoading.value = true
   try {
-    const blob = await fetchMeetingAudio(id)
+    const blob = await fetchMeetingAudio(id, expectedBytes)
     // id 已换 / 已销毁：丢弃这次结果，避免把上一条的音频播出来
     if (disposed || props.recordingId !== id) return
     audioUrl.value = URL.createObjectURL(blob)
@@ -425,18 +542,33 @@ function releaseAudio() {
   currentMs.value = 0
   totalMs.value = 0
   audioError.value = ''
+  // 待跳位置属于上一条音频：换 src 后不能让旧目标落到新录音上
+  pendingSeekMs = null
 }
 
 function onTimeUpdate() {
   const el = audioRef.value
   if (!el) return
+  // 还有待落地的跳播时不要用 0 覆盖乐观高亮：metadata 到达前 timeupdate 会报 0，
+  // 那一瞬间时间轴会跳回第一句，等 onLoadedMetadata 把 currentTime 设过去又跳回来。
+  if (pendingSeekMs !== null) return
   currentMs.value = el.currentTime * 1000
 }
 
+/**
+ * metadata 到了才真正能 seek：在此之前写 `currentTime` 会被浏览器丢掉（或只
+ * 生效到 0），于是时间轴高亮已经跳到目标句、音频却还停在开头。这里把读到的
+ * 时长补上，再把等待中的跳播落下去。
+ */
 function onLoadedMetadata() {
   const el = audioRef.value
   if (!el) return
   totalMs.value = Number.isFinite(el.duration) ? el.duration * 1000 : 0
+  if (pendingSeekMs === null) return
+  const target = clampToDuration(pendingSeekMs, el, totalMs.value)
+  pendingSeekMs = null
+  el.currentTime = target / 1000
+  currentMs.value = target
 }
 
 async function togglePlay() {
@@ -477,35 +609,82 @@ function nudge(deltaMs: number) {
 /**
  * 跳播：时间轴的点击与纪要里的时间点最终都走这里。
  *
- * 超范围按 0..totalMs 夹住；还没拿到时长（metadata 未到）时仍允许设
- * currentTime——浏览器会自己夹到合法范围。
+ * 元素还没到 `loadedmetadata` 时 `currentTime` 写不进去（浏览器要么忽略、要么
+ * 立刻被重置为 0），所以这种情况下只记下目标位置，等 metadata 事件到达后由
+ * `onLoadedMetadata` 落地。乐观更新 `currentMs` 保留：时间轴高亮要立刻响应，
+ * 那里也不依赖音频真的已经开始播。
  */
 function seekTo(ms: number) {
   const el = audioRef.value
   if (!el) return
-  const upper = totalMs.value > 0 ? totalMs.value : el.duration * 1000
-  const target = Math.min(Math.max(0, ms), Number.isFinite(upper) && upper > 0 ? upper : ms)
-  el.currentTime = target / 1000
+  const target = clampToDuration(ms, el, totalMs.value)
   currentMs.value = target
+  if (!mediaReady(el)) {
+    pendingSeekMs = target
+    return
+  }
+  pendingSeekMs = null
+  el.currentTime = target / 1000
 }
 
-async function retry() {
+/** 元素是否已经能接受 seek：有 duration 且至少加载到 metadata。 */
+function mediaReady(el: HTMLAudioElement): boolean {
+  return el.readyState >= HTMLMediaElement.HAVE_METADATA && Number.isFinite(el.duration) && el.duration > 0
+}
+
+/** 把目标位置夹进 0..时长；时长未知时只保证非负。 */
+function clampToDuration(ms: number, el: HTMLAudioElement, durationMs: number): number {
+  const known = durationMs > 0 ? durationMs : Number.isFinite(el.duration) ? el.duration * 1000 : 0
+  const safe = Math.max(0, Number.isFinite(ms) ? ms : 0)
+  return known > 0 ? Math.min(safe, known) : safe
+}
+
+/**
+ * 重试。
+ *
+ * `target` 由模板上的按钮给出（`slice` / `summary` / `whole`），不再靠读当前
+ * 状态猜：summary_failed 时状态是 ready/partial，同样的状态下 partial 也可能
+ * 同时在缺片，靠猜很容易把「只重跑摘要」点成「重跑某一片」。
+ */
+async function retry(target: 'slice' | 'summary' | 'whole') {
   const rec = record.value
   if (!rec || retrying.value) return
+  // 抢占代次：在途的轮询 / 首次加载拿到的是更小的 token，结果会被丢弃，
+  // 不会把重试后的新状态覆盖回旧的；卸载或换记录后 loadToken 又加一，
+  // 本请求晚到也会被同一道检查拦下（包括不再重启轮询）。
+  const token = ++loadToken
+  const sliceIndex = target === 'slice' ? nextFailedSlice.value : null
+  const scope: 'summary' | `slice:${number}` | undefined =
+    target === 'summary'
+      ? 'summary'
+      : target === 'slice' && sliceIndex !== null
+        ? (`slice:${sliceIndex}` as const)
+        : undefined
   retrying.value = true
   try {
-    const scope =
-      rec.status === 'partial' && (rec.slice_state?.failed?.length ?? 0) > 0
-        ? (`slice:${rec.slice_state!.failed[0]}` as const)
-        : undefined
     const next = await retryMeetingRecording(rec.id, scope)
+    if (disposed || token !== loadToken) return
+    // 片号只在请求成功后才记账：失败时下次仍从这一片开始，不至于白白跳过
+    if (sliceIndex !== null) {
+      attemptedSlices.value = new Set(attemptedSlices.value).add(sliceIndex)
+    }
     record.value = next
     // 服务端已回到非终态：立刻恢复轮询，用户不必手动刷新
     syncPolling()
-    MessagePlugin.success(t('workbench.meeting.detail.statebar.retryQueued'))
+    MessagePlugin.success(
+      t(
+        target === 'summary'
+          ? 'workbench.meeting.detail.statebar.retrySummaryQueued'
+          : 'workbench.meeting.detail.statebar.retryQueued',
+      ),
+    )
   } catch {
-    MessagePlugin.error(t('workbench.meeting.detail.statebar.retryFailed'))
+    if (!disposed && token === loadToken) {
+      MessagePlugin.error(t('workbench.meeting.detail.statebar.retryFailed'))
+    }
   } finally {
+    // 不看 token：重试按钮的 loading 属于当前实例，任何路径都必须落回可点状态，
+    // 否则一次被打断的重试会让按钮永远转圈
     retrying.value = false
   }
 }
@@ -513,6 +692,9 @@ async function retry() {
 /**
  * 换 recordingId：清掉上一条的全部本地状态（包括音频 blob 与轮询），
  * 再重新拉。`WorkbenchLayout` 的 RouterView 不带 key，进出详情可能复用实例。
+ *
+ * 音频在记录到达之后再拉：超时预算要按 `audio_bytes` 算，先发请求只能拿到 0
+ * 字节、退化成 60 秒下限，大录音反而更容易被误判超时。
  */
 watch(
   () => props.recordingId,
@@ -523,10 +705,14 @@ watch(
     releaseAudio()
     record.value = null
     loading.value = false
-    if (id) {
-      void load()
+    // 「本次会话试过哪些片」属于上一条记录，换 id 后必须清空
+    attemptedSlices.value = new Set()
+    if (!id) return
+    void (async () => {
+      await load()
+      if (disposed || props.recordingId !== id) return
       void loadAudio()
-    }
+    })()
   },
   { immediate: true },
 )
@@ -694,6 +880,15 @@ defineExpose({
 
 .mdt-state-right {
   flex: none;
+}
+
+/* 状态条右侧可能同时出现「重试片段」与「重跑摘要」：并排而不是叠成一列 */
+.mdt-state-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .mdt-steps {

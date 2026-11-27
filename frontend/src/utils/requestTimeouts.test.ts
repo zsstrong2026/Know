@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  DOWNLOAD_TIMEOUT_CAP_MS,
+  DOWNLOAD_TIMEOUT_FLOOR_MS,
   UPLOAD_TIMEOUT_FLOOR_MS,
+  downloadTimeoutMs,
   isTimeoutError,
   uploadPayloadBytes,
   uploadTimeoutMs,
@@ -37,8 +40,23 @@ test('large uploads scale past the floor', () => {
   assert.ok(uploadTimeoutMs(formDataWith(200 * 1024 * 1024)) > tenMinutes)
 })
 
-test('timeouts are distinguished from unreachable-server failures', () => {
-  assert.equal(isTimeoutError({ code: 'ECONNABORTED', message: 'timeout of 30000ms exceeded' }), true)
+test('downloads without a known size get the floor, not the 30s default', () => {
+  assert.equal(downloadTimeoutMs(0), DOWNLOAD_TIMEOUT_FLOOR_MS)
+  assert.equal(downloadTimeoutMs(Number.NaN), DOWNLOAD_TIMEOUT_FLOOR_MS)
+  assert.ok(downloadTimeoutMs(0) > 30_000)
+})
+
+test('download budgets scale with size and stop at the ceiling', () => {
+  // 500MB at the budgeted 60MB/min is ~8.3 minutes: under the 10min ceiling,
+  // so raising the backend cap still fits.
+  const halfGigabyte = 500 * 1024 * 1024
+  assert.equal(downloadTimeoutMs(halfGigabyte), 500_001)
+  assert.ok(downloadTimeoutMs(halfGigabyte) <= DOWNLOAD_TIMEOUT_CAP_MS)
+  // 5GB would ask for ~83 minutes, far beyond the ceiling.
+  assert.equal(downloadTimeoutMs(5 * 1024 * 1024 * 1024), DOWNLOAD_TIMEOUT_CAP_MS)
+})
+
+test('timeouts are distinguished from unreachable-server failures', () => {  assert.equal(isTimeoutError({ code: 'ECONNABORTED', message: 'timeout of 30000ms exceeded' }), true)
   assert.equal(isTimeoutError({ code: 'ETIMEDOUT' }), true)
   assert.equal(isTimeoutError({ message: 'timeout exceeded' }), true)
   assert.equal(isTimeoutError({ code: 'ERR_NETWORK', message: 'Network Error' }), false)

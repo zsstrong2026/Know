@@ -1180,7 +1180,6 @@ export default {
         "loading": "会議を読み込み中…",
         "loadFailed": "会議を読み込めませんでした。しばらくしてから再試行してください",
         "notFound": "この会議は存在しないか削除されています",
-        "duration": "長さ",
         "speakers": "{count} 人の話者",
         "statebar": {
           "transcribing": "文字起こし中",
@@ -1192,10 +1191,17 @@ export default {
           },
           "partial": "{slices} 番目の片（{ranges}）の文字起こしに失敗しました。他の片は利用できます。欠落区間はタイムラインに表示しています。",
           "retrySlice": "片を再試行",
-          "failedHint": "音声は保存されています。サービス復旧後にそのまま再試行でき、再アップロードは不要です。",
+          "failedHint": "文字起こしサービスが起動していません。音声は保存済みなので再試行できます。",
+          "error": {
+            "unsupportedFormat": "対応していない音声形式です",
+            "audioTooLarge": "ファイルがサイズ上限を超えています",
+            "summaryFailed": "文字起こしは完了しましたが、議事録の生成に失敗しました。議事録だけ再実行できます",
+            "localFileUnreadable": "ローカルの音声ファイルを読み取れません"
+          },
           "retry": "再試行",
-          "retrying": "再試行中…",
           "retryQueued": "再キュー済みです。進捗は自動で更新されます",
+          "retrySummary": "議事録を再生成",
+          "retrySummaryQueued": "議事録の再生成を再キューしました。進捗は自動で更新されます",
           "retryFailed": "再試行に失敗しました。しばらくしてから再試行してください",
           "cancelled": "この録音はキャンセル済みのため、文字起こしを再開できません。"
         },
@@ -1205,7 +1211,6 @@ export default {
         "player": {
           "play": "再生",
           "pause": "一時停止",
-          "rate": "再生速度",
           "seek": "ドラッグして再生位置を移動",
           "loading": "音声を読み込み中…",
           "unavailable": "音声を利用できません（期限切れまたは削除済み）"

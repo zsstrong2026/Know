@@ -1430,7 +1430,6 @@ export default {
         "loading": "正在加载会议记录…",
         "loadFailed": "会议记录加载失败，请稍后重试",
         "notFound": "会议记录不存在或已被删除",
-        "duration": "时长",
         "speakers": "{count} 位说话人",
         "statebar": {
           "transcribing": "正在转写",
@@ -1442,10 +1441,17 @@ export default {
           },
           "partial": "第 {slices} 片转写失败（{ranges}），其余片段可用；缺失区间已在时间轴中以占位标出。",
           "retrySlice": "重试片段",
-          "failedHint": "音频已保存，服务恢复后可直接重试，无需重新上传。",
+          "failedHint": "转写服务未启动，音频已保存，可重试。",
+          "error": {
+            "unsupportedFormat": "不支持的音频格式",
+            "audioTooLarge": "文件超过大小上限",
+            "summaryFailed": "转写已完成，纪要生成失败，可只重跑摘要",
+            "localFileUnreadable": "本地音频文件不可读"
+          },
           "retry": "重试",
-          "retrying": "正在重试…",
+          "retrySummary": "重跑摘要",
           "retryQueued": "已重新入队，进度会自动刷新",
+          "retrySummaryQueued": "已重新生成纪要，进度会自动刷新",
           "retryFailed": "重试失败，请稍后重试",
           "cancelled": "这条录音已取消，无法继续转写。"
         },
@@ -1455,7 +1461,6 @@ export default {
         "player": {
           "play": "播放",
           "pause": "暂停",
-          "rate": "播放速度",
           "seek": "拖动调整播放位置",
           "loading": "正在加载音频…",
           "unavailable": "音频不可用（可能已过期或被清理）"

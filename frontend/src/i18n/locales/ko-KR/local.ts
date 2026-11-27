@@ -1430,7 +1430,6 @@ export default {
         "loading": "회의를 불러오는 중…",
         "loadFailed": "회의를 불러오지 못했습니다. 잠시 후 다시 시도하세요",
         "notFound": "이 회의는 존재하지 않거나 삭제되었습니다",
-        "duration": "길이",
         "speakers": "화자 {count}명",
         "statebar": {
           "transcribing": "변환 중",
@@ -1442,10 +1441,17 @@ export default {
           },
           "partial": "{slices}번 조각({ranges}) 변환에 실패했습니다. 나머지 조각은 사용할 수 있으며, 누락 구간은 타임라인에 표시됩니다.",
           "retrySlice": "조각 재시도",
-          "failedHint": "오디오는 보관되어 있으니 서비스가 복구되면 다시 시도하면 됩니다. 다시 업로드할 필요가 없습니다.",
+          "failedHint": "변환 서비스가 실행 중이 아닙니다. 오디오는 저장되어 있으니 다시 시도할 수 있습니다.",
+          "error": {
+            "unsupportedFormat": "지원하지 않는 오디오 형식입니다",
+            "audioTooLarge": "파일이 크기 한도를 초과했습니다",
+            "summaryFailed": "변환은 완료되었지만 회의록 생성에 실패했습니다. 회의록만 다시 실행할 수 있습니다",
+            "localFileUnreadable": "로컬 오디오 파일을 읽을 수 없습니다"
+          },
           "retry": "재시도",
-          "retrying": "재시도 중…",
           "retryQueued": "다시 대기열에 올렸습니다. 진행 상황은 자동으로 갱신됩니다",
+          "retrySummary": "회의록 다시 생성",
+          "retrySummaryQueued": "회의록 재생성을 다시 대기열에 올렸습니다. 진행 상황은 자동으로 갱신됩니다",
           "retryFailed": "재시도에 실패했습니다. 잠시 후 다시 시도하세요",
           "cancelled": "이 녹음은 취소되어 더 이상 변환할 수 없습니다."
         },
@@ -1455,7 +1461,6 @@ export default {
         "player": {
           "play": "재생",
           "pause": "일시정지",
-          "rate": "재생 속도",
           "seek": "드래그하여 재생 위치 이동",
           "loading": "오디오를 불러오는 중…",
           "unavailable": "오디오를 사용할 수 없습니다(만료 또는 정리됨)"

@@ -15,6 +15,42 @@ export const MEETING_SLICE_LENGTH_MS = 20 * 60 * 1000
 /** 每片末尾多带的重叠：1 秒，避免切点吞字（后端 SliceOverlapMs）。 */
 export const MEETING_SLICE_OVERLAP_MS = 1000
 
+/**
+ * 后端落库的错误码（`internal/types/meeting_recording.go`）。
+ *
+ * 这里只列前端要分支处理的那些：错误码是「用户该做什么」的唯一依据，
+ * 认不出的码仍要展示 `error_message`，所以不必求全。
+ */
+export const MEETING_ERR_ENGINE_UNAVAILABLE = 'engine_unavailable'
+export const MEETING_ERR_UNSUPPORTED_FORMAT = 'unsupported_format'
+export const MEETING_ERR_AUDIO_TOO_LARGE = 'audio_too_large'
+export const MEETING_ERR_SUMMARY_FAILED = 'summary_failed'
+export const MEETING_ERR_LOCAL_FILE_UNREADABLE = 'local_file_unreadable'
+
+/**
+ * 错误码 → 提示文案的 i18n 键。
+ *
+ * 写全量字面量（不拼模板串）：i18n 审计只认完整字面量键，拼出来的前缀一旦
+ * 不被引用，重新生成语言包时会整组被剪掉。返回 undefined 表示这个码没有专门
+ * 文案，调用方应退回后端给的 `error_message`。
+ */
+export function meetingErrorHintKey(code: string | null | undefined): string | undefined {
+  switch (code) {
+    case MEETING_ERR_ENGINE_UNAVAILABLE:
+      return 'workbench.meeting.detail.statebar.failedHint'
+    case MEETING_ERR_UNSUPPORTED_FORMAT:
+      return 'workbench.meeting.detail.statebar.error.unsupportedFormat'
+    case MEETING_ERR_AUDIO_TOO_LARGE:
+      return 'workbench.meeting.detail.statebar.error.audioTooLarge'
+    case MEETING_ERR_SUMMARY_FAILED:
+      return 'workbench.meeting.detail.statebar.error.summaryFailed'
+    case MEETING_ERR_LOCAL_FILE_UNREADABLE:
+      return 'workbench.meeting.detail.statebar.error.localFileUnreadable'
+    default:
+      return undefined
+  }
+}
+
 /** 毫秒 → HH:MM:SS（向下取整到整秒，负数按 0）。与后端 FormatTimestamp 同口径。 */
 export function formatMeetingTimestamp(ms: number): string {
   const safe = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000))
@@ -35,10 +71,18 @@ export interface MeetingSliceRange {
   label: string
 }
 
-/** 单个片号的区间。 */
-export function meetingSliceRange(index: number): MeetingSliceRange {
+/**
+ * 单个片号的区间。
+ *
+ * `durationMs` 给了就夹住片尾：最后一片按「起点 + 片长 + 重叠」算会超出录音
+ * 实际时长，橙色占位行与状态条就会报出一个不存在的区间（最多多出 20 分钟）。
+ * 起点已经越过录音结尾时没有可展示的内容，夹到与起点相同即可。
+ */
+export function meetingSliceRange(index: number, durationMs = 0): MeetingSliceRange {
   const startMs = index * MEETING_SLICE_LENGTH_MS
-  const endMs = startMs + MEETING_SLICE_LENGTH_MS + MEETING_SLICE_OVERLAP_MS
+  const plannedEnd = startMs + MEETING_SLICE_LENGTH_MS + MEETING_SLICE_OVERLAP_MS
+  const endMs =
+    Number.isFinite(durationMs) && durationMs > 0 ? Math.min(plannedEnd, Math.max(startMs, durationMs)) : plannedEnd
   return {
     index,
     startMs,
@@ -47,9 +91,15 @@ export function meetingSliceRange(index: number): MeetingSliceRange {
   }
 }
 
-/** 把 slice_state 里的失败片号换成可展示的区间，非法片号直接丢弃。 */
-export function meetingSliceRanges(state?: MeetingSliceState | null): MeetingSliceRange[] {
+/**
+ * 把 slice_state 里的失败片号换成可展示的区间，非法片号直接丢弃。
+ * `durationMs` 同 {@link meetingSliceRange}：只用它夹最后一片。
+ */
+export function meetingSliceRanges(
+  state?: MeetingSliceState | null,
+  durationMs = 0,
+): MeetingSliceRange[] {
   return (state?.failed ?? [])
     .filter((index) => Number.isInteger(index) && index >= 0)
-    .map(meetingSliceRange)
+    .map((index) => meetingSliceRange(index, durationMs))
 }

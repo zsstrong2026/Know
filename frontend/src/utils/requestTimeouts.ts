@@ -40,6 +40,42 @@ export function uploadTimeoutMs(data: unknown): number {
 }
 
 /**
+ * Lower bound for any download. A download has to be cheaper than the upload
+ * budget in absolute terms (downlinks are faster), but JSON-sized responses
+ * still deserve more than the 30s default once connection setup is involved.
+ */
+export const DOWNLOAD_TIMEOUT_FLOOR_MS = 60 * 1000
+
+/**
+ * Pessimistic downlink used to scale the budget: 60MB per minute (~1MB/s).
+ * Slow enough that a healthy mobile link stays inside it, fast enough that the
+ * backend's own 500MB audio cap (~8.3 min) still fits under the ceiling below.
+ */
+const DOWNLOAD_BYTES_PER_MINUTE = 60 * 1024 * 1024
+
+/**
+ * Absolute ceiling for a download: 10 minutes. The timeout only matters when a
+ * transfer stalls, so the ceiling exists to free a dead connection, not to size
+ * legitimate payloads. It sits above the backend's 500MB audio cap at the
+ * pessimistic rate above, so changing the cap does not silently truncate
+ * downloads; anything slower than ~1MB/s for 10 minutes is a stalled link.
+ */
+export const DOWNLOAD_TIMEOUT_CAP_MS = 10 * 60 * 1000
+
+/**
+ * Timeout budget for a download of `bytes` bytes: the floor for small payloads,
+ * scaling linearly beyond it and clamped to the ceiling.
+ *
+ * `bytes` may be unknown (0); callers that know the expected size should pass
+ * it so a large recording is not cut off by the floor.
+ */
+export function downloadTimeoutMs(bytes: number): number {
+  const size = Number.isFinite(bytes) && bytes > 0 ? bytes : 0
+  const scaled = Math.ceil((size / DOWNLOAD_BYTES_PER_MINUTE) * 60_000)
+  return Math.min(DOWNLOAD_TIMEOUT_CAP_MS, Math.max(DOWNLOAD_TIMEOUT_FLOOR_MS, scaled))
+}
+
+/**
  * Whether a rejected request timed out, as opposed to failing to reach the
  * server at all. Both arrive without `error.response`, but reporting a timeout
  * as "check your network connection" sends people chasing the wrong problem.
