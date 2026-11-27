@@ -53,8 +53,8 @@ func NewSummarizer(model chat.Chat) *Summarizer {
 // 对照，参会人与负责人仍由模型从转写里取，这里不做任何推断：
 // 负责人填错比空着更糟，补人名的活留给用户在界面上确认。
 //
-// 唯一在本地补的字段是 DurationMin——模型经常把时长留空或算错，
-// 而实测时长是调用方已经知道的确定值，留空会让前端显示「0 分钟」。
+// 唯一在本地覆盖的字段是 DurationMin——模型经常把时长留空或算错，
+// 而实测时长是调用方已经知道的确定值，所以有实测值时不采信模型值。
 func (s *Summarizer) Summarize(
 	ctx context.Context, transcript string, speakerMap map[string]string, durationMs int64,
 ) (*types.MeetingSummary, error) {
@@ -69,10 +69,20 @@ func (s *Summarizer) Summarize(
 	if err != nil {
 		return nil, fmt.Errorf("生成会议纪要失败: %w", err)
 	}
-	if summary.DurationMin <= 0 {
-		summary.DurationMin = durationMinutes(durationMs)
-	}
+	summary.DurationMin = resolveDurationMin(summary.DurationMin, durationMs)
 	return summary, nil
+}
+
+// resolveDurationMin 决定纪要里的「会议时长」取哪个值。
+//
+// durationMs 是调用方实测的确定值，模型算出来的是估计值：只要实测值可用就
+// 无条件采用，模型值只在没有实测值（durationMs == 0）时保留，避免同一段
+// 录音的时长在提示词里和纪要里对不上。
+func resolveDurationMin(modelValue int, durationMs int64) int {
+	if durationMs > 0 {
+		return durationMinutes(durationMs)
+	}
+	return modelValue
 }
 
 // buildSummaryMessages 组装纪要生成的两条消息。
@@ -205,11 +215,12 @@ func (s *Summarizer) attempt(ctx context.Context, messages []chat.Message) (*typ
 	return ParseSummaryJSON(resp.Content)
 }
 
-// isTruncatedFinish 判断 finish_reason 是否表示撞到 token 上限
-// （OpenAI 系用 length，部分厂商用 max_tokens）。
+// isTruncatedFinish 判断 finish_reason 是否表示输出不完整
+// （OpenAI 系用 length，部分厂商用 max_tokens；流被中断时由本仓库的
+// types.FinishReasonIncomplete 标记）。
 func isTruncatedFinish(reason string) bool {
 	switch strings.ToLower(strings.TrimSpace(reason)) {
-	case "length", "max_tokens":
+	case "length", "max_tokens", types.FinishReasonIncomplete:
 		return true
 	default:
 		return false
@@ -238,6 +249,7 @@ func ParseSummaryJSON(raw string) (*types.MeetingSummary, error) {
 		return nil, fmt.Errorf("解析会议纪要 JSON 失败: %w", err)
 	}
 	normalizeSummary(&summary)
+	dropUntraceableSummaryItems(&summary)
 	return &summary, nil
 }
 
@@ -258,6 +270,40 @@ func stripCodeFence(text string) string {
 		text = text[:end]
 	}
 	return strings.TrimSpace(text)
+}
+
+// dropUntraceableSummaryItems 剔除无法回溯到转写时间点的条目。
+//
+// 提示词里的「宁可少给几条」只是劝导，模型仍可能给 atMs=0 或空 evidence 的
+// 条目——前者会让前端跳到 00:00，后者等于一条没有原文支撑的编造事项。
+// 所以这里按同一规则在代码里兜底：atMs 非正、文本为空、actionItem 的
+// evidence 为空/纯空白，一律丢弃；宁可少一条，不留不可核对的条目。
+func dropUntraceableSummaryItems(s *types.MeetingSummary) {
+	s.KeyPoints = filterTraceablePoints(s.KeyPoints)
+	s.Decisions = filterTraceablePoints(s.Decisions)
+	s.OpenQuestions = filterTraceablePoints(s.OpenQuestions)
+	s.Blockers = filterTraceablePoints(s.Blockers)
+
+	items := make([]types.MeetingActionItem, 0, len(s.ActionItems))
+	for _, item := range s.ActionItems {
+		if item.AtMs <= 0 || strings.TrimSpace(item.Evidence) == "" {
+			continue
+		}
+		items = append(items, item)
+	}
+	s.ActionItems = items
+}
+
+// filterTraceablePoints 保留同时具备正时间锚点与非空文本的条目。
+func filterTraceablePoints(points []types.MeetingPoint) []types.MeetingPoint {
+	kept := make([]types.MeetingPoint, 0, len(points))
+	for _, p := range points {
+		if p.AtMs <= 0 || strings.TrimSpace(p.Text) == "" {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return kept
 }
 
 // normalizeSummary 把 nil 切片换成空切片。
