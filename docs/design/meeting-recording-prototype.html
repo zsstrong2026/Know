@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<!--
+  墨匣 · 会议记录 交互原型（单文件，直接双击打开）
+  覆盖：会议列表 / 上传音视频 / 端内麦克风录音（边录边传）/ 转写进度 /
+        详情页（音频条 + 时间轴 + 结构化纪要 + 事项）/ 说话人改名 /
+        失败与重试（含仅重跑纪要）/ 音频过期态 / 导出文档与同步事项确认
+  说明：所有数据为演示数据；右上角「设计说明」可查看与已确认方案（spec 第 1–3 节）的对应关系。
+-->
+<html lang="zh-CN" theme-mode="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>墨匣 · 会议记录原型</title>
+<style>
+  :root{
+    --brand:#07c05f; --brand-dark:#049b38; --brand-deep:#038626; --brand-light:#e9f8ec;
+    --page:#eee; --card:#fff; --stroke:#e7e7e7; --line:#f0f0f0;
+    --text:#181818; --text2:rgba(0,0,0,.6); --text3:rgba(0,0,0,.4); --text4:rgba(0,0,0,.26);
+    --amber:#ed7b2f; --amber-bg:#fef3e6; --red:#e34d59; --red-bg:#fdecee;
+    --blue:#2f6feb; --blue-bg:#eaf1fe; --violet:#7b53d3; --violet-bg:#f2ecfd;
+    --radius:12px; --radius-lg:18px;
+    --shadow:0 12px 32px rgba(22,32,26,.10);
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{font-family:var(--font);font-size:13px;color:var(--text);background:var(--page);-webkit-font-smoothing:antialiased}
+  button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;padding:0}
+  input,textarea,select{font-family:inherit;font-size:13px;color:var(--text);outline:none}
+  h1,h2,h3,h4,p{margin:0}
+  .ico{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .ico.sm{width:13px;height:13px}
+  .ico.lg{width:20px;height:20px}
+
+  /* ---------- 外壳 ---------- */
+  .app{display:flex;height:100vh;overflow:hidden}
+  .rail{width:56px;flex:none;background:#f9f9f9;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0}
+  .rail-logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#08dd6e,#038626);display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;margin-bottom:8px}
+  .rail-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--text3)}
+  .rail-btn:hover{background:#eee;color:var(--text)}
+  .rail-btn.is-active{background:var(--brand-light);color:var(--brand-dark)}
+  .rail-spacer{flex:1}
+
+  .wb-nav{width:232px;flex:none;display:flex;flex-direction:column;margin:10px 8px 10px 10px;padding:12px 10px 10px;background:var(--card);border:1px solid var(--stroke);border-radius:var(--radius-lg);box-shadow:var(--shadow);overflow:hidden;min-height:0}
+  .wb-nav-head{display:flex;align-items:center;justify-content:space-between;padding:2px 5px 10px}
+  .wb-nav-title{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+  .wb-nav-title span{padding:2px 6px;border-radius:999px;background:var(--brand-light);color:var(--brand-deep);font-size:10px;font-weight:600}
+  .gear{width:26px;height:26px;border-radius:999px;display:grid;place-items:center;color:var(--text3)}
+  .gear:hover{background:#f3f3f3;color:var(--text)}
+  .wb-new{width:100%;display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;margin:0 0 4px;border:1px solid var(--stroke);border-radius:999px;background:var(--card);font-size:13px;font-weight:500;transition:.15s}
+  .wb-new:hover{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-light)}
+  .wb-new .ico{color:var(--brand)}
+  .wb-nav-scroll{flex:1;min-height:0;overflow-y:auto;padding:8px 6px;margin:0 -6px;scrollbar-width:thin}
+  .nav-item{display:flex;align-items:center;gap:9px;height:38px;padding:0 12px;margin-bottom:2px;border-radius:999px;font-size:13px;color:var(--text2);text-decoration:none;transition:.15s;cursor:pointer}
+  .nav-item:hover{background:#f3f3f3;color:var(--text)}
+  .nav-item.is-active{background-image:linear-gradient(135deg,#08dd6e,#049b38);color:#fff;font-weight:500;box-shadow:0 10px 20px rgba(7,192,95,.28)}
+  .nav-item .badge-new{margin-left:auto;font-size:9px;padding:1px 5px;border-radius:999px;background:#fff;color:var(--brand-dark);font-weight:600}
+  .nav-item .count{margin-left:auto;font-size:10.5px;opacity:.6}
+  .nav-group-label{display:flex;align-items:center;margin:12px 0 4px;padding:11px 9px 0;border-top:1px solid var(--stroke);font-size:10px;letter-spacing:.05em;color:var(--text3)}
+  .folder-row{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:8px;font-size:12.5px;color:var(--text2)}
+  .folder-row:hover{background:#f5f5f5}
+  .folder-row .count{margin-left:auto;font-size:10.5px;color:var(--text4)}
+  .wb-nav-foot{padding:10px 0 0}
+  .wk-card{width:100%;display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--stroke);border-radius:var(--radius);background:#fafafa;text-align:left}
+  .wk-card:hover{border-color:var(--brand)}
+  .wk-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:8px;background:var(--brand-light);color:var(--brand-dark)}
+  .wk-name{display:block;font-size:12px}
+  .wk-meta{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--text3)}
+
+  .wb-main{flex:1;min-width:0;padding:10px 10px 10px 0}
+  .surface{height:100%;background:var(--card);border:1px solid var(--stroke);border-radius:var(--radius-lg);box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;position:relative}
+  .view{display:none;flex:1;min-height:0;flex-direction:column}
+  .view.is-active{display:flex}
+
+  /* ---------- 通用 ---------- */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 13px;border:1px solid var(--stroke);border-radius:8px;background:var(--card);font-size:12.5px;font-weight:500;color:var(--text);transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:var(--brand);color:var(--brand-dark)}
+  .btn.primary{background:linear-gradient(135deg,#08dd6e,#049b38);border-color:transparent;color:#fff;box-shadow:0 6px 14px rgba(7,192,95,.26)}
+  .btn.primary:hover{filter:brightness(1.03);color:#fff}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--text2)}
+  .btn.ghost:hover{background:#f5f5f5;color:var(--text)}
+  .btn.danger{color:var(--red)}
+  .btn.danger:hover{border-color:var(--red);color:var(--red)}
+  .btn.sm{height:27px;padding:0 9px;font-size:11.5px;border-radius:6px}
+  .btn[disabled]{opacity:.45;pointer-events:none}
+  .icon-btn{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text2)}
+  .icon-btn:hover{background:#f3f3f3;color:var(--text)}
+  .tag{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:10.5px;line-height:1.6;background:#f3f3f3;color:var(--text2);font-weight:500;white-space:nowrap}
+  .tag.green{background:var(--brand-light);color:var(--brand-deep)}
+  .tag.amber{background:var(--amber-bg);color:#a75d2b}
+  .tag.red{background:var(--red-bg);color:#c9353f}
+  .tag.blue{background:var(--blue-bg);color:#2559c4}
+  .tag.violet{background:var(--violet-bg);color:#5f3fb0}
+  .tag.outline{background:transparent;border:1px solid var(--stroke);color:var(--text3)}
+  .divider{height:1px;background:var(--line);margin:16px 0}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:18px 22px 14px;border-bottom:1px solid var(--line);flex:none}
+  .topbar h1{font-size:17px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .topbar .sub{margin-top:4px;font-size:12px;color:var(--text3)}
+  .topbar-actions{display:flex;align-items:center;gap:8px}
+  .beta{font-size:10px;padding:2px 6px;border-radius:999px;background:var(--brand-light);color:var(--brand-deep);font-weight:600}
+
+  /* ---------- 会议列表 ---------- */
+  .list-wrap{flex:1;min-height:0;display:flex}
+  .list-col{flex:1;min-width:0;display:flex;flex-direction:column}
+  .list-tools{display:flex;align-items:center;gap:10px;padding:12px 22px;border-bottom:1px solid var(--line)}
+  .search{display:flex;align-items:center;gap:6px;padding:0 9px;height:30px;border:1px solid var(--stroke);border-radius:8px;color:var(--text3);background:#fafafa;flex:1;max-width:280px}
+  .search input{flex:1;border:none;background:transparent;font-size:12px}
+  .seg{display:inline-flex;padding:2px;background:#f3f3f3;border-radius:999px;gap:2px}
+  .seg button{height:26px;padding:0 11px;border-radius:999px;font-size:12px;color:var(--text2);transition:.15s}
+  .seg button:hover{color:var(--text)}
+  .seg button.on{background:#fff;color:var(--text);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.10)}
+  .list-scroll{flex:1;overflow-y:auto;padding:8px 16px 24px}
+
+  .mcard{display:grid;grid-template-columns:44px 1fr 168px 92px;align-items:center;gap:14px;padding:14px 14px;border:1px solid var(--line);border-radius:12px;margin-top:10px;cursor:pointer;transition:.15s;background:#fff}
+  .mcard:hover{border-color:#c9e9d5;box-shadow:0 8px 20px rgba(22,32,26,.06);transform:translateY(-1px)}
+  .mcard.is-active{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-light)}
+  .mcard-glyph{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--brand-light);color:var(--brand-dark);flex:none}
+  .mcard-glyph.warn{background:var(--amber-bg);color:#a75d2b}
+  .mcard-glyph.err{background:var(--red-bg);color:#c9353f}
+  .mcard-main{min-width:0}
+  .mcard-title{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mcard-meta{margin-top:5px;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--text3);flex-wrap:wrap}
+  .mcard-meta .sep{width:1px;height:10px;background:#e2e2e2}
+  .mcard-src{display:flex;align-items:center;gap:5px}
+  .mcard-prog{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+  .bar{width:128px;height:5px;border-radius:99px;background:#efefef;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:99px;background:var(--brand);transition:width .4s}
+  .bar i.partial{background:var(--amber)}
+  .bar i.err{background:var(--red)}
+  .mcard-right{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+  .mcard-date{font-size:11px;color:var(--text3)}
+  .mcard-dur{font-size:11px;color:var(--text4);font-variant-numeric:tabular-nums}
+
+  .empty-list{margin:48px auto;max-width:380px;text-align:center;color:var(--text3)}
+  .empty-list .glyph{width:56px;height:56px;border-radius:16px;background:#f6f6f6;display:grid;place-items:center;margin:0 auto 14px;color:#b9b9b9}
+  .empty-list b{display:block;font-size:13.5px;color:var(--text);margin-bottom:6px}
+  .empty-list p{font-size:12px;line-height:1.8}
+
+  /* ---------- 上传/录音面板（右侧抽屉） ---------- */
+  .drawer{position:absolute;top:0;right:0;bottom:0;width:412px;background:#fff;border-left:1px solid var(--stroke);box-shadow:-18px 0 42px rgba(22,32,26,.10);display:none;flex-direction:column;z-index:20}
+  .drawer.is-open{display:flex;animation:slideIn .22s ease}
+  @keyframes slideIn{from{transform:translateX(24px);opacity:.5}to{transform:translateX(0);opacity:1}}
+  .drawer-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 14px;border-bottom:1px solid var(--line)}
+  .drawer-head h2{font-size:14px;font-weight:600}
+  .drawer-body{flex:1;overflow-y:auto;padding:16px 18px 20px}
+  .drawer-foot{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;background:#fcfcfc}
+
+  .src-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .src-tab{border:1px solid var(--stroke);border-radius:11px;padding:13px 12px;text-align:left;transition:.15s;background:#fff}
+  .src-tab:hover{border-color:#c9e9d5}
+  .src-tab.on{border-color:var(--brand);background:var(--brand-light);box-shadow:0 0 0 3px rgba(7,192,95,.10)}
+  .src-tab .h{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600}
+  .src-tab .h .ico{color:var(--brand-dark)}
+  .src-tab p{margin-top:6px;font-size:11px;line-height:1.65;color:var(--text3)}
+
+  .field{margin-top:16px}
+  .field > label{display:block;font-size:11.5px;font-weight:500;color:var(--text2);margin-bottom:6px}
+  .field .hint{margin-top:5px;font-size:10.5px;color:var(--text4);line-height:1.6}
+  .input,.select{width:100%;height:34px;padding:0 10px;border:1px solid var(--stroke);border-radius:8px;background:#fff;font-size:12.5px}
+  .input:focus,.select:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-light)}
+
+  .drop{position:relative;border:1.5px dashed #d8d8d8;border-radius:12px;padding:26px 16px;text-align:center;background:#fcfcfc;transition:.15s;cursor:pointer}
+  .drop:hover,.drop.is-over{border-color:var(--brand);background:var(--brand-light)}
+  .drop .glyph{width:44px;height:44px;border-radius:12px;background:#fff;border:1px solid var(--stroke);display:grid;place-items:center;margin:0 auto 10px;color:var(--brand-dark)}
+  .drop b{display:block;font-size:12.5px}
+  .drop p{margin-top:5px;font-size:11px;color:var(--text3);line-height:1.7}
+  .drop .formats{margin-top:10px;font-size:10px;color:var(--text4)}
+
+  .file-chip{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border:1px solid var(--stroke);border-radius:10px;background:#fafafa}
+  .file-chip .glyph{width:32px;height:32px;border-radius:9px;background:#fff;border:1px solid var(--stroke);display:grid;place-items:center;color:var(--brand-dark);flex:none}
+  .file-chip .info{min-width:0;flex:1}
+  .file-chip .name{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .file-chip .size{font-size:10.5px;color:var(--text3);margin-top:2px}
+
+  /* ---------- 录音中 ---------- */
+  .rec-stage{padding:18px 0 6px;text-align:center}
+  .rec-dot{width:9px;height:9px;border-radius:50%;background:var(--red);display:inline-block;margin-right:7px;animation:pulse 1.3s infinite}
+  @keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(227,77,89,.45)}50%{opacity:.65;box-shadow:0 0 0 7px rgba(227,77,89,0)}}
+  .rec-timer{font-size:38px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .rec-label{margin-top:6px;font-size:11.5px;color:var(--text3)}
+  .wave{display:flex;align-items:center;justify-content:center;gap:3px;height:56px;margin:16px 0 6px}
+  .wave i{width:3px;border-radius:99px;background:var(--brand);opacity:.55;animation:wv 1s ease-in-out infinite}
+  @keyframes wv{0%,100%{height:8px}50%{height:38px}}
+  .rec-chunks{margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .rec-chunk{display:flex;align-items:center;gap:10px;padding:8px 11px;border-bottom:1px solid var(--line);font-size:11.5px}
+  .rec-chunk:last-child{border-bottom:none}
+  .rec-chunk .mono{color:var(--text3)}
+  .rec-chunk .st{margin-left:auto;font-size:10.5px;color:var(--brand-deep);display:flex;align-items:center;gap:4px}
+  .rec-chunk.is-up .st{color:var(--text3)}
+  .rec-note{margin-top:12px;display:flex;gap:8px;padding:10px 12px;border-radius:9px;background:#fafafa;font-size:11px;line-height:1.7;color:var(--text3)}
+  .rec-note .ico{color:var(--brand-dark);margin-top:1px;flex:none}
+
+  /* ---------- 详情页 ---------- */
+  .detail-col{flex:1;min-width:0;display:flex;flex-direction:column}
+  .detail-head{display:flex;align-items:flex-start;gap:14px;padding:16px 22px 14px;border-bottom:1px solid var(--line)}
+  .detail-head .back{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--text2);border:1px solid var(--stroke);flex:none;margin-top:2px}
+  .detail-head .back:hover{border-color:var(--brand);color:var(--brand-dark)}
+  .detail-title{min-width:0;flex:1}
+  .detail-title h2{font-size:16.5px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .detail-title .meta{margin-top:6px;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--text3);flex-wrap:wrap}
+  .detail-actions{display:flex;align-items:center;gap:8px;flex:none}
+
+  .player{display:flex;align-items:center;gap:12px;margin:14px 22px 0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fafafa}
+  .play-btn{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#08dd6e,#049b38);color:#fff;display:grid;place-items:center;flex:none;box-shadow:0 6px 14px rgba(7,192,95,.3)}
+  .play-btn:hover{filter:brightness(1.04)}
+  .player .track{flex:1;min-width:0}
+  .player .rail-bar{position:relative;height:6px;border-radius:99px;background:#e6e6e6;cursor:pointer}
+  .player .rail-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#08dd6e,#049b38)}
+  .player .rail-bar .knob{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--brand-dark);transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.18)}
+  .player .ticks{position:relative;height:14px;margin-top:4px}
+  .player .ticks span{position:absolute;top:0;width:1px;height:5px;background:#c9c9c9}
+  .player .times{display:flex;justify-content:space-between;margin-top:2px;font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums}
+  .player .rate{font-size:11px;color:var(--text2);border:1px solid var(--stroke);border-radius:7px;padding:3px 7px;background:#fff}
+  .player .expiry{font-size:10.5px;color:var(--amber);display:flex;align-items:center;gap:4px;margin-top:6px}
+
+  .detail-body{flex:1;min-height:0;display:grid;grid-template-columns:1fr 320px;gap:0}
+  .detail-main{min-width:0;overflow-y:auto;padding:14px 22px 26px}
+  .detail-side{border-left:1px solid var(--line);overflow-y:auto;padding:16px 16px 24px;background:#fcfcfc}
+
+  .block{margin-top:14px}
+  .block-title{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;font-weight:600}
+  .block-title .count{font-size:11px;color:var(--text3);font-weight:400}
+  .block-title .right{margin-left:auto;font-size:11.5px;color:var(--text3);font-weight:400;display:flex;align-items:center;gap:6px}
+
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:12px}
+  .tab{padding:9px 10px;font-size:12px;color:var(--text2);border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;align-items:center;gap:6px}
+  .tab:hover{color:var(--text)}
+  .tab.on{color:var(--brand-dark);border-bottom-color:var(--brand);font-weight:500}
+
+  /* 纪要 */
+  .sum-head{padding:12px 14px;border:1px solid #d9f2e3;border-radius:12px;background:linear-gradient(135deg,#f3fdf7,#fbfefc)}
+  .sum-head .t{font-size:14px;font-weight:600}
+  .sum-head .facts{margin-top:6px;display:flex;gap:14px;font-size:11px;color:var(--text3);flex-wrap:wrap}
+  .sum-sec{margin-top:14px}
+  .sum-sec > h4{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px}
+  .sum-sec > h4 .n{width:18px;height:18px;border-radius:6px;display:grid;place-items:center;font-size:10px;background:#f3f3f3;color:var(--text2);font-weight:600}
+  .sum-item{display:flex;gap:9px;padding:8px 10px;border-radius:9px;font-size:12px;line-height:1.75;cursor:pointer;border:1px solid transparent}
+  .sum-item:hover{background:#fafafa;border-color:var(--line)}
+  .sum-item .ts{flex:none;font-family:var(--mono);font-size:10.5px;color:var(--brand-deep);background:var(--brand-light);border-radius:5px;padding:1px 6px;height:19px;display:inline-flex;align-items:center;margin-top:1px}
+  .sum-item .ts:hover{background:#d8f4e1}
+  .sum-item .txt{min-width:0}
+  .sum-item .txt b{font-weight:600}
+  .decision .sum-item .ts{color:#2559c4;background:var(--blue-bg)}
+  .question .sum-item .ts{color:#5f3fb0;background:var(--violet-bg)}
+  .blocker .sum-item .ts{color:#a75d2b;background:var(--amber-bg)}
+
+  /* 时间轴 */
+  .tl-tools{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .tl-tools .search{flex:1;max-width:none}
+  .tl-group{margin-top:12px}
+  .tl-group-label{font-size:10px;letter-spacing:.06em;color:var(--text4);padding:2px 2px 6px}
+  .utt{display:flex;gap:10px;padding:8px 10px;border-radius:9px;transition:.13s;cursor:pointer;border:1px solid transparent}
+  .utt:hover{background:#fafafa}
+  .utt.is-playing{background:var(--brand-light);border-color:#cdebdb}
+  .utt .ts{flex:none;width:58px;font-family:var(--mono);font-size:10.5px;color:var(--text3);padding-top:2px}
+  .utt.is-playing .ts{color:var(--brand-deep);font-weight:600}
+  .utt .who{flex:none;width:64px;display:flex;align-items:flex-start;gap:5px}
+  .spk-dot{width:7px;height:7px;border-radius:50%;flex:none;margin-top:6px}
+  .spk-0{background:#07c05f} .spk-1{background:#2f6feb} .spk-2{background:#ed7b2f} .spk-3{background:#7b53d3}
+  .utt .who b{font-size:11.5px;font-weight:500;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .utt.is-playing .who b{color:var(--text)}
+  .utt .say{flex:1;min-width:0;font-size:12.5px;line-height:1.8;color:var(--text)}
+  .utt .say mark{background:#fdf0b9;color:inherit;padding:0 1px;border-radius:2px}
+
+  /* 事项 */
+  .ai-row{display:flex;gap:10px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+  .ai-row .chk{width:16px;height:16px;border-radius:4px;border:1.5px solid #cfcfcf;flex:none;margin-top:1px;display:grid;place-items:center;color:#fff;cursor:pointer}
+  .ai-row.on .chk{background:var(--brand);border-color:var(--brand)}
+  .ai-row .body{min-width:0;flex:1}
+  .ai-row .desc{font-size:12.5px;line-height:1.7}
+  .ai-row .refs{margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--text3)}
+  .ai-row .refs .ts{font-family:var(--mono);color:var(--brand-deep);background:var(--brand-light);border-radius:5px;padding:1px 5px;cursor:pointer}
+  .ai-owner{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--text2)}
+
+  /* 侧栏：说话人 & 详情 */
+  .side-sec + .side-sec{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+  .side-sec > h3{font-size:11.5px;font-weight:600;color:var(--text2);display:flex;align-items:center;gap:6px;margin-bottom:10px}
+  .side-sec > h3 .right{margin-left:auto;font-size:10.5px;color:var(--text3);font-weight:400}
+  .spk-row{display:flex;align-items:center;gap:9px;padding:8px 9px;border:1px solid var(--line);border-radius:9px;margin-bottom:7px;background:#fff}
+  .spk-row .spk-dot{width:9px;height:9px;margin-top:0}
+  .spk-row input{flex:1;min-width:0;border:none;background:transparent;font-size:12px;font-weight:500;padding:0}
+  .spk-row input:focus{background:#f7f7f7;border-radius:5px;padding:2px 5px;margin:-2px -5px}
+  .spk-row .cnt{font-size:10px;color:var(--text4);flex:none}
+  .spk-row .pick{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text3);flex:none}
+  .spk-row .pick:hover{background:#f3f3f3;color:var(--brand-dark)}
+  .hint-box{display:flex;gap:7px;padding:9px 10px;border-radius:9px;background:var(--amber-bg);color:#8a4f22;font-size:10.5px;line-height:1.65}
+  .hint-box .ico{flex:none;margin-top:1px}
+
+  .kv{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;padding:6px 0}
+  .kv span{color:var(--text3)}
+  .kv b{font-weight:500;text-align:right;word-break:break-all}
+
+  /* 状态条 */
+  .statebar{display:flex;align-items:center;gap:10px;margin:14px 22px 0;padding:11px 13px;border-radius:11px;font-size:12px;line-height:1.7}
+  .statebar .ico{flex:none}
+  .statebar.inflight{background:var(--brand-light);color:var(--brand-deep);border:1px solid #cdebdb}
+  .statebar.warn{background:var(--amber-bg);color:#8a4f22;border:1px solid #f6dfc6}
+  .statebar.err{background:var(--red-bg);color:#b03040;border:1px solid #f8d5d8}
+  .statebar .right{margin-left:auto;display:flex;gap:7px;flex:none}
+  .step-list{display:flex;align-items:center;gap:0;margin-top:8px}
+  .step{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--text3)}
+  .step .n{width:15px;height:15px;border-radius:50%;border:1.5px solid #d5d5d5;display:grid;place-items:center;font-size:9px;flex:none}
+  .step.done{color:var(--brand-deep)} .step.done .n{background:var(--brand);border-color:var(--brand);color:#fff}
+  .step.now{color:var(--text);font-weight:500} .step.now .n{border-color:var(--brand);color:var(--brand-deep)}
+  .step-link{width:22px;height:1px;background:#e2e2e2;margin:0 6px}
+
+  /* 模态 */
+  .mask{position:fixed;inset:0;background:rgba(18,24,20,.34);display:none;align-items:center;justify-content:center;z-index:60;backdrop-filter:blur(1.5px)}
+  .mask.is-open{display:flex}
+  .modal{width:520px;max-width:calc(100vw - 32px);max-height:calc(100vh - 64px);background:#fff;border-radius:16px;box-shadow:0 28px 70px rgba(10,20,14,.26);display:flex;flex-direction:column;overflow:hidden}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 12px}
+  .modal-head h3{font-size:14.5px;font-weight:600}
+  .modal-body{padding:0 18px 6px;overflow-y:auto}
+  .modal-foot{padding:12px 18px 16px;display:flex;gap:8px;justify-content:flex-end}
+  .confirm-lead{font-size:12.5px;line-height:1.8;color:var(--text2)}
+  .confirm-list{margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .confirm-row{display:flex;align-items:center;gap:9px;padding:9px 11px;border-bottom:1px solid var(--line);font-size:12px}
+  .confirm-row:last-child{border-bottom:none}
+  .confirm-row .chk{width:15px;height:15px;border-radius:4px;border:1.5px solid #cfcfcf;display:grid;place-items:center;color:#fff;flex:none;cursor:pointer}
+  .confirm-row.on .chk{background:var(--brand);border-color:var(--brand)}
+
+  /* Toast / 设计说明 */
+  #toast{position:fixed;left:50%;bottom:34px;transform:translate(-50%,14px);background:#1f2a24;color:#fff;font-size:12px;padding:9px 15px;border-radius:9px;opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:76vw;line-height:1.6}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  .notes-btn{position:fixed;right:18px;bottom:18px;height:32px;padding:0 12px;border-radius:999px;background:#1f2a24;color:#fff;font-size:11.5px;display:flex;align-items:center;gap:6px;box-shadow:0 10px 24px rgba(0,0,0,.22);z-index:70}
+  #notes{position:fixed;top:0;right:0;bottom:0;width:400px;max-width:92vw;background:#fff;box-shadow:-18px 0 44px rgba(0,0,0,.18);transform:translateX(102%);transition:.26s;z-index:80;display:flex;flex-direction:column}
+  #notes.show{transform:translateX(0)}
+  #notes header{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid var(--line)}
+  #notes header b{font-size:13.5px}
+  #notes .nb{flex:1;overflow-y:auto;padding:14px 18px 28px;font-size:12px;line-height:1.85;color:var(--text2)}
+  #notes h4{margin:16px 0 6px;font-size:12px;color:var(--text);font-weight:600}
+  #notes ul{margin:0;padding-left:17px}
+  #notes li{margin-bottom:5px}
+  #notes code{font-family:var(--mono);font-size:10.5px;background:#f3f3f3;padding:1px 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></symbol>
+  <symbol id="i-mic-off" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6M4 3l16 18"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.7 4.9L18.5 9.6l-4.8 1.7L12 16l-1.7-4.7L5.5 9.6l4.8-1.7L12 3z"/><path d="M18.5 15.6l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M9.5 9.5v10"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.3-4.8-2.5-4.8 2.5.9-5.3L4.2 9.7l5.4-.8L12 4z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.6a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11a2 2 0 1 1 0 4z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5v-15z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10M8 10.5l4 4 4-4M5 19h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13.5 5.5l4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V6M8 9.5l4-4 4 4M5 19h14"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8.2v.2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l8.5 15h-17L12 4z"/><path d="M12 10v4.2M12 17v.2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5v-13z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3.5" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="3.5" height="14" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2M22 12h-1"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3z"/><path d="M14 3v4h4M9 12h6M9 16h4"/></symbol>
+  <symbol id="i-todo" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 12.5l2.5 2.5L16 9.5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l8 4.5-8 4.5-8-4.5L12 3z"/><path d="M4 12l8 4.5 8-4.5M4 16.5L12 21l8-4.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5A2 2 0 0 1 5.5 4.5h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.2" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="app">
+  <nav class="rail">
+    <div class="rail-logo">墨</div>
+    <button class="rail-btn" title="工作台"><svg class="ico"><use href="#i-book"/></svg></button>
+    <button class="rail-btn is-active" title="会议记录"><svg class="ico"><use href="#i-mic"/></svg></button>
+    <button class="rail-btn" title="洞察"><svg class="ico"><use href="#i-spark"/></svg></button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" title="设置"><svg class="ico"><use href="#i-gear"/></svg></button>
+  </nav>
+
+  <aside class="wb-nav">
+    <div class="wb-nav-head">
+      <div class="wb-nav-title">墨匣 <span>Beta</span></div>
+      <button class="gear" title="工作台设置"><svg class="ico sm"><use href="#i-gear"/></svg></button>
+    </div>
+    <button class="wb-new" onclick="openDrawer()"><svg class="ico sm"><use href="#i-plus"/></svg><span>新建会议记录</span></button>
+    <div class="wb-nav-scroll">
+      <a class="nav-item is-active" onclick="goList()"><svg class="ico"><use href="#i-mic"/></svg>会议<span class="count">12</span></a>
+      <a class="nav-item"><svg class="ico"><use href="#i-history"/></svg>最近</a>
+      <a class="nav-item"><svg class="ico"><use href="#i-table"/></svg>事项</a>
+      <a class="nav-item"><svg class="ico"><use href="#i-file"/></svg>文档</a>
+      <a class="nav-item"><svg class="ico"><use href="#i-star"/></svg>收藏</a>
+      <a class="nav-item"><svg class="ico"><use href="#i-trash"/></svg>回收站</a>
+      <div class="nav-group-label"><span>文件夹</span></div>
+      <div class="folder-row"><svg class="ico sm"><use href="#i-folder"/></svg>客户会议<span class="count">4</span></div>
+      <div class="folder-row"><svg class="ico sm"><use href="#i-folder"/></svg>内部周会<span class="count">8</span></div>
+    </div>
+    <div class="wb-nav-foot">
+      <button class="wk-card">
+        <span class="wk-icon"><svg class="ico sm"><use href="#i-book"/></svg></span>
+        <span>
+          <span class="wk-name">工作知识库</span>
+          <span class="wk-meta"><svg class="ico" style="width:9px;height:9px"><use href="#i-lock"/></svg>156 篇 · 仅自己可见</span>
+        </span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="wb-main">
+    <div class="surface">
+      <!-- ===== 列表视图 ===== -->
+      <section class="view is-active" id="view-list"></section>
+      <!-- ===== 详情视图 ===== -->
+      <section class="view" id="view-detail"></section>
+
+      <!-- ===== 上传 / 录音抽屉 ===== -->
+      <aside class="drawer" id="drawer"></aside>
+    </div>
+  </main>
+</div>
+
+<div class="mask" id="mask"></div>
+<div id="toast"></div>
+<button class="notes-btn" onclick="toggleNotes()"><svg class="ico sm"><use href="#i-info"/></svg>设计说明</button>
+<div id="notes">
+  <header><b>会议记录 · 设计说明</b><button class="icon-btn" onclick="toggleNotes()"><svg class="ico sm"><use href="#i-x"/></svg></button></header>
+  <div class="nb" id="notesBody"></div>
+</div>
+
+<script>
+// ============ 演示数据 ============
+const M = [
+  {
+    id:'m1', title:'Q4 产品规划周会', status:'ready', source:'mic',
+    date:'11-26', dur:'47:12', progress:100,
+    speakers:[{k:'spk0',n:'张三',c:186},{k:'spk1',n:'李四',c:132},{k:'spk2',n:'王五',c:74}],
+    summary:'今天主要对齐 Q4 的优先级，确认移动端起量是最高目标，Web 端重构暂缓；预算归属还没定，需要财务那边给口径。',
+    points:[{t:'Q4 主目标是移动端 DAU 翻倍',at:'00:08:41'},{t:'Web 端重构整体后移，只做线上问题修复',at:'00:20:05'},{t:'招聘节奏按季度计划走，不额外加编',at:'00:33:10'}],
+    decisions:[{t:'放弃本轮 Web 端重构方案',at:'00:20:05'},{t:'移动端技术方案由李四牵头',at:'00:41:30'}],
+    questions:[{t:'预算归属还没定，需要财务给口径',at:'00:26:20'}],
+    blockers:[],
+    todos:[
+      {d:'输出移动端技术方案与排期',o:'李四',due:'12-05',at:'00:41:30',ev:'李四：我这周把方案出出来',on:true},
+      {d:'与财务确认 Q4 预算归属',o:'张三',due:'12-02',at:'00:26:20',ev:'张三：我去问一下财务那边',on:true},
+      {d:'整理移动端埋点缺口清单',o:'王五',due:'',at:'00:44:02',ev:'王五：埋点这块我列一下',on:false}
+    ],
+    utts:[
+      {at:'00:00:02',spk:0,txt:'好，人都到齐了，我们开始。今天主要是把 Q4 的优先级对一下。'},
+      {at:'00:00:24',spk:1,txt:'我先把上季度的数据过一下，整体是持平的，移动端略有增长。'},
+      {at:'00:01:12',spk:2,txt:'移动端这个增长主要是几个活动带来的，活动一停就回落了。'},
+      {at:'00:08:41',spk:0,txt:'那我的判断是，Q4 主目标就定移动端 DAU 翻倍，其它都往后放。'},
+      {at:'00:09:30',spk:1,txt:'翻倍有点激进吧，现在基数是 8 万，翻倍就是 16 万。'},
+      {at:'00:20:05',spk:0,txt:'Web 端重构这轮就不做了，只保留线上问题的修复。这个我拍板。'},
+      {at:'00:21:10',spk:2,txt:'同意，重构拖了三个迭代了，也确实该停一停。'},
+      {at:'00:26:20',spk:0,txt:'预算这块我还没拿到口径，我去问一下财务那边，本周内给结论。'},
+      {at:'00:33:10',spk:1,txt:'招聘就先按季度计划走，不额外加编制，等预算清楚了再说。'},
+      {at:'00:41:30',spk:0,txt:'移动端的技术方案李四牵头，这周把方案出出来。'},
+      {at:'00:42:02',spk:1,txt:'行，我这周把方案出出来，周五之前给初稿。'},
+      {at:'00:44:02',spk:2,txt:'埋点这块我列一下缺口清单，跟着方案一起看。'}
+    ]
+  },
+  {
+    id:'m2', title:'客户 ABC 需求澄清会', status:'transcribing', source:'upload',
+    date:'11-26', dur:'32:08', progress:64, stage:'转写中 2/3 片',
+    speakers:[{k:'spk0',n:'说话人 1',c:98},{k:'spk1',n:'说话人 2',c:64}],
+    summary:'', points:[], decisions:[], questions:[], blockers:[], todos:[], utts:[]
+  },
+  {
+    id:'m3', title:'技术评审：消息队列改造', status:'partial', source:'upload',
+    date:'11-25', dur:'1:12:40', progress:100,
+    warn:'第 3 片转写失败（32:00–52:00），其余片段可用',
+    speakers:[{k:'spk0',n:'张三',c:142},{k:'spk1',n:'赵六',c:88}],
+    summary:'评审结论是分阶段改造，先做双写再切读；第 3 段音频因引擎超时缺失，相关结论需人工补齐。',
+    points:[{t:'分两阶段：先双写，再切读流量',at:'00:14:20'}],
+    decisions:[{t:'采用双写方案，不做一次性迁移',at:'00:31:00'}],
+    questions:[], blockers:[{t:'32:00–52:00 片段缺失，需人工补录',at:'00:32:00'}],
+    todos:[{d:'补充缺失片段的会议记录',o:'张三',due:'11-28',at:'00:32:00',ev:'（片段缺失，按上下文推断）',on:true}],
+    utts:[
+      {at:'00:00:03',spk:0,txt:'今天评审消息队列的改造方案，赵六你先把现状讲一下。'},
+      {at:'00:14:20',spk:1,txt:'我的建议是分两阶段，先双写，观察一段时间再切读流量。'},
+      {at:'00:31:00',spk:0,txt:'那就按双写来，不做一次性迁移了。'},
+      {at:'00:32:00',spk:-1,txt:'[本段转写失败 32:00–52:00：引擎超时，可重试或手动补录]',gap:true},
+      {at:'00:52:10',spk:1,txt:'切读之后灰度按 5%、20%、50% 三档走。'}
+    ]
+  },
+  {
+    id:'m4', title:'1:1 沟通 · 团队反馈', status:'failed', source:'upload',
+    date:'11-24', dur:'—', progress:0,
+    err:'转写服务未启动（asr-sidecar 不可达）',
+    speakers:[], summary:'', points:[], decisions:[], questions:[], blockers:[], todos:[], utts:[]
+  }
+];
+
+const SRC = {mic:'麦克风录音', upload:'上传文件'};
+const ST = {
+  ready:{label:'已就绪', cls:'green'},
+  transcribing:{label:'转写中', cls:'blue'},
+  partial:{label:'部分完成', cls:'amber'},
+  failed:{label:'失败', cls:'red'},
+  uploading:{label:'上传中', cls:'blue'}
+};
+let cur = null, playing = null, curMs = 632000, totalMs = 2832000, isRec = false;
+
+function svg(id, cls){ return '<svg class="ico'+(cls?' '+cls:'')+'"><use href="#i-'+id+'"/></svg>'; }
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2100); }
+// ============ 列表 ============
+function renderList(){
+  const cards = M.map(m=>{
+    const st = ST[m.status];
+    const glyphCls = m.status==='failed' ? 'err' : (m.status==='partial'?'warn':'');
+    const glyphIco = m.status==='failed' ? 'alert' : (m.source==='mic'?'wave':'file');
+    let prog = '';
+    if(m.status==='failed'){
+      prog = '<div class="mcard-prog"><span class="tag red">失败</span></div>';
+    } else if(m.status==='ready'){
+      prog = '<div class="mcard-prog"><span class="tag green">已就绪</span></div>';
+    } else if(m.status==='partial'){
+      prog = '<div class="mcard-prog"><div class="bar"><i class="partial" style="width:100%"></i></div><span class="tag amber">部分完成</span></div>';
+    } else {
+      prog = '<div class="mcard-prog"><div class="bar"><i style="width:'+m.progress+'%"></i></div><span class="tag blue">'+m.stage+'</span></div>';
+    }
+    return '<div class="mcard" onclick="goDetail(\''+m.id+'\')">'+
+      '<div class="mcard-glyph '+glyphCls+'">'+svg(glyphIco)+'</div>'+
+      '<div class="mcard-main">'+
+        '<div class="mcard-title">'+m.title+'</div>'+
+        '<div class="mcard-meta">'+
+          '<span class="mcard-src">'+svg(m.source==='mic'?'mic':'upload','sm')+SRC[m.source]+'</span>'+
+          '<span class="sep"></span><span>'+m.dur+'</span>'+
+          (m.warn?'<span class="sep"></span><span style="color:var(--amber)">'+m.warn+'</span>':'')+
+          (m.err?'<span class="sep"></span><span style="color:var(--red)">'+m.err+'</span>':'')+
+        '</div>'+
+      '</div>'+
+      prog+
+      '<div class="mcard-right"><span class="mcard-date">'+m.date+'</span><span class="mcard-dur">'+m.dur+'</span></div>'+
+    '</div>';
+  }).join('');
+
+  document.getElementById('view-list').innerHTML =
+    '<header class="topbar">'+
+      '<div><div class="title-row"><h1>会议记录</h1><span class="beta">Beta</span></div>'+
+      '<p class="sub">录音自动转写，AI 生成纪要与待办，确认后同步到事项库</p></div>'+
+      '<div class="topbar-actions">'+
+        '<button class="btn ghost" onclick="toast(\'原型：会议记录设置（转写模型、保留天数、热词）\')">'+svg('gear','sm')+'设置</button>'+
+        '<button class="btn primary" onclick="openDrawer()">'+svg('plus','sm')+'新建</button>'+
+      '</div></header>'+
+    '<div class="list-tools">'+
+      '<div class="search">'+svg('search','sm')+'<input placeholder="搜索会议标题、转写内容" /></div>'+
+      '<div class="seg"><button class="on">全部</button><button onclick="toast(\'原型：按状态筛选\')">进行中</button><button onclick="toast(\'原型：按状态筛选\')">已就绪</button></div>'+
+    '</div>'+
+    '<div class="list-scroll">'+cards+'</div>';
+
+  document.getElementById('view-detail').classList.remove('is-active');
+  document.getElementById('view-list').classList.add('is-active');
+}
+// ============ 详情 ============
+function fmt(ms){
+  const s = Math.floor(ms/1000), h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
+  return [h,m,ss].map(v=>String(v).padStart(2,'0')).join(':');
+}
+function parseTs(ts){ const p = ts.split(':').map(Number); return (p[0]*3600+p[1]*60+p[2])*1000; }
+
+function renderDetail(id){
+  const m = M.find(x=>x.id===id); if(!m) return;
+  cur = m;
+  const ready = m.status==='ready' || m.status==='partial';
+
+  let statebar = '';
+  if(m.status==='transcribing'){
+    statebar = '<div class="statebar inflight">'+svg('refresh')+
+      '<div style="flex:1"><b>正在转写</b> · '+m.stage+'<div class="step-list">'+
+        '<span class="step done"><span class="n">'+svg('check','sm')+'</span>上传</span><span class="step-link"></span>'+
+        '<span class="step done"><span class="n">'+svg('check','sm')+'</span>预处理</span><span class="step-link"></span>'+
+        '<span class="step now"><span class="n">3</span>转写</span><span class="step-link"></span>'+
+        '<span class="step"><span class="n">4</span>生成纪要</span>'+
+      '</div></div>'+
+      '<div class="right"><button class="btn sm ghost" onclick="toast(\'原型：取消转写\')">取消</button></div></div>';
+  } else if(m.status==='partial'){
+    statebar = '<div class="statebar warn">'+svg('alert')+
+      '<div style="flex:1">'+m.warn+'。缺失区间在时间轴中以占位标出，可重试该片段或手动补录。</div>'+
+      '<div class="right"><button class="btn sm" onclick="toast(\'原型：只重试失败片段\')">重试片段</button></div></div>';
+  } else if(m.status==='failed'){
+    statebar = '<div class="statebar err">'+svg('alert')+
+      '<div style="flex:1">'+m.err+'<br/><span style="opacity:.8">音频已保存，服务恢复后可直接重试，无需重新上传。</span></div>'+
+      '<div class="right"><button class="btn sm" onclick="retry()">'+svg('refresh','sm')+'重试</button></div></div>';
+  }
+
+  const head = '<div class="detail-head">'+
+      '<button class="back" onclick="goList()">'+svg('back','sm')+'</button>'+
+      '<div class="detail-title"><h2>'+m.title+'</h2>'+
+        '<div class="meta">'+
+          '<span class="tag '+(ST[m.status].cls)+'">'+ST[m.status].label+'</span>'+
+          '<span>'+svg(m.source==='mic'?'mic':'upload','sm')+' '+SRC[m.source]+'</span>'+
+          '<span>'+m.date+'</span><span class="mono">'+m.dur+'</span>'+
+          (m.speakers.length?'<span>'+m.speakers.length+' 位说话人</span>':'')+
+        '</div>'+
+      '</div>'+
+      '<div class="detail-actions">'+
+        '<button class="btn" onclick="exportDoc()">'+svg('doc','sm')+'导出为文档</button>'+
+        '<button class="btn" onclick="syncTodos()">'+svg('todo','sm')+'同步事项</button>'+
+        '<button class="icon-btn" onclick="toast(\'原型：更多（改名、移动文件夹、删除）\')">'+svg('dots','sm')+'</button>'+
+      '</div>'+
+    '</div>';
+
+  const player = (ready||m.status==='transcribing') ? '<div class="player">'+
+      '<button class="play-btn" onclick="togglePlay()">'+svg(playing===m.id?'pause':'play')+'</button>'+
+      '<div class="track"><div class="rail-bar" onclick="seek(event)"><i id="pbar" style="width:'+(curMs/totalMs*100)+'%"></i><span class="knob" id="pknob" style="left:'+(curMs/totalMs*100)+'%"></span></div>'+
+        '<div class="times"><span class="mono" id="pcur">'+fmt(curMs)+'</span><span class="mono">'+fmt(totalMs)+'</span></div>'+
+        (m.status==='partial'?'<div class="expiry">'+svg('alert','sm')+' 第 3 片缺失，点击时间轴可跳播已转写部分</div>':'')+
+      '</div>'+
+      '<button class="rate" onclick="toast(\'原型：播放速度 1x / 1.5x / 2x\')">1x</button>'+
+    '</div>' : '';
+
+  const expired = '<div class="statebar warn" style="margin-top:14px">'+svg('clock')+
+      '<div style="flex:1">原始音频将于 <b>12-26</b> 到期自动删除（保留 30 天）。到期后纪要、时间轴与事项仍然保留，但无法回听原声。</div>'+
+      '<div class="right"><button class="btn sm ghost" onclick="toast(\'原型：延长保留期\')">延长 30 天</button></div></div>';
+
+  document.getElementById('view-detail').innerHTML = head + player + (ready?expired:'') + statebar +
+    '<div class="detail-body">'+
+      '<div class="detail-main" id="dmain"></div>'+
+      '<div class="detail-side" id="dside"></div>'+
+    '</div>';
+
+  renderMain(m);
+  renderSide(m);
+  document.getElementById('view-list').classList.remove('is-active');
+  document.getElementById('view-detail').classList.add('is-active');
+}
+// ============ 主区：纪要 / 时间轴 / 事项 ============
+let mainTab = 'summary';
+function renderMain(m){
+  const el = document.getElementById('dmain'); if(!el) return;
+  const ready = m.status==='ready' || m.status==='partial';
+  if(!ready){
+    el.innerHTML = '<div class="empty-list" style="margin-top:56px">'+
+      '<div class="glyph">'+svg(m.status==='failed'?'alert':'clock','lg')+'</div>'+
+      '<b>'+(m.status==='failed'?'转写未完成':'正在转写，稍候即可查看')+'</b>'+
+      '<p>'+(m.status==='failed'?'先重试；若仍失败，可下载原始音频手动处理。':'转写完成后会自动生成纪要与待办，无需停留本页。')+'</p></div>';
+    return;
+  }
+  const tabs = '<div class="tabs">'+
+    '<button class="tab '+(mainTab==='summary'?'on':'')+'" onclick="setTab(\'summary\')">'+svg('spark','sm')+'纪要</button>'+
+    '<button class="tab '+(mainTab==='tl'?'on':'')+'" onclick="setTab(\'tl\')">'+svg('wave','sm')+'时间轴</button>'+
+    '<button class="tab '+(mainTab==='todo'?'on':'')+'" onclick="setTab(\'todo\')">'+svg('todo','sm')+'事项 <span class="tag green" style="margin-left:2px">'+m.todos.filter(t=>t.on).length+'</span></button>'+
+  '</div>';
+  el.innerHTML = tabs + (mainTab==='summary'?sumHTML(m):mainTab==='tl'?tlHTML(m):todoHTML(m));
+}
+
+function sumHTML(m){
+  const sec = (title,ico,items,cls)=> items.length ? '<div class="sum-sec '+cls+'"><h4>'+svg(ico,'sm')+title+'</h4>'+
+    items.map(i=>'<div class="sum-item" onclick="jump(\''+i.at+'\')"><span class="ts">'+i.at+'</span><span class="txt">'+i.t+'</span></div>').join('')+'</div>' : '';
+  return '<div class="sum-head"><div class="t">'+m.title+'</div>'+
+      '<div class="facts"><span>'+m.dur+'</span><span>'+m.speakers.length+' 位说话人</span><span>'+m.todos.length+' 条事项</span>'+
+      '<span style="margin-left:auto;color:var(--brand-deep)">'+svg('spark','sm')+' AI 生成，可编辑</span></div>'+
+      '<p style="margin-top:10px;font-size:12.5px;line-height:1.85;color:var(--text2)">'+m.summary+'</p>'+
+    '</div>'+
+    sec('要点','info',m.points,'')+
+    sec('决定','check',m.decisions,'decision')+
+    sec('待确认','user',m.questions,'question')+
+    sec('阻塞','alert',m.blockers,'blocker')+
+    '<div class="block" style="margin-top:16px"><div class="block-title">'+svg('todo','sm')+'事项 <span class="count">'+m.todos.length+'</span>'+
+      '<span class="right"><button class="btn sm ghost" onclick="setTab(\'todo\')">全部</button></span></div>'+
+      m.todos.slice(0,3).map(t=>aiRow(t)).join('')+'</div>';
+}
+
+function aiRow(t){
+  return '<div class="ai-row '+(t.on?'on':'')+'" onclick="this.classList.toggle(\'on\')">'+
+    '<div class="chk">'+svg('check','sm')+'</div>'+
+    '<div class="body"><div class="desc">'+t.d+'</div>'+
+      '<div class="refs">'+
+        (t.o?'<span class="ai-owner">'+svg('user','sm')+t.o+'</span>':'')+
+        (t.due?'<span>截止 '+t.due+'</span>':'')+
+        '<span class="ts" onclick="event.stopPropagation();jump(\''+t.at+'\')">'+t.at+'</span>'+
+        '<span style="color:var(--text4)">“'+t.ev+'”</span>'+
+      '</div></div></div>';
+}
+function tlHTML(m){
+  const rows = m.utts.map((u,idx)=>{
+    const gap = u.gap;
+    const who = u.spk<0 ? '<b style="color:var(--text4)">—</b>'
+      : '<span class="spk-dot spk-'+u.spk+'"></span><b>'+(m.speakers[u.spk]?.n||'说话人 '+(u.spk+1))+'</b>';
+    return '<div class="utt '+(curMs>=parseTs(u.at)&&curMs<parseTs(u.at)+12000?'is-playing':'')+'" onclick="jump(\''+u.at+'\','+(gap?1:0)+')">'+
+      '<span class="ts">'+u.at+'</span>'+
+      '<span class="who">'+who+'</span>'+
+      '<span class="say"'+(gap?' style="color:var(--amber)"':'')+'>'+u.txt+'</span></div>';
+  }).join('');
+  return '<div class="tl-tools"><div class="search">'+svg('search','sm')+'<input placeholder="在转写里搜索（支持人名、关键词）" /></div>'+
+      '<button class="btn sm ghost" onclick="toast(\'原型：复制全文 Markdown\')">'+svg('doc','sm')+'复制全文</button></div>'+
+    '<div class="tl-group">'+rows+'</div>';
+}
+
+function todoHTML(m){
+  if(!m.todos.length) return '<div class="empty-list"><div class="glyph">'+svg('todo','lg')+'</div><b>没有识别到可执行事项</b><p>可在纪要里补充，或调整提示词后再生成一次。</p></div>';
+  return '<div class="block-title" style="margin-top:0">'+svg('todo','sm')+'已识别 <span class="count">'+m.todos.length+' 条</span>'+
+      '<span class="right">勾选后点右上「同步事项」写入事项库</span></div>'+
+      m.todos.map(t=>aiRow(t)).join('')+
+    '<div class="block-title" style="margin-top:18px">'+svg('layers','sm')+'写入目标</div>'+
+    '<div class="confirm-list" style="margin-top:0">'+
+      '<div class="confirm-row on"><span class="chk">'+svg('check','sm')+'</span><span>事项库 · 默认视图</span></div>'+
+      '<div class="confirm-row"><span class="chk">'+svg('check','sm')+'</span><span>同时写入关联文档「Q4 产品规划」</span></div>'+
+    '</div>';
+}
+
+// ============ 侧栏 ============
+function renderSide(m){
+  const el = document.getElementById('dside'); if(!el) return;
+  if(m.status==='failed'){ el.innerHTML=''; return; }
+  const spk = m.speakers.length ? '<div class="side-sec"><h3>'+svg('user','sm')+'说话人 <span class="right">改名后可重算纪要</span></h3>'+
+    m.speakers.map((s,i)=>'<div class="spk-row"><span class="spk-dot spk-'+i+'"></span>'+
+      '<input value="'+s.n+'" onchange="renameSpk('+i+',this.value)" />'+
+      '<span class="cnt">'+s.c+' 句</span>'+
+      '<button class="pick" title="从此处起合并到上一人" onclick="toast(\'原型：合并说话人\')">'+svg('layers','sm')+'</button></div>').join('')+
+    (m.status==='partial'?'<div class="hint-box" style="margin-top:8px">'+svg('alert','sm')+'<span>长会议按片段转写，超 40 分钟可能出现同一人被拆成两个编号，请核对后再改负责人。</span></div>':'')+
+    '<button class="btn sm" style="margin-top:10px;width:100%" onclick="recompute()">'+svg('refresh','sm')+'按新名字重算纪要</button>'+
+    '</div>' : '';
+
+  el.innerHTML = spk +
+    '<div class="side-sec"><h3>'+svg('info','sm')+'来源信息</h3>'+
+      '<div class="kv"><span>采集方式</span><b>'+SRC[m.source]+'</b></div>'+
+      '<div class="kv"><span>时长</span><b class="mono">'+m.dur+'</b></div>'+
+      '<div class="kv"><span>转写模型</span><b>Paraformer-zh</b></div>'+
+      '<div class="kv"><span>说话人模型</span><b>cam++</b></div>'+
+      '<div class="kv"><span>音频保留</span><b>30 天后删除</b></div>'+
+      (m.status==='partial'?'<div class="kv"><span>片状态</span><b style="color:var(--amber)">2 成功 / 1 失败</b></div>':'')+
+    '</div>'+
+    '<div class="side-sec"><h3>'+svg('doc','sm')+'关联</h3>'+
+      '<div class="kv"><span>所属文件夹</span><b>内部周会</b></div>'+
+      '<div class="kv"><span>已导出文档</span><b>—</b></div>'+
+      '<div class="kv"><span>已同步事项</span><b>0 条</b></div>'+
+    '</div>';
+}
+
+function renameSpk(i,v){
+  if(!cur) return;
+  cur.speakers[i].n = v || ('说话人 '+(i+1));
+  // 同步时间轴里的人名
+  renderDetail(cur.id);
+  toast('已改名，点「按新名字重算纪要」让纪要里的负责人跟着变');
+}
+function recompute(){
+  toast('原型：只重跑摘要，不重新转写音频（约 10 秒）');
+}
+function jump(ts, gap){
+  curMs = parseTs(ts);
+  if(gap){ toast('该区间转写缺失，可点「重试片段」或手动补录'); }
+  renderDetail(cur.id);
+  toast('跳转到 '+ts);
+}
+function setTab(t){ mainTab=t; renderMain(cur); }
+// ============ 上传 / 录音抽屉 ============
+let drawerMode = 'upload';
+function openDrawer(){
+  drawerMode='upload';
+  document.getElementById('drawer').classList.add('is-open');
+  renderDrawer();
+}
+function closeDrawer(){ document.getElementById('drawer').classList.remove('is-open'); if(isRec) stopRec(); }
+
+function renderDrawer(){
+  const d = document.getElementById('drawer');
+  const isMic = drawerMode==='mic';
+  const body = isMic ? micBody() : uploadBody();
+  const foot = isMic
+    ? (isRec
+        ? '<button class="btn danger" onclick="stopRec()">'+svg('pause','sm')+'结束并转写</button>'
+        : '<button class="btn" onclick="closeDrawer()">取消</button><button class="btn primary" onclick="startRec()">'+svg('mic','sm')+'开始录音</button>')
+    : '<button class="btn" onclick="closeDrawer()">取消</button><button class="btn primary" onclick="submitUpload()">'+svg('upload','sm')+'开始转写</button>';
+  d.innerHTML = '<div class="drawer-head"><h2>新建会议记录</h2>'+
+      '<button class="icon-btn" onclick="closeDrawer()">'+svg('x','sm')+'</button></div>'+
+    '<div class="drawer-body">'+
+      '<div class="src-tabs">'+
+        '<button class="src-tab '+(!isMic?'on':'')+'" onclick="setSrc(\'upload\')"><div class="h">'+svg('upload','sm')+'上传音视频</div><p>会议软件导出的录音、录屏文件</p></button>'+
+        '<button class="src-tab '+(isMic?'on':'')+'" onclick="setSrc(\'mic\')"><div class="h">'+svg('mic','sm')+'麦克风录音</div><p>现场会议、当面沟通</p></button>'+
+      '</div>'+
+      body+
+    '</div>'+
+    '<div class="drawer-foot">'+foot+'</div>';
+}
+function setSrc(s){
+  if(isRec){ toast('录音进行中，先结束再切换'); return; }
+  drawerMode=s; renderDrawer();
+}
+function uploadBody(){
+  return '<div class="field"><label>会议标题</label>'+
+      '<input class="input" placeholder="例如：Q4 产品规划周会" value="" />'+
+      '<div class="hint">留空则按文件名与日期自动生成，转写后可改。</div></div>'+
+    '<div class="field"><label>音视频文件</label>'+
+      '<div class="drop" onclick="pickFile()"><div class="glyph">'+svg('upload')+'</div>'+
+        '<b>点击选择，或把文件拖到这里</b>'+
+        '<p>支持 m4a / mp3 / wav / mp4 / mov，单文件最大 500MB</p>'+
+        '<div class="formats">视频会自动抽取音轨，无需先转成音频</div></div>'+
+      '<div class="file-chip"><div class="glyph">'+svg('file','sm')+'</div>'+
+        '<div class="info"><div class="name">产品周会-20261126.m4a</div><div class="size">58.4 MB · 47 分 12 秒</div></div>'+
+        '<button class="icon-btn" onclick="toast(\'原型：移除文件\')">'+svg('x','sm')+'</button></div>'+
+    '</div>'+
+    '<div class="field"><label>识别语言</label>'+
+      '<select class="select"><option>中文（自动区分中英夹说）</option><option>英语</option><option>自动检测</option></select></div>'+
+    '<div class="field"><label>热词（可选）</label>'+
+      '<input class="input" placeholder="参会人名、项目代号，逗号分隔" value="张三,李四,王五,墨匣" />'+
+      '<div class="hint">填入人名可显著降低专有名词错误，直接影响纪要里的负责人识别。</div></div>'+
+    '<div class="rec-note">'+svg('shield','sm')+'<span>音频只在你自己的工作空间内存储，转写与摘要在内网完成，默认 30 天后删除原始音频。</span></div>';
+}
+function micBody(){
+  if(!isRec){
+    return '<div class="field"><label>会议标题</label><input class="input" placeholder="例如：客户 ABC 需求澄清" /></div>'+
+      '<div class="drop" style="padding:32px 16px;text-align:center">'+'<div class="glyph">'+svg('mic','lg')+'</div>'+
+        '<b>准备录音</b><p>点击下方「开始录音」，浏览器会请求麦克风权限。<br/>录音不限时长，每 30 秒自动上传一片。</p></div>'+
+      '<div class="field"><label>热词（可选）</label><input class="input" placeholder="参会人名，逗号分隔" /></div>'+
+      '<div class="rec-note">'+svg('info','sm')+'<span>边录边传：中途关闭页面已录内容不会丢，重新进入可从已上传位置续录。外放场景建议使用「上传文件」方式获得更好音质。</span></div>';
+  }
+  const bars = Array.from({length:28},(_,i)=>'<i style="animation-delay:'+(i*0.07).toFixed(2)+'s;height:'+(8+(i*7)%30)+'px"></i>').join('');
+  return '<div class="rec-stage"><span class="rec-dot"></span><span style="font-size:11.5px;color:var(--text2)">录音中</span>'+
+      '<div class="rec-timer mono" id="recTimer">00:02:14</div>'+
+      '<div class="wave">'+bars+'</div>'+
+      '<div class="rec-label">已上传 5 片 · 共 02:30 · 网络正常</div></div>'+
+    '<div class="rec-chunks">'+
+      ['00:00–00:30','00:30–01:00','01:00–01:30','01:30–02:00','02:00–02:30'].map((t,i)=>
+        '<div class="rec-chunk '+(i<4?'':'is-up')+'"><span class="mono">'+t+'</span><span style="color:var(--text3)">'+(i<4?'1.9 MB':'1.2 MB')+'</span>'+
+        '<span class="st">'+(i<4?svg('check','sm')+'已上传':svg('refresh','sm')+'上传中')+'</span></div>').join('')+
+    '</div>'+
+    '<div class="rec-note">'+svg('info','sm')+'<span>结束后自动拼装并开始转写；转写与纪要在后台进行，可以离开本页。</span></div>';
+}
+function pickFile(){ toast('原型：选择文件（真实实现走系统文件选择器）'); }
+function submitUpload(){
+  toast('已提交，正在预处理音频…');
+  closeDrawer();
+  setTimeout(()=>{ M.unshift({id:'m5',title:'上传的会议录音',status:'transcribing',source:'upload',date:'11-27',dur:'—',progress:12,stage:'预处理中',speakers:[],summary:'',points:[],decisions:[],questions:[],blockers:[],todos:[],utts:[]}); goList(); }, 600);
+}
+function startRec(){
+  isRec=true; renderDrawer();
+  let sec = 134;
+  clearInterval(window._recH);
+  window._recH = setInterval(()=>{
+    sec++;
+    const t = document.getElementById('recTimer');
+    if(t) t.textContent = [Math.floor(sec/3600),Math.floor(sec%3600/60),sec%60].map(v=>String(v).padStart(2,'0')).join(':');
+  },1000);
+}
+function stopRec(){
+  clearInterval(window._recH);
+  isRec=false; closeDrawer();
+  toast('录音已结束，正在拼装并转写…');
+  setTimeout(()=>{ M.unshift({id:'m6',title:'麦克风录音',status:'transcribing',source:'mic',date:'11-27',dur:'—',progress:8,stage:'预处理中',speakers:[],summary:'',points:[],decisions:[],questions:[],blockers:[],todos:[],utts:[]}); goList(); }, 600);
+}
+
+// ============ 播放 / 导出 / 同步 ============
+function togglePlay(){ playing = playing===cur.id?null:cur.id; renderDetail(cur.id); toast(playing?'原型：在真实实现中播放音频':'已暂停'); }
+function seek(e){
+  const r = e.currentTarget.getBoundingClientRect();
+  curMs = Math.max(0, Math.min(totalMs, (e.clientX-r.left)/r.width*totalMs));
+  renderDetail(cur.id);
+}
+function retry(){ toast('原型：重新入队转写（音频已保存，无需重传）'); }
+
+function exportDoc(){
+  document.getElementById('mask').classList.add('is-open');
+  document.getElementById('mask').innerHTML = '<div class="modal">'+
+    '<div class="modal-head"><h3>导出为文档</h3><button class="icon-btn" onclick="closeModal()">'+svg('x','sm')+'</button></div>'+
+    '<div class="modal-body"><p class="confirm-lead">将在墨匣新建一篇文档，包含纪要正文与带时间点的完整转写。原始音频不复制。</p>'+
+      '<div class="field"><label>文档标题</label><input class="input" value="'+cur.title+' · 会议纪要" /></div>'+
+      '<div class="field"><label>归属文件夹</label><select class="select"><option>内部周会</option><option>客户会议</option><option>不放进文件夹</option></select></div>'+
+      '<div class="confirm-list">'+
+        '<div class="confirm-row on"><span class="chk">'+svg('check','sm')+'</span><span>包含结构化纪要（要点 / 决定 / 待确认）</span></div>'+
+        '<div class="confirm-row on"><span class="chk">'+svg('check','sm')+'</span><span>包含完整时间轴转写</span></div>'+
+        '<div class="confirm-row"><span class="chk">'+svg('check','sm')+'</span><span>包含事项清单（同时写入事项库）</span></div>'+
+      '</div></div>'+
+    '<div class="modal-foot"><button class="btn" onclick="closeModal()">取消</button>'+
+      '<button class="btn primary" onclick="closeModal();toast(\'已生成文档「'+cur.title+' · 会议纪要」\')">生成文档</button></div>'+
+  '</div>';
+}
+function syncTodos(){
+  const on = cur.todos.filter(t=>t.on);
+  if(!on.length){ toast('还没有勾选任何事项'); return; }
+  document.getElementById('mask').classList.add('is-open');
+  document.getElementById('mask').innerHTML = '<div class="modal">'+
+    '<div class="modal-head"><h3>同步 '+on.length+' 条事项</h3><button class="icon-btn" onclick="closeModal()">'+svg('x','sm')+'</button></div>'+
+    '<div class="modal-body"><p class="confirm-lead">确认后写入事项库。负责人来自说话人名，未识别的留空由你补充。</p>'+
+      '<div class="confirm-list">'+on.map(t=>'<div class="confirm-row on"><span class="chk">'+svg('check','sm')+'</span>'+
+        '<span style="flex:1">'+t.d+'</span>'+
+        (t.o?'<span class="tag outline">'+t.o+'</span>':'<span class="tag amber">负责人待补</span>')+
+        (t.due?'<span class="tag outline">'+t.due+'</span>':'')+'</div>').join('')+'</div>'+
+    '</div>'+
+    '<div class="modal-foot"><button class="btn" onclick="closeModal()">取消</button>'+
+      '<button class="btn primary" onclick="closeModal();toast(\'已同步 '+on.length+' 条事项到事项库\')">确认同步</button></div>'+
+  '</div>';
+}
+function closeModal(){ const m=document.getElementById('mask'); m.classList.remove('is-open'); m.innerHTML=''; }
+
+// ============ 导航 ============
+function goList(){ closeModal(); renderList(); }
+function goDetail(id){ closeModal(); mainTab='summary'; renderDetail(id); }
+
+// ============ 设计说明 ============
+function toggleNotes(){
+  const n = document.getElementById('notes');
+  n.classList.toggle('show');
+  if(n.classList.contains('show')) document.getElementById('notesBody').innerHTML = NOTES;
+}
+const NOTES = `
+<h4>对应关系</h4>
+<ul>
+  <li><b>kind=meeting 条目</b>：左侧「会议」入口与列表卡片，复用工作台的文件夹、收藏、回收站。</li>
+  <li><b>上传音视频</b>：抽屉「上传音视频」，视频自动抽音轨，单文件 500MB（<code>MEETING_AUDIO_MAX_MB</code>）。</li>
+  <li><b>麦克风录音</b>：不限时长，每 30 秒一片边录边传，对应 <code>meeting_recording_chunks</code> 与 <code>TypeMeetingChunkFinalize</code>。</li>
+  <li><b>转写进度</b>：状态条 + 四步（上传 / 预处理 / 转写 / 生成纪要），2 秒轮询 <code>GET /meeting-recordings/:id</code>。</li>
+  <li><b>纪要</b>：要点 / 决定 / 待确认 / 阻塞，每条带时间点，点时间点跳播——这是与 AFFiNE 的关键差异。</li>
+  <li><b>时间轴</b>：<code>HH:MM:SS 说话人: 文本</code>，播放中逐句高亮，支持搜索与复制全文。</li>
+  <li><b>事项</b>：来自 <code>ExtractItems</code> 同构候选，勾选后同步，未识别负责人显式标注「待补」。</li>
+  <li><b>说话人改名</b>：右侧栏内联编辑，改名后「按新名字重算纪要」只重跑摘要不重转音频。</li>
+  <li><b>部分完成</b>：片级失败用占位标出，可只重试失败片段；长会议提示编号可能错位。</li>
+  <li><b>失败</b>：明确区分「服务不可达」与「本任务失败」，音频保留可直接重试。</li>
+  <li><b>音频过期</b>：30 天横幅提醒，可延长；到期后纪要与时间轴保留、回听失效。</li>
+</ul>
+<h4>待你确认的点</h4>
+<ul>
+  <li>「导出为文档」是否要默认勾选「同时写入事项库」？</li>
+  <li>麦克风录音是否需要在列表卡片上强提示「音质受限」？</li>
+  <li>说话人改名后自动重算，还是保持手动点击（当前为手动）？</li>
+</ul>`;
+renderList();
+</script>
+</body>
+</html>
