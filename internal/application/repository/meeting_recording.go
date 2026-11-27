@@ -1,0 +1,281 @@
+package repository
+
+import (
+	"context"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// meetingRecordingRepository 是会议录音仓储实现。
+//
+// 归属口径：读写一律带 tenant_id + owner_id 条件，越权等同于不存在
+// （只返回 gorm.ErrRecordNotFound，不返回 403）。
+// 软删由结构体上的 gorm.DeletedAt 承担，这里再显式写一次 deleted_at IS NULL，
+// 与仓储层其他实现保持同一套可读的 SQL。
+type meetingRecordingRepository struct {
+	db *gorm.DB
+}
+
+// NewMeetingRecordingRepository 构造会议录音仓储。
+func NewMeetingRecordingRepository(db *gorm.DB) interfaces.MeetingRecordingRepository {
+	return &meetingRecordingRepository{db: db}
+}
+
+const (
+	// meetingRecordingDefaultListLimit 是列表接口的默认条数（与前端默认 limit=50 一致）。
+	meetingRecordingDefaultListLimit = 50
+	// meetingRecordingMaxListLimit 是列表接口的硬上限，避免一次拉回上千条。
+	meetingRecordingMaxListLimit = 200
+	// meetingRecordingExpiryBatchLimit 是保留期清理的默认批量。
+	meetingRecordingExpiryBatchLimit = 100
+)
+
+// meetingRecordingListColumns 是列表查询的列集合，刻意不含转写与纪要原文
+// （segments / speaker_map / summary_json 可能上百 KB，列表页不需要）。
+// audio_path 也不在列表里：它是内部存储路径，不对外下发。
+const meetingRecordingListColumns = `id, tenant_id, owner_id, item_id, source, status, title,
+	audio_mime, audio_bytes, duration_ms, language, asr_model_id, chat_model_id,
+	error_code, error_message, created_at, updated_at`
+
+// meetingRecordingMutableFields 是 UpdateFields 允许写的列白名单。
+// 白名单之外一律丢弃，防止调用方顺手改 owner_id / tenant_id / item_id / created_at。
+var meetingRecordingMutableFields = map[string]bool{
+	"status": true, "title": true, "segments": true, "speaker_map": true,
+	"summary_json": true, "slice_state": true, "error_code": true,
+	"error_message": true, "duration_ms": true, "audio_path": true,
+	"audio_mime": true, "audio_bytes": true, "audio_expires_at": true,
+	"language": true, "hotwords": true, "asr_model_id": true,
+	"chat_model_id": true, "updated_at": true,
+}
+
+// CreateRecording 插入一条录音元数据。
+func (r *meetingRecordingRepository) CreateRecording(
+	ctx context.Context, rec *types.MeetingRecording,
+) error {
+	return r.db.WithContext(ctx).Create(rec).Error
+}
+
+// GetRecording 读取单条录音（含转写与纪要原文）。
+func (r *meetingRecordingRepository) GetRecording(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+) (*types.MeetingRecording, error) {
+	var rec types.MeetingRecording
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where("id = ? AND tenant_id = ? AND owner_id = ? AND deleted_at IS NULL",
+			id, tenantID, ownerID).
+		Take(&rec).Error
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// ListRecordings 返回本人最近的录音，按创建时间倒序。
+func (r *meetingRecordingRepository) ListRecordings(
+	ctx context.Context, tenantID uint64, ownerID string, limit int,
+) ([]*types.MeetingRecording, error) {
+	rows := make([]*types.MeetingRecording, 0)
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Select(meetingRecordingListColumns).
+		Where("tenant_id = ? AND owner_id = ? AND deleted_at IS NULL", tenantID, ownerID).
+		Order("created_at DESC, id DESC").
+		Limit(clampMeetingListLimit(limit)).
+		Find(&rows).Error
+	return rows, err
+}
+
+// ListByItem 反查某个工作台条目关联的录音（同一条目可重录多次），新的在前。
+func (r *meetingRecordingRepository) ListByItem(
+	ctx context.Context, tenantID uint64, ownerID, itemID string,
+) ([]*types.MeetingRecording, error) {
+	rows := make([]*types.MeetingRecording, 0)
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Select(meetingRecordingListColumns).
+		Where("tenant_id = ? AND owner_id = ? AND item_id = ? AND deleted_at IS NULL",
+			tenantID, ownerID, itemID).
+		Order("created_at DESC, id DESC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// UpdateFields 按列白名单局部更新。
+//
+// 白名单之外的键静默丢弃：这是一条安全边界，调用方（HTTP 处理层）会把用户
+// 可编辑字段直接透传进来，不能靠上层记得剔除 owner_id / tenant_id。
+func (r *meetingRecordingRepository) UpdateFields(
+	ctx context.Context, tenantID uint64, ownerID, id string, fields map[string]any,
+) error {
+	updates := make(map[string]any, len(fields)+1)
+	for key, value := range fields {
+		if !meetingRecordingMutableFields[key] {
+			continue
+		}
+		updates[key] = value
+	}
+	scoped := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where("id = ? AND tenant_id = ? AND owner_id = ? AND deleted_at IS NULL",
+			id, tenantID, ownerID)
+	if len(updates) == 0 {
+		// 全是非法列：不写库、也不顺手刷新 updated_at，但仍要如实报告行是否存在。
+		var count int64
+		if err := scoped.Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	}
+	res := scoped.Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		// MySQL 在「新值等于旧值」时也报 0 行，不能据此断定记录不存在，
+		// 必须再查一次存在性才能区分 NotFound 与无变化。
+		return r.ensureRecordingExists(ctx, tenantID, ownerID, id)
+	}
+	return nil
+}
+
+// SoftDelete 写 deleted_at；软删是唯一的删除方式（音频文件由保留期任务清理）。
+func (r *meetingRecordingRepository) SoftDelete(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+) error {
+	res := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where("id = ? AND tenant_id = ? AND owner_id = ? AND deleted_at IS NULL",
+			id, tenantID, ownerID).
+		Update("deleted_at", time.Now().UTC())
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return r.ensureRecordingExists(ctx, tenantID, ownerID, id)
+	}
+	return nil
+}
+
+// ListExpiredAudio 返回音频已到期的记录（保留期清理入口）。
+//
+// 不带租户/属主条件：到期是全局事实，清理任务需要有跨用户的扫描口径；
+// audio_path 为空的行已经在清理过程中，不重复处理。
+func (r *meetingRecordingRepository) ListExpiredAudio(
+	ctx context.Context, now time.Time, limit int,
+) ([]*types.MeetingRecording, error) {
+	if limit <= 0 {
+		limit = meetingRecordingExpiryBatchLimit
+	}
+	rows := make([]*types.MeetingRecording, 0)
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where(`audio_expires_at IS NOT NULL AND audio_expires_at <= ?
+			AND audio_path <> '' AND deleted_at IS NULL`, now).
+		Order("audio_expires_at ASC").
+		Limit(limit).
+		Find(&rows).Error
+	return rows, err
+}
+
+// ClearAudio 清空音频四列，保留转写与纪要（音频是可重建/可过期的，正文不是）。
+func (r *meetingRecordingRepository) ClearAudio(ctx context.Context, id string) error {
+	res := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"audio_path":       "",
+			"audio_mime":       "",
+			"audio_bytes":      int64(0),
+			"audio_expires_at": nil,
+			"updated_at":       time.Now().UTC(),
+		})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		// 同上：MySQL 对「值没变」也报 0 行，用存在性区分 NotFound 与无变化。
+		var count int64
+		if err := r.db.WithContext(ctx).
+			Model(&types.MeetingRecording{}).
+			Where("id = ?", id).
+			Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return gorm.ErrRecordNotFound
+		}
+	}
+	return nil
+}
+
+// UpsertChunk 幂等写入一片：唯一索引 (recording_id, seq) 冲突时覆盖
+// start_ms / bytes / storage_path，保留原行的 id 与 created_at。
+func (r *meetingRecordingRepository) UpsertChunk(
+	ctx context.Context, chunk *types.MeetingRecordingChunk,
+) error {
+	return r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "recording_id"}, {Name: "seq"}},
+			DoUpdates: clause.AssignmentColumns([]string{"start_ms", "bytes", "storage_path"}),
+		}).
+		Create(chunk).Error
+}
+
+// ListChunks 按 seq 升序返回一条录音的全部切片（拼装顺序）。
+func (r *meetingRecordingRepository) ListChunks(
+	ctx context.Context, recordingID string,
+) ([]*types.MeetingRecordingChunk, error) {
+	rows := make([]*types.MeetingRecordingChunk, 0)
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecordingChunk{}).
+		Where("recording_id = ?", recordingID).
+		Order("seq ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// DeleteChunks 删除一条录音的全部切片（拼装完成后的垃圾清理）。
+func (r *meetingRecordingRepository) DeleteChunks(ctx context.Context, recordingID string) error {
+	return r.db.WithContext(ctx).
+		Where("recording_id = ?", recordingID).
+		Delete(&types.MeetingRecordingChunk{}).Error
+}
+
+// ensureRecordingExists 在「0 行受影响」后复核行是否存在，统一转换成
+// gorm.ErrRecordNotFound 供服务层映射成 not found。
+func (r *meetingRecordingRepository) ensureRecordingExists(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+) error {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where("id = ? AND tenant_id = ? AND owner_id = ? AND deleted_at IS NULL",
+			id, tenantID, ownerID).
+		Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// clampMeetingListLimit 把调用方给的 limit 收进 [1, max]。
+func clampMeetingListLimit(limit int) int {
+	if limit <= 0 {
+		return meetingRecordingDefaultListLimit
+	}
+	if limit > meetingRecordingMaxListLimit {
+		return meetingRecordingMaxListLimit
+	}
+	return limit
+}
