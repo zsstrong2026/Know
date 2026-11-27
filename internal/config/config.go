@@ -36,6 +36,11 @@ type Config struct {
 	Agent           *AgentConfig           `yaml:"agent"            json:"agent"`
 	Meeting         *MeetingConfig         `yaml:"meeting"          json:"meeting"`
 	Workbench       *WorkbenchConfig       `yaml:"workbench"        json:"workbench"`
+	// meetingRecording 会议记录（录音转写）的运行参数，不参与 YAML/JSON
+	// 编解码，只由 applyMeetingRecordingDefaults 从环境变量填充。
+	// 私有字段保证 (*Config).MeetingRecording 永不返回零值：调用方拿到的
+	// 永远是带默认值的副本。
+	meetingRecording *MeetingRecordingConfig
 	// FrontendBaseURL is the externally-visible origin of the SPA, used
 	// to compose absolute share-link URLs. Empty falls back to a host-
 	// relative URL ("/register?token=…") which the SPA then resolves
@@ -295,6 +300,8 @@ type WorkbenchConfig struct {
 	AIEnabled bool `yaml:"ai_enabled" json:"ai_enabled"`
 	// DualModeEnabled 同一 Y.Doc 的 page/edgeless 双形态开关。
 	DualModeEnabled bool `yaml:"dual_mode_enabled" json:"dual_mode_enabled"`
+	// MeetingsEnabled 会议记录开关；默认关，需 ASR sidecar 就绪后才应打开。
+	MeetingsEnabled bool `yaml:"meetings_enabled" json:"meetings_enabled"`
 }
 
 // IsTemplateEnabled 报告文档模板是否开放；nil 视为关闭（发布门禁默认关）。
@@ -704,6 +711,7 @@ func LoadConfig() (*Config, error) {
 	applyAuthAndTenantDefaults(&cfg)
 	applyAuditDefaults(&cfg)
 	applyWorkbenchDefaults(&cfg)
+	cfg.applyMeetingRecordingDefaults()
 
 	if err := ValidateConfig(&cfg); err != nil {
 		return nil, err
@@ -1133,7 +1141,7 @@ func applyAuditDefaults(cfg *Config) {
 
 // applyWorkbenchDefaults 应用工作台功能开关的默认值与环境变量覆盖（§9.1）。
 //
-// 五个开关默认全关：发布门禁要求先按里程碑验证，再逐个打开；常量不能替代
+// 六个开关默认全关：发布门禁要求先按里程碑验证，再逐个打开；常量不能替代
 // 配置项，所以这里只做「缺省 = false」与 env 覆盖，不硬编码 true。
 func applyWorkbenchDefaults(cfg *Config) {
 	if cfg.Workbench == nil {
@@ -1148,6 +1156,7 @@ func applyWorkbenchDefaults(cfg *Config) {
 		{"WEKNORA_WORKBENCH_JOURNALS_ENABLED", &cfg.Workbench.JournalsEnabled},
 		{"WEKNORA_WORKBENCH_AI_ENABLED", &cfg.Workbench.AIEnabled},
 		{"WEKNORA_WORKBENCH_DUAL_MODE_ENABLED", &cfg.Workbench.DualModeEnabled},
+		{"WEKNORA_WORKBENCH_MEETINGS_ENABLED", &cfg.Workbench.MeetingsEnabled},
 	} {
 		// 只接受明确写出的 true/false；非法值忽略，保留配置文件里的值。
 		switch strings.ToLower(strings.TrimSpace(os.Getenv(item.env))) {
