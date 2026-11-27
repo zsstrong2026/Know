@@ -151,9 +151,13 @@ const POLL_MS = 2000
 /**
  * 「上传中」多久没动静就算废弃（毫秒）。
  *
- * 录音器每 30 秒上传一片，而每片落库都会刷新 updated_at；30 分钟没有任何
- * 更新只可能是浏览器已经关掉——后端不会有人替它 finalize，状态永远停在
- * uploading。没有这个阈值，列表会为一条永远不动的记录每 2 秒打一次接口。
+ * 录音器每 30 秒上传一片，每片落库都会刷新服务端的 updated_at。这个阈值衡量
+ * 的是「本客户端观测到该行多久没有变化」——只做本地时间相减，不拿本地时钟去
+ * 比较服务端的 updated_at，因为两者的时钟偏差无法控制：
+ *   - 客户端快 30 分钟以上，所有真正在录音的行都会被判定为废弃（灰标签、
+ *     轮询被停掉，活跃录音再也刷新不出来）；
+ *   - 客户端慢，阈值永远不触发，原来那个「无限轮询」的 bug 原样保留。
+ * 所以只用客户端自己的前后两次 Date.now() 之差，时区与时钟偏差都不影响判定。
  * 30 分钟 = 60 个分片周期，足够容忍后台标签页被节流或一次长时间断网。
  */
 const STALE_UPLOADING_MS = 30 * 60 * 1000
@@ -180,12 +184,53 @@ let disposed = false
 /** 请求代次：详情分支的旧请求晚到时，不能把列表数据又填回去。 */
 let loadToken = 0
 
-/** 上传中断的判定：uploading 且 updated_at 早于阈值。 */
+/**
+ * 每行 uploading 记录的「客户端观测快照」：id → 首次看到该行的时间 + 当时
+ * 服务端给的 updated_at。判定废弃只看本客户端观测了多久没变化，避免拿本地
+ * 时钟去比服务端时间戳（时钟偏差会让判定整体失效）。
+ *
+ * 必须随组件实例存在（setup 作用域内的普通 Map）：换实例 = 换观测者，
+ * 沿用上一实例的 firstSeen 会让新页面一进来就把行判成废弃。
+ */
+const uploadWatch = new Map<string, { updatedAt: string; firstSeen: number }>()
+
+/**
+ * 用最新一次列表结果刷新观测快照。
+ *
+ * - 首次见到某条 uploading：记录「本客户端第一眼看到它」的时刻；
+ * - updated_at 变了：服务端 worker 刚摸过这行，刷新两个字段，重新计时；
+ * - 不再出现的 id（转终态、被删除）：删掉条目，Map 不会无限增长。
+ */
+function syncUploadWatch(rows: MeetingRecording[]) {
+  const seen = new Set<string>()
+  for (const row of rows) {
+    if (row.status !== 'uploading') continue
+    seen.add(row.id)
+    const watch = uploadWatch.get(row.id)
+    if (!watch || watch.updatedAt !== row.updated_at) {
+      uploadWatch.set(row.id, { updatedAt: row.updated_at, firstSeen: Date.now() })
+    }
+  }
+  for (const id of uploadWatch.keys()) {
+    if (!seen.has(id)) uploadWatch.delete(id)
+  }
+}
+
+/**
+ * 上传中断的判定：uploading 且本客户端持续观测到它没有任何变化。
+ *
+ * 残留缺口：卡在 queued / transcribing 的行（worker 已死）依旧会被当成
+ * 「活着」而无限轮询。这类僵尸行只有后端扫尾任务能收敛，本视图无从判断
+ * （它看不到 worker 的心跳），所以不在前端猜。
+ */
 function isAbandonedUploading(row: MeetingRecording): boolean {
   if (row.status !== 'uploading') return false
-  const updated = new Date(row.updated_at).getTime()
-  if (!Number.isFinite(updated)) return false
-  return Date.now() - updated > STALE_UPLOADING_MS
+  const watch = uploadWatch.get(row.id)
+  if (!watch) return false
+  // updated_at 变化过 → 服务端还有人在推进这一行，快照已在 syncUploadWatch 重置
+  if (watch.updatedAt !== row.updated_at) return false
+  // 只用客户端自己的两次 Date.now() 相减，不拿本地时钟比对服务端时间戳
+  return Date.now() - watch.firstSeen > STALE_UPLOADING_MS
 }
 
 /** 还会自己变化的记录：非终态且不是被遗弃的 uploading。 */
@@ -225,6 +270,8 @@ watch(
       // 代次 +1 让还在飞的列表响应作废，避免它把 records 填回来又拉起轮询
       loadToken += 1
       records.value = []
+      // 观测快照跟着列表一起清：回到列表时重新以「第一眼」起算
+      uploadWatch.clear()
       loading.value = false
       return
     }
@@ -252,6 +299,8 @@ async function load(silent = false) {
     const rows = await listMeetingRecordings()
     // 已销毁 / 已切到详情 / 被更新的请求超越：丢弃这次结果
     if (token !== loadToken || disposed || props.recordingId) return
+    // 先更新观测快照再替换 records：isAbandonedUploading 依赖快照判断「多久没变」
+    syncUploadWatch(rows)
     records.value = rows
   } catch {
     // 轮询失败不打断界面：保留上一份数据，下一次 tick 再试
