@@ -20,6 +20,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
 	"github.com/Tencent/WeKnora/internal/application/service/meetingrecording"
 	"github.com/Tencent/WeKnora/internal/config"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/middleware"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -239,6 +240,7 @@ func newMeetingFixture(t *testing.T) *meetingFixture {
 	group.POST("/meeting-recordings", h.Upload)
 	group.POST("/meeting-recordings/mic", h.StartMic)
 	group.PUT("/meeting-recordings/:id/chunks/:seq", h.PutChunk)
+	group.GET("/meeting-recordings/:id/audio", h.GetAudio)
 	group.POST("/meeting-recordings/:id/finalize", h.Finalize)
 	group.POST("/meeting-recordings/:id/cancel", h.Cancel)
 	group.GET("/meeting-recordings/:id", h.Get)
@@ -366,7 +368,73 @@ func TestMeetingRenameSpeakersWithMalformedMapReturns400(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
 }
 
-// 合法的改名成功并能读到新的映射。
+// 本人的音频可流式读取：状态 200、Content-Type 取自 audio_mime、字节一致。
+//
+// 这条同时证明 audio_path 虽然 json:"-" 不对外暴露，但仍能被服务端读出来喂给
+// 播放器——否则前端只有一个打不开的播放器。
+func TestMeetingAudioStreamsOwnRecording(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+		AudioPath: "local://meeting/mine/audio.wav", AudioMime: "audio/wav", AudioBytes: 4,
+	}
+	f.files.objects["local://meeting/mine/audio.wav"] = []byte("RIFF")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/api/v1/workbench/meeting-recordings/mine/audio", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	require.Equal(t, "audio/wav", rec.Header().Get("Content-Type"))
+	require.Equal(t, "bytes", rec.Header().Get("Accept-Ranges"))
+	require.Equal(t, "inline", rec.Header().Get("Content-Disposition"))
+	require.Equal(t, "RIFF", rec.Body.String(), "必须原样流出音频字节")
+}
+
+// 别人的音频必须 404：与详情同一套归属口径，且响应里不能出现存储路径。
+func TestMeetingAudioOfOtherOwnerReturns404(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["other"] = &types.MeetingRecording{
+		ID: "other", TenantID: 1, OwnerID: "user-b", ItemID: "item-b",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+		AudioPath: "local://meeting/other/audio.wav", AudioMime: "audio/wav", AudioBytes: 4,
+	}
+	f.files.objects["local://meeting/other/audio.wav"] = []byte("RIFF")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/api/v1/workbench/meeting-recordings/other/audio", nil))
+
+	require.Equal(t, http.StatusNotFound, rec.Code, "body=%s", rec.Body.String())
+	require.NotContains(t, rec.Body.String(), "audio.wav", "错误响应不能泄漏存储路径")
+}
+
+// 音频过期（保留期任务清空了 audio_path）→ 404 + 2400/9000 口径，
+// 前端据此显示「音频已归档」，而不是拿到空字节流去喂播放器。
+func TestMeetingAudioExpiredReturns404NotFoundCode(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+		AudioMime: "audio/wav", AudioBytes: 4, // AudioPath 为空 = 已归档
+	}
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/api/v1/workbench/meeting-recordings/mine/audio", nil))
+
+	require.Equal(t, http.StatusNotFound, rec.Code, "body=%s", rec.Body.String())
+	var body struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), "body=%s", rec.Body.String())
+	require.Equal(t, int(apperrors.ErrWorkbenchNotFound), body.Error.Code,
+		"过期音频要复用 not-found 码: %s", rec.Body.String())
+}
+
 func TestMeetingRenameSpeakersPersists(t *testing.T) {
 	f := newMeetingFixture(t)
 	f.repo.rows["mine"] = &types.MeetingRecording{

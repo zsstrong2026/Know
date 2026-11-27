@@ -16,6 +16,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/service/meetingrecording"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/logger"
 )
 
 // WorkbenchMeetingHandler 会议录音的 HTTP 入口。
@@ -189,6 +190,40 @@ func (h *WorkbenchMeetingHandler) Get(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": rec})
+}
+
+// GetAudio GET /api/v1/workbench/meeting-recordings/:id/audio
+//
+// 音频是「按属主私有」的资源，不能交给 CDN 缓存：所以 Cache-Control 用
+// private + must-revalidate，换一台设备/换一个账号都拿不到别人的那份。
+//
+// 用 DataFromReader 而不是 c.File：字节流已经在服务层按归属校验打开了，
+// 再把路径交给文件系统等于绕过那次校验；DataFromReader 也自带 Content-Length。
+func (h *WorkbenchMeetingHandler) GetAudio(c *gin.Context) {
+	reader, contentType, size, err := h.service.AudioStream(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	defer func() {
+		if closeErr := reader.Close(); closeErr != nil {
+			logger.Warnf(c.Request.Context(), "meeting: close audio stream failed: %v", closeErr)
+		}
+	}()
+
+	// nosniff 必须带：否则浏览器可能把 octet-stream 嗅探成 html 并执行。
+	c.Header("X-Content-Type-Options", "nosniff")
+	// inline 而不是 attachment：这是播放器取字节，不是下载动作。
+	c.Header("Content-Disposition", "inline")
+	c.Header("Cache-Control", "private, max-age=0, must-revalidate")
+	c.Header("Accept-Ranges", "bytes")
+	// size <= 0 时传 -1，让 gin 不写 Content-Length：
+	// 声明成 0 会让播放器认为文件是空的，比不给这个头更糟。
+	length := size
+	if length <= 0 {
+		length = -1
+	}
+	c.DataFromReader(http.StatusOK, length, contentType, reader, nil)
 }
 
 // Retry POST /api/v1/workbench/meeting-recordings/:id/retry?scope=summary|slice:N

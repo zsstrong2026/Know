@@ -364,6 +364,46 @@ func (s *Service) Get(ctx context.Context, id string) (*types.MeetingRecording, 
 	return rec, nil
 }
 
+// AudioStream 返回一条录音的音频字节流。
+// 归属校验与详情一致；音频已过期（audio_path 被清空）时返回 not-found，
+// 前端据此展示「音频已归档」而不是一个坏掉的播放器。
+//
+// 之所以走服务端流式转发而不是直接把存储地址给前端：audio_path 是内部存储
+// 路径（json:"-"），签名 URL 也会在保留期后被清理掉，只有服务端能稳定判定
+// 「这个字节流现在归不归你」。
+func (s *Service) AudioStream(ctx context.Context, id string) (io.ReadCloser, string, int64, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	rec, err := s.repo.GetRecording(ctx, tenantID, ownerID, strings.TrimSpace(id))
+	if err != nil {
+		return nil, "", 0, translateErr(err, "meeting recording not found")
+	}
+	// 保留期任务只清空 audio_path、保留文字。这条记录仍然可读，
+	// 所以这里报 404 而不是 410：前端已经按 404「音频不可用」渲染归档态，
+	// 多一个状态码只会多一条永远走不到的分支。
+	if rec.AudioPath == "" {
+		return nil, "", 0, notFound("meeting recording audio is not available")
+	}
+	if s.files == nil {
+		return nil, "", 0, apperrors.NewServiceUnavailableError("file storage is not configured")
+	}
+	reader, err := s.files.GetFile(ctx, rec.AudioPath)
+	if err != nil {
+		return nil, "", 0, apperrors.NewInternalServerError("failed to read meeting audio").
+			WithDetails(err.Error())
+	}
+	// MIME 以上传时判定的为准：扩展名可能已在落盘时被存储层改写，
+	// 而 rec.AudioMime 是白名单校验过的结果。缺失时用 octet-stream 兜底，
+	// 让浏览器按下载处理而不是猜一个错的解码器。
+	mime := rec.AudioMime
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	return reader, mime, rec.AudioBytes, nil
+}
+
 // Delete 软删记录并尽力删掉音频。
 //
 // 顺序：先软删再删文件。文件删不掉只会泄漏一份音频（保留期任务还会兜一次），
