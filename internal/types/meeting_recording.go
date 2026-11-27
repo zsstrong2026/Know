@@ -35,9 +35,15 @@ const (
 const (
 	MeetingErrEngineUnavailable = "engine_unavailable"
 	MeetingErrUnsupportedFormat = "unsupported_format"
-	MeetingErrAudioTooLarge     = "audio_too_large"
-	MeetingErrSummaryFailed     = "summary_failed"
-	MeetingErrQuotaExceeded     = "quota_exceeded"
+	// MeetingErrLocalFileUnreadable 是 sidecar 侧（或转写前）读不到音频文件的错误码。
+	//
+	// 与 engine_unavailable 分开：前者是部署/引擎问题、稍后可能自愈；这个码说明
+	// 音频对象已经不在存储上（被保留期清掉、被别的操作删了），重试与等都不会好，
+	// 用户需要重新上传。前端据此给「重新上传」而不是「稍后重试」。
+	MeetingErrLocalFileUnreadable = "local_file_unreadable"
+	MeetingErrAudioTooLarge       = "audio_too_large"
+	MeetingErrSummaryFailed       = "summary_failed"
+	MeetingErrQuotaExceeded       = "quota_exceeded"
 )
 
 var (

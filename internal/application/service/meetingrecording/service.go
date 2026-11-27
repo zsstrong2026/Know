@@ -384,6 +384,17 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		s.deleteAudio(ctx, rec.AudioPath)
 	}
 	// 分片可能还没拼装完：清掉它们，避免留下无主的对象。
+	//
+	// 先读分片列表再删行：删完行就拿不到 storage_path 了，那些对象会永远留在
+	// 存储上（没有任何记录再引用它们，保留期任务也扫不到）。删除本身是尽力的 ——
+	// 单个对象删失败只记日志，不能因此让用户的删除请求失败。
+	chunks, err := s.repo.ListChunks(ctx, rec.ID)
+	if err != nil {
+		logger.Warnf(ctx, "meeting: list chunks of %s failed: %v", rec.ID, err)
+	}
+	for _, chunk := range chunks {
+		s.deleteAudio(ctx, chunk.StoragePath)
+	}
 	if err := s.repo.DeleteChunks(ctx, rec.ID); err != nil {
 		logger.Warnf(ctx, "meeting: delete chunks of %s failed: %v", rec.ID, err)
 	}

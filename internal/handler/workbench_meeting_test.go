@@ -384,6 +384,72 @@ func TestMeetingRenameSpeakersPersists(t *testing.T) {
 	require.Equal(t, "张三", stored["spk0"])
 }
 
+// 分片超限必须 400，且不落任何对象：声明的 Content-Length 就够拒了，
+// 不需要真的发 8MB（测试里也不该造那么大的 body）。
+func TestMeetingPutChunkRejectsOversizedContentLength(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+	}
+
+	req := multipartUpload(t, http.MethodPut,
+		"/api/v1/workbench/meeting-recordings/mine/chunks/0",
+		"chunk.webm", "RIFF", nil)
+	// 只改声明的大小：body 仍是上面那点字节，处理器按 Content-Length 提前拒。
+	req.ContentLength = int64(meetingrecording.MaxChunkBytes()) + 1
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
+	require.Empty(t, f.files.objects, "超限的分片不应写入存储")
+	require.Empty(t, f.repo.chunks["mine"], "超限的分片不应落行")
+}
+
+// finalize 在分片 seq 有缺口时必须 400 并指出缺哪一片：
+// 拼一份中间被挖掉 30 秒的音频比直接报错糟得多。
+func TestMeetingFinalizeWithMissingSeqReturns400(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+	}
+	f.repo.chunks["mine"] = []*types.MeetingRecordingChunk{
+		{RecordingID: "mine", Seq: 0, StoragePath: "local://meeting/mine/chunk-0.webm"},
+		{RecordingID: "mine", Seq: 2, StoragePath: "local://meeting/mine/chunk-2.webm"},
+	}
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
+		"/api/v1/workbench/meeting-recordings/mine/finalize", nil))
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
+	require.Contains(t, rec.Body.String(), "1", "错误里要指出缺失的片号")
+}
+
+// 删除录音时要连分片对象一起删：否则那些对象再没有任何记录引用，
+// 保留期任务也扫不到，只能永久占着存储。
+func TestMeetingDeleteRemovesChunkObjects(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+	}
+	f.files.objects["local://meeting/mine/chunk-0.webm"] = []byte("RIFF")
+	f.repo.chunks["mine"] = []*types.MeetingRecordingChunk{
+		{RecordingID: "mine", Seq: 0, StoragePath: "local://meeting/mine/chunk-0.webm"},
+	}
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete,
+		"/api/v1/workbench/meeting-recordings/mine", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	require.Empty(t, f.files.objects, "分片对象必须随之删除")
+	require.Empty(t, f.repo.chunks["mine"], "分片行必须随之删除")
+}
+
 // retry 的 scope 写错必须 400（不能让服务端偷偷重跑一小时音频）。
 func TestMeetingRetryWithBadScopeReturns400(t *testing.T) {
 	f := newMeetingFixture(t)

@@ -224,6 +224,40 @@ func slicePath(workDir string, idx int) string {
 	return fmt.Sprintf("%s/slice_%d.wav", workDir, idx)
 }
 
+// meetingErrorCode 把转写链路上的错误翻译成落库的错误码（spec §9）。
+//
+// 分三档而不是一刀切 engine_unavailable：
+//   - unsupported_format：sidecar 明确说这份音频解不了 → 重试无用，用户要换文件；
+//   - local_file_unreadable：音频对象已经不在了（过期清理/被删）→ 重试无用，用户要重传；
+//   - 其余（engine_not_loaded / engine_failed / bad_request / 不可达 / 未知）统一
+//     engine_unavailable：对用户而言都是「现在转不了，稍后再试」，前端也只对这一档
+//     显示「重试」按钮。
+//
+// 判断顺序刻意先看 *RejectedError 的具体 code，再看哨兵错误：RejectedError 的
+// Unwrap 指向 ErrRejected，若先判 ErrUnavailable 就会把带 code 的信息吃掉。
+func meetingErrorCode(err error) string {
+	if err == nil {
+		return types.MeetingErrEngineUnavailable
+	}
+	var rejected *asrclient.RejectedError
+	if errors.As(err, &rejected) {
+		switch rejected.Code {
+		case types.MeetingErrUnsupportedFormat:
+			return types.MeetingErrUnsupportedFormat
+		case types.MeetingErrLocalFileUnreadable:
+			return types.MeetingErrLocalFileUnreadable
+		default:
+			// engine_not_loaded / engine_failed / bad_request / empty_file ...
+			// 都不值得用户单独处理，归成一档。
+			return types.MeetingErrEngineUnavailable
+		}
+	}
+	if errors.Is(err, asrclient.ErrUnavailable) || errors.Is(err, asrclient.ErrEngine) {
+		return types.MeetingErrEngineUnavailable
+	}
+	return types.MeetingErrEngineUnavailable
+}
+
 // ProcessChunkFinalize 是拼装任务的兜底入口。
 //
 // 分片拼装在 HTTP 的 finalize 里同步完成（用户点了结束就该立刻看到结果），
@@ -361,8 +395,9 @@ func (s *Service) runFullPipeline(ctx context.Context, rec *types.MeetingRecordi
 	segments, state, sliceErr := runSlices(ctx, s.client, starts, dir,
 		unmarshalSpeakerMap(rec.SpeakerMap), rec.Hotwords)
 	if sliceErr != nil {
-		// 全片失败或 sidecar 不可达：统一 engine_unavailable。
-		return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, sliceErr.Error())
+		// 全片失败或 sidecar 不可达：按 sidecar 给的 code 映射（格式不支持 / 本地文件
+		// 读不到 / 引擎不可用），不要笼统写成 engine_unavailable。
+		return s.failRecording(ctx, rec, meetingErrorCode(sliceErr), sliceErr.Error())
 	}
 
 	if err := s.writeTranscript(ctx, rec, segments, state); err != nil {
@@ -538,16 +573,21 @@ func (s *Service) patch(ctx context.Context, rec *types.MeetingRecording, fields
 }
 
 // failRecording 写 failed + error_code（终态）。
+//
+// 写库失败时把错误返回出去：那意味着「失败」这个事实本身没落库，记录会永远停在
+// 中间态；返回错误让 asynq 重试一次，比吞掉更有可能把状态补上。写成功则返回 nil ——
+// 业务失败已经如实记录，重试只会把同一个错误再跑一遍。
 func (s *Service) failRecording(
 	ctx context.Context, rec *types.MeetingRecording, code, message string,
 ) error {
 	logger.Warnf(ctx, "meeting: recording %s failed (%s): %s", rec.ID, code, clip(message))
-	_ = s.patch(ctx, rec, map[string]any{
+	if err := s.patch(ctx, rec, map[string]any{
 		"status":        types.MeetingStatusFailed,
 		"error_code":    code,
 		"error_message": clip(message),
-	})
-	// 返回 nil：失败已经写进数据库，让 asynq 重试只会把同一个错误再跑一遍。
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -619,7 +659,7 @@ func (s *Service) runSingleSlice(ctx context.Context, rec *types.MeetingRecordin
 	segments, state, sliceErr := runSlices(ctx, s.client, []int64{target.StartMs}, dir,
 		unmarshalSpeakerMap(rec.SpeakerMap), rec.Hotwords)
 	if sliceErr != nil {
-		return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, sliceErr.Error())
+		return s.failRecording(ctx, rec, meetingErrorCode(sliceErr), sliceErr.Error())
 	}
 
 	// 合并：把原转写里落在该片区间内的段剔掉，再并上新结果。

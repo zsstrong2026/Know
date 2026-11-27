@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -181,6 +182,84 @@ func TestRunSlicesEmptyStarts(t *testing.T) {
 	_, state, err := runSlices(context.Background(), nil, nil, t.TempDir(), nil, "")
 	require.Error(t, err)
 	require.Equal(t, 0, state.Total)
+}
+
+// 断言：错误码按 sidecar 给的 code 映射，而不是一律 engine_unavailable。
+//
+// 这张表是「用户看到什么」的唯一来源：unsupported_format 要提示换文件，
+// local_file_unreadable 要提示重传，其余归「引擎不可用、稍后重试」。
+func TestMeetingErrorCodeMapping(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "格式不支持",
+			err:  &asrclient.RejectedError{Code: "unsupported_format", Message: "bad"},
+			want: types.MeetingErrUnsupportedFormat,
+		},
+		{
+			name: "本地文件读不到",
+			err: fmt.Errorf("%w: %w",
+				&asrclient.RejectedError{Code: "local_file_unreadable", Message: "gone"}, os.ErrNotExist),
+			want: types.MeetingErrLocalFileUnreadable,
+		},
+		{
+			name: "引擎未加载",
+			err:  &asrclient.RejectedError{Code: "engine_not_loaded", Message: "loading"},
+			want: types.MeetingErrEngineUnavailable,
+		},
+		{
+			name: "sidecar 不可达",
+			err:  fmt.Errorf("health: %w", asrclient.ErrUnavailable),
+			want: types.MeetingErrEngineUnavailable,
+		},
+		{
+			name: "引擎失败",
+			err:  fmt.Errorf("%w: http 500", asrclient.ErrEngine),
+			want: types.MeetingErrEngineUnavailable,
+		},
+		{
+			name: "无法归类的错误",
+			err:  errors.New("boom"),
+			want: types.MeetingErrEngineUnavailable,
+		},
+		{
+			name: "nil",
+			err:  nil,
+			want: types.MeetingErrEngineUnavailable,
+		},
+	}
+	for _, tc := range cases {
+		require.Equal(t, tc.want, meetingErrorCode(tc.err), tc.name)
+	}
+}
+
+// 断言：seq 缺口能被指出（含「重复 seq 但缺尾」这种不成套的情况）。
+func TestMissingChunkSeq(t *testing.T) {
+	cases := []struct {
+		name    string
+		seqs    []int
+		wantSeq int
+		wantOK  bool
+	}{
+		{name: "连续", seqs: []int{0, 1, 2}, wantOK: true},
+		{name: "缺中间", seqs: []int{0, 2}, wantSeq: 1},
+		{name: "不从 0 开始", seqs: []int{1, 2}, wantSeq: 0},
+		{name: "缺尾", seqs: []int{0, 1}, wantOK: true},
+	}
+	for _, tc := range cases {
+		chunks := make([]*types.MeetingRecordingChunk, 0, len(tc.seqs))
+		for _, seq := range tc.seqs {
+			chunks = append(chunks, &types.MeetingRecordingChunk{Seq: seq})
+		}
+		gotSeq, hasGap := missingChunkSeq(chunks)
+		require.Equal(t, !tc.wantOK, hasGap, tc.name)
+		if hasGap {
+			require.Equal(t, tc.wantSeq, gotSeq, tc.name)
+		}
+	}
 }
 
 // 断言：replaceSliceSegments 只替换落在该片区间内的段，其余保持原样。

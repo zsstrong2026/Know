@@ -89,15 +89,32 @@ func (h *WorkbenchMeetingHandler) StartMic(c *gin.Context) {
 // PutChunk PUT /api/v1/workbench/meeting-recordings/:id/chunks/:seq
 //
 // multipart：file（必填）、start_ms。幂等：同一 seq 重传覆盖同一行。
+//
+// 体积上限分两道：先把 body 包进 *http.MaxBytesReader（超限时读取直接失败，
+// 不会把任意大的请求读进内存），再看 header.Size 提前拒（省掉一次无谓的读）。
+// 两处都用服务层的同一个常量，避免 handler 与 service 各写一个数字后漂移。
 func (h *WorkbenchMeetingHandler) PutChunk(c *gin.Context) {
 	seq, err := strconv.Atoi(c.Param("seq"))
 	if err != nil || seq < 0 {
 		c.Error(apperrors.NewValidationError("seq must be a non-negative integer"))
 		return
 	}
+	// 声明的 Content-Length 已经越界就直接拒：不必等到读 body 才发现，
+	// 也避免一个声称 2GB 的请求把连接占住直到读超时。
+	limit := int64(meetingrecording.MaxChunkBytes())
+	if c.Request.ContentLength > limit {
+		c.Error(chunkTooLarge(limit, c.Request.ContentLength))
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	header, err := c.FormFile("file")
 	if err != nil {
 		c.Error(apperrors.NewValidationError("file is required").WithDetails(err.Error()))
+		return
+	}
+	if header.Size > limit {
+		// 头部声明的体积已经越界：不必真的把内容读出来。
+		c.Error(chunkTooLarge(limit, header.Size))
 		return
 	}
 	startMs, _ := strconv.ParseInt(c.DefaultPostForm("start_ms", "0"), 10, 64)
@@ -122,6 +139,15 @@ func readFileHeader(header *multipart.FileHeader) ([]byte, error) {
 	}
 	defer func() { _ = file.Close() }()
 	return io.ReadAll(file)
+}
+
+// chunkTooLarge 是分片超限的统一错误：用 400 而不是 413。
+//
+// 超限的分片是客户端按错了参数（切得太长 / 传了整段录音），不是「服务器拒绝
+// 存储」这类 413 语义；而且前端据此要重新切片再传，按 4xx 可重试来对待更准确。
+func chunkTooLarge(limit, actual int64) error {
+	return apperrors.NewValidationError("chunk is too large").
+		WithDetails(map[string]any{"limit_bytes": limit, "actual_bytes": actual})
 }
 
 // Finalize POST /api/v1/workbench/meeting-recordings/:id/finalize

@@ -25,6 +25,17 @@ import (
 // 因此放在服务端作为唯一来源，不让前端自己定。
 const MicChunkMs = 30000
 
+// maxChunkBytes 是一片音频的硬上限（8MB）。
+//
+// 30 秒 opus 一般不到 1MB，8MB 留了近一个数量级的余量；设上限的目的不是限流，
+// 而是让「坏客户端 / 恶意请求」无法让服务端把任意大的 body 一次读进内存 ——
+// 没有上限时 io.ReadAll 会跟着请求体的大小一起吃掉 RAM。
+const maxChunkBytes = 8 << 20
+
+// MaxChunkBytes 把分片上限暴露给 handler：HTTP 层要在读 body 之前就设限
+// （http.MaxBytesReader），服务层再按同一数字兜一次，两边共用一个来源。
+func MaxChunkBytes() int { return maxChunkBytes }
+
 // StartMicResult 是开一条麦克风录音的返回。
 type StartMicResult struct {
 	Recording *types.MeetingRecording `json:"recording"`
@@ -84,14 +95,26 @@ func (s *Service) PutChunk(
 		return nil, apperrors.NewConflictError("recording is not accepting chunks").
 			WithDetails(map[string]any{"status": rec.Status})
 	}
+	if len(data) > maxChunkBytes {
+		// 与 handler 同一口径（400）：HTTP 层已经挡过一次，这里是「非 HTTP 调用方
+		// 直接调服务层」时的兜底，状态码保持与 handler 一致，免得同一条件两种响应。
+		return nil, apperrors.NewValidationError("chunk is too large").
+			WithDetails(map[string]any{"limit_bytes": int64(maxChunkBytes), "actual_bytes": int64(len(data))})
+	}
 	if s.files == nil {
 		return nil, apperrors.NewServiceUnavailableError("file storage is not configured")
 	}
 
 	// 扩展名固定 .webm：分片本身是同一路 MediaRecorder 输出的连续字节，
 	// 拼装后仍是一个完整的 webm。
+	//
+	// 对象名刻意做成「确定性」的（meeting/<id>/chunk-<seq>，不带时间戳/uuid），
+	// 重传同一 seq 就落在同一个逻辑对象上。选这条而不是「先查旧路径再删」：
+	// 删除失败会漏一个对象，而覆盖写只可能留下一个版本 —— 少一次删库/删对象的
+	// 双写窗口，也少一条「删旧把新覆盖掉」的竞态。分片路径从不对外下发
+	// （json:"-"），可预测性不构成安全问题：能不能读由服务端先校验录音归属决定。
 	path, saveErr := s.files.SaveBytes(ctx, data, tenantID,
-		fmt.Sprintf("meeting/%s/chunk-%d.webm", rec.ID, seq), false)
+		chunkObjectName(rec.ID, seq), false)
 	if saveErr != nil {
 		return nil, apperrors.NewInternalServerError("failed to store chunk").
 			WithDetails(saveErr.Error())
@@ -166,6 +189,14 @@ func (s *Service) Finalize(ctx context.Context, id string) (*types.MeetingRecord
 	if len(chunks) == 0 {
 		return nil, apperrors.NewValidationError("recording has no chunks").
 			WithDetails(map[string]any{"recording_id": rec.ID})
+	}
+	// seq 必须恰好是 0..n-1：拼接是按 seq 顺序把字节首尾相接，一片丢失就会在
+	// 音频中间挖掉 30 秒（听感上是跳读），而记录看起来一切正常。缺片说明客户端
+	// 漏传或某次上传丢了（不是瞬时要重试的事），属于可以指名的 400：
+	// 让用户看到缺的是第几片，比拼出一份破损音频好。
+	if missing, hasGap := missingChunkSeq(chunks); hasGap {
+		return nil, apperrors.NewValidationError("recording has a missing chunk").
+			WithDetails(map[string]any{"recording_id": rec.ID, "missing_seq": missing})
 	}
 
 	data, err := s.concatChunks(ctx, chunks)
@@ -277,6 +308,31 @@ func (s *Service) Cancel(ctx context.Context, id string) (*types.MeetingRecordin
 	}
 	rec.Status = types.MeetingStatusCancelled
 	return rec, nil
+}
+
+// chunkObjectName 返回一片音频在存储里的对象名。
+//
+// 确定性命名是「重传覆盖」的实现方式（见 PutChunk 的注释）：同一 (录音, seq)
+// 永远落到同一个 key，后端按 key 覆盖写，不可能留下旧版本的孤儿对象。
+func chunkObjectName(recordingID string, seq int) string {
+	return fmt.Sprintf("meeting/%s/chunk-%d.webm", recordingID, seq)
+}
+
+// missingChunkSeq 返回第一个缺失的分片序号；seq 完整时 ok=false。
+//
+// 只看「有没有、是不是从 0 开始连续」，不看 start_ms：start_ms 允许重复或被
+// 前端补正过（重传时），而 seq 由唯一索引保证唯一，是唯一可信的「第几片」。
+func missingChunkSeq(chunks []*types.MeetingRecordingChunk) (seq int, missing bool) {
+	seen := make(map[int]bool, len(chunks))
+	for _, chunk := range chunks {
+		seen[chunk.Seq] = true
+	}
+	for i := 0; i < len(chunks); i++ {
+		if !seen[i] {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // audioExtension 从存储路径取扩展名，缺省 .webm（麦克风录音的容器）。
