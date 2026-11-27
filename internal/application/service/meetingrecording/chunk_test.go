@@ -1,0 +1,189 @@
+package meetingrecording
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"mime/multipart"
+	"sort"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/Tencent/WeKnora/internal/config"
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// chunkRepo 是只服务 PutChunk 的最小仓储：一条录音 + 若干片。
+type chunkRepo struct {
+	rec    *types.MeetingRecording
+	chunks []*types.MeetingRecordingChunk
+}
+
+func (r *chunkRepo) CreateRecording(context.Context, *types.MeetingRecording) error { return nil }
+
+func (r *chunkRepo) GetRecording(
+	_ context.Context, tenantID uint64, ownerID, id string,
+) (*types.MeetingRecording, error) {
+	if r.rec == nil || r.rec.ID != id || r.rec.TenantID != tenantID || r.rec.OwnerID != ownerID {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return r.rec, nil
+}
+
+func (r *chunkRepo) ListRecordings(
+	context.Context, uint64, string, int,
+) ([]*types.MeetingRecording, error) {
+	return nil, nil
+}
+
+func (r *chunkRepo) ListByItem(
+	context.Context, uint64, string, string,
+) ([]*types.MeetingRecording, error) {
+	return nil, nil
+}
+
+func (r *chunkRepo) UpdateFields(context.Context, uint64, string, string, map[string]any) error {
+	return nil
+}
+
+func (r *chunkRepo) SoftDelete(context.Context, uint64, string, string) error { return nil }
+
+func (r *chunkRepo) ListExpiredAudio(
+	context.Context, time.Time, int,
+) ([]*types.MeetingRecording, error) {
+	return nil, nil
+}
+
+func (r *chunkRepo) ClearAudio(context.Context, string) error { return nil }
+
+// UpsertChunk 复刻真实仓储的语义：同 seq 覆盖写入，但不新增行。
+func (r *chunkRepo) UpsertChunk(_ context.Context, c *types.MeetingRecordingChunk) error {
+	for i, old := range r.chunks {
+		if old.Seq == c.Seq {
+			r.chunks[i] = c
+			return nil
+		}
+	}
+	r.chunks = append(r.chunks, c)
+	return nil
+}
+
+func (r *chunkRepo) ListChunks(context.Context, string) ([]*types.MeetingRecordingChunk, error) {
+	out := make([]*types.MeetingRecordingChunk, len(r.chunks))
+	copy(out, r.chunks)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	return out, nil
+}
+
+func (r *chunkRepo) DeleteChunks(context.Context, string) error { return nil }
+
+// countingFiles 记录 SaveBytes 的调用次数：判「重传是否真的多写了一个对象」。
+type countingFiles struct {
+	saves   int
+	objects map[string][]byte
+}
+
+func newCountingFiles() *countingFiles {
+	return &countingFiles{objects: map[string][]byte{}}
+}
+
+func (f *countingFiles) CheckConnectivity(context.Context) error { return nil }
+
+func (f *countingFiles) SaveFile(
+	context.Context, *multipart.FileHeader, uint64, string,
+) (string, error) {
+	return "", nil
+}
+
+func (f *countingFiles) SaveBytes(
+	_ context.Context, data []byte, _ uint64, name string, _ bool,
+) (string, error) {
+	f.saves++
+	path := "local://" + name
+	f.objects[path] = data
+	return path, nil
+}
+
+func (f *countingFiles) GetFile(_ context.Context, path string) (io.ReadCloser, error) {
+	data, ok := f.objects[path]
+	if !ok {
+		return nil, io.EOF
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+func (f *countingFiles) GetFileURL(_ context.Context, path string) (string, error) {
+	return path, nil
+}
+
+func (f *countingFiles) DeleteFile(_ context.Context, path string) error {
+	delete(f.objects, path)
+	return nil
+}
+
+func (f *countingFiles) CopyFile(
+	_ context.Context, src string, _ uint64, _ string,
+) (string, error) {
+	return src, nil
+}
+
+// micService 装一个只有一条 uploading 麦克风录音的服务。
+func micService(t *testing.T) (*Service, *chunkRepo, *countingFiles) {
+	t.Helper()
+	repo := &chunkRepo{rec: &types.MeetingRecording{
+		ID: "rec-1", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+		CreatedAt: time.Now().UTC(),
+	}}
+	files := newCountingFiles()
+	svc := NewService(repo, files, nil, nil, config.MeetingRecordingConfig{})
+	return svc, repo, files
+}
+
+// callerCtx 是带租户/属主的上下文（PutChunk 的归属只从 ctx 取）。
+func callerCtx() context.Context {
+	return types.WithCaller(context.Background(), types.Caller{
+		TenantID: 1, UserID: "user-a", Role: types.TenantRoleOwner,
+	})
+}
+
+// 断言：同一 seq 传两次只落一次、只写一个对象，两次都回同一行（200 幂等）。
+//
+// 这是 I2 的回归测试。底层存储不按 key 覆盖（local 追加时间戳、对象存储 mint uuid、
+// SafeFileName 只留 basename），所以「确定性对象名 = 覆盖写」是假的；旧实现每次重传
+// 都会多留一个无人引用的对象。现在重传必须在写对象之前就短路。
+func TestPutChunkDuplicateSeqIsNoop(t *testing.T) {
+	svc, repo, files := micService(t)
+	ctx := callerCtx()
+
+	first, err := svc.PutChunk(ctx, "rec-1", 0, 0, []byte("RIFF-first"))
+	require.NoError(t, err)
+	require.NotEmpty(t, first.ID, "分片 id 必须由服务层生成（表上没有默认值）")
+
+	second, err := svc.PutChunk(ctx, "rec-1", 0, 0, []byte("RIFF-second"))
+	require.NoError(t, err, "重传同一 seq 必须按幂等成功返回")
+
+	require.Equal(t, 1, files.saves, "重传不应再写一个对象")
+	require.Len(t, files.objects, 1, "存储里只应有一个分片对象")
+	require.Len(t, repo.chunks, 1, "库里只应有一行")
+	require.Equal(t, first.ID, second.ID, "两次调用必须返回同一个分片 id")
+	require.Equal(t, first.StoragePath, second.StoragePath, "重传不得改指向")
+	require.EqualValues(t, len("RIFF-first"), second.Bytes, "旧行不应被新内容覆盖")
+}
+
+// 断言：不同 seq 各写一次（幂等只针对同一片）。
+func TestPutChunkDifferentSeqWritesEach(t *testing.T) {
+	svc, repo, files := micService(t)
+	ctx := callerCtx()
+
+	_, err := svc.PutChunk(ctx, "rec-1", 0, 0, []byte("a"))
+	require.NoError(t, err)
+	_, err = svc.PutChunk(ctx, "rec-1", 1, MicChunkMs, []byte("b"))
+	require.NoError(t, err)
+
+	require.Equal(t, 2, files.saves)
+	require.Len(t, repo.chunks, 2)
+}

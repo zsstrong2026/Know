@@ -137,6 +137,65 @@ func TestRunSlicesAllFailed(t *testing.T) {
 	require.Equal(t, []int{0}, state.Failed)
 }
 
+// rejectingSidecar 对每次转写都回 400 + 指定 code（模拟「这份音频解不了」）。
+func rejectingSidecar(t *testing.T, code string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok", "engine": "funasr", "loaded": true,
+			})
+			return
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]any{"code": code, "message": "cannot decode"},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// 断言：唯一一片被 sidecar 明确拒绝时，具体 code 要活到 meetingErrorCode。
+//
+// 这是 C1 的回归测试。过去 runSlices 会把每片的错误丢掉、只回一个裸
+// ErrUnavailable，于是 meetingErrorCode 里 *RejectedError 的分支成了不可达代码，
+// unsupported_format / local_file_unreadable 永远进不了 error_code。
+func TestRunSlicesKeepsSpecificCodeWhenOnlySliceRejected(t *testing.T) {
+	srv := rejectingSidecar(t, types.MeetingErrUnsupportedFormat)
+	dir := t.TempDir()
+	writeSliceFiles(t, dir, []int64{0})
+
+	segments, state, err := runSlices(context.Background(),
+		clientFor(srv), []int64{0}, dir, nil, "")
+	require.Error(t, err, "唯一的片被拒 = 全片失败，必须返回错误")
+	require.Empty(t, segments, "全片失败不应返回任何片段")
+	require.Equal(t, []int{0}, state.Failed)
+
+	// 两条契约必须同时成立：可判 ErrUnavailable（调用方据此不消耗重试），
+	// 且具体 code 没被吃掉（用户在 error_code 里看到换文件提示）。
+	require.True(t, errors.Is(err, asrclient.ErrUnavailable),
+		"全片失败仍要能判成 ErrUnavailable，实际 %v", err)
+	require.Equal(t, types.MeetingErrUnsupportedFormat, meetingErrorCode(err),
+		"sidecar 的具体 code 必须活到 error_code，实际错误 %v", err)
+}
+
+// 断言：单片重跑（runSingleSlice 的失败路径）同样保住具体 code。
+func TestSliceFailureKeepsSpecificCode(t *testing.T) {
+	rejected := &asrclient.RejectedError{Code: types.MeetingErrUnsupportedFormat, Message: "bad"}
+	got := sliceFailure(rejected)
+	require.Equal(t, types.MeetingErrUnsupportedFormat, meetingErrorCode(got))
+
+	// 未知错误补上 ErrUnavailable 归类；已带归类的错误不被改写成无信息的哨兵。
+	require.True(t, errors.Is(sliceFailure(errors.New("boom")), asrclient.ErrUnavailable))
+	unavailable := fmt.Errorf("%w: refused", asrclient.ErrUnavailable)
+	require.Equal(t, unavailable, sliceFailure(unavailable))
+}
+
 // 断言：说话人映射在返回前就地应用（spk0 → 张三）。
 func TestRunSlicesAppliesSpeakerMap(t *testing.T) {
 	srv := newSidecar(t)

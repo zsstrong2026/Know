@@ -143,6 +143,9 @@ func (g *fakeItemGuard) AssertOwned(_ context.Context, _ uint64, ownerID, itemID
 // fakeFiles 在内存里存音频对象。
 type fakeFiles struct {
 	objects map[string][]byte
+	// saves 记录 SaveBytes 的调用次数：假实现按同一个 key 落同一个 map 项，
+	// 只看 objects 的条数发现不了「重传又写了一次」，必须数调用。
+	saves int
 }
 
 func newFakeFiles() *fakeFiles { return &fakeFiles{objects: map[string][]byte{}} }
@@ -158,6 +161,7 @@ func (f *fakeFiles) SaveFile(
 func (f *fakeFiles) SaveBytes(
 	_ context.Context, data []byte, _ uint64, name string, _ bool,
 ) (string, error) {
+	f.saves++
 	path := "local://" + name
 	f.objects[path] = data
 	return path, nil
@@ -407,6 +411,42 @@ func TestMeetingPutChunkRejectsOversizedContentLength(t *testing.T) {
 	require.Empty(t, f.repo.chunks["mine"], "超限的分片不应落行")
 }
 
+// 分片重传必须 200 幂等：同一 seq 的第二次 PUT 不得再写一个对象。
+//
+// 底层存储不按 key 覆盖（local 追加时间戳、对象存储自己 mint uuid），所以
+// 「确定性对象名」并不能保证只落一份；服务层必须在写之前就短路。这里断言
+// 两次都 200 且分片 id 相同，并且假文件服务只被调用一次。
+func TestMeetingPutChunkDuplicateSeqIsIdempotent(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+	}
+
+	ids := make([]string, 0, 2)
+	for _, body := range []string{"RIFF-first", "RIFF-second"} {
+		req := multipartUpload(t, http.MethodPut,
+			"/api/v1/workbench/meeting-recordings/mine/chunks/0",
+			"chunk.webm", body, map[string]string{"start_ms": "0"})
+		rec := httptest.NewRecorder()
+		f.engine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+
+		var payload struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload), "body=%s", rec.Body.String())
+		require.NotEmpty(t, payload.Data.ID, "分片 id 不能为空: %s", rec.Body.String())
+		ids = append(ids, payload.Data.ID)
+	}
+
+	require.Equal(t, 1, f.files.saves, "重传同一 seq 只能写一次对象")
+	require.Len(t, f.repo.chunks["mine"], 1, "重传同一 seq 只能有一行")
+	require.Equal(t, ids[0], ids[1], "两次 PUT 必须返回同一个分片 id")
+}
+
 // finalize 在分片 seq 有缺口时必须 400 并指出缺哪一片：
 // 拼一份中间被挖掉 30 秒的音频比直接报错糟得多。
 func TestMeetingFinalizeWithMissingSeqReturns400(t *testing.T) {
@@ -425,7 +465,19 @@ func TestMeetingFinalizeWithMissingSeqReturns400(t *testing.T) {
 		"/api/v1/workbench/meeting-recordings/mine/finalize", nil))
 
 	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
-	require.Contains(t, rec.Body.String(), "1", "错误里要指出缺失的片号")
+
+	// 断言 details 里的字段与值：只 contains "1" 是平凡成立的（状态码、时间戳
+	// 里到处都有 1），证明不了缺失片号真的透出来了。
+	var body struct {
+		Error struct {
+			Details struct {
+				MissingSeq *int `json:"missing_seq"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), "body=%s", rec.Body.String())
+	require.NotNil(t, body.Error.Details.MissingSeq, "details 必须带 missing_seq: %s", rec.Body.String())
+	require.Equal(t, 1, *body.Error.Details.MissingSeq, "缺失的片号应为 1: %s", rec.Body.String())
 }
 
 // 删除录音时要连分片对象一起删：否则那些对象再没有任何记录引用，

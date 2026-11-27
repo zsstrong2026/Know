@@ -88,7 +88,8 @@ func (h *WorkbenchMeetingHandler) StartMic(c *gin.Context) {
 
 // PutChunk PUT /api/v1/workbench/meeting-recordings/:id/chunks/:seq
 //
-// multipart：file（必填）、start_ms。幂等：同一 seq 重传覆盖同一行。
+// multipart：file（必填）、start_ms。幂等：同一 seq 重传按原样返回既有那片，
+// 既不改写也不新增对象（底层存储不保证按 key 覆盖，详见服务层 PutChunk）。
 //
 // 体积上限分两道：先把 body 包进 *http.MaxBytesReader（超限时读取直接失败，
 // 不会把任意大的请求读进内存），再看 header.Size 提前拒（省掉一次无谓的读）。

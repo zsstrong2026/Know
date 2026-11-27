@@ -8,11 +8,15 @@ package meetingrecording
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -68,7 +72,13 @@ func (s *Service) StartMic(ctx context.Context, itemID, title string) (*StartMic
 	return &StartMicResult{Recording: rec, ChunkMs: MicChunkMs}, nil
 }
 
-// PutChunk 写入一片音频（幂等：同一 seq 重传覆盖）。
+// PutChunk 写入一片音频：同一 seq 只落一次，重传按幂等返回既有那片。
+//
+// 为什么不「覆盖」：底层存储（local / minio / cos / ks3 / s3 / obs）都不保证
+// 按 key 覆盖 —— local 会在文件名后拼 _UnixNano，对象存储各家的 SaveBytes 还会
+// 自己再 mint 一个 uuid，而 SafeFileName 只保留 basename。也就是说「确定性对象名」
+// 在落盘后并不确定，每次重传都会多留一个无人引用的对象。因此这里改成写前先查：
+// 已有 (recordingID, seq) 就直接回那一行，既不写新对象也不改旧行。
 func (s *Service) PutChunk(
 	ctx context.Context, id string, seq int, startMs int64, data []byte,
 ) (*types.MeetingRecordingChunk, error) {
@@ -104,15 +114,25 @@ func (s *Service) PutChunk(
 	if s.files == nil {
 		return nil, apperrors.NewServiceUnavailableError("file storage is not configured")
 	}
+	// 先查重再写对象：底层存储不接受「按 key 覆盖」（见 PutChunk 的注释），
+	// 写下去就会多留一个孤儿对象。已有这一片时直接回既有行，等于 200 幂等。
+	existing, err := s.findChunk(ctx, rec.ID, seq)
+	if err != nil {
+		return nil, apperrors.NewInternalServerError("failed to check existing chunk").
+			WithDetails(err.Error())
+	}
+	if existing != nil {
+		logger.Infof(ctx, "meeting: duplicate chunk ignored (recording=%s seq=%d), return existing row",
+			rec.ID, seq)
+		return existing, nil
+	}
 
 	// 扩展名固定 .webm：分片本身是同一路 MediaRecorder 输出的连续字节，
 	// 拼装后仍是一个完整的 webm。
 	//
-	// 对象名刻意做成「确定性」的（meeting/<id>/chunk-<seq>，不带时间戳/uuid），
-	// 重传同一 seq 就落在同一个逻辑对象上。选这条而不是「先查旧路径再删」：
-	// 删除失败会漏一个对象，而覆盖写只可能留下一个版本 —— 少一次删库/删对象的
-	// 双写窗口，也少一条「删旧把新覆盖掉」的竞态。分片路径从不对外下发
-	// （json:"-"），可预测性不构成安全问题：能不能读由服务端先校验录音归属决定。
+	// 对象名只用来「带上扩展名」，不承担覆盖语义 —— 各家存储都会在落盘时
+	// 追加时间戳/uuid 并把路径压成 basename，同一个 key 并不会落到同一个对象上。
+	// 同一 seq 只落一次；重复上传按幂等返回，不覆盖也不新增对象。
 	path, saveErr := s.files.SaveBytes(ctx, data, tenantID,
 		chunkObjectName(rec.ID, seq), false)
 	if saveErr != nil {
@@ -121,6 +141,9 @@ func (s *Service) PutChunk(
 	}
 
 	chunk := &types.MeetingRecordingChunk{
+		// id 必须自己生成：表的 id 是 varchar 主键且没有数据库默认值，
+		// 交给 Create 写入空串会让第二片直接撞主键。
+		ID:          uuid.NewString(),
 		RecordingID: rec.ID,
 		Seq:         seq,
 		StartMs:     startMs,
@@ -129,6 +152,17 @@ func (s *Service) PutChunk(
 		CreatedAt:   rec.CreatedAt,
 	}
 	if err := s.repo.UpsertChunk(ctx, chunk); err != nil {
+		// 唯一索引替我们裁决了「谁先到」：这一片已经存在，回对方那一行。
+		// 当前实现的 UpsertChunk 走 ON CONFLICT DO UPDATE，不会报冲突；这段是
+		// 「仓储改回纯 insert / 换驱动」时的兜底，免得并发首写退化成 500。
+		if isDuplicateChunkErr(err) {
+			if duplicate, findErr := s.findChunk(ctx, rec.ID, seq); findErr == nil && duplicate != nil {
+				s.deleteAudio(ctx, path)
+				logger.Infof(ctx, "meeting: concurrent duplicate chunk lost the race (recording=%s seq=%d)",
+					rec.ID, seq)
+				return duplicate, nil
+			}
+		}
 		s.deleteAudio(ctx, path)
 		return nil, apperrors.NewInternalServerError("failed to record chunk").
 			WithDetails(err.Error())
@@ -138,6 +172,42 @@ func (s *Service) PutChunk(
 		logger.Warnf(ctx, "meeting: update slice progress of %s failed: %v", rec.ID, err)
 	}
 	return chunk, nil
+}
+
+// findChunk 按 (recordingID, seq) 找已落库的那一片；没有时返回 (nil, nil)。
+//
+// 仓储没有「按 seq 取一片」的方法（切片只按整条录音读取），而一条录音的分片数
+// 是分钟级的个位数到十位数，直接遍历列表比新增一个仓储方法划算：接口是跨层
+// 契约，为一个调用点扩面不值得。
+func (s *Service) findChunk(
+	ctx context.Context, recordingID string, seq int,
+) (*types.MeetingRecordingChunk, error) {
+	chunks, err := s.repo.ListChunks(ctx, recordingID)
+	if err != nil {
+		return nil, err
+	}
+	for _, chunk := range chunks {
+		if chunk.Seq == seq {
+			return chunk, nil
+		}
+	}
+	return nil, nil
+}
+
+// isDuplicateChunkErr 识别 (recording_id, seq) 唯一索引冲突。
+//
+// gorm.ErrDuplicatedKey 覆盖开了 TranslateError 的驱动；字符串兜底给没开翻译的
+// 原始驱动（Postgres "duplicate key value"、SQLite "UNIQUE constraint"、
+// MySQL "Duplicate entry"）。
+func isDuplicateChunkErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "duplicate") || strings.Contains(msg, "unique constraint")
 }
 
 // updateSliceProgress 把已上传片数写进 slice_state（详情页轮询用）。
@@ -310,10 +380,11 @@ func (s *Service) Cancel(ctx context.Context, id string) (*types.MeetingRecordin
 	return rec, nil
 }
 
-// chunkObjectName 返回一片音频在存储里的对象名。
+// chunkObjectName 返回一片音频提交给存储层的对象名。
 //
-// 确定性命名是「重传覆盖」的实现方式（见 PutChunk 的注释）：同一 (录音, seq)
-// 永远落到同一个 key，后端按 key 覆盖写，不可能留下旧版本的孤儿对象。
+// 这里只有扩展名是有效的：各后端都会在落盘时把文件名改成「basename + 时间戳/uuid」，
+// 所以它不是覆盖语义的载体，也不该被当成「重传会顶掉旧对象」的依据。
+// 同一 seq 只落一次由 PutChunk 的查重 + (recording_id, seq) 唯一索引保证。
 func chunkObjectName(recordingID string, seq int) string {
 	return fmt.Sprintf("meeting/%s/chunk-%d.webm", recordingID, seq)
 }

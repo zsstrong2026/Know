@@ -34,7 +34,9 @@ var errSidecarDisabled = errors.New("asr sidecar is not configured")
 //     判 engine_unavailable、不消耗重试）
 //   - 单片失败重试 1 次；仍失败则该片号进 state.Failed，其余片照常返回，
 //     err == nil（终态由调用方判 partial）
-//   - 全部片失败 → 返回 error wrapping asrclient.ErrUnavailable
+//   - 全部片失败 → 返回 errors.Join(第一片的真实错误, ErrUnavailable)：前半段让
+//     调用方还能取出 sidecar 给的 code（unsupported_format / local_file_unreadable），
+//     后半段保证「全片失败」仍被归类成 ErrUnavailable（不消耗重试）。
 //
 // 文件读取失败（local_file_unreadable）单独处理：那是本地前提不满足，
 // 重试无用，直接整体失败并透出 *RejectedError，由调用方映射成错误码。
@@ -100,9 +102,17 @@ func runSlices(
 	}()
 
 	perSlice := make([][]types.MeetingSegment, len(starts))
+	// firstErr 记住「第一片真实失败」的错误。全部失败时把它一起返回，否则
+	// 上游只能看到一个笼统的 ErrUnavailable，*RejectedError 里的 code 就永久
+	// 丢掉了（meetingErrorCode 的 unsupported_format / local_file_unreadable
+	// 分支会变成不可达代码）。谁先到不确定，但那不重要：同一轮的失败通常同源。
+	var firstErr error
 	for res := range results {
 		if res.err != nil {
 			state.Failed = append(state.Failed, res.index)
+			if firstErr == nil {
+				firstErr = res.err
+			}
 			logger.Warnf(ctx, "meeting: slice %d failed: %v", res.index, res.err)
 			continue
 		}
@@ -114,7 +124,10 @@ func runSlices(
 	sortInts(state.Failed)
 
 	if len(state.Failed) == len(starts) {
-		return nil, state, fmt.Errorf("%w: all %d slices failed", asrclient.ErrUnavailable, len(starts))
+		// Join 而不是只 wrap ErrUnavailable：前半段保留具体 code，
+		// 后半段保证「全片失败」这条契约仍成立（errors.Is 对两者都成立）。
+		return nil, state, errors.Join(firstErr,
+			fmt.Errorf("%w: all %d slices failed", asrclient.ErrUnavailable, len(starts)))
 	}
 	merged := MergeSegments(perSlice)
 	applySpeakerMap(merged, speakerMap)
@@ -224,6 +237,29 @@ func slicePath(workDir string, idx int) string {
 	return fmt.Sprintf("%s/slice_%d.wav", workDir, idx)
 }
 
+// sliceFailure 给「单片的真实错误」补上 ErrUnavailable 归类，同时不覆盖具体 code。
+//
+// 单片重跑只有一条路径会走到这里，runSlices 不会替它做 Join，因此这里补一次：
+//   - *RejectedError（4xx / 本地文件读不到）：具体 code 必须原样保留，直接返回；
+//   - 已经是 ErrUnavailable / ErrEngine 归类的错误：join 一个同类哨兵没有信息增益，
+//     也直接返回；
+//   - 其余（未知错误 / 引擎侧 5xx）：补上 ErrUnavailable，让上层至少能按
+//     「引擎不可用」处理，而不是掉进未知分支。
+func sliceFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	var rejected *asrclient.RejectedError
+	if errors.As(err, &rejected) {
+		return err
+	}
+	if errors.Is(err, asrclient.ErrUnavailable) || errors.Is(err, asrclient.ErrEngine) {
+		return err
+	}
+	// Join 而不是 Wrap：两个分支各自可判别，日志里也能同时看到原错误与归类。
+	return errors.Join(err, asrclient.ErrUnavailable)
+}
+
 // meetingErrorCode 把转写链路上的错误翻译成落库的错误码（spec §9）。
 //
 // 分三档而不是一刀切 engine_unavailable：
@@ -233,8 +269,11 @@ func slicePath(workDir string, idx int) string {
 //     engine_unavailable：对用户而言都是「现在转不了，稍后再试」，前端也只对这一档
 //     显示「重试」按钮。
 //
-// 判断顺序刻意先看 *RejectedError 的具体 code，再看哨兵错误：RejectedError 的
-// Unwrap 指向 ErrRejected，若先判 ErrUnavailable 就会把带 code 的信息吃掉。
+// 判断顺序刻意先看 *RejectedError 的具体 code，再看哨兵错误。asrclient 的
+// RejectedError 只 Unwrap 到 ErrRejected（不指向 ErrUnavailable / ErrEngine），
+// 所以两个分支本不重叠；但 runSlices 现在会把首片错误与 ErrUnavailable 用
+// errors.Join 拼在一起，同一个错误两种判定都成立 —— 这时必须让带 code 的那支赢，
+// 否则 unsupported_format / local_file_unreadable 又会被压回 engine_unavailable。
 func meetingErrorCode(err error) string {
 	if err == nil {
 		return types.MeetingErrEngineUnavailable
@@ -659,7 +698,10 @@ func (s *Service) runSingleSlice(ctx context.Context, rec *types.MeetingRecordin
 	segments, state, sliceErr := runSlices(ctx, s.client, []int64{target.StartMs}, dir,
 		unmarshalSpeakerMap(rec.SpeakerMap), rec.Hotwords)
 	if sliceErr != nil {
-		return s.failRecording(ctx, rec, meetingErrorCode(sliceErr), sliceErr.Error())
+		// 单片重跑同样要保住 sidecar 给的 code：unsupported_format 让用户换文件，
+		// local_file_unreadable 让用户重传，都不能被笼统的 engine_unavailable 吃掉。
+		failure := sliceFailure(sliceErr)
+		return s.failRecording(ctx, rec, meetingErrorCode(failure), failure.Error())
 	}
 
 	// 合并：把原转写里落在该片区间内的段剔掉，再并上新结果。
