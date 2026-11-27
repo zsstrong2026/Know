@@ -48,4 +48,28 @@ class Engine:
             print(f"[asr-sidecar] warmup failed: {exc}", flush=True)
 
     def transcribe(self, wav_path: str, language: str, hotwords: str, offset_ms: int) -> dict:
-        raise NotImplementedError("Task 2 实现")
+        if not self.loaded or self._model is None:
+            raise RuntimeError("engine not loaded")
+        kwargs: dict = {"input": wav_path, "batch_size_s": 300, "sentence_timestamp": True}
+        if language:
+            kwargs["language"] = language
+        if hotwords:
+            kwargs["hotword"] = hotwords
+        result = self._model.generate(**kwargs)
+        first = result[0] if result else {}
+        raw = first.get("sentence_info") or []
+        segments = []
+        for item in raw:
+            speaker_id = item.get("spk")
+            segments.append({
+                "startMs": int(item.get("start", 0)) + offset_ms,
+                "endMs": int(item.get("end", 0)) + offset_ms,
+                "text": str(item.get("text", "")).strip(),
+                "speaker": f"spk{speaker_id}" if speaker_id is not None else "spk0",
+            })
+        speakers = sorted({s["speaker"] for s in segments})
+        text = "".join(s["text"] for s in segments) or str(first.get("text", ""))
+        duration_ms = int(first.get("duration", 0) * 1000) if first.get("duration") else (
+            segments[-1]["endMs"] - offset_ms if segments else 0
+        )
+        return {"text": text, "durationMs": duration_ms, "segments": segments, "speakers": speakers}
