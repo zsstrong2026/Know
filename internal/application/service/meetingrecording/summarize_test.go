@@ -65,7 +65,10 @@ func TestParseSummaryJSONDropsUntraceableItems(t *testing.T) {
 		"actionItems":[
 			{"description":"出方案","owner":"张三","evidence":"张三：我出方案","atMs":2490000},
 			{"description":"没有时间锚点","evidence":"张三：我出方案","atMs":0},
-			{"description":"没有原文摘录","evidence":"  ","atMs":600000}
+			{"description":"没有原文摘录","evidence":"  ","atMs":600000},
+			{"description":"","evidence":"李四：我补文档","atMs":1000},
+			{"description":"   ","evidence":"李四：我补文档","atMs":2000},
+			{"description":"补文档","owner":"李四","evidence":"李四：我补文档","atMs":3000}
 		]}`
 
 	s, err := ParseSummaryJSON(raw)
@@ -81,10 +84,13 @@ func TestParseSummaryJSONDropsUntraceableItems(t *testing.T) {
 	require.NotNil(t, s.Decisions)
 	require.NotNil(t, s.ActionItems)
 
-	// 3 条事项里只有首条同时具备正时间锚点和逐字 evidence。
-	require.Len(t, s.ActionItems, 1)
+	// 6 条事项里只剩首尾两条：时间锚点非正、无原文摘录、描述为空的三类都要丢弃，
+	// 而描述非空的最后一条必须留下（防止把 description 判空写成「一律丢弃」）。
+	require.Len(t, s.ActionItems, 2)
 	require.Equal(t, "出方案", s.ActionItems[0].Description)
 	require.EqualValues(t, 2490000, s.ActionItems[0].AtMs)
+	require.Equal(t, "补文档", s.ActionItems[1].Description)
+	require.EqualValues(t, 3000, s.ActionItems[1].AtMs)
 }
 
 func TestResolveDurationMin(t *testing.T) {

@@ -277,7 +277,7 @@ func stripCodeFence(text string) string {
 // 提示词里的「宁可少给几条」只是劝导，模型仍可能给 atMs=0 或空 evidence 的
 // 条目——前者会让前端跳到 00:00，后者等于一条没有原文支撑的编造事项。
 // 所以这里按同一规则在代码里兜底：atMs 非正、文本为空、actionItem 的
-// evidence 为空/纯空白，一律丢弃；宁可少一条，不留不可核对的条目。
+// description 或 evidence 为空/纯空白，一律丢弃；宁可少一条，不留不可核对的条目。
 func dropUntraceableSummaryItems(s *types.MeetingSummary) {
 	s.KeyPoints = filterTraceablePoints(s.KeyPoints)
 	s.Decisions = filterTraceablePoints(s.Decisions)
@@ -286,7 +286,8 @@ func dropUntraceableSummaryItems(s *types.MeetingSummary) {
 
 	items := make([]types.MeetingActionItem, 0, len(s.ActionItems))
 	for _, item := range s.ActionItems {
-		if item.AtMs <= 0 || strings.TrimSpace(item.Evidence) == "" {
+		if item.AtMs <= 0 || strings.TrimSpace(item.Description) == "" ||
+			strings.TrimSpace(item.Evidence) == "" {
 			continue
 		}
 		items = append(items, item)
