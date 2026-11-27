@@ -46,6 +46,10 @@ const (
 	// the enrichment pool because it is a background LLM call whose latency
 	// nobody is waiting on.
 	QueueMemory = "memory"
+	// QueueMeeting 承载会议录音的拼装与转写。会议转写是长耗时、低优先级、
+	// 无人在线等待的批处理，因此与其它维护性任务共用 maintenance 池，
+	// 但单开一条队列，避免拼装任务被数据源同步等批量任务压在后面。
+	QueueMeeting = "meeting"
 )
 
 // QueueDefinition is the single source of truth for queue topology. Worker
@@ -86,6 +90,10 @@ var queueDefinitions = []QueueDefinition{
 		TypeKnowledgeListDelete, TypeKnowledgeListReparse, TypeKnowledgeMove,
 	}},
 	{Name: QueueWiki, Pool: WorkerPoolWiki, Weight: 1, TaskTypes: []string{TypeWikiIngest, TypeWikiFinalize}},
+	// 会议录音：拼装分片 + 逐片转写。放 maintenance 池，没人等着看结果。
+	{Name: QueueMeeting, Pool: WorkerPoolMaintenance, Weight: 1, TaskTypes: []string{
+		TypeMeetingChunkFinalize, TypeMeetingTranscribe,
+	}},
 }
 
 // QueueDefinitions returns a copy so callers cannot mutate global topology.
@@ -261,7 +269,36 @@ const (
 	// TypeWorkbenchArchiveDoc 章节文档生成成功后的自动归档（§6.9）。
 	// 与人工归档同一条写入路径，只是由 worker 触发，便于重试与限流。
 	TypeWorkbenchArchiveDoc = "workbench:archive-doc"
+
+	// TypeMeetingChunkFinalize 拼装边录边传的分片并入队转写。
+	TypeMeetingChunkFinalize = "meeting:chunk-finalize"
+	// TypeMeetingTranscribe 逐片调 sidecar、合并时间轴、生成纪要。
+	TypeMeetingTranscribe = "meeting:transcribe"
 )
+
+// MeetingTranscribePayload 是转写任务的载荷。
+//
+// 只有 id 与归属：音频路径、时长、热词都在库里，worker 自己读，
+// 避免入队时把上千毫秒级的切片计划塞进 payload 造成状态双份。
+// TenantID / OwnerID 必须随 payload 走：asynq 从裸 ctx 起跑，
+// 请求上下文里的身份到 worker 已经没了。
+type MeetingTranscribePayload struct {
+	TracingContext
+	TenantID  uint64 `json:"tenant_id"`
+	OwnerID   string `json:"owner_id"`
+	Recording string `json:"recording_id"`
+	// Scope 为空表示整单重跑；"summary" 只重跑摘要；"slice" 配合 SliceIndex 重跑单片。
+	Scope      string `json:"scope,omitempty"`
+	SliceIndex int    `json:"slice_index,omitempty"`
+}
+
+// MeetingChunkFinalizePayload 是拼装任务的载荷。
+type MeetingChunkFinalizePayload struct {
+	TracingContext
+	TenantID  uint64 `json:"tenant_id"`
+	OwnerID   string `json:"owner_id"`
+	Recording string `json:"recording_id"`
+}
 
 // MemoryExtractPayload carries everything the background distillation task
 // needs. Scope (tenant + subject) travels in the payload rather than being

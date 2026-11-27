@@ -1,0 +1,413 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/hibiken/asynq"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
+	"github.com/Tencent/WeKnora/internal/application/service/meetingrecording"
+	"github.com/Tencent/WeKnora/internal/config"
+	"github.com/Tencent/WeKnora/internal/middleware"
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// fakeMeetingRepo 是最小的会议录音仓储：只服务 handler 层需要的那几条路径。
+//
+// 归属口径照抄真实实现：按 tenant+owner 找不到就返回 gorm.ErrRecordNotFound，
+// 这样「他人记录」走的是与线上一致的错误分支（而不是一个特判的 403）。
+type fakeMeetingRepo struct {
+	rows   map[string]*types.MeetingRecording
+	chunks map[string][]*types.MeetingRecordingChunk
+}
+
+func newFakeMeetingRepo() *fakeMeetingRepo {
+	return &fakeMeetingRepo{
+		rows:   map[string]*types.MeetingRecording{},
+		chunks: map[string][]*types.MeetingRecordingChunk{},
+	}
+}
+
+func (r *fakeMeetingRepo) CreateRecording(_ context.Context, rec *types.MeetingRecording) error {
+	r.rows[rec.ID] = rec
+	return nil
+}
+
+func (r *fakeMeetingRepo) GetRecording(
+	_ context.Context, tenantID uint64, ownerID, id string,
+) (*types.MeetingRecording, error) {
+	rec, ok := r.rows[id]
+	if !ok || rec.TenantID != tenantID || rec.OwnerID != ownerID {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return rec, nil
+}
+
+func (r *fakeMeetingRepo) ListRecordings(
+	_ context.Context, tenantID uint64, ownerID string, _ int,
+) ([]*types.MeetingRecording, error) {
+	out := make([]*types.MeetingRecording, 0)
+	for _, rec := range r.rows {
+		if rec.TenantID == tenantID && rec.OwnerID == ownerID {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeMeetingRepo) ListByItem(
+	_ context.Context, tenantID uint64, ownerID, itemID string,
+) ([]*types.MeetingRecording, error) {
+	out := make([]*types.MeetingRecording, 0)
+	for _, rec := range r.rows {
+		if rec.TenantID == tenantID && rec.OwnerID == ownerID && rec.ItemID == itemID {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeMeetingRepo) UpdateFields(
+	_ context.Context, tenantID uint64, ownerID, id string, fields map[string]any,
+) error {
+	rec, ok := r.rows[id]
+	if !ok || rec.TenantID != tenantID || rec.OwnerID != ownerID {
+		return gorm.ErrRecordNotFound
+	}
+	if v, ok := fields["status"].(string); ok {
+		rec.Status = v
+	}
+	if v, ok := fields["speaker_map"].(types.JSON); ok {
+		rec.SpeakerMap = v
+	}
+	return nil
+}
+
+func (r *fakeMeetingRepo) SoftDelete(_ context.Context, tenantID uint64, ownerID, id string) error {
+	rec, ok := r.rows[id]
+	if !ok || rec.TenantID != tenantID || rec.OwnerID != ownerID {
+		return gorm.ErrRecordNotFound
+	}
+	delete(r.rows, id)
+	return nil
+}
+
+func (r *fakeMeetingRepo) ListExpiredAudio(
+	context.Context, time.Time, int,
+) ([]*types.MeetingRecording, error) {
+	return nil, nil
+}
+
+func (r *fakeMeetingRepo) ClearAudio(context.Context, string) error { return nil }
+
+func (r *fakeMeetingRepo) UpsertChunk(_ context.Context, c *types.MeetingRecordingChunk) error {
+	r.chunks[c.RecordingID] = append(r.chunks[c.RecordingID], c)
+	return nil
+}
+
+func (r *fakeMeetingRepo) ListChunks(
+	_ context.Context, recordingID string,
+) ([]*types.MeetingRecordingChunk, error) {
+	return r.chunks[recordingID], nil
+}
+
+func (r *fakeMeetingRepo) DeleteChunks(_ context.Context, recordingID string) error {
+	delete(r.chunks, recordingID)
+	return nil
+}
+
+// fakeItemGuard 只认预先登记的 (owner, item) 组合。
+type fakeItemGuard struct {
+	owned map[string]string // itemID -> ownerID
+}
+
+func (g *fakeItemGuard) AssertOwned(_ context.Context, _ uint64, ownerID, itemID string) error {
+	if g.owned[itemID] == ownerID {
+		return nil
+	}
+	return gorm.ErrRecordNotFound
+}
+
+// fakeFiles 在内存里存音频对象。
+type fakeFiles struct {
+	objects map[string][]byte
+}
+
+func newFakeFiles() *fakeFiles { return &fakeFiles{objects: map[string][]byte{}} }
+
+func (f *fakeFiles) CheckConnectivity(context.Context) error { return nil }
+
+func (f *fakeFiles) SaveFile(
+	context.Context, *multipart.FileHeader, uint64, string,
+) (string, error) {
+	return "", nil
+}
+
+func (f *fakeFiles) SaveBytes(
+	_ context.Context, data []byte, _ uint64, name string, _ bool,
+) (string, error) {
+	path := "local://" + name
+	f.objects[path] = data
+	return path, nil
+}
+
+func (f *fakeFiles) GetFile(_ context.Context, path string) (io.ReadCloser, error) {
+	data, ok := f.objects[path]
+	if !ok {
+		return nil, io.EOF
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+func (f *fakeFiles) GetFileURL(_ context.Context, path string) (string, error) {
+	return path, nil
+}
+
+func (f *fakeFiles) DeleteFile(_ context.Context, path string) error {
+	delete(f.objects, path)
+	return nil
+}
+
+func (f *fakeFiles) CopyFile(
+	_ context.Context, src string, _ uint64, _ string,
+) (string, error) {
+	return src, nil
+}
+
+// fakeQueue 记录入队的任务类型。
+type fakeQueue struct {
+	types []string
+}
+
+func (q *fakeQueue) Enqueue(task *asynq.Task, _ ...asynq.Option) (*asynq.TaskInfo, error) {
+	q.types = append(q.types, task.Type())
+	return &asynq.TaskInfo{}, nil
+}
+
+// meetingFixture 是一个装配好 handler 的测试环境。
+type meetingFixture struct {
+	engine *gin.Engine
+	repo   *fakeMeetingRepo
+	files  *fakeFiles
+	queue  *fakeQueue
+	guard  *fakeItemGuard
+}
+
+// newMeetingFixture 起一个只挂了会议录音端点的 gin 引擎，ctx 固定为 user-a。
+func newMeetingFixture(t *testing.T) *meetingFixture {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+
+	repo := newFakeMeetingRepo()
+	files := newFakeFiles()
+	queue := &fakeQueue{}
+	guard := &fakeItemGuard{owned: map[string]string{"item-a": "user-a"}}
+
+	svc := meetingrecording.NewService(repo, files, queue, (*asrclient.Client)(nil),
+		config.MeetingRecordingConfig{AudioMaxMB: 500, RetentionDays: 30}).
+		WithItemGuard(guard)
+	h := NewWorkbenchMeetingHandler(svc)
+
+	r := gin.New()
+	r.Use(middleware.ErrorHandler())
+	r.Use(func(c *gin.Context) {
+		ctx := c.Request.Context()
+		ctx = context.WithValue(ctx, types.TenantIDContextKey, uint64(1))
+		ctx = context.WithValue(ctx, types.UserIDContextKey, "user-a")
+		ctx = types.WithCaller(ctx, types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleOwner})
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	group := r.Group("/api/v1/workbench")
+	group.GET("/meeting-recordings", h.List)
+	group.POST("/meeting-recordings", h.Upload)
+	group.POST("/meeting-recordings/mic", h.StartMic)
+	group.PUT("/meeting-recordings/:id/chunks/:seq", h.PutChunk)
+	group.POST("/meeting-recordings/:id/finalize", h.Finalize)
+	group.POST("/meeting-recordings/:id/cancel", h.Cancel)
+	group.GET("/meeting-recordings/:id", h.Get)
+	group.POST("/meeting-recordings/:id/retry", h.Retry)
+	group.PUT("/meeting-recordings/:id/speakers", h.RenameSpeakers)
+	group.DELETE("/meeting-recordings/:id", h.Delete)
+
+	return &meetingFixture{engine: r, repo: repo, files: files, queue: queue, guard: guard}
+}
+
+// multipartUpload 组装一个带 file 与若干表单字段的 multipart 请求。
+func multipartUpload(
+	t *testing.T, method, path, fileName, formFile string, fields map[string]string,
+) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for key, value := range fields {
+		require.NoError(t, writer.WriteField(key, value))
+	}
+	if formFile != "" {
+		part, err := writer.CreateFormFile("file", fileName)
+		require.NoError(t, err)
+		_, err = part.Write([]byte(formFile))
+		require.NoError(t, err)
+	}
+	require.NoError(t, writer.Close())
+
+	req := httptest.NewRequest(method, path, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	return req
+}
+
+// 上传缺 item_id 时必须 400，且不落任何记录（否则会留下没有归属的孤儿音频）。
+func TestMeetingUploadWithoutItemIDReturns400(t *testing.T) {
+	f := newMeetingFixture(t)
+	req := multipartUpload(t, http.MethodPost, "/api/v1/workbench/meeting-recordings",
+		"meeting.wav", "RIFF....", map[string]string{"title": "周会"})
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
+	require.Empty(t, f.repo.rows, "缺 item_id 不应创建记录")
+	require.Empty(t, f.files.objects, "缺 item_id 不应写入音频")
+}
+
+// 缺 file 同样 400。
+func TestMeetingUploadWithoutFileReturns400(t *testing.T) {
+	f := newMeetingFixture(t)
+	req := multipartUpload(t, http.MethodPost, "/api/v1/workbench/meeting-recordings",
+		"", "", map[string]string{"item_id": "item-a"})
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
+}
+
+// 上传成功：201，记录归属当前用户，并入了 finalize 任务。
+func TestMeetingUploadCreatesRecording(t *testing.T) {
+	f := newMeetingFixture(t)
+	req := multipartUpload(t, http.MethodPost, "/api/v1/workbench/meeting-recordings",
+		"meeting.wav", "RIFF....", map[string]string{"item_id": "item-a", "title": "周会"})
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, "body=%s", rec.Body.String())
+
+	var payload struct {
+		Data types.MeetingRecording `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	require.Equal(t, "user-a", payload.Data.OwnerID)
+	require.Equal(t, "item-a", payload.Data.ItemID)
+	require.Equal(t, types.MeetingStatusUploading, payload.Data.Status)
+	require.Equal(t, []string{types.TypeMeetingChunkFinalize}, f.queue.types)
+}
+
+// 读别人的录音必须 404（与「不存在」同一个响应，不泄漏存在性）。
+func TestMeetingGetOtherOwnersRecordingReturns404(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["other"] = &types.MeetingRecording{
+		ID: "other", TenantID: 1, OwnerID: "user-b", ItemID: "item-b",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+	}
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/api/v1/workbench/meeting-recordings/other", nil))
+
+	require.Equal(t, http.StatusNotFound, rec.Code, "body=%s", rec.Body.String())
+	// 消息里不能出现对方的名字/条目，否则仍然泄漏了「这条记录存在」。
+	require.NotContains(t, rec.Body.String(), "user-b")
+}
+
+// 自己的录音能读到（用来证明上一条的 404 是归属判定而不是路由没挂上）。
+func TestMeetingGetOwnRecordingReturns200(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+	}
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/api/v1/workbench/meeting-recordings/mine", nil))
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+}
+
+// speakers 的 map 类型不对必须 400，而不是静默当成空 map 后回 200。
+func TestMeetingRenameSpeakersWithMalformedMapReturns400(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+	}
+
+	req := httptest.NewRequest(http.MethodPut,
+		"/api/v1/workbench/meeting-recordings/mine/speakers",
+		strings.NewReader(`{"map":"not-an-object"}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
+}
+
+// 合法的改名成功并能读到新的映射。
+func TestMeetingRenameSpeakersPersists(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusReady,
+	}
+
+	req := httptest.NewRequest(http.MethodPut,
+		"/api/v1/workbench/meeting-recordings/mine/speakers",
+		strings.NewReader(`{"map":{"spk0":"张三"}}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+
+	var stored map[string]string
+	require.NoError(t, json.Unmarshal(f.repo.rows["mine"].SpeakerMap, &stored))
+	require.Equal(t, "张三", stored["spk0"])
+}
+
+// retry 的 scope 写错必须 400（不能让服务端偷偷重跑一小时音频）。
+func TestMeetingRetryWithBadScopeReturns400(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusFailed,
+	}
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
+		"/api/v1/workbench/meeting-recordings/mine/retry?scope=nope", nil))
+	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
+}
+
+// scope=summary 但没有转写 → 400（白跑一次模型不如直接提示）。
+func TestMeetingRetrySummaryWithoutTranscriptReturns400(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceUpload, Status: types.MeetingStatusFailed,
+	}
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
+		"/api/v1/workbench/meeting-recordings/mine/retry?scope=summary", nil))
+	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
+}

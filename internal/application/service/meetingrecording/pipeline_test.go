@@ -1,0 +1,204 @@
+package meetingrecording
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// writeSliceFiles 在每个 start 位置放一个假切片文件。
+//
+// runSlices 不关心音频内容（内容由 sidecar 解码），只要求文件存在：
+// 文件不存在会先在 asrclient 里变成 local_file_unreadable，那是另一条契约。
+func writeSliceFiles(t *testing.T, dir string, starts []int64) {
+	t.Helper()
+	for idx := range starts {
+		path := filepath.Join(dir, "slice_"+strconv.Itoa(idx)+".wav")
+		require.NoError(t, os.WriteFile(path, []byte("RIFF"), 0o600))
+	}
+}
+
+// failingOffset 是被设计成失败的那一片的 offset_ms。
+const failingOffset = int64(1000)
+
+// newSidecar 起一个假 sidecar：健康检查通过，offset 为 failingOffset 的请求一律 500。
+//
+// 按 offset 而不是按调用次数判失败：转写是并发 2 跑的，再加一次重试，
+// 全局计数会随调度顺序漂移，只有「哪一片」是确定的。
+func newSidecar(t *testing.T) *httptest.Server {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok", "engine": "funasr", "loaded": true,
+			})
+			return
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		offset, _ := strconv.ParseInt(r.FormValue("offset_ms"), 10, 64)
+		mu.Lock()
+		calls = append(calls, offset)
+		mu.Unlock()
+
+		if offset == failingOffset {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"code":"engine_failed","message":"boom"}}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"text": "好", "durationMs": 1000,
+			"segments": []map[string]any{
+				{"startMs": offset, "endMs": offset + 1000, "text": "好", "speaker": "spk0"},
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// clientFor 用假 sidecar 的地址构造客户端。
+func clientFor(srv *httptest.Server) *asrclient.Client {
+	return asrclient.New(asrclient.Config{
+		Addr:    strings.TrimPrefix(srv.URL, "http://"),
+		Timeout: 5 * time.Second,
+	})
+}
+
+// 断言：单片失败时不整单失败，失败片号进 SliceState，其余片的结果照常返回。
+func TestRunSlicesMarksPartialWhenOneSliceFails(t *testing.T) {
+	srv := newSidecar(t)
+	dir := t.TempDir()
+	starts := []int64{0, failingOffset, 2000}
+	writeSliceFiles(t, dir, starts)
+
+	segments, state, err := runSlices(context.Background(), clientFor(srv), starts, dir, nil, "")
+	require.NoError(t, err, "单片失败不应让整单失败")
+	require.Equal(t, []int{1}, state.Failed, "失败片号必须进 SliceState")
+	require.Equal(t, 3, state.Total)
+	require.Equal(t, 2, state.Done)
+	require.Len(t, segments, 2, "两片成功就应返回两条片段")
+}
+
+// 断言：sidecar 不可达时返回 wrap 了 ErrUnavailable 的错误（调用方据此判
+// engine_unavailable 且不消耗重试）。
+func TestRunSlicesFailsWhenSidecarUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	writeSliceFiles(t, dir, []int64{0})
+
+	client := asrclient.New(asrclient.Config{
+		Addr: "127.0.0.1:1", Timeout: 200 * time.Millisecond,
+	})
+	segments, _, err := runSlices(context.Background(), client, []int64{0}, dir, nil, "")
+	require.Error(t, err)
+	require.True(t, errors.Is(err, asrclient.ErrUnavailable),
+		"错误必须 wrap ErrUnavailable，实际 %v", err)
+	require.Empty(t, segments)
+}
+
+// 断言：没配置 sidecar（client 为 nil）也归 engine_unavailable，不是 panic。
+func TestRunSlicesWithoutClientIsUnavailable(t *testing.T) {
+	segments, state, err := runSlices(context.Background(), nil, []int64{0}, t.TempDir(), nil, "")
+	require.Error(t, err)
+	require.True(t, errors.Is(err, asrclient.ErrUnavailable))
+	require.Empty(t, segments)
+	require.Equal(t, 1, state.Total)
+}
+
+// 断言：全部片失败时返回 ErrUnavailable（终态 failed 而不是 partial）。
+func TestRunSlicesAllFailed(t *testing.T) {
+	srv := newSidecar(t)
+	dir := t.TempDir()
+	starts := []int64{failingOffset}
+	writeSliceFiles(t, dir, starts)
+
+	_, state, err := runSlices(context.Background(), clientFor(srv), starts, dir, nil, "")
+	require.Error(t, err)
+	require.True(t, errors.Is(err, asrclient.ErrUnavailable))
+	require.Equal(t, []int{0}, state.Failed)
+}
+
+// 断言：说话人映射在返回前就地应用（spk0 → 张三）。
+func TestRunSlicesAppliesSpeakerMap(t *testing.T) {
+	srv := newSidecar(t)
+	dir := t.TempDir()
+	writeSliceFiles(t, dir, []int64{0})
+
+	segments, _, err := runSlices(context.Background(), clientFor(srv),
+		[]int64{0}, dir, map[string]string{"spk0": "张三"}, "")
+	require.NoError(t, err)
+	require.Len(t, segments, 1)
+	require.Equal(t, "张三", segments[0].Speaker)
+}
+
+// 断言：切片序号解析——无 scope 是整单，summary 是只跑摘要，
+// slice:N 带下标，非法写法必须报错而不是静默当整单。
+func TestParseRetryScope(t *testing.T) {
+	cases := []struct {
+		raw      string
+		want     RetryScope
+		hasError bool
+	}{
+		{raw: "", want: RetryScope{SliceIndex: -1}},
+		{raw: "summary", want: RetryScope{Summary: true, SliceIndex: -1}},
+		{raw: "slice:2", want: RetryScope{SliceIndex: 2}},
+		{raw: "slice:-1", hasError: true},
+		{raw: "slice:abc", hasError: true},
+		{raw: "slice", hasError: true},
+		{raw: "everything", hasError: true},
+	}
+	for _, tc := range cases {
+		got, err := ParseRetryScope(tc.raw)
+		if tc.hasError {
+			require.Error(t, err, "scope=%q 应当报错", tc.raw)
+			continue
+		}
+		require.NoError(t, err, "scope=%q", tc.raw)
+		require.Equal(t, tc.want, got, "scope=%q", tc.raw)
+	}
+}
+
+// 断言：整段录音（未切片）时失败片号不越界，state.Total 是 1。
+func TestRunSlicesEmptyStarts(t *testing.T) {
+	_, state, err := runSlices(context.Background(), nil, nil, t.TempDir(), nil, "")
+	require.Error(t, err)
+	require.Equal(t, 0, state.Total)
+}
+
+// 断言：replaceSliceSegments 只替换落在该片区间内的段，其余保持原样。
+func TestReplaceSliceSegmentsKeepsOtherSlices(t *testing.T) {
+	existing := []types.MeetingSegment{
+		{StartMs: 0, EndMs: 1000, Text: "第一句"},
+		{StartMs: 1200000, EndMs: 1201000, Text: "第二片的旧内容"},
+		{StartMs: 2400000, EndMs: 2401000, Text: "第三句"},
+	}
+	replacement := []types.MeetingSegment{
+		{StartMs: 1200100, EndMs: 1202000, Text: "第二片的新内容"},
+	}
+	got := replaceSliceSegments(existing, replacement,
+		Slice{Index: 1, StartMs: 1200000, LengthMs: 1200000})
+
+	texts := make([]string, 0, len(got))
+	for _, seg := range got {
+		texts = append(texts, seg.Text)
+	}
+	require.Equal(t, []string{"第一句", "第二片的新内容", "第三句"}, texts)
+}

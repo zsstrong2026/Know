@@ -1,0 +1,568 @@
+// 会议录音的服务层：上传、列表、详情、删除。
+//
+// 与同包的 slice.go / summarize.go 分工：那些文件是纯函数与模型调用，
+// 这里才碰 DB、存储与任务队列。归属口径与工作台一致 —— 租户/属主只从
+// ctx 取，绝不信任请求体。
+package meetingrecording
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/hibiken/asynq"
+	"gorm.io/gorm"
+
+	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
+	"github.com/Tencent/WeKnora/internal/config"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+)
+
+// ItemGuard 是工作台条目归属的只读闸门（R7）。
+//
+// 只暴露一个方法：会议录音只需要确认「这个 item_id 是我的」，不需要读
+// 条目内容、更不需要写。由 container 注入一个包住 workbench 仓储
+// GetItemMeta 的适配器，本包因此不 import workbench 服务。
+type ItemGuard interface {
+	AssertOwned(ctx context.Context, tenantID uint64, ownerID, itemID string) error
+}
+
+// chatModelProvider 是纪要生成需要的模型能力面（同 workbench 的窄接口做法）。
+type chatModelProvider interface {
+	GetChatModel(ctx context.Context, modelID string) (chat.Chat, error)
+	ListModels(ctx context.Context) ([]*types.Model, error)
+}
+
+// Service 是会议录音的业务入口。
+//
+// client 允许为 nil（sidecar 未启用 / 单测）：此时上传仍可落库，
+// 但转写任务会立刻以 engine_unavailable 终态结束，而不是让用户以为在排队。
+type Service struct {
+	repo    interfaces.MeetingRecordingRepository
+	files   interfaces.FileService
+	queue   interfaces.TaskEnqueuer
+	client  *asrclient.Client
+	models  chatModelProvider
+	cfg     config.MeetingRecordingConfig
+	itemAPI ItemGuard
+}
+
+// NewService 构造服务。queue / client / models 都可以为 nil。
+func NewService(
+	repo interfaces.MeetingRecordingRepository,
+	files interfaces.FileService,
+	queue interfaces.TaskEnqueuer,
+	client *asrclient.Client,
+	cfg config.MeetingRecordingConfig,
+) *Service {
+	return &Service{repo: repo, files: files, queue: queue, client: client, cfg: cfg}
+}
+
+// WithItemGuard 注入条目归属闸门，返回自身便于链式装配。
+//
+// 未注入时上传直接拒绝：没有闸门就无法判定 item_id 是不是调用方的，
+// 宁可不提供上传，也不要接受一个无法校验的归属参数。
+func (s *Service) WithItemGuard(guard ItemGuard) *Service {
+	s.itemAPI = guard
+	return s
+}
+
+// WithChatModels 注入模型提供者（纪要生成用）。
+func (s *Service) WithChatModels(provider chatModelProvider) *Service {
+	s.models = provider
+	return s
+}
+
+// callerScope 从 ctx 取调用者的租户与用户。
+//
+// 与 workbench 的 callerScope 同一口径（同一个上下文键、同一套校验），
+// 但不 import 那个包：两个包之间没有业务关系，为两行取值建立依赖不划算。
+func callerScope(ctx context.Context) (uint64, string, error) {
+	caller := types.CallerFromContext(ctx)
+	if caller.TenantID == 0 {
+		return 0, "", apperrors.NewUnauthorizedError("workspace context is required")
+	}
+	if caller.UserID == "" {
+		return 0, "", apperrors.NewUnauthorizedError("user context is required")
+	}
+	if types.IsSyntheticUserID(caller.UserID) {
+		return 0, "", apperrors.NewUnauthorizedError("meeting recording requires a real user")
+	}
+	return caller.TenantID, caller.UserID, nil
+}
+
+// notFound 是「不存在或不属于当前用户」的唯一出口。
+func notFound(message string) error {
+	if message == "" {
+		message = "meeting recording not found"
+	}
+	return apperrors.NewWorkbenchNotFoundError(message)
+}
+
+// translateErr 把仓储的 NotFound 翻成 2400，其余原样上抛。
+func translateErr(err error, message string) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return notFound(message)
+	}
+	return err
+}
+
+// audioExtensions 是允许上传的扩展名白名单。
+//
+// 与 sidecar 的 MIME 白名单对齐（audio/* + mp4/mov）：ffmpeg 能解的更多，
+// 但放行越多越容易收到「能传不能转」的文件，宁可在这里缩窄。
+var audioExtensions = map[string]string{
+	".wav":  "audio/wav",
+	".mp3":  "audio/mpeg",
+	".m4a":  "audio/mp4",
+	".aac":  "audio/aac",
+	".flac": "audio/flac",
+	".ogg":  "audio/ogg",
+	".amr":  "audio/amr",
+	".wma":  "audio/x-ms-wma",
+	".mp4":  "video/mp4",
+	".mov":  "video/quicktime",
+	".mkv":  "video/x-matroska",
+	".webm": "audio/webm",
+}
+
+// AudioMimeFor 返回扩展名对应的 MIME；不在白名单时 ok=false。
+func AudioMimeFor(name string) (string, bool) {
+	mime, ok := audioExtensions[strings.ToLower(filepath.Ext(name))]
+	return mime, ok
+}
+
+// maxAudioBytes 把配置的 MB 上限换成字节数；非法值退回默认 500MB。
+func (s *Service) maxAudioBytes() int64 {
+	limit := s.cfg.AudioMaxMB
+	if limit <= 0 {
+		limit = 500
+	}
+	return int64(limit) << 20
+}
+
+// UploadInput 是上传一个整段音频的入参。
+type UploadInput struct {
+	ItemID   string
+	Title    string
+	Language string
+	Hotwords string
+	FileName string
+	Size     int64
+	// Open 在服务端确认过扩展名与大小之后才被调用：先把 2GB 的请求拒掉，
+	// 再去读它的内容。
+	Open func() ([]byte, error)
+}
+
+// Upload 保存一段上传的音频并返回记录。
+//
+// 顺序是有意的：校验（扩展名 → 大小 → 条目归属）全部在写任何东西之前完成，
+// 避免为一个注定失败的请求先落一份音频到对象存储。
+func (s *Service) Upload(ctx context.Context, in UploadInput) (*types.MeetingRecording, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ItemID) == "" {
+		return nil, apperrors.NewValidationError("item_id is required")
+	}
+	mime, ok := AudioMimeFor(in.FileName)
+	if !ok {
+		return nil, apperrors.NewValidationError("unsupported audio format").
+			WithDetails(map[string]any{"file_name": in.FileName})
+	}
+	if in.Size <= 0 {
+		return nil, apperrors.NewValidationError("file is empty")
+	}
+	if limit := s.maxAudioBytes(); in.Size > limit {
+		return nil, apperrors.NewWorkbenchTooLarge(limit, in.Size)
+	}
+	if err := s.assertItem(ctx, tenantID, ownerID, in.ItemID); err != nil {
+		return nil, err
+	}
+
+	data, err := in.Open()
+	if err != nil {
+		return nil, apperrors.NewValidationError("failed to read upload").WithDetails(err.Error())
+	}
+	if int64(len(data)) > s.maxAudioBytes() {
+		// 头部声明的大小可以造假，读完再比一次真实长度。
+		return nil, apperrors.NewWorkbenchTooLarge(s.maxAudioBytes(), int64(len(data)))
+	}
+
+	rec := s.newRecording(tenantID, ownerID, in.ItemID, in.Title, types.MeetingSourceUpload)
+	rec.Language = normalizedLanguage(in.Language)
+	rec.Hotwords = strings.TrimSpace(in.Hotwords)
+	rec.AudioMime = mime
+	rec.AudioBytes = int64(len(data))
+
+	if s.files == nil {
+		return nil, apperrors.NewServiceUnavailableError("file storage is not configured")
+	}
+	// 扩展名跟着存储路径走：转写时需要按原格式写临时文件，ffmpeg 靠扩展名选解复用器。
+	path, err := s.files.SaveBytes(ctx, data, tenantID,
+		"meeting/"+rec.ID+"/audio"+strings.ToLower(filepath.Ext(in.FileName)), false)
+	if err != nil {
+		return nil, apperrors.NewInternalServerError("failed to store audio").WithDetails(err.Error())
+	}
+	rec.AudioPath = path
+	rec.AudioExpiresAt = s.expiresAt()
+
+	if err := s.repo.CreateRecording(ctx, rec); err != nil {
+		// 落库失败要把刚写的音频删掉，否则它永远没人引用。
+		s.deleteAudio(ctx, path)
+		return nil, apperrors.NewInternalServerError("failed to create meeting recording").WithDetails(err.Error())
+	}
+	// 入队失败不回滚：记录已在库里，用户可以在详情页重试。
+	if err := s.enqueueFinalize(ctx, rec); err != nil {
+		logger.Warnf(ctx, "meeting: enqueue finalize for %s failed: %v", rec.ID, err)
+	}
+	return rec, nil
+}
+
+// newRecording 组装一条新记录。
+func (s *Service) newRecording(
+	tenantID uint64, ownerID, itemID, title, source string,
+) *types.MeetingRecording {
+	now := time.Now().UTC()
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "未命名会议"
+	}
+	return &types.MeetingRecording{
+		ID:        uuid.NewString(),
+		TenantID:  tenantID,
+		OwnerID:   ownerID,
+		ItemID:    itemID,
+		Source:    source,
+		Status:    types.MeetingStatusUploading,
+		Title:     title,
+		Language:  "zh",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+}
+
+// normalizedLanguage 把空的语种补成 zh，其它给什么用什么（sidecar 自己判定）。
+func normalizedLanguage(lang string) string {
+	lang = strings.TrimSpace(lang)
+	if lang == "" {
+		return "zh"
+	}
+	return lang
+}
+
+// expiresAt 按保留期算音频到期时间；0 天表示永久保留，返回 nil。
+func (s *Service) expiresAt() *time.Time {
+	if s.cfg.RetentionDays <= 0 {
+		return nil
+	}
+	at := time.Now().UTC().AddDate(0, 0, s.cfg.RetentionDays)
+	return &at
+}
+
+// assertItem 校验工作台条目归属；没注入闸门时一律拒绝（见 WithItemGuard）。
+//
+// 闸门抛出的「没找到」要在这里翻成 2400 而不是原始 gorm 错误：handler 只认
+// AppError，其它错误会被统一渲染成 500，越权上传就会报成服务端故障。
+func (s *Service) assertItem(ctx context.Context, tenantID uint64, ownerID, itemID string) error {
+	if s.itemAPI == nil {
+		return apperrors.NewServiceUnavailableError("meeting recording requires workbench integration")
+	}
+	err := s.itemAPI.AssertOwned(ctx, tenantID, ownerID, itemID)
+	if err == nil {
+		return nil
+	}
+	if _, ok := apperrors.IsAppError(err); ok {
+		return err
+	}
+	return notFound("workbench item not found")
+}
+
+// deleteAudio 尽力删掉一个音频对象；失败只记日志（记录已经看不到它了）。
+func (s *Service) deleteAudio(ctx context.Context, path string) {
+	if s.files == nil || path == "" {
+		return
+	}
+	if err := s.files.DeleteFile(ctx, path); err != nil {
+		logger.Warnf(ctx, "meeting: delete audio %s failed: %v", path, err)
+	}
+}
+
+// marshalJSON 把任意值编成 types.JSON；nil 切片编成 null，读取方按空处理。
+func marshalJSON(v any) (types.JSON, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("marshal meeting json: %w", err)
+	}
+	return types.JSON(raw), nil
+}
+
+// unmarshalSegments 解出转写分段；空的、非法的都当没有（不报错）。
+func unmarshalSegments(raw types.JSON) []types.MeetingSegment {
+	if len(raw) == 0 {
+		return nil
+	}
+	var segments []types.MeetingSegment
+	if err := json.Unmarshal(raw, &segments); err != nil {
+		return nil
+	}
+	return segments
+}
+
+// unmarshalSpeakerMap 解出说话人映射；空/非法返回空 map。
+func unmarshalSpeakerMap(raw types.JSON) map[string]string {
+	out := map[string]string{}
+	if len(raw) == 0 {
+		return out
+	}
+	_ = json.Unmarshal(raw, &out)
+	if out == nil {
+		out = map[string]string{}
+	}
+	return out
+}
+
+// List 返回本人的录音列表（按创建时间倒序）。
+func (s *Service) List(ctx context.Context, limit int) ([]*types.MeetingRecording, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.repo.ListRecordings(ctx, tenantID, ownerID, limit)
+	if err != nil {
+		return nil, apperrors.NewInternalServerError("failed to list meeting recordings").
+			WithDetails(err.Error())
+	}
+	return rows, nil
+}
+
+// Get 读一条录音详情；越权按不存在处理。
+func (s *Service) Get(ctx context.Context, id string) (*types.MeetingRecording, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := s.repo.GetRecording(ctx, tenantID, ownerID, strings.TrimSpace(id))
+	if err != nil {
+		return nil, translateErr(err, "meeting recording not found")
+	}
+	return rec, nil
+}
+
+// Delete 软删记录并尽力删掉音频。
+//
+// 顺序：先软删再删文件。文件删不掉只会泄漏一份音频（保留期任务还会兜一次），
+// 而反过来（先删文件、软删失败）会让用户看到一条「详情能打开、音频却没了」的记录。
+func (s *Service) Delete(ctx context.Context, id string) error {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return err
+	}
+	rec, err := s.repo.GetRecording(ctx, tenantID, ownerID, strings.TrimSpace(id))
+	if err != nil {
+		return translateErr(err, "meeting recording not found")
+	}
+	if err := s.repo.SoftDelete(ctx, tenantID, ownerID, rec.ID); err != nil {
+		return translateErr(err, "meeting recording not found")
+	}
+	if rec.AudioPath != "" {
+		s.deleteAudio(ctx, rec.AudioPath)
+	}
+	// 分片可能还没拼装完：清掉它们，避免留下无主的对象。
+	if err := s.repo.DeleteChunks(ctx, rec.ID); err != nil {
+		logger.Warnf(ctx, "meeting: delete chunks of %s failed: %v", rec.ID, err)
+	}
+	return nil
+}
+
+// RetryScope 是重试范围的解析结果。
+type RetryScope struct {
+	// Summary 为真时只重跑纪要（要求已有转写）。
+	Summary bool
+	// SliceIndex >= 0 时只重跑该片。
+	SliceIndex int
+}
+
+// ParseRetryScope 解析 ?scope=summary / ?scope=slice:N。
+//
+// 无 scope 返回零值（重跑整单）。无法识别的写法报 400 而不是静默当成整单：
+// 前端拼错参数却让服务端偷偷重跑一小时音频，代价太大。
+func ParseRetryScope(raw string) (RetryScope, error) {
+	raw = strings.TrimSpace(raw)
+	switch {
+	case raw == "":
+		return RetryScope{SliceIndex: -1}, nil
+	case raw == "summary":
+		return RetryScope{Summary: true, SliceIndex: -1}, nil
+	case strings.HasPrefix(raw, "slice:"):
+		var idx int
+		if _, err := fmt.Sscanf(raw, "slice:%d", &idx); err != nil || idx < 0 {
+			return RetryScope{}, apperrors.NewValidationError("scope must be slice:<index>").
+				WithDetails(map[string]any{"scope": raw})
+		}
+		return RetryScope{SliceIndex: idx}, nil
+	default:
+		return RetryScope{}, apperrors.NewValidationError("unsupported retry scope").
+			WithDetails(map[string]any{"scope": raw})
+	}
+}
+
+// Retry 按范围重跑转写或摘要。
+func (s *Service) Retry(ctx context.Context, id, rawScope string) (*types.MeetingRecording, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := ParseRetryScope(rawScope)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := s.repo.GetRecording(ctx, tenantID, ownerID, strings.TrimSpace(id))
+	if err != nil {
+		return nil, translateErr(err, "meeting recording not found")
+	}
+	if scope.Summary && !rec.HasTranscript() {
+		return nil, apperrors.NewValidationError("recording has no transcript to summarize").
+			WithDetails(map[string]any{"recording_id": rec.ID})
+	}
+	if rec.Status == types.MeetingStatusCancelled {
+		return nil, apperrors.NewConflictError("cancelled recording cannot be retried")
+	}
+
+	next := types.MeetingStatusQueued
+	if scope.Summary {
+		next = types.MeetingStatusSummarizing
+	}
+	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, map[string]any{
+		"status":        next,
+		"error_code":    "",
+		"error_message": "",
+	}); err != nil {
+		return nil, translateErr(err, "meeting recording not found")
+	}
+	if err := s.enqueueTranscribe(ctx, rec, scope); err != nil {
+		return nil, apperrors.NewServiceUnavailableError("failed to enqueue transcription").
+			WithDetails(err.Error())
+	}
+	rec.Status = next
+	rec.ErrorCode, rec.ErrorMessage = "", ""
+	return rec, nil
+}
+
+// enqueueTranscribe 入队转写任务。
+func (s *Service) enqueueTranscribe(ctx context.Context, rec *types.MeetingRecording, scope RetryScope) error {
+	if s.queue == nil {
+		return errors.New("task queue is not configured")
+	}
+	payload := types.MeetingTranscribePayload{
+		TenantID:   rec.TenantID,
+		OwnerID:    rec.OwnerID,
+		Recording:  rec.ID,
+		SliceIndex: scope.SliceIndex,
+	}
+	if scope.Summary {
+		payload.Scope = "summary"
+	} else if scope.SliceIndex >= 0 {
+		payload.Scope = "slice"
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal transcribe payload: %w", err)
+	}
+	_, err = s.queue.Enqueue(asynqTask(types.TypeMeetingTranscribe, body),
+		s.meetingQueueOption())
+	return err
+}
+
+// enqueueFinalize 入队拼装任务。
+func (s *Service) enqueueFinalize(ctx context.Context, rec *types.MeetingRecording) error {
+	if s.queue == nil {
+		return errors.New("task queue is not configured")
+	}
+	body, err := json.Marshal(types.MeetingChunkFinalizePayload{
+		TenantID:  rec.TenantID,
+		OwnerID:   rec.OwnerID,
+		Recording: rec.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("marshal finalize payload: %w", err)
+	}
+	_, err = s.queue.Enqueue(asynqTask(types.TypeMeetingChunkFinalize, body),
+		s.meetingQueueOption())
+	return err
+}
+
+// asynqTask 把已序列化的 payload 包成任务。抽出来只为让两处入队不必各自重复
+// 一遍 asynq.NewTask 的类型名。
+func asynqTask(taskType string, payload []byte) *asynq.Task {
+	return asynq.NewTask(taskType, payload)
+}
+
+// timeNow 是更新时间戳出口，抽出来便于将来注入时钟。
+func timeNow() time.Time { return time.Now().UTC() }
+
+// filepathFromLocal 从 local://<rel> 形式的存储路径还原出可读的本地绝对路径。
+//
+// 只认 local:// 前缀：其它后端（cos:// / ks3://）返回空串，由调用方走 GetFile
+// 下载。路径里若仍带 local:// 前缀直接交给 ffmpeg，会被当成协议名而失败。
+func filepathFromLocal(storagePath string) string {
+	const scheme = "local://"
+	if !strings.HasPrefix(storagePath, scheme) {
+		return ""
+	}
+	rel := strings.TrimPrefix(storagePath, scheme)
+	// 本地存储把 baseDir 藏在自己的实现里，这里拿不到；从工作目录拼也不可靠。
+	// 因此只接受「已经是绝对路径」的形态，其余交给 GetFile —— 正确性优先于省一次拷贝。
+	if filepath.IsAbs(rel) {
+		return rel
+	}
+	return ""
+}
+
+// copyFile 复制一个文件到目标路径（同目录内的整段转写场景）。
+func copyFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", src, err)
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", dst, err)
+	}
+	return nil
+}
+
+// writeStream 把 reader 的内容落成文件。
+func writeStream(dst string, reader io.Reader) error {
+	file, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, copyErr := io.Copy(file, reader); copyErr != nil {
+		_ = file.Close()
+		return copyErr
+	}
+	return file.Close()
+}
+
+// meetingQueueOption 把会议任务固定投到 QueueMeeting。
+//
+// 不设 max retry：拼装与转写都在内部做了「单次失败即降级」的判断
+// （见 pipeline.go），重试由用户显式触发，队列层再自动重试一小时音频没有意义。
+func (s *Service) meetingQueueOption() asynq.Option {
+	return asynq.Queue(types.QueueMeeting)
+}

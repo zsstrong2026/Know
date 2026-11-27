@@ -37,6 +37,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
 	"github.com/Tencent/WeKnora/internal/agent/approval"
 	"github.com/Tencent/WeKnora/internal/agent/hitl"
 	"github.com/Tencent/WeKnora/internal/agent/operations"
@@ -59,6 +60,7 @@ import (
 	docassistant "github.com/Tencent/WeKnora/internal/application/service/doc_assistant"
 	"github.com/Tencent/WeKnora/internal/application/service/file"
 	insightsvc "github.com/Tencent/WeKnora/internal/application/service/insight"
+	meetingrecordingsvc "github.com/Tencent/WeKnora/internal/application/service/meetingrecording"
 	"github.com/Tencent/WeKnora/internal/application/service/memory"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/application/service/sandboxalloc"
@@ -122,6 +124,29 @@ import (
 	"github.com/weaviate/weaviate-go-client/v5/weaviate/auth"
 	wgrpc "github.com/weaviate/weaviate-go-client/v5/weaviate/grpc"
 )
+
+// meetingItemGuard 把工作台仓储的条目元数据读操作收窄成会议录音需要的
+// 「只读归属校验」（R7/R8）。
+//
+// 只用 GetItemMeta、不调 UpdateItem：会议录音只需要确认 item_id 属于调用方，
+// 任何写入都应该由用户在工作台里自己完成。错误原样上抛，由会议服务层
+// 映射成 2400（不存在与越权同一个响应，避免探测他人条目）。
+type meetingItemGuard struct {
+	inner interfaces.WorkbenchRepository
+}
+
+// AssertOwned 校验条目属于 (tenantID, ownerID)。
+func (g meetingItemGuard) AssertOwned(
+	ctx context.Context, tenantID uint64, ownerID, itemID string,
+) error {
+	if g.inner == nil {
+		return nil
+	}
+	if _, err := g.inner.GetItemMeta(ctx, tenantID, ownerID, itemID); err != nil {
+		return err
+	}
+	return nil
+}
 
 // BuildContainer constructs the dependency injection container
 // Registers all components, services, repositories and handlers needed by the application
@@ -251,6 +276,34 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewMemoryRepository))
 	// 工作台条目仓储（P0-4b spike：仅条目内容读写）
 	must(container.Provide(repository.NewWorkbenchRepository))
+	// 会议录音仓储（Task 5）：录音元数据 + 边录边传分片，按 tenant+owner 隔离。
+	must(container.Provide(repository.NewMeetingRecordingRepository))
+	// 会议录音服务：上传/列表/详情/删除 + asynq worker。
+	// ItemGuard 用窄适配器包住工作台仓储的 GetItemMeta，会议包因此不 import
+	// workbench 服务；chat 模型用 ModelService（纪要生成）。
+	must(container.Provide(func(
+		repo interfaces.MeetingRecordingRepository,
+		files interfaces.FileService,
+		queue interfaces.TaskEnqueuer,
+		cfgp *config.Config,
+		itemRepo interfaces.WorkbenchRepository,
+		models interfaces.ModelService,
+	) *meetingrecordingsvc.Service {
+		mc := cfgp.MeetingRecording()
+		var client *asrclient.Client
+		if mc.ASRSidecarEnabled && mc.ASRSidecarAddr != "" {
+			client = asrclient.New(asrclient.Config{
+				Addr:    mc.ASRSidecarAddr,
+				Timeout: mc.ASRSidecarTimeout,
+			})
+		}
+		svc := meetingrecordingsvc.NewService(repo, files, queue, client, mc).
+			WithChatModels(models)
+		if itemRepo != nil {
+			svc = svc.WithItemGuard(meetingItemGuard{inner: itemRepo})
+		}
+		return svc
+	}))
 	// 洞察仓储：主题/运行/证据/报告/自我洞悉，全部按 tenant_id + owner_id 隔离。
 	must(container.Provide(repository.NewInsightRepository))
 	// 工作台服务：归档写路径依赖知识库与知识服务，用显式构造注入，
@@ -1034,6 +1087,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewWorkbenchAssetHandler))
 	// 工作台洞察 handler：个人资源，全部 JWT-only。
 	must(container.Provide(handler.NewWorkbenchInsightHandler))
+	// 会议记录 handler：录音上传、边录边传、转写与纪要；受 flags.Meetings 控制。
+	must(container.Provide(handler.NewWorkbenchMeetingHandler))
 	// 工作台清理器：回收站 30 天硬删、孤儿清理与 7 天预警、归档对账（§5.6）。
 	must(container.Provide(workbenchservice.NewCleanupRunner))
 	must(container.Invoke(startWorkbenchCleanup))

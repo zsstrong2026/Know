@@ -17,6 +17,8 @@ type WorkbenchFeatureFlags struct {
 	Templates bool
 	Journals  bool
 	AI        bool
+	// Meetings 会议记录（录音转写 + 纪要）：默认关，需 ASR sidecar 就绪后才打开。
+	Meetings bool
 }
 
 // RegisterWorkbenchRoutes 注册工作台的条目、内容、版本与文件夹端点（JWT-only）。
@@ -40,7 +42,15 @@ func RegisterWorkbenchRoutes(
 	insightHandler *handler.WorkbenchInsightHandler,
 	flags WorkbenchFeatureFlags,
 	g *rbacGuards,
+	meetingHandlers ...*handler.WorkbenchMeetingHandler,
 ) {
+	// 会议记录 handler 用可选参数传入：路由注册的其它调用方（测试装配、
+	// 未开该功能的部署）不必为了编译而多传一个 nil。它与 flags.Meetings
+	// 同时为真才注册端点。
+	var meetingHandler *handler.WorkbenchMeetingHandler
+	if len(meetingHandlers) > 0 {
+		meetingHandler = meetingHandlers[0]
+	}
 	// 总开关关闭：整组端点不注册，请求落到 gin 的 404，不返回 500，
 	// 也不影响已有数据（§15.3「不显示菜单入口」由前端按同一配置判定）。
 	if !flags.Enabled || itemHandler == nil {
@@ -171,6 +181,21 @@ func RegisterWorkbenchRoutes(
 		group.POST("/insights/self/ask", g.Viewer(), insightHandler.AskSelf)
 		group.GET("/insights/privacy", g.Viewer(), insightHandler.GetPrivacy)
 		group.PUT("/insights/privacy", g.Viewer(), insightHandler.UpdatePrivacy)
+	}
+	if meetingHandler != nil && flags.Meetings {
+		// 会议记录：录音上传、麦克风边录边传、转写与纪要。
+		// 与工作台其他个人资源同一口径（owner 只从 ctx 取），挂在同一组下。
+		group.GET("/meeting-recordings", g.Viewer(), meetingHandler.List)
+		group.POST("/meeting-recordings", g.Viewer(), meetingHandler.Upload)
+		group.POST("/meeting-recordings/mic", g.Viewer(), meetingHandler.StartMic)
+		// :seq 是分片序号（0 起），幂等重传；必须在 /:id 之前注册以免被吞。
+		group.PUT("/meeting-recordings/:id/chunks/:seq", g.Viewer(), meetingHandler.PutChunk)
+		group.POST("/meeting-recordings/:id/finalize", g.Viewer(), meetingHandler.Finalize)
+		group.POST("/meeting-recordings/:id/cancel", g.Viewer(), meetingHandler.Cancel)
+		group.GET("/meeting-recordings/:id", g.Viewer(), meetingHandler.Get)
+		group.POST("/meeting-recordings/:id/retry", g.Viewer(), meetingHandler.Retry)
+		group.PUT("/meeting-recordings/:id/speakers", g.Viewer(), meetingHandler.RenameSpeakers)
+		group.DELETE("/meeting-recordings/:id", g.Viewer(), meetingHandler.Delete)
 	}
 }
 
