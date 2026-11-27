@@ -469,7 +469,7 @@ ASR_SIDECAR_TIMEOUT=${ASR_SIDECAR_TIMEOUT:-900}
 ```
 internal/types/meeting_recording.go              类型、状态常量、Validate()
 internal/application/repository/meeting_recording.go
-internal/application/service/meeting_recording/
+internal/application/service/meetingrecording/
     service.go      上传、列表、详情、删除、保留期清理
     chunk.go        分片上传与拼装
     pipeline.go     asynq 任务编排
