@@ -99,3 +99,46 @@ func TestMeetingRecordingListExpiredAudio(t *testing.T) {
 	require.Len(t, rows, 1)
 	require.Equal(t, "r-expired", rows[0].ID)
 }
+
+func TestMeetingRecordingListExpiredAudioSkipsSoftDeleted(t *testing.T) {
+	repo := NewMeetingRecordingRepository(newMeetingDB(t))
+	ctx := context.Background()
+
+	gone := newMeetingRow("r-gone")
+	past := time.Now().Add(-time.Hour)
+	gone.AudioExpiresAt = &past
+	gone.AudioPath = "meeting/r-gone"
+	require.NoError(t, repo.CreateRecording(ctx, gone))
+	require.NoError(t, repo.SoftDelete(ctx, 1, "u1", "r-gone"))
+
+	rows, err := repo.ListExpiredAudio(ctx, time.Now(), 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 0)
+}
+
+func TestMeetingRecordingListRecordingsSkipsSoftDeletedAndOtherTenant(t *testing.T) {
+	repo := NewMeetingRecordingRepository(newMeetingDB(t))
+	ctx := context.Background()
+
+	require.NoError(t, repo.CreateRecording(ctx, newMeetingRow("r-live")))
+	require.NoError(t, repo.CreateRecording(ctx, newMeetingRow("r-deleted")))
+	require.NoError(t, repo.SoftDelete(ctx, 1, "u1", "r-deleted"))
+
+	other := newMeetingRow("r-other-tenant")
+	other.TenantID = 2
+	require.NoError(t, repo.CreateRecording(ctx, other))
+
+	rows, err := repo.ListRecordings(ctx, 1, "u1", 50)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "r-live", rows[0].ID)
+
+	otherTenant, err := repo.ListRecordings(ctx, 2, "u1", 50)
+	require.NoError(t, err)
+	require.Len(t, otherTenant, 1)
+	require.Equal(t, "r-other-tenant", otherTenant[0].ID)
+
+	missing, err := repo.ListRecordings(ctx, 3, "u1", 50)
+	require.NoError(t, err)
+	require.Len(t, missing, 0)
+}

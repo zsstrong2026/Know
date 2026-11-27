@@ -56,5 +56,7 @@ type MeetingRecordingRepository interface {
 	ListChunks(ctx context.Context, recordingID string) ([]*types.MeetingRecordingChunk, error)
 
 	// DeleteChunks 删除一条录音的全部切片（录音删除或拼装完成后清理）。
+	// 切片不带归属列，且这是破坏性操作：调用方必须先按 tenant_id + owner_id
+	// 用 GetRecording 校验录音归属，再把 recordingID 传进来。
 	DeleteChunks(ctx context.Context, recordingID string) error
 }

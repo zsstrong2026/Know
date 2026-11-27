@@ -37,9 +37,10 @@ const (
 // meetingRecordingListColumns 是列表查询的列集合，刻意不含转写与纪要原文
 // （segments / speaker_map / summary_json 可能上百 KB，列表页不需要）。
 // audio_path 也不在列表里：它是内部存储路径，不对外下发。
+// slice_state 必须在列表里：会议列表卡片要用 done/total 画进度条、用 failed 标出缺失片段。
 const meetingRecordingListColumns = `id, tenant_id, owner_id, item_id, source, status, title,
 	audio_mime, audio_bytes, duration_ms, language, asr_model_id, chat_model_id,
-	error_code, error_message, created_at, updated_at`
+	slice_state, error_code, error_message, created_at, updated_at`
 
 // meetingRecordingMutableFields 是 UpdateFields 允许写的列白名单。
 // 白名单之外一律丢弃，防止调用方顺手改 owner_id / tenant_id / item_id / created_at。
@@ -159,7 +160,9 @@ func (r *meetingRecordingRepository) SoftDelete(
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return r.ensureRecordingExists(ctx, tenantID, ownerID, id)
+		// deleted_at 一定变化（Update 的 SET 列不受「新值等于旧值」影响），
+		// 因此 0 行只可能是「没有这条活着的记录」，无需再查一次存在性。
+		return gorm.ErrRecordNotFound
 	}
 	return nil
 }
@@ -173,6 +176,10 @@ func (r *meetingRecordingRepository) ListExpiredAudio(
 ) ([]*types.MeetingRecording, error) {
 	if limit <= 0 {
 		limit = meetingRecordingExpiryBatchLimit
+	}
+	// 与列表查询共用同一个硬上限：调用方传 100000 时不至于构造出巨大的结果集。
+	if limit > meetingRecordingMaxListLimit {
+		limit = meetingRecordingMaxListLimit
 	}
 	rows := make([]*types.MeetingRecording, 0)
 	err := r.db.WithContext(ctx).
