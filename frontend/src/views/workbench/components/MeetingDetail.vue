@@ -143,7 +143,7 @@
             tabindex="0"
             :aria-label="t('workbench.meeting.detail.player.seek')"
             :aria-valuemin="0"
-            :aria-valuemax="Math.round(totalMs / 1000)"
+            :aria-valuemax="Math.round(displayTotalMs / 1000)"
             :aria-valuenow="Math.round(currentMs / 1000)"
             @click="seekByEvent"
             @keydown.left.prevent="nudge(-5000)"
@@ -154,7 +154,7 @@
           </div>
           <div class="mdt-times">
             <span class="mono">{{ formatMeetingTimestamp(currentMs) }}</span>
-            <span class="mono">{{ formatMeetingTimestamp(totalMs) }}</span>
+            <span class="mono">{{ formatMeetingTimestamp(displayTotalMs) }}</span>
           </div>
           <div v-if="audioError" class="mdt-player-note">{{ audioError }}</div>
           <div v-else-if="audioLoading" class="mdt-player-note">{{ t('workbench.meeting.detail.player.loading') }}</div>
@@ -302,9 +302,25 @@ let loadToken = 0
  * 那时写 `currentTime` 不生效，先存这里，等 `loadedmetadata` 再设。
  */
 let pendingSeekMs: number | null = null
+/**
+ * 是否正在跑「Infinity 时长」修复。
+ *
+ * 修复会把 `currentTime` 设成 1e101 再回 0，这期间的 timeupdate 报的是天文数字，
+ * 不能写进 `currentMs`，否则进度条会瞬间冲到 100% 再跳回 0。
+ */
+let resolvingDuration = false
+/** 修复只跑一次/源：同一条 webm 再触发 loadedmetadata 也不重复跑。 */
+let durationFixDone = false
+/** durationchange / seeked 监听器的解绑函数；`releaseAudio` 必须清掉。 */
+let detachDurationFix: (() => void) | null = null
 
 const tagTone = computed(() => {
-  const status = record.value?.status
+  const rec = record.value
+  const status = rec?.status
+  // 转写成功但纪要失败：状态条已经转 warn，标签继续绿会让同一屏出现两种说法。
+  // 直接读 record 而不引 summaryFailed：后者在本文件更靠后声明，向前引用会被
+  // no-use-before-define 拦下。
+  if (rec && rec.status !== 'failed' && rec.error_code === MEETING_ERR_SUMMARY_FAILED) return 'is-amber'
   if (status === 'ready') return 'is-green'
   if (status === 'partial') return 'is-amber'
   if (status === 'failed') return 'is-red'
@@ -441,9 +457,22 @@ const audioExpiringSoon = computed(() => {
   return left > 0 && left <= EXPIRY_WARN_MS
 })
 
+/**
+ * 展示用的总时长。
+ *
+ * 麦克风录音是逐段拼接的裸 `audio/webm`，Chrome 解出 `duration === Infinity`
+ * （或 NaN），元素自己报不出总长；这一段时间轴的「总长」用后端的 `duration_ms`
+ * 顶上，用户看到的永远是一个真实数字，而不是 Infinity / NaN。
+ */
+const displayTotalMs = computed(() => {
+  if (totalMs.value > 0) return totalMs.value
+  const backend = record.value?.duration_ms ?? 0
+  return Number.isFinite(backend) && backend > 0 ? backend : 0
+})
+
 const progressPercent = computed(() => {
-  if (totalMs.value <= 0) return 0
-  return Math.min(100, Math.max(0, (currentMs.value / totalMs.value) * 100))
+  if (displayTotalMs.value <= 0) return 0
+  return Math.min(100, Math.max(0, (currentMs.value / displayTotalMs.value) * 100))
 })
 
 function formatDuration(ms: number): string {
@@ -528,6 +557,12 @@ async function loadAudio() {
 }
 
 function releaseAudio() {
+  // 逼时长的监听器挂在元素上，源一换就必须摘掉：否则下一条录音的 durationchange
+  // 会把旧闭包跑一遍，把 currentTime 抢回 0
+  if (detachDurationFix) detachDurationFix()
+  detachDurationFix = null
+  resolvingDuration = false
+  durationFixDone = false
   const el = audioRef.value
   if (el) {
     el.pause()
@@ -549,22 +584,97 @@ function releaseAudio() {
 function onTimeUpdate() {
   const el = audioRef.value
   if (!el) return
-  // 还有待落地的跳播时不要用 0 覆盖乐观高亮：metadata 到达前 timeupdate 会报 0，
-  // 那一瞬间时间轴会跳回第一句，等 onLoadedMetadata 把 currentTime 设过去又跳回来。
-  if (pendingSeekMs !== null) return
+  // 仍不可 seek 时不要拿元素的位置覆盖乐观高亮：metadata 到达前 timeupdate 会报 0，
+  // 那一瞬间时间轴会跳回第一句，等落地后再跳回来。判断只看「能不能 seek」，
+  // 不看 duration 是否有限——麦克风 webm 的 duration 长期是 Infinity。
+  if (pendingSeekMs !== null || resolvingDuration || !mediaReady(el)) return
   currentMs.value = el.currentTime * 1000
 }
 
 /**
  * metadata 到了才真正能 seek：在此之前写 `currentTime` 会被浏览器丢掉（或只
- * 生效到 0），于是时间轴高亮已经跳到目标句、音频却还停在开头。这里把读到的
- * 时长补上，再把等待中的跳播落下去。
+ * 生效到 0），于是时间轴高亮已经跳到目标句、音频却还停在开头。
+ *
+ * 麦克风录音（拼接的裸 webm）在这里读到的是 `duration === Infinity`：浏览器只
+ * 给了能播的字节，没给总长。这条路径走 `resolveInfiniteDuration()` 把真实总长
+ * 逼出来（Chrome/Firefox 的经典做法），落地后由 `landPendingSeek()` 接管。
  */
 function onLoadedMetadata() {
   const el = audioRef.value
   if (!el) return
-  totalMs.value = Number.isFinite(el.duration) ? el.duration * 1000 : 0
-  if (pendingSeekMs === null) return
+  if (hasFiniteDuration(el)) {
+    totalMs.value = el.duration * 1000
+    landPendingSeek()
+    return
+  }
+  // 总长未知：展示层退回 record.duration_ms，同时把元素的总长逼出来
+  totalMs.value = 0
+  resolveInfiniteDuration(el)
+}
+
+/**
+ * 逼出 webm 的真实时长。
+ *
+ * 原理：给 `currentTime` 一个远超任何真实文件的值，浏览器会跳到「流末尾」并
+ * 借此算出总长，随后触发 `durationchange`（`duration` 变成有限值）与
+ * `seeked`。拿到后立刻把 `currentTime` 归 0 并落地待跳位置。
+ *
+ * 只在 duration 不是有限值时跑，每条源最多一次（`durationFixDone`），
+ * 监听器由 `releaseAudio` 统一清理。
+ */
+function resolveInfiniteDuration(el: HTMLAudioElement) {
+  if (resolvingDuration || durationFixDone) return
+  resolvingDuration = true
+  durationFixDone = true
+  let giveUpTimer: ReturnType<typeof setTimeout> | null = null
+
+  const detach = () => {
+    el.removeEventListener('durationchange', onDurationChange)
+    el.removeEventListener('seeked', onSeeked)
+    if (giveUpTimer !== null) {
+      clearTimeout(giveUpTimer)
+      giveUpTimer = null
+    }
+    if (detachDurationFix === detach) detachDurationFix = null
+  }
+
+  /** 拿到有限时长就收工：归零（或直接落到待跳位置），随后恢复 timeupdate。 */
+  const settle = () => {
+    if (!hasFiniteDuration(el)) return
+    detach()
+    resolvingDuration = false
+    totalMs.value = el.duration * 1000
+    if (pendingSeekMs === null) el.currentTime = 0
+    landPendingSeek()
+  }
+
+  function onDurationChange() {
+    settle()
+  }
+
+  function onSeeked() {
+    // 少数实现只发 seeked 不发 durationchange；此时 duration 仍可能是 Infinity，
+    // 不能就此收工，继续等 durationchange（兜底计时器会处理顽固路径）
+    settle()
+  }
+
+  detachDurationFix = detach
+  el.addEventListener('durationchange', onDurationChange)
+  el.addEventListener('seeked', onSeeked)
+  // 兜底：浏览器始终不给总长时也要解除「修复中」，否则高亮与时钟会永久冻住。
+  // 展示总长仍由 record.duration_ms 顶着，不影响可读性。
+  giveUpTimer = setTimeout(() => {
+    detach()
+    resolvingDuration = false
+    landPendingSeek()
+  }, 3000)
+  el.currentTime = 1e101
+}
+
+/** 有可以落地的总长时才把待跳位置写进去。 */
+function landPendingSeek() {
+  const el = audioRef.value
+  if (!el || pendingSeekMs === null) return
   const target = clampToDuration(pendingSeekMs, el, totalMs.value)
   pendingSeekMs = null
   el.currentTime = target / 1000
@@ -598,7 +708,8 @@ function seekByEvent(event: MouseEvent) {
   const rect = bar.getBoundingClientRect()
   if (rect.width <= 0) return
   const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-  const target = totalMs.value > 0 ? ratio * totalMs.value : 0
+  // 总长用展示值：元素自己还是 Infinity 时，按 Infinity 换算会得到 Infinity
+  const target = ratio * displayTotalMs.value
   seekTo(target)
 }
 
@@ -619,7 +730,8 @@ function seekTo(ms: number) {
   if (!el) return
   const target = clampToDuration(ms, el, totalMs.value)
   currentMs.value = target
-  if (!mediaReady(el)) {
+  // 正在逼时长时写 currentTime 会被修复用的 1e101 覆盖，先存下来等落地
+  if (resolvingDuration || !mediaReady(el)) {
     pendingSeekMs = target
     return
   }
@@ -627,14 +739,26 @@ function seekTo(ms: number) {
   el.currentTime = target / 1000
 }
 
-/** 元素是否已经能接受 seek：有 duration 且至少加载到 metadata。 */
+/**
+ * 元素是否已经能接受 seek：只看 `readyState >= HAVE_METADATA`。
+ *
+ * 不能把 `Number.isFinite(duration)` 算进就绪条件：麦克风录音拼接出的裸 webm
+ * 在这里报 `duration === Infinity`，真实总长要等到流末尾才由浏览器算出。按有限
+ * 时长判定会让 `mediaReady` 永远为 false——`seekTo` 把目标塞进 pending 后没人
+ * 落地，`onTimeUpdate` 永远早退，时间轴高亮与时钟就冻在乐观值上。
+ */
 function mediaReady(el: HTMLAudioElement): boolean {
-  return el.readyState >= HTMLMediaElement.HAVE_METADATA && Number.isFinite(el.duration) && el.duration > 0
+  return el.readyState >= HTMLMediaElement.HAVE_METADATA
 }
 
-/** 把目标位置夹进 0..时长；时长未知时只保证非负。 */
+/** 元素是否已经报出可用总长（Infinity / NaN 都不算）。 */
+function hasFiniteDuration(el: HTMLAudioElement): boolean {
+  return Number.isFinite(el.duration) && el.duration > 0
+}
+
+/** 把目标位置夹进 0..时长；时长未知时只保证非负，绝不夹到 Infinity。 */
 function clampToDuration(ms: number, el: HTMLAudioElement, durationMs: number): number {
-  const known = durationMs > 0 ? durationMs : Number.isFinite(el.duration) ? el.duration * 1000 : 0
+  const known = durationMs > 0 ? durationMs : hasFiniteDuration(el) ? el.duration * 1000 : 0
   const safe = Math.max(0, Number.isFinite(ms) ? ms : 0)
   return known > 0 ? Math.min(safe, known) : safe
 }

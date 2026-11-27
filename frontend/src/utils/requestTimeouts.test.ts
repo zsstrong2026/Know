@@ -48,15 +48,18 @@ test('downloads without a known size get the floor, not the 30s default', () => 
 
 test('download budgets scale with size and stop at the ceiling', () => {
   // 500MB at the budgeted 60MB/min is ~8.3 minutes: under the 10min ceiling,
-  // so raising the backend cap still fits.
+  // so raising the backend cap still fits. 500000ms is the exact budget, but
+  // 500 / 60 * 60000 does not land on an integer in binary floating point, and
+  // the ceil that keeps `>= budget` turns it into 500001 — assert within 1ms.
   const halfGigabyte = 500 * 1024 * 1024
-  assert.equal(downloadTimeoutMs(halfGigabyte), 500_001)
+  assert.ok(Math.abs(downloadTimeoutMs(halfGigabyte) - 500_000) <= 1)
   assert.ok(downloadTimeoutMs(halfGigabyte) <= DOWNLOAD_TIMEOUT_CAP_MS)
   // 5GB would ask for ~83 minutes, far beyond the ceiling.
   assert.equal(downloadTimeoutMs(5 * 1024 * 1024 * 1024), DOWNLOAD_TIMEOUT_CAP_MS)
 })
 
-test('timeouts are distinguished from unreachable-server failures', () => {  assert.equal(isTimeoutError({ code: 'ECONNABORTED', message: 'timeout of 30000ms exceeded' }), true)
+test('timeouts are distinguished from unreachable-server failures', () => {
+  assert.equal(isTimeoutError({ code: 'ECONNABORTED', message: 'timeout of 30000ms exceeded' }), true)
   assert.equal(isTimeoutError({ code: 'ETIMEDOUT' }), true)
   assert.equal(isTimeoutError({ message: 'timeout exceeded' }), true)
   assert.equal(isTimeoutError({ code: 'ERR_NETWORK', message: 'Network Error' }), false)
