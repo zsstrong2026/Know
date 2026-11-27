@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -154,6 +155,9 @@ func (r *MeetingRecording) Validate() error {
 
 // IsTerminal 报告状态是否已不再变化。
 func (r *MeetingRecording) IsTerminal() bool {
+	if r == nil {
+		return false
+	}
 	switch r.Status {
 	case MeetingStatusReady, MeetingStatusPartial, MeetingStatusFailed, MeetingStatusCancelled:
 		return true
@@ -162,17 +166,30 @@ func (r *MeetingRecording) IsTerminal() bool {
 }
 
 // HasTranscript 报告是否已有可用转写（用于「只重跑摘要」）。
+//
+// 只有解析出至少一条片段才算有转写：`null`、`[]`、空白以及无法解析的内容
+// 都视为没有，避免为空数组白跑一次摘要重试。
 func (r *MeetingRecording) HasTranscript() bool {
-	return len(r.Segments) > 0
+	if r == nil {
+		return false
+	}
+	var segments []MeetingSegment
+	if err := json.Unmarshal(r.Segments, &segments); err != nil {
+		return false
+	}
+	return len(segments) > 0
 }
 
 // MeetingRecordingChunk 是边录边传的一片。
 //
 // 唯一索引 (recording_id, seq) 让重传天然幂等：同一片传两次不会产生两行。
+// 该唯一索引必须写在结构体上（与迁移里的 uq_mrc_recording_seq 约束一致），
+// 否则 Task 5 的 clause.OnConflict 在 AutoMigrate 建出的 SQLite 库上会因
+// 找不到匹配的唯一约束而直接报错。
 type MeetingRecordingChunk struct {
 	ID          string    `json:"id" gorm:"type:varchar(36);primaryKey"`
-	RecordingID string    `json:"recording_id" gorm:"type:varchar(36);index"`
-	Seq         int       `json:"seq"`
+	RecordingID string    `json:"recording_id" gorm:"type:varchar(36);uniqueIndex:uq_mrc_recording_seq"`
+	Seq         int       `json:"seq" gorm:"uniqueIndex:uq_mrc_recording_seq"`
 	StartMs     int64     `json:"start_ms"`
 	Bytes       int64     `json:"bytes"`
 	StoragePath string    `json:"-" gorm:"column:storage_path;type:text"`

@@ -34,8 +34,8 @@ CREATE TABLE IF NOT EXISTS meeting_recordings (
   slice_state       TEXT         NULL,
   error_code        varchar(32)  NOT NULL DEFAULT '',
   error_message     text         NOT NULL DEFAULT '',
-  created_at        datetime     NOT NULL,
-  updated_at        datetime     NOT NULL,
+  created_at        datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at        datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at        datetime     NULL
 );
 
@@ -56,9 +56,6 @@ CREATE TABLE IF NOT EXISTS meeting_recording_chunks (
   start_ms      bigint      NOT NULL,
   bytes         bigint      NOT NULL,
   storage_path  text        NOT NULL,
-  created_at    datetime    NOT NULL,
+  created_at    datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT uq_mrc_recording_seq UNIQUE (recording_id, seq)
 );
-
-CREATE INDEX IF NOT EXISTS idx_mrc_recording
-  ON meeting_recording_chunks (recording_id, seq);
