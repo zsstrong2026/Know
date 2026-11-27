@@ -1425,9 +1425,61 @@ export default {
         "cancelled": "취소됨"
       },
       "staleUploading": "업로드 중단됨(페이지가 닫혔을 수 있음)",
-      "detailPlaceholderTitle": "회의 상세",
-      "detailPlaceholderHint": "오디오, 타임라인, 회의록이 여기에 표시됩니다",
-      "detailPlaceholderTask16": "상세 화면은 Task 16에서 구현됩니다. 현재는 자리표시자입니다"
+      "detail": {
+        "back": "회의 목록으로 돌아가기",
+        "loading": "회의를 불러오는 중…",
+        "loadFailed": "회의를 불러오지 못했습니다. 잠시 후 다시 시도하세요",
+        "notFound": "이 회의는 존재하지 않거나 삭제되었습니다",
+        "duration": "길이",
+        "speakers": "화자 {count}명",
+        "statebar": {
+          "transcribing": "변환 중",
+          "stages": {
+            "upload": "업로드",
+            "preprocess": "전처리",
+            "transcribe": "변환",
+            "summarize": "회의록 생성"
+          },
+          "partial": "{slices}번 조각({ranges}) 변환에 실패했습니다. 나머지 조각은 사용할 수 있으며, 누락 구간은 타임라인에 표시됩니다.",
+          "retrySlice": "조각 재시도",
+          "failedHint": "오디오는 보관되어 있으니 서비스가 복구되면 다시 시도하면 됩니다. 다시 업로드할 필요가 없습니다.",
+          "retry": "재시도",
+          "retrying": "재시도 중…",
+          "retryQueued": "다시 대기열에 올렸습니다. 진행 상황은 자동으로 갱신됩니다",
+          "retryFailed": "재시도에 실패했습니다. 잠시 후 다시 시도하세요",
+          "cancelled": "이 녹음은 취소되어 더 이상 변환할 수 없습니다."
+        },
+        "expiry": {
+          "soon": "원본 오디오는 {date}에 자동 삭제됩니다. 삭제 후에도 회의록·타임라인·할 일은 남지만 다시 들을 수는 없습니다."
+        },
+        "player": {
+          "play": "재생",
+          "pause": "일시정지",
+          "rate": "재생 속도",
+          "seek": "드래그하여 재생 위치 이동",
+          "loading": "오디오를 불러오는 중…",
+          "unavailable": "오디오를 사용할 수 없습니다(만료 또는 정리됨)"
+        },
+        "tabs": {
+          "summary": "회의록",
+          "timeline": "타임라인",
+          "actions": "할 일"
+        },
+        "timeline": {
+          "searchPlaceholder": "변환 내용 검색(이름, 키워드)",
+          "copyAll": "전체 복사",
+          "copyDone": "전체를 복사했습니다",
+          "copyFailed": "복사에 실패했습니다. 텍스트를 직접 선택하세요",
+          "empty": "표시할 변환 내용이 아직 없습니다",
+          "noMatch": "일치하는 문장이 없습니다",
+          "speakerUnknown": "알 수 없는 화자",
+          "sliceGap": "{index}번 조각({range}) 변환 실패"
+        },
+        "placeholder": {
+          "summary": "회의록(요점·결정·미확인·차단 사항)은 Task 16b에서 구현됩니다.",
+          "actions": "할 일 추출과 할 일 라이브러리 동기화는 Task 16b에서 구현됩니다."
+        }
+      }
     },
     "noteDetail": {
       "title": "문서 상세",

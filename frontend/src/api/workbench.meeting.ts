@@ -16,6 +16,18 @@ export function meetingRecordingPath(id?: string): string {
 }
 
 /**
+ * 音频字节的地址。
+ *
+ * 只拼路径、不拼 token：这个端点是按属主鉴权的（Bearer），而 `<audio src>`
+ * 发不出 Authorization 头，所以调用方必须用 axios 以 blob 拉取（见
+ * api/workbench.ts 的 fetchMeetingAudio）再 createObjectURL —— 与 SOP
+ * 产物预览（artifactFileURL）是同一条约定。组件里不要手写这段 URL。
+ */
+export function meetingAudioUrl(id: string): string {
+  return `${meetingRecordingPath(id)}/audio`
+}
+
+/**
  * 状态 → i18n 键。
  *
  * 写全量字面量而不是拼模板串：i18n 审计只认完整的字面量键，拼接出来的

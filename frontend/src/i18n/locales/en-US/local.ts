@@ -1175,9 +1175,61 @@ export default {
         "cancelled": "Cancelled"
       },
       "staleUploading": "Upload interrupted (the tab was probably closed)",
-      "detailPlaceholderTitle": "Meeting detail",
-      "detailPlaceholderHint": "Audio, timeline and summary will appear here",
-      "detailPlaceholderTask16": "The detail view ships with Task 16; this is a placeholder"
+      "detail": {
+        "back": "Back to meetings",
+        "loading": "Loading the meeting…",
+        "loadFailed": "Could not load the meeting, please try again later",
+        "notFound": "This meeting no longer exists or was deleted",
+        "duration": "Duration",
+        "speakers": "{count} speakers",
+        "statebar": {
+          "transcribing": "Transcribing",
+          "stages": {
+            "upload": "Upload",
+            "preprocess": "Preprocess",
+            "transcribe": "Transcribe",
+            "summarize": "Write summary"
+          },
+          "partial": "Slice {slices} failed ({ranges}); the other slices are usable. Missing ranges are marked in the timeline.",
+          "retrySlice": "Retry slice",
+          "failedHint": "The audio is kept, so you can retry once the service is back — no need to upload again.",
+          "retry": "Retry",
+          "retrying": "Retrying…",
+          "retryQueued": "Re-queued; progress refreshes automatically",
+          "retryFailed": "Retry failed, please try again later",
+          "cancelled": "This recording was cancelled and cannot be transcribed again."
+        },
+        "expiry": {
+          "soon": "The original audio will be deleted on {date}. After that the summary, timeline and action items stay, but playback stops working."
+        },
+        "player": {
+          "play": "Play",
+          "pause": "Pause",
+          "rate": "Playback speed",
+          "seek": "Drag to seek",
+          "loading": "Loading audio…",
+          "unavailable": "Audio unavailable (expired or cleaned up)"
+        },
+        "tabs": {
+          "summary": "Summary",
+          "timeline": "Timeline",
+          "actions": "Action items"
+        },
+        "timeline": {
+          "searchPlaceholder": "Search the transcript (names, keywords)",
+          "copyAll": "Copy transcript",
+          "copyDone": "Transcript copied",
+          "copyFailed": "Copy failed, please select the text manually",
+          "empty": "No transcript to show yet",
+          "noMatch": "No matching line",
+          "speakerUnknown": "Unknown speaker",
+          "sliceGap": "Slice {index} ({range}) failed to transcribe"
+        },
+        "placeholder": {
+          "summary": "The summary (key points, decisions, open questions, blockers) ships with Task 16b.",
+          "actions": "Extracting action items and syncing them to the task library ships with Task 16b."
+        }
+      }
     },
     "noteDetail": {
       "title": "Document details",

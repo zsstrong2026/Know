@@ -2,29 +2,10 @@
   <!--
     会议记录：列表与详情共用同一个视图组件（路由 props 分流）。
 
-    详情页本体由 Task 16 的 MeetingDetail 实现；本任务只保留一个明确标记的
-    占位块，保证 /meetings/:recordingId 这条路由现在就能解析、能深链。
+    详情页本体在 MeetingDetail；这里只把 recordingId 传下去并接住返回事件，
+    列表侧的轮询与数据在这个分支下必须停掉（见下方 watch）。
   -->
-  <section v-if="recordingId" class="wb-page">
-    <header class="page-head">
-      <div>
-        <div class="page-title">{{ $t('workbench.meeting.detailPlaceholderTitle') }}</div>
-        <div class="page-sub">{{ $t('workbench.meeting.detailPlaceholderHint') }}</div>
-      </div>
-      <span class="spacer" />
-      <t-button variant="outline" @click="backToList">
-        <template #icon><t-icon name="chevron-left" /></template>
-        {{ $t('workbench.meeting.backToList') }}
-      </t-button>
-    </header>
-
-    <!-- TODO(Task 16): 换成 <MeetingDetail :recording-id="recordingId" /> -->
-    <div class="mt-placeholder">
-      <t-icon name="microphone" size="28px" />
-      <p class="mt-placeholder-id">{{ recordingId }}</p>
-      <p class="mt-placeholder-note">{{ $t('workbench.meeting.detailPlaceholderTask16') }}</p>
-    </div>
-  </section>
+  <MeetingDetail v-if="recordingId" :recording-id="recordingId" @back="backToList" />
 
   <section v-else class="wb-page">
     <header class="page-head">
@@ -138,6 +119,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import MeetingNewDrawer from './components/MeetingNewDrawer.vue'
+import MeetingDetail from './components/MeetingDetail.vue'
 import { listMeetingRecordings, meetingStatusLabel } from '@/api/workbench'
 import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
 
@@ -465,8 +447,7 @@ function formatDate(raw: string): string {
   white-space: nowrap;
 }
 
-.list-scroll {
-  flex: 1;
+.list-scroll {  flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 0 var(--app-space-1) var(--app-space-6);
@@ -661,27 +642,5 @@ function formatDate(raw: string): string {
   max-width: 420px;
   font-size: var(--app-text-md);
   color: var(--td-text-color-placeholder);
-}
-
-.mt-placeholder {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-2);
-  color: var(--td-text-color-placeholder);
-}
-
-.mt-placeholder-id {
-  margin: 0;
-  font-family: var(--app-font-mono, monospace);
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
-}
-
-.mt-placeholder-note {
-  margin: 0;
-  font-size: var(--app-text-xs);
 }
 </style>

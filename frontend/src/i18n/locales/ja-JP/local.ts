@@ -1175,9 +1175,61 @@ export default {
         "cancelled": "キャンセル済み"
       },
       "staleUploading": "アップロード中断(ページを閉じた可能性)",
-      "detailPlaceholderTitle": "会議の詳細",
-      "detailPlaceholderHint": "音声・タイムライン・議事録をここに表示します",
-      "detailPlaceholderTask16": "詳細画面は Task 16 で実装予定です。現在はプレースホルダーです"
+      "detail": {
+        "back": "会議一覧に戻る",
+        "loading": "会議を読み込み中…",
+        "loadFailed": "会議を読み込めませんでした。しばらくしてから再試行してください",
+        "notFound": "この会議は存在しないか削除されています",
+        "duration": "長さ",
+        "speakers": "{count} 人の話者",
+        "statebar": {
+          "transcribing": "文字起こし中",
+          "stages": {
+            "upload": "アップロード",
+            "preprocess": "前処理",
+            "transcribe": "文字起こし",
+            "summarize": "議事録を生成"
+          },
+          "partial": "{slices} 番目の片（{ranges}）の文字起こしに失敗しました。他の片は利用できます。欠落区間はタイムラインに表示しています。",
+          "retrySlice": "片を再試行",
+          "failedHint": "音声は保存されています。サービス復旧後にそのまま再試行でき、再アップロードは不要です。",
+          "retry": "再試行",
+          "retrying": "再試行中…",
+          "retryQueued": "再キュー済みです。進捗は自動で更新されます",
+          "retryFailed": "再試行に失敗しました。しばらくしてから再試行してください",
+          "cancelled": "この録音はキャンセル済みのため、文字起こしを再開できません。"
+        },
+        "expiry": {
+          "soon": "元の音声は {date} に自動削除されます。削除後も議事録・タイムライン・アクション項目は残りますが、再生はできなくなります。"
+        },
+        "player": {
+          "play": "再生",
+          "pause": "一時停止",
+          "rate": "再生速度",
+          "seek": "ドラッグして再生位置を移動",
+          "loading": "音声を読み込み中…",
+          "unavailable": "音声を利用できません（期限切れまたは削除済み）"
+        },
+        "tabs": {
+          "summary": "議事録",
+          "timeline": "タイムライン",
+          "actions": "アクション項目"
+        },
+        "timeline": {
+          "searchPlaceholder": "文字起こしを検索（人名・キーワード）",
+          "copyAll": "全文をコピー",
+          "copyDone": "全文をコピーしました",
+          "copyFailed": "コピーに失敗しました。テキストを手動で選択してください",
+          "empty": "表示できる文字起こしがまだありません",
+          "noMatch": "一致する行がありません",
+          "speakerUnknown": "不明な話者",
+          "sliceGap": "{index} 番目の片（{range}）の文字起こしに失敗"
+        },
+        "placeholder": {
+          "summary": "議事録（要点・決定・未確認・ブロッカー）は Task 16b で実装予定です。",
+          "actions": "アクション項目の抽出とタスクライブラリへの同期は Task 16b で実装予定です。"
+        }
+      }
     },
     "noteDetail": {
       "title": "ドキュメントの詳細",

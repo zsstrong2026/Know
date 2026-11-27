@@ -10,7 +10,12 @@
 import { get, getDown, patch, post, postUpload, put, del } from '@/utils/request'
 import { uploadTimeoutMs } from '@/utils/requestTimeouts'
 import { WORKBENCH_ERROR, workbenchConflictVersion, workbenchErrorCode } from '@/workbench/error-code'
-import { meetingRecordingPath, meetingStatusKey, meetingStatusLabel } from './workbench.meeting'
+import {
+  meetingAudioUrl,
+  meetingRecordingPath,
+  meetingStatusKey,
+  meetingStatusLabel,
+} from './workbench.meeting'
 import type {
   ArchiveSourceType,
   MeetingRecording,
@@ -632,7 +637,7 @@ export function markAllWorkbenchNoticesRead(): Promise<void> {
 // 纯函数（路径与状态标签）在 workbench.meeting.ts：本文件静态依赖 axios 与 i18n，
 // 单测加载不起来。这里再导出一次，业务侧仍然只从 @/api/workbench 导入。
 
-export { meetingRecordingPath, meetingStatusKey, meetingStatusLabel }
+export { meetingAudioUrl, meetingRecordingPath, meetingStatusKey, meetingStatusLabel }
 
 /**
  * 会议记录列表：后端按 created_at 倒序，limit 缺省由服务层兜底。
@@ -649,6 +654,17 @@ export function listMeetingRecordings(limit = 50): Promise<MeetingRecording[]> {
 export function getMeetingRecording(id: string): Promise<MeetingRecording> {
   return get<{ success: boolean; data: MeetingRecording }>(meetingRecordingPath(id))
     .then((r) => r.data)
+}
+
+/**
+ * 拉音频字节（带 Bearer 鉴权），交给调用方 createObjectURL 给 `<audio>`。
+ *
+ * 不能把 meetingAudioUrl(id) 直接塞进 `src`：`<audio>` 不会带 Authorization，
+ * 服务端按属主鉴权，直连必然 401。代价是整段音频先进内存并且丢掉 Range 能力
+ * （拖动仍可用，因为 blob URL 是可 seek 的本地资源）。
+ */
+export function fetchMeetingAudio(id: string): Promise<Blob> {
+  return getDown(meetingAudioUrl(id))
 }
 
 /** 单文件上传：multipart 的 file/item_id/title/language/hotwords。 */

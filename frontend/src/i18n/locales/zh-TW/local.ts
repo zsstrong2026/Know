@@ -1425,9 +1425,61 @@ export default {
         "cancelled": "已取消"
       },
       "staleUploading": "上傳中斷（可能已關閉頁面）",
-      "detailPlaceholderTitle": "會議詳情",
-      "detailPlaceholderHint": "音訊、時間軸與紀要將在這裡顯示",
-      "detailPlaceholderTask16": "詳情頁由 Task 16 實作，目前為佔位檢視"
+      "detail": {
+        "back": "返回會議列表",
+        "loading": "正在載入會議記錄…",
+        "loadFailed": "會議記錄載入失敗，請稍後重試",
+        "notFound": "會議記錄不存在或已被刪除",
+        "duration": "時長",
+        "speakers": "{count} 位說話人",
+        "statebar": {
+          "transcribing": "正在轉寫",
+          "stages": {
+            "upload": "上傳",
+            "preprocess": "前處理",
+            "transcribe": "轉寫",
+            "summarize": "生成紀要"
+          },
+          "partial": "第 {slices} 片轉寫失敗（{ranges}），其餘片段可用；缺失區間已在時間軸中以佔位標出。",
+          "retrySlice": "重試片段",
+          "failedHint": "音訊已保留，服務恢復後可直接重試，無需重新上傳。",
+          "retry": "重試",
+          "retrying": "正在重試…",
+          "retryQueued": "已重新排入佇列，進度會自動刷新",
+          "retryFailed": "重試失敗，請稍後重試",
+          "cancelled": "這條錄音已取消，無法繼續轉寫。"
+        },
+        "expiry": {
+          "soon": "原始音訊將於 {date} 到期自動刪除；到期後紀要、時間軸與事項仍會保留，但無法回聽原聲。"
+        },
+        "player": {
+          "play": "播放",
+          "pause": "暫停",
+          "rate": "播放速度",
+          "seek": "拖動調整播放位置",
+          "loading": "正在載入音訊…",
+          "unavailable": "音訊不可用（可能已過期或被清理）"
+        },
+        "tabs": {
+          "summary": "紀要",
+          "timeline": "時間軸",
+          "actions": "事項"
+        },
+        "timeline": {
+          "searchPlaceholder": "在轉寫裡搜尋（支援人名、關鍵詞）",
+          "copyAll": "複製全文",
+          "copyDone": "已複製全文",
+          "copyFailed": "複製失敗，請手動選取文字",
+          "empty": "還沒有可顯示的轉寫",
+          "noMatch": "沒有符合的句子",
+          "speakerUnknown": "未知說話人",
+          "sliceGap": "第 {index} 片（{range}）轉寫失敗"
+        },
+        "placeholder": {
+          "summary": "紀要（含要點、決定、待確認與阻塞）將在 Task 16b 實作。",
+          "actions": "事項抽取與同步到事項庫將在 Task 16b 實作。"
+        }
+      }
     },
     "noteDetail": {
       "title": "文件詳情",

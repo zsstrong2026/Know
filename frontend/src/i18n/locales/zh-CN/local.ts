@@ -1425,9 +1425,61 @@ export default {
         "cancelled": "已取消"
       },
       "staleUploading": "上传中断（可能已关闭页面）",
-      "detailPlaceholderTitle": "会议详情",
-      "detailPlaceholderHint": "音频、时间轴与纪要将在这里展示",
-      "detailPlaceholderTask16": "详情页由 Task 16 实现，当前为占位视图"
+      "detail": {
+        "back": "返回会议列表",
+        "loading": "正在加载会议记录…",
+        "loadFailed": "会议记录加载失败，请稍后重试",
+        "notFound": "会议记录不存在或已被删除",
+        "duration": "时长",
+        "speakers": "{count} 位说话人",
+        "statebar": {
+          "transcribing": "正在转写",
+          "stages": {
+            "upload": "上传",
+            "preprocess": "预处理",
+            "transcribe": "转写",
+            "summarize": "生成纪要"
+          },
+          "partial": "第 {slices} 片转写失败（{ranges}），其余片段可用；缺失区间已在时间轴中以占位标出。",
+          "retrySlice": "重试片段",
+          "failedHint": "音频已保存，服务恢复后可直接重试，无需重新上传。",
+          "retry": "重试",
+          "retrying": "正在重试…",
+          "retryQueued": "已重新入队，进度会自动刷新",
+          "retryFailed": "重试失败，请稍后重试",
+          "cancelled": "这条录音已取消，无法继续转写。"
+        },
+        "expiry": {
+          "soon": "原始音频将于 {date} 到期自动删除；到期后纪要、时间轴与事项仍然保留，但无法回听原声。"
+        },
+        "player": {
+          "play": "播放",
+          "pause": "暂停",
+          "rate": "播放速度",
+          "seek": "拖动调整播放位置",
+          "loading": "正在加载音频…",
+          "unavailable": "音频不可用（可能已过期或被清理）"
+        },
+        "tabs": {
+          "summary": "纪要",
+          "timeline": "时间轴",
+          "actions": "事项"
+        },
+        "timeline": {
+          "searchPlaceholder": "在转写里搜索（支持人名、关键词）",
+          "copyAll": "复制全文",
+          "copyDone": "已复制全文",
+          "copyFailed": "复制失败，请手动选择文本",
+          "empty": "还没有可显示的转写",
+          "noMatch": "没有匹配的句子",
+          "speakerUnknown": "未知说话人",
+          "sliceGap": "第 {index} 片（{range}）转写失败"
+        },
+        "placeholder": {
+          "summary": "纪要（含要点、决定、待确认与阻塞）将在 Task 16b 实现。",
+          "actions": "事项抽取与同步到事项库将在 Task 16b 实现。"
+        }
+      }
     },
     "noteDetail": {
       "title": "文档详情",
