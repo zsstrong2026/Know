@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
+	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -339,4 +340,26 @@ func TestReplaceSliceSegmentsKeepsOtherSlices(t *testing.T) {
 		texts = append(texts, seg.Text)
 	}
 	require.Equal(t, []string{"第一句", "第二片的新内容", "第三句"}, texts)
+}
+
+// 断言：空转写落库是 `[]` 而不是 `null`。
+//
+// 前端 types 声明 segments / slice_state.failed 是数组；`null` 会让 `.map()`
+// 直接抛错，「安静的一整段录音」也会与「还没转写」在数据上混淆。MergeSegments
+// 对空输入返回 nil，因此必须由 writeTranscript 兜成空切片。
+func TestWriteTranscriptEmptySegmentsMarshalAsArray(t *testing.T) {
+	require.Nil(t, MergeSegments(nil), "前提：MergeSegments 对空输入返回 nil")
+
+	repo := &chunkRepo{}
+	svc := NewService(repo, nil, nil, nil, config.MeetingRecordingConfig{})
+	rec := &types.MeetingRecording{ID: "r1", TenantID: 1, OwnerID: "u1"}
+
+	err := svc.writeTranscript(context.Background(), rec, nil, types.SliceState{Total: 1, Done: 1})
+	require.NoError(t, err)
+	require.JSONEq(t, `[]`, string(rec.Segments), "segments 必须是空数组")
+	require.NotNil(t, rec.Segments)
+
+	var state map[string]any
+	require.NoError(t, json.Unmarshal(rec.SliceState, &state))
+	require.Equal(t, []any{}, state["failed"], "slice_state.failed 必须是空数组")
 }

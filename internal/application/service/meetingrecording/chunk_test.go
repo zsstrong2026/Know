@@ -57,7 +57,7 @@ func (r *chunkRepo) ListExpiredAudio(
 	return nil, nil
 }
 
-func (r *chunkRepo) ClearAudio(context.Context, string) error { return nil }
+func (r *chunkRepo) ClearAudio(context.Context, string, string) (bool, error) { return true, nil }
 
 // UpsertChunk 复刻真实仓储的语义：同 seq 覆盖写入，但不新增行。
 func (r *chunkRepo) UpsertChunk(_ context.Context, c *types.MeetingRecordingChunk) error {

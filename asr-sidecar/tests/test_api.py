@@ -13,19 +13,34 @@ class FakeEngine:
     device = "cpu"
     loaded = True
 
+    def __init__(self):
+        # 记录最后一次 transcribe 的 speaker 参数：断言 Form 的默认值与透传。
+        self.speaker_arg = None
+
     def warmup(self):
         """fixture 在 TestClient 之前替换 engine，lifespan 会调到这里。"""
 
-    def transcribe(self, wav_path, language, hotwords, offset_ms):
+    def transcribe(self, wav_path, language, hotwords, offset_ms, speaker=True):
+        self.speaker_arg = speaker
         base = offset_ms
+        # 关闭分离时引擎返回空字符串标签（见 engine._speaker_label），
+        # 这里照抄那个契约，才能验证接口层没有二次加工。
+        if not speaker:
+            labels = ["", ""]
+            speakers = [""]
+        else:
+            labels = ["spk0", "spk1"]
+            speakers = ["spk0", "spk1"]
         return {
             "text": "我们先过一下进度。好。",
             "durationMs": 9000,
             "segments": [
-                {"startMs": base + 1240, "endMs": base + 4680, "text": "我们先过一下进度。", "speaker": "spk0"},
-                {"startMs": base + 5200, "endMs": base + 6100, "text": "好。", "speaker": "spk1"},
+                {"startMs": base + 1240, "endMs": base + 4680, "text": "我们先过一下进度。",
+                 "speaker": labels[0]},
+                {"startMs": base + 5200, "endMs": base + 6100, "text": "好。",
+                 "speaker": labels[1]},
             ],
-            "speakers": ["spk0", "spk1"],
+            "speakers": speakers,
         }
 
 
@@ -34,6 +49,15 @@ def fake_engine(monkeypatch):
     fake = FakeEngine()
     monkeypatch.setattr("app.main.engine", fake)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def no_duration_probe(monkeypatch):
+    """默认让时长探测「失败」，避免测试结果依赖本机是否装了 ffprobe。
+
+    需要走超长路径的测试自己再 monkeypatch 一次，覆盖这个桩。
+    """
+    monkeypatch.setattr("app.main.probe_duration_seconds", lambda _path: None)
 
 
 def test_transcribe_applies_offset_and_returns_segments(fake_engine):
@@ -71,7 +95,61 @@ def test_health_reports_not_loaded_before_warmup():
         body = client.get("/health").json()
     assert body["status"] == "ok"
     assert body["engine"] == "funasr"
+    # 只断言类型会放过「loaded 恒为 True」的错误实现：健康检查是 Go 侧判断
+    # 能不能开始转写的唯一依据，必须断言真实值。测试进程里不会加载模型
+    # （warmup 需要下载权重），所以这里必须是 False。
     assert isinstance(body["loaded"], bool)
+    assert body["loaded"] is False
+
+
+def test_transcribe_rejects_audio_longer_than_limit(monkeypatch, fake_engine):
+    # 桩掉时长探测：不依赖本机 ffprobe，也不构造真的超长音频。
+    monkeypatch.setattr("app.main.probe_duration_seconds", lambda _path: 3600.0)
+    with TestClient(app) as client:
+        resp = client.post(
+            "/transcribe",
+            files={"file": ("a.wav", io.BytesIO(b"RIFF0000WAVE"), "audio/wav")},
+        )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "audio_too_long"
+    # 超长必须在解码前就被拦下：引擎一次都不该被调用。
+    assert fake_engine.speaker_arg is None
+
+
+def test_transcribe_skips_guard_when_probe_fails(fake_engine):
+    # 默认 fixture 已把探测变成 None（ffprobe 不可用/读不到时长）：
+    # 这时不能拦截，Go 侧自己会切片。
+    with TestClient(app) as client:
+        resp = client.post(
+            "/transcribe",
+            files={"file": ("a.wav", io.BytesIO(b"RIFF0000WAVE"), "audio/wav")},
+        )
+    assert resp.status_code == 200
+
+
+def test_transcribe_without_speaker_yields_empty_labels(fake_engine):
+    with TestClient(app) as client:
+        resp = client.post(
+            "/transcribe",
+            files={"file": ("a.wav", io.BytesIO(b"RIFF0000WAVE"), "audio/wav")},
+            data={"speaker": "false"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert fake_engine.speaker_arg is False, "speaker=false 必须透传到引擎"
+    # 空串而不是伪造的 spk0：前端据此走「未知说话人」兜底。
+    assert [s["speaker"] for s in body["segments"]] == ["", ""]
+    assert body["speakers"] == [""]
+
+
+def test_transcribe_speaker_defaults_to_true(fake_engine):
+    with TestClient(app) as client:
+        resp = client.post(
+            "/transcribe",
+            files={"file": ("a.wav", io.BytesIO(b"RIFF0000WAVE"), "audio/wav")},
+        )
+    assert resp.status_code == 200
+    assert fake_engine.speaker_arg is True, "缺省必须保持原来的 true"
 
 
 def test_models_lists_four_models():

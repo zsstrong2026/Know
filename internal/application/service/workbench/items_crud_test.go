@@ -102,6 +102,10 @@ func (m *memWorkbenchRepo) UpdateItem(
 			item.JournalDate = types.DateOnly{Valid: true, Date: s}
 		}
 	}
+	// current_mode 同样是「字段存在才写」：服务层不传就保持原值。
+	if mode, ok := fields["current_mode"].(string); ok {
+		item.CurrentMode = &mode
+	}
 	return item, nil
 }
 
@@ -440,6 +444,31 @@ func TestUpdateItemRejectsJournalDateOnMeeting(t *testing.T) {
 	require.True(t, ok, "必须是 AppError，got %v", err)
 	assert.Equal(t, apperrors.ErrWorkbenchInvalidField, appErr.Code)
 	assert.False(t, repo.items[created.ID].JournalDate.Valid, "journal_date 不得落库")
+}
+
+// 更新路径同样不得把会议切成画布形态：PUT 传 edgeless 落到库里仍必须是 page。
+// 创建期的归一（applyJournalAndMode）只管第一次写入，不补这一条就会被绕过。
+func TestUpdateItemMeetingModeStaysPage(t *testing.T) {
+	svc, repo := newServiceWithRepo()
+	ctx := newTestContext()
+
+	created, err := svc.CreateItem(ctx, &types.CreateWorkbenchItemRequest{
+		Kind: types.WorkbenchKindMeeting, Title: "周会",
+	})
+	require.NoError(t, err)
+
+	edgeless := types.WorkbenchModeEdgeless
+	updated, err := svc.UpdateItem(ctx, created.ID, &types.UpdateWorkbenchItemRequest{
+		CurrentMode: &edgeless,
+	})
+	require.NoError(t, err, "会议请求 edgeless 不应报错，而是被归一为 page")
+	require.NotNil(t, updated.CurrentMode)
+	assert.Equal(t, types.WorkbenchModePage, *updated.CurrentMode, "响应里必须是 page")
+
+	stored := repo.items[created.ID]
+	require.NotNil(t, stored, "条目应还在")
+	require.NotNil(t, stored.CurrentMode, "落库的 current_mode 不得为 NULL")
+	assert.Equal(t, types.WorkbenchModePage, *stored.CurrentMode, "落库值必须是 page")
 }
 
 // 回收站状态机：重复软删 400、未删除不能 restore 400、不在回收站不能 purge 400。

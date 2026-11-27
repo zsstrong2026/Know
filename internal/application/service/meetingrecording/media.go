@@ -202,27 +202,56 @@ func runTool(ctx context.Context, bin string, args []string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
+// cutAtRuneBoundary 返回不超过 limit 字节、且不劈开多字节字符的前缀长度。
+// 它只用于「取开头」（clip）：切点落在续字节（10xxxxxx）上时往前退到该字符的
+// 首字节，宁可少半个字符，也不要非法编码。
+//
+// 注意方向：这是**前向截断**用的规则，回退（--）到字符起点。
+// 取末尾的 stderrTail 不能复用它，见 runeStartAt。
+func cutAtRuneBoundary(s string, limit int) int {
+	if len(s) <= limit {
+		return len(s)
+	}
+	for limit > 0 && s[limit]&0xC0 == 0x80 {
+		limit--
+	}
+	return limit
+}
+
+// runeStartAt 把起始下标 i 前向推进到字符边界上（跳过续字节），供「取末尾」使用。
+//
+// 为什么不能复用 cutAtRuneBoundary：那个 helper 是为前缀截断写的，只回退。
+// 一旦拿它去算尾部的**起始下标**，语义正好相反——它会把 i 退回到 0，
+// 让 2049 字节的输入一个字节都截不掉（越界断言随之失败）。方向必须分开。
+func runeStartAt(s string, i int) int {
+	if i < 0 {
+		return 0
+	}
+	for i < len(s) && s[i]&0xC0 == 0x80 {
+		i++
+	}
+	return i
+}
+
 // stderrTail 取末尾 errTailLimit 字节。
 //
-// 按字节切会把一个多字节 UTF-8 字符劈成两半，得到非法 UTF-8；这条 error 最终
-// 可能被序列化进 JSON 响应，非法字节会让序列化失败或变成乱码。所以切完要把
-// 开头那些 UTF-8 续字节（10xxxxxx）丢掉，让结果落在字符边界上——宁可少半个
-// 字符，也不要非法编码。
+// 起点要用 runeStartAt 前向推到字符边界上：裸切一行多字节文本的开头
+// 常常是半个字符，剩下的整段就是非法 UTF-8。这条 error 最终可能被序列化进
+// JSON 响应，非法字节会让序列化失败或变成乱码。
 func stderrTail(b []byte) string {
-	if len(b) > errTailLimit {
-		b = b[len(b)-errTailLimit:]
-		for len(b) > 0 && b[0]&0xC0 == 0x80 {
-			b = b[1:]
-		}
+	s := string(b)
+	if len(s) > errTailLimit {
+		s = s[runeStartAt(s, len(s)-errTailLimit):]
 	}
-	return strings.TrimSpace(string(b))
+	return strings.TrimSpace(s)
 }
 
 // clip 把短文本截断到合理长度，防止把整段 ffprobe 输出塞进 error。
 func clip(s string) string {
 	const limit = 128
-	if len(s) > limit {
-		return s[:limit] + "..."
+	if len(s) <= limit {
+		return s
 	}
-	return s
+	// 截断点同样要落在字符边界上：中文错误信息在 128 字节处几乎必然被劈开。
+	return s[:cutAtRuneBoundary(s, limit)] + "..."
 }

@@ -171,6 +171,10 @@ func (r *meetingRecordingRepository) SoftDelete(
 //
 // 不带租户/属主条件：到期是全局事实，清理任务需要有跨用户的扫描口径；
 // audio_path 为空的行已经在清理过程中，不重复处理。
+//
+// 必须 Unscoped：软删记录同样可能有还没删掉的音频对象。Delete 是「先软删再删
+// 文件」的尽力操作，文件删失败时只剩这一处能兜底，若这里跟着 gorm 的软删条件
+// 一起把行过滤掉，那份对象就永远没人回收了。到期语义与是否软删无关。
 func (r *meetingRecordingRepository) ListExpiredAudio(
 	ctx context.Context, now time.Time, limit int,
 ) ([]*types.MeetingRecording, error) {
@@ -183,9 +187,10 @@ func (r *meetingRecordingRepository) ListExpiredAudio(
 	}
 	rows := make([]*types.MeetingRecording, 0)
 	err := r.db.WithContext(ctx).
+		Unscoped().
 		Model(&types.MeetingRecording{}).
 		Where(`audio_expires_at IS NOT NULL AND audio_expires_at <= ?
-			AND audio_path <> '' AND deleted_at IS NULL`, now).
+			AND audio_path <> ''`, now).
 		Order("audio_expires_at ASC").
 		Limit(limit).
 		Find(&rows).Error
@@ -193,10 +198,31 @@ func (r *meetingRecordingRepository) ListExpiredAudio(
 }
 
 // ClearAudio 清空音频四列，保留转写与纪要（音频是可重建/可过期的，正文不是）。
-func (r *meetingRecordingRepository) ClearAudio(ctx context.Context, id string) error {
+//
+// expectedPath 是调用方读到的 audio_path，构成一次 compare-and-swap：
+//
+//	UPDATE ... SET audio_path='' ... WHERE id=? AND audio_path=?
+//
+// 为什么需要 CAS：ListExpiredAudio 到 ClearAudio 之间，一条麦克风录音可能刚拼装
+// 完成并写入了新的 audio_path / audio_expires_at（chunk.go 的 finalize）。只按 id
+// 清列会把「新鲜的指针」擦掉，而新对象还在存储上，于是既丢了引用（行从此扫不到、
+// 再也不会被清理），又留下一个无人认领的对象。CAS 命中失败说明行已被刷新，返回值
+// false 表示「本次没有清空任何列」，调用方应把它当作「不是我这轮的行」跳过。
+//
+// 同时必须 Unscoped：软删记录的到期音频也要能被清掉（见 ListExpiredAudio）。
+func (r *meetingRecordingRepository) ClearAudio(
+	ctx context.Context, id, expectedPath string,
+) (bool, error) {
+	// 空路径没有任何可 CAS 的目标，且 SET audio_path='' 会让条件退化成「匹配任意
+	// 尚未清空的行」——那是按 id 盲清，正是这里要避免的。调用方的路径来自
+	// ListExpiredAudio（已过滤 audio_path <> ''），空值只可能是程序错误。
+	if id == "" || expectedPath == "" {
+		return false, nil
+	}
 	res := r.db.WithContext(ctx).
+		Unscoped().
 		Model(&types.MeetingRecording{}).
-		Where("id = ?", id).
+		Where("id = ? AND audio_path = ?", id, expectedPath).
 		Updates(map[string]any{
 			"audio_path":       "",
 			"audio_mime":       "",
@@ -205,22 +231,11 @@ func (r *meetingRecordingRepository) ClearAudio(ctx context.Context, id string) 
 			"updated_at":       time.Now().UTC(),
 		})
 	if res.Error != nil {
-		return res.Error
+		return false, res.Error
 	}
-	if res.RowsAffected == 0 {
-		// 同上：MySQL 对「值没变」也报 0 行，用存在性区分 NotFound 与无变化。
-		var count int64
-		if err := r.db.WithContext(ctx).
-			Model(&types.MeetingRecording{}).
-			Where("id = ?", id).
-			Count(&count).Error; err != nil {
-			return err
-		}
-		if count == 0 {
-			return gorm.ErrRecordNotFound
-		}
-	}
-	return nil
+	// SET 里带 updated_at=now()，命中的行一定会产生变更，因此 RowsAffected 就是
+	// 「WHERE 是否命中」，不必再查一次存在性来区分「没变化」与「不存在」。
+	return res.RowsAffected > 0, nil
 }
 
 // UpsertChunk 幂等写入一片：唯一索引 (recording_id, seq) 冲突时覆盖

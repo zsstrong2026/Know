@@ -39,13 +39,24 @@ type MeetingRecordingRepository interface {
 
 	// ListExpiredAudio 是保留期清理的入口：返回音频已到期且仍挂在磁盘上的记录。
 	// 它不带租户/属主条件 —— 到期是全局事实，调用方只需按返回行里的 audio_path 删文件，
-	// 再调 ClearAudio 清空路径。
+	// 再调 ClearAudio 清空路径。结果包含已软删的记录：Delete 是「先软删再删文件」的
+	// 尽力操作，文件删失败时只有这里能兜底回收那份对象。
 	ListExpiredAudio(ctx context.Context, now time.Time, limit int) ([]*types.MeetingRecording, error)
 
-	// ClearAudio 清空音频相关的四列（路径/mime/字节数/到期时间）。
-	// 只按 id 定位：清理任务已经通过 ListExpiredAudio 拿到行，再按属主过滤会让
+	// ClearAudio 清空音频相关的四列（路径/mime/字节数/到期时间），是一条件式更新
+	// （compare-and-swap）：只有行的 audio_path 仍等于 expectedPath 时才清空，
+	// 恰好挡住「扫描后、清理前这条录音刚被写入新音频」的竞态 —— 那种情况下按 id 盲清
+	// 会擦掉新指针，而新对象还留在存储上，行从此再也扫不到。
+	//
+	// 不清租户/属主条件：清理任务已经通过 ListExpiredAudio 拿到行，再按属主过滤会让
 	// 「任务跑完后用户把记录转给别人」这类竞态把文件永远留在盘上。
-	ClearAudio(ctx context.Context, id string) error
+	// 也不排除已软删的行（软删记录的音频同样要被回收）。
+	//
+	// 返回值 cleared=false 表示 CAS 未命中（路径已被刷新成别的对象、行已不存在、
+	// 或 expectedPath 为空），即「这一行不是本轮该清的行」：不是错误，调用方
+	// 应跳过它而不要计入已清理数量；行若仍有到期的 audio_path，下一轮会被再次扫到。
+	// 只有数据库错误才返回非 nil error。
+	ClearAudio(ctx context.Context, id, expectedPath string) (cleared bool, err error)
 
 	// UpsertChunk 幂等写入一片音频：(recording_id, seq) 冲突时覆盖 start_ms/bytes/storage_path，
 	// 保持原行 id 与 created_at 不变，因此重传同一片不会产生两行。

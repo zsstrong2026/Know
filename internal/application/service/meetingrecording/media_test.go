@@ -83,6 +83,25 @@ func TestStderrTailShortInputUnchanged(t *testing.T) {
 	require.Equal(t, "short error", stderrTail([]byte("  short error\n")))
 }
 
+// clip 原来按字节硬切 128，中文错误信息几乎必然在切点处留下半个字符，
+// 非法编码会一路流到 JSON 响应里。断言：仍是合法 UTF-8，且不超过上限。
+func TestClipKeepsValidUTF8(t *testing.T) {
+	// 每个汉字 3 字节，128 不是 3 的倍数 → 裸切一定劈开第 43 个汉字。
+	raw := strings.Repeat("错", 60)
+	require.False(t, utf8.ValidString(raw[:128]), "夹具应让裸字节截断产出非法 UTF-8")
+
+	got := clip(raw)
+	require.True(t, utf8.ValidString(got), "clip 产出了非法 UTF-8: %q", got)
+	require.True(t, strings.HasSuffix(got, "..."), "截断后应带省略号")
+	// 省略号前是完整字符，因此总长不会超过 128 + 3。
+	require.LessOrEqual(t, len(got), 128+len("..."))
+}
+
+// 不超长时原样返回，不追加省略号。
+func TestClipShortInputUnchanged(t *testing.T) {
+	require.Equal(t, "短", clip("短"))
+}
+
 func TestParseProbeDuration(t *testing.T) {
 	cases := []struct {
 		name    string

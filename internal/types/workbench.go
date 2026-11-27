@@ -685,8 +685,10 @@ type WorkbenchItemFilter struct {
 	TenantID uint64
 	OwnerID  string
 	Kind     string
-	// ExcludeKind 非空时排除该类型。「最近」用它挡掉事项（kind=database）：
-	// 事项是全局单例视图，不是普通条目，只在「事项」列表里出现。
+	// ExcludeKind 非空时排除这些类型，逗号分隔（如 "database,meeting"）。
+	// 「最近」用它挡掉事项（kind=database）与会议（kind=meeting）：两者都是
+	// 全局单例视图，各自有导航入口，不作为普通条目出现在「最近」里。
+	// 单值时行为与「排除该类型」完全一致。
 	ExcludeKind string
 	FolderID    *string
 	Favorite    *bool

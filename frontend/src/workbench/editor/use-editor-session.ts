@@ -127,8 +127,20 @@ export interface TemplateMountOptions {
   editorSchemaVersion: number
 }
 
+/**
+ * 条目类型 → 编辑器类型。
+ *
+ * meeting 映射到 canvas 是刻意的，不是漏写：会议条目没有自己的块结构，
+ * `current_mode` 恒为 page（后端 applyJournalAndMode 强制），所以它在编辑器里
+ * 就是一篇普通页面文档，与画布条目走完全相同的挂载路径。显式写出来而不是
+ * 依赖 `as EditorKind` 这个不健全的断言：以后新增 kind 时类型检查会在这里
+ * 报错，逼着人决定它该用哪种编辑器形态，而不是静默落到错误的分支里。
+ */
 function kindOf(item: WorkbenchItem | null): EditorKind {
-  return (item?.kind ?? 'canvas') as EditorKind
+  const kind = item?.kind ?? 'canvas'
+  if (kind === 'database') return 'database'
+  // meeting 与 canvas 都按画布会话挂载；meeting 的 mode 由后端固定为 page。
+  return 'canvas'
 }
 
 /**

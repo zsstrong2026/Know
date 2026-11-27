@@ -191,6 +191,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import {
   deleteWorkbenchItem,
   finalizeMeetingRecording,
+  listMeetingRecordings,
   putMeetingChunk,
   startMicRecording,
   uploadMeetingRecording,
@@ -324,6 +325,32 @@ async function discardMeetingItem(itemId: string): Promise<void> {
   }
 }
 
+/**
+ * 上传失败后的条件回滚：只有「确实没有录音记录」时才删条目。
+ *
+ * 上传接口的失败不等于服务端没写成：响应超时、连接被切断都发生在请求发出
+ * 之后，此时录音行可能已经落库并指向这个条目。无条件删条目会留下一条指向
+ * 已删除条目的孤儿录音——列表里看不到宿主，转写线程也还在往里写。
+ *
+ * 因此先回查一次列表（客户端侧按 item_id 过滤，不改后端接口面）：只要有一条
+ * 属于这个条目就保留条目，让用户能打开那条录音重试或删除。
+ *
+ * 回查本身失败时也选择「不删」：残留一个空条目可以手动删，而误删宿主是不可
+ * 逆的——两害相权取其轻。
+ */
+async function discardMeetingItemUnlessRecorded(itemId: string): Promise<void> {
+  let recorded = true
+  try {
+    const rows = await listMeetingRecordings(50)
+    recorded = rows.some((row) => row.item_id === itemId)
+  } catch {
+    // 回查不了就当「可能已写成」，保留条目（见函数注释）
+    return
+  }
+  if (recorded) return
+  await discardMeetingItem(itemId)
+}
+
 async function submitUpload() {
   const picked = file.value
   if (!picked || submitting.value) return
@@ -348,8 +375,9 @@ async function submitUpload() {
     visible.value = false
     reset()
   } catch {
-    // 录音记录没建起来：条目留着就是空会议文档，必须回滚
-    await discardMeetingItem(itemId)
+    // 录音记录没建起来才回滚；若其实已经写成（超时/断连），保留条目，
+    // 否则会留下指向已删条目的孤儿录音。
+    await discardMeetingItemUnlessRecorded(itemId)
     MessagePlugin.error(t('workbench.meeting.upload.failed'))
   } finally {
     submitting.value = false

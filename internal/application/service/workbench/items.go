@@ -182,7 +182,16 @@ func (s *Service) UpdateItem(
 		if *req.CurrentMode != types.WorkbenchModePage && *req.CurrentMode != types.WorkbenchModeEdgeless {
 			return nil, apperrors.NewWorkbenchInvalidField("current_mode", "page | edgeless")
 		}
-		fields["current_mode"] = *req.CurrentMode
+		// 与创建期 applyJournalAndMode 同一条不变量：会议不是画布，没有
+		// edgeless 形态。创建时已经强制写成 page，更新时不跟着强制就会留下
+		// 「用 edgeless 打开一条没有 YDoc 的会议条目」的入口，创建期的收敛
+		// 也就白做了。这里不报错而是静默归一到 page，与创建期一致：前端切换
+		// 形态时不应该因为 kind 而弹一个用户无法理解的 400。
+		if existing.Kind == types.WorkbenchKindMeeting {
+			fields["current_mode"] = types.WorkbenchModePage
+		} else {
+			fields["current_mode"] = *req.CurrentMode
+		}
 	}
 
 	item, err := s.repo.UpdateItem(ctx, tenantID, ownerID, id, fields, req.MoveToRoot)

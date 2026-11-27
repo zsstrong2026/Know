@@ -100,10 +100,12 @@ func TestMeetingRecordingListExpiredAudio(t *testing.T) {
 	require.Equal(t, "r-expired", rows[0].ID)
 }
 
-func TestMeetingRecordingListExpiredAudioSkipsSoftDeleted(t *testing.T) {
+func TestMeetingRecordingListExpiredAudioIncludesSoftDeleted(t *testing.T) {
 	repo := NewMeetingRecordingRepository(newMeetingDB(t))
 	ctx := context.Background()
 
+	// 软删不动 audio_path / audio_expires_at：Delete 是先软删再删文件，文件删失败时
+	// 只有保留期任务这一条兜底。若这里把软删行过滤掉，那份对象就永远无人回收。
 	gone := newMeetingRow("r-gone")
 	past := time.Now().Add(-time.Hour)
 	gone.AudioExpiresAt = &past
@@ -113,7 +115,79 @@ func TestMeetingRecordingListExpiredAudioSkipsSoftDeleted(t *testing.T) {
 
 	rows, err := repo.ListExpiredAudio(ctx, time.Now(), 10)
 	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "r-gone", rows[0].ID)
+
+	// 清列同样要能命中软删行，否则对象删掉了、行却永远带着 audio_path。
+	cleared, err := repo.ClearAudio(ctx, "r-gone", "meeting/r-gone")
+	require.NoError(t, err)
+	require.True(t, cleared)
+	rows, err = repo.ListExpiredAudio(ctx, time.Now(), 10)
+	require.NoError(t, err)
 	require.Len(t, rows, 0)
+}
+
+func TestMeetingRecordingClearAudioIsCASOnPath(t *testing.T) {
+	repo := NewMeetingRecordingRepository(newMeetingDB(t))
+	ctx := context.Background()
+
+	rec := newMeetingRow("r1")
+	past := time.Now().Add(-time.Hour)
+	rec.AudioExpiresAt = &past
+	rec.AudioPath = "meeting/r1-v1.webm"
+	rec.AudioMime = "audio/webm"
+	rec.AudioBytes = 4096
+	require.NoError(t, repo.CreateRecording(ctx, rec))
+
+	// 扫描之后、清理之前被 chunk finalize 刷新成新对象：旧路径的 CAS 必须落空。
+	next := time.Now().Add(24 * time.Hour)
+	require.NoError(t, repo.UpdateFields(ctx, 1, "u1", "r1", map[string]any{
+		"audio_path":       "meeting/r1-v2.webm",
+		"audio_expires_at": next,
+	}))
+
+	cleared, err := repo.ClearAudio(ctx, "r1", "meeting/r1-v1.webm")
+	require.NoError(t, err)
+	require.False(t, cleared, "路径已变，CAS 不能命中")
+
+	got, err := repo.GetRecording(ctx, 1, "u1", "r1")
+	require.NoError(t, err)
+	require.Equal(t, "meeting/r1-v2.webm", got.AudioPath, "新指针必须原样保留")
+	require.NotNil(t, got.AudioExpiresAt)
+	require.Equal(t, "audio/webm", got.AudioMime)
+	require.EqualValues(t, 4096, got.AudioBytes)
+
+	// 用当前路径再清一次才命中。
+	cleared, err = repo.ClearAudio(ctx, "r1", "meeting/r1-v2.webm")
+	require.NoError(t, err)
+	require.True(t, cleared)
+
+	got, err = repo.GetRecording(ctx, 1, "u1", "r1")
+	require.NoError(t, err)
+	require.Empty(t, got.AudioPath)
+	require.Empty(t, got.AudioMime)
+	require.Zero(t, got.AudioBytes)
+	require.Nil(t, got.AudioExpiresAt)
+}
+
+func TestMeetingRecordingClearAudioRejectsEmptyExpectedPath(t *testing.T) {
+	repo := NewMeetingRecordingRepository(newMeetingDB(t))
+	ctx := context.Background()
+
+	rec := newMeetingRow("r1")
+	rec.AudioPath = "meeting/r1.webm"
+	past := time.Now().Add(-time.Hour)
+	rec.AudioExpiresAt = &past
+	require.NoError(t, repo.CreateRecording(ctx, rec))
+
+	// 空路径会让 WHERE 退化成「按 id 盲清」，正是 CAS 要挡掉的情形。
+	cleared, err := repo.ClearAudio(ctx, "r1", "")
+	require.NoError(t, err)
+	require.False(t, cleared)
+
+	got, err := repo.GetRecording(ctx, 1, "u1", "r1")
+	require.NoError(t, err)
+	require.Equal(t, "meeting/r1.webm", got.AudioPath)
 }
 
 func TestMeetingRecordingListRecordingsSkipsSoftDeletedAndOtherTenant(t *testing.T) {

@@ -267,8 +267,11 @@ func (r *workbenchRepository) ListItems(
 	if filter.Kind != "" {
 		db = db.Where("kind = ?", filter.Kind)
 	}
-	if filter.ExcludeKind != "" {
-		db = db.Where("kind <> ?", filter.ExcludeKind)
+	if kinds := splitExcludeKinds(filter.ExcludeKind); len(kinds) > 0 {
+		// NOT IN 而不是多个 <>：「最近」要同时挡掉事项（database）与会议
+		// （meeting）——两者都有各自的导航入口，不是「最近」里的普通条目。
+		// 单值退化成 NOT IN (x)，与原来的 <> 等价。
+		db = db.Where("kind NOT IN ?", kinds)
 	}
 	if filter.FolderID != nil {
 		db = db.Where("folder_id = ?", *filter.FolderID)
@@ -661,4 +664,24 @@ func EncodeItemsCursor(updatedAt time.Time, id string) string {
 func escapeLike(s string) string {
 	replacer := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
 	return replacer.Replace(s)
+}
+
+// splitExcludeKinds 把 exclude_kind 拆成去空的类型列表。
+//
+// 一个查询参数要能排除多种类型：前端「最近」既不要事项也不要会议，而 filters
+// 是单值字段，所以约定逗号分隔（`exclude_kind=database,meeting`）。选项少、
+// 语义简单，比再加一个 `exclude_kinds[]` 数组参数改动面小：老调用方继续传单值，
+// 行为完全不变。
+func splitExcludeKinds(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	kinds := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if kind := strings.TrimSpace(part); kind != "" {
+			kinds = append(kinds, kind)
+		}
+	}
+	return kinds
 }

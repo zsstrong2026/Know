@@ -12,63 +12,80 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
-// meetingAudioCleanupInterval / Delay 与 workbench CleanupRunner 保持同一节奏
-// （24h 一轮、启动后延迟 10m 再跑首轮）。两者都是「一天一次、扫一批到期行」的
-// 维护任务，节奏一致运维只需记一个数字；启动延迟也照抄，避免把首轮压到启动瞬间。
+// meetingAudioCleanupInterval / Delay / Timeout 与 workbench 的 CleanupRunner 保持同一
+// 节奏（24h 一轮、启动后延迟 10m 再跑首轮、单轮 5m 上限）。
+//
+// 为什么节奏刻意照抄：两者都是「一天一次、扫一批到期行」的维护任务，节奏一致
+// 运维只需要记一个数字；启动延迟也照抄，避免把首轮压到启动瞬间与其它初始化抢资源。
+// 为什么仍是两个 runner 而不是合并成一个：合并意味着 workbench 服务 import
+// meetingrecording（或反过来把会议仓储塞进 workbench.Service），两个本来无关的
+// 模块会因为一条定时任务互相认识，代价远大于这里多写几十行。因此这里只抽出
+// periodicRunner 这一层「loop 骨架」，业务动作仍各自注入。
 const (
 	meetingAudioCleanupInterval     = 24 * time.Hour
 	meetingAudioCleanupStartupDelay = 10 * time.Minute
+	meetingAudioCleanupStepTimeout  = 5 * time.Minute
 	// meetingAudioCleanupBatch 是单批清理条数（与仓储默认批量一致）。
 	meetingAudioCleanupBatch = 100
 )
 
-// meetingAudioCleanupRunner 是会议音频保留期的进程内定时清理器。
+// periodicRunner 是「启动延迟 + 周期 Ticker + 可停」的循环骨架。
 //
-// 为什么不挂进 workbench 的 CleanupRunner：那会让 workbench 服务 import
-// meetingrecording（或反过来把会议仓储塞进 workbench.Service），两个本来
-// 无关的模块因为一条定时任务互相认识，代价远大于这里多写 40 行。
-// 为什么不做成第二个 asynq 周期任务：Lite 部署没有 Redis，而保留期清理
-// 在两种部署下都必须在进程内跑。因此这里复用同样的「goroutine + Ticker +
-// ResourceCleaner 停机」形状，也复用 cleanupStepTimeout 的关机等待。
-type meetingAudioCleanupRunner struct {
-	svc      *meetingrecordingsvc.Service
+// 它与 workbench 的 CleanupRunner 形状一致（sync.Once 起一次 goroutine、
+// stopOnce 关 stopCh、StopWithin 带超时等 doneCh），但这里只留一次实现，
+// 会议侧的 runner 是它的一个实例。workbench 那份不在本包、也不在本任务范围，
+// 因此不去改它；两边节奏靠上面的常量注释对齐。
+type periodicRunner struct {
+	// name 只用于日志前缀（这里是 "[meeting-audio-cleanup]"）。
+	name string
+	// interval 是两轮之间的间隔。
 	interval time.Duration
-	// startupDelay 首轮延迟；测试里置 0 以便立刻跑。
+	// startupDelay 是首轮延迟；测试里置 0 以便立刻跑。
 	startupDelay time.Duration
+	// timeout 是单轮的上限，避免一次卡住让后续轮次无限延后。<=0 表示不限。
+	timeout time.Duration
+	// run 是单轮业务动作。每轮用全新的 context：Start 的入参来自容器初始化，
+	// 调用方返回后就被取消，不能复用到几分钟后的第一轮。
+	run func(ctx context.Context)
 
 	startOnce sync.Once
 	stopOnce  sync.Once
 	stopCh    chan struct{}
 	doneCh    chan struct{}
-	started   atomic.Bool
+	// started 用于区分「从未启动」与「已启动」，避免 Stop 在未启动时死等 doneCh。
+	started atomic.Bool
 }
 
-// newMeetingAudioCleanupRunner 构造清理器；不启动任何后台协程。
-func newMeetingAudioCleanupRunner(svc *meetingrecordingsvc.Service) *meetingAudioCleanupRunner {
-	return &meetingAudioCleanupRunner{
-		svc:          svc,
-		interval:     meetingAudioCleanupInterval,
-		startupDelay: meetingAudioCleanupStartupDelay,
+// newPeriodicRunner 构造骨架；不启动任何后台协程。
+func newPeriodicRunner(
+	name string, interval, startupDelay, timeout time.Duration, run func(context.Context),
+) *periodicRunner {
+	return &periodicRunner{
+		name:         name,
+		interval:     interval,
+		startupDelay: startupDelay,
+		timeout:      timeout,
+		run:          run,
 		stopCh:       make(chan struct{}),
 		doneCh:       make(chan struct{}),
 	}
 }
 
-// Start 启动后台清理循环。重复调用幂等；svc 为空时保持休眠。
-func (r *meetingAudioCleanupRunner) Start(ctx context.Context) {
-	if r == nil || r.svc == nil {
+// Start 启动后台循环。重复调用幂等；run 为空时保持休眠。
+func (r *periodicRunner) Start(ctx context.Context) {
+	if r == nil || r.run == nil {
 		return
 	}
 	r.startOnce.Do(func() {
 		r.started.Store(true)
-		logger.Infof(ctx, "[meeting-audio-cleanup] starting: interval=%s startup_delay=%s",
-			r.interval, r.startupDelay)
+		logger.Infof(ctx, "[%s] starting: interval=%s startup_delay=%s",
+			r.name, r.interval, r.startupDelay)
 		go r.loop()
 	})
 }
 
 // StopWithin 是带超时的 Stop：timeout<=0 表示一直等到循环返回。
-func (r *meetingAudioCleanupRunner) StopWithin(timeout time.Duration) {
+func (r *periodicRunner) StopWithin(timeout time.Duration) {
 	if r == nil || !r.started.Load() {
 		return
 	}
@@ -83,13 +100,12 @@ func (r *meetingAudioCleanupRunner) StopWithin(timeout time.Duration) {
 	case <-r.doneCh:
 	case <-timer.C:
 		logger.Warnf(context.Background(),
-			"[meeting-audio-cleanup] still running after %s; continuing shutdown", timeout)
+			"[%s] still running after %s; continuing shutdown", r.name, timeout)
 	}
 }
 
-// loop 是循环主体。每轮用全新的 context：Start 的入参来自容器初始化，
-// 调用方返回后就被取消，不能复用到几分钟后的第一次清理。
-func (r *meetingAudioCleanupRunner) loop() {
+// loop 是循环主体：先等启动延迟，再跑首轮，之后按 interval 周期执行。
+func (r *periodicRunner) loop() {
 	defer close(r.doneCh)
 
 	if r.startupDelay > 0 {
@@ -116,17 +132,39 @@ func (r *meetingAudioCleanupRunner) loop() {
 	}
 }
 
-// runOnce 给单轮清理一个上限（与 workbench 的 5 分钟一致），避免卡住循环。
-func (r *meetingAudioCleanupRunner) runOnce() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-
-	n, err := r.svc.CleanupExpiredAudio(ctx, time.Now(), meetingAudioCleanupBatch)
-	if err != nil {
-		logger.Warnf(ctx, "[meeting-audio-cleanup] sweep aborted after %d cleared: %v", n, err)
-		return
+// runOnce 给单轮一个上限（timeout），避免一次卡住拖垮后续轮次。
+func (r *periodicRunner) runOnce() {
+	ctx := context.Background()
+	if r.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, r.timeout)
+		defer cancel()
 	}
-	logger.Infof(ctx, "[meeting-audio-cleanup] sweep complete: cleared=%d", n)
+	r.run(ctx)
+}
+
+// newMeetingAudioCleanupRunner 构造会议音频保留期清理器；不启动任何后台协程。
+func newMeetingAudioCleanupRunner(svc *meetingrecordingsvc.Service) *periodicRunner {
+	return newPeriodicRunner(
+		"meeting-audio-cleanup",
+		meetingAudioCleanupInterval,
+		meetingAudioCleanupStartupDelay,
+		meetingAudioCleanupStepTimeout,
+		func(ctx context.Context) {
+			// 必须用 UTC：audio_expires_at 写入时就是 UTC（service.go 的 expiresAt），
+			// 传本地时间会让「刚好到期」的行在东八区永远差 8 小时，表现为清理晚一天。
+			cleared, skipped, err := svc.CleanupExpiredAudio(ctx, time.Now().UTC(), meetingAudioCleanupBatch)
+			if err != nil {
+				logger.Warnf(ctx, "[meeting-audio-cleanup] sweep aborted: cleared=%d skipped=%d: %v",
+					cleared, skipped, err)
+				return
+			}
+			// skipped 是「文件删不掉、留到下一轮」与「行在扫描后被刷新」的合计；
+			// 两种都正常，但持续偏高说明存储侧有问题，所以单列一个指标。
+			logger.Infof(ctx, "[meeting-audio-cleanup] sweep complete: cleared=%d skipped=%d",
+				cleared, skipped)
+		},
+	)
 }
 
 // startMeetingAudioCleanup 启动会议音频保留期清理并注册停机清理。

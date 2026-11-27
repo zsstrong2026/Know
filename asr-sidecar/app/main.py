@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 import threading
 from contextlib import asynccontextmanager
@@ -20,6 +21,45 @@ ALLOWED_MIME_PREFIX = "audio/"
 ALLOWED_MIME_EXTRA = {"video/mp4", "video/quicktime", "application/octet-stream"}
 
 engine = Engine()
+
+
+def probe_duration_seconds(path: str) -> float | None:
+    """用 ffprobe 读容器时长（秒）；读不到时返回 None。
+
+    为什么要有这一层：MAX_AUDIO_SECONDS 是保护性上限（默认 40 分钟），
+    以前只写在文档里、代码从不检查——超长文件会一路进入推理，把内存和
+    显存打满。这里只问容器头的 format=duration，不扫流：会议录音是单一
+    音轨，扫流在几百 MB 文件上会慢一个数量级。
+
+    任何失败（ffprobe 没装、容器头没写时长、输出无意义）都返回 None 并
+    继续：Go 侧本来就会按片切开，这个上限只是兜底，不该让「探测不到」
+    变成「整个上传失败」。
+    """
+    try:
+        out = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=nw=1:nk=1", path,
+            ],
+            capture_output=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:  # noqa: BLE001
+        print(f"[asr-sidecar] ffprobe unavailable, skip duration guard: {exc}", flush=True)
+        return None
+    if out.returncode != 0:
+        print(
+            f"[asr-sidecar] ffprobe failed (rc={out.returncode}), skip duration guard",
+            flush=True,
+        )
+        return None
+    try:
+        duration = float(out.stdout.decode("utf-8", "replace").strip())
+    except ValueError:
+        return None
+    if duration <= 0:
+        return None
+    return duration
 
 
 @asynccontextmanager
@@ -85,8 +125,22 @@ async def transcribe(
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
         tmp.write(data)
         tmp.flush()
+        # 解码前先量时长：超长音频进推理会把内存/显存打满，而且一次转写要
+        # 跑很久，用户等到最后才失败。探测失败不拦截（见 probe_duration_seconds），
+        # 因为 Go 侧本来就会按片切开。
+        duration = probe_duration_seconds(tmp.name)
+        if duration is not None and duration > MAX_AUDIO_SECONDS:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "audio_too_long",
+                    "message": (
+                        f"audio duration {duration:.0f}s exceeds limit {MAX_AUDIO_SECONDS}s"
+                    ),
+                },
+            )
         try:
-            result = engine.transcribe(tmp.name, language, hotwords, offset_ms)
+            result = engine.transcribe(tmp.name, language, hotwords, offset_ms, speaker)
         except RuntimeError as exc:
             raise HTTPException(
                 status_code=503,

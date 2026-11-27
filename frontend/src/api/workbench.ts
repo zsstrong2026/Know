@@ -67,8 +67,14 @@ export function requestSemanticIndex(modelId = ''): Promise<WorkbenchReindexResu
 
 export interface ListWorkbenchItemsParams {
   kind?: WorkbenchItemKind
-  /** 排除某类条目：「最近」用它挡掉事项（kind=database） */
-  exclude_kind?: WorkbenchItemKind
+  /**
+   * 排除某类条目：「最近」用它挡掉事项（kind=database）与会议（kind=meeting）。
+   *
+   * 类型放宽成 string 是为了支持逗号分隔的多值（`database,meeting`）：枚举类型
+   * 表达不了「枚举的逗号连接」，而这里只是拼进 query，不做本地校验，放宽的
+   * 代价最小；真正的枚举校验在后端。
+   */
+  exclude_kind?: string
   folder_id?: string
   favorite?: boolean
   trashed?: boolean

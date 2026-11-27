@@ -493,10 +493,23 @@ func (s *Service) materializeAudio(
 }
 
 // writeTranscript 把 segments 与 slice_state 写库。
+//
+// 空切片必须编成 `[]` 而不是 `null`：API 契约与前端 TS 类型都声明这两列是
+// 数组，`null` 会让前端在 `.map()` / `.length` 上直接崩，也让「安静的一整段
+// 录音」与「还没转写」在数据上无法区分。MergeSegments 对空输入返回 nil，
+// marshalJSON 又会把 nil 编成 null，因此在这里统一兜成空切片再编码。
 func (s *Service) writeTranscript(
 	ctx context.Context, rec *types.MeetingRecording,
 	segments []types.MeetingSegment, state types.SliceState,
 ) error {
+	if segments == nil {
+		segments = []types.MeetingSegment{}
+	}
+	if state.Failed == nil {
+		// slice_state.failed 同理：前端按长度判断「有没有缺片」，
+		// null 会多出一个 null 检查分支。全成功时它应当是空数组。
+		state.Failed = []int{}
+	}
 	segJSON, err := marshalJSON(segments)
 	if err != nil {
 		return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, err.Error())

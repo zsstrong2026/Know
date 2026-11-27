@@ -408,6 +408,10 @@ func (s *Service) AudioStream(ctx context.Context, id string) (io.ReadCloser, st
 //
 // 顺序：先软删再删文件。文件删不掉只会泄漏一份音频（保留期任务还会兜一次），
 // 而反过来（先删文件、软删失败）会让用户看到一条「详情能打开、音频却没了」的记录。
+//
+// 「兜一次」之所以成立：软删不动 audio_path / audio_expires_at，而
+// ListExpiredAudio 连已软删的行一起扫（不走 gorm 的软删条件），因此这份对象
+// 仍然会出现在下一轮清理里，被删掉后由 ClearAudio 清空列。
 func (s *Service) Delete(ctx context.Context, id string) error {
 	tenantID, ownerID, err := callerScope(ctx)
 	if err != nil {

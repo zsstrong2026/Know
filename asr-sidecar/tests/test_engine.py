@@ -127,3 +127,38 @@ def test_transcribe_raises_when_not_loaded():
 
     with pytest.raises(RuntimeError, match="engine not loaded"):
         engine.transcribe("unused.wav", "", "", OFFSET_MS)
+
+
+def test_speaker_false_skips_diarization_and_emits_empty_labels():
+    engine = make_engine({"sentence_info": SENTENCES})
+
+    result = engine.transcribe("unused.wav", "", "", OFFSET_MS, speaker=False)
+
+    # 不请求说话人分离：return_spk_res=False 是 funasr 运行时的开关。
+    assert engine._model.calls[0]["return_spk_res"] is False
+    # 标签必须是空串，不能编一个 spk0：前端把空串渲染成「未知说话人」。
+    assert [s["startMs"] for s in result["segments"]] == [1201240, 1205200, 1207000]
+    assert {s["speaker"] for s in result["segments"]} == {""}
+    assert result["speakers"] == [""]
+
+
+def test_speaker_true_does_not_pass_return_spk_res():
+    engine = make_engine({"sentence_info": SENTENCES})
+
+    engine.transcribe("unused.wav", "", "", OFFSET_MS, speaker=True)
+
+    # 默认路径必须与改动前完全一致：不多传任何键。
+    assert "return_spk_res" not in engine._model.calls[0]
+
+
+def test_speakers_are_sorted_by_numeric_suffix():
+    # 10 个以上说话人：字符串排序会得到 spk1, spk10, spk2…
+    sentences = [
+        {"start": i * 100, "end": i * 100 + 50, "text": f"第{i}句", "spk": i}
+        for i in range(12)
+    ]
+    engine = make_engine({"sentence_info": sentences})
+
+    result = engine.transcribe("unused.wav", "", "", 0)
+
+    assert result["speakers"] == [f"spk{i}" for i in range(12)]
