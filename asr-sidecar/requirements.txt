@@ -1,0 +1,9 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+funasr==1.2.6
+modelscope==1.22.0
+numpy<2
+soundfile==0.12.1
+pytest==8.3.4
+httpx==0.28.1
