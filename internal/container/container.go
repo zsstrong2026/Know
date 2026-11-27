@@ -1093,6 +1093,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// 工作台清理器：回收站 30 天硬删、孤儿清理与 7 天预警、归档对账（§5.6）。
 	must(container.Provide(workbenchservice.NewCleanupRunner))
 	must(container.Invoke(startWorkbenchCleanup))
+	// 会议音频保留期清理（Task 17）：与工作台清理同一节奏（24h / 10m 首延迟），
+	// 但是独立的 runner —— 见 meeting_cleanup.go 里「为什么不挂进 workbench」。
+	must(container.Invoke(startMeetingAudioCleanup))
 
 	// 工作台章节文档列表延迟回填：workbench.Service 的构造参数里不能直接要
 	// docAssistant（会形成 workbench ↔ docAssistant ↔ tenantMember 的环，
