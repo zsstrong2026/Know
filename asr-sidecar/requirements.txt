@@ -1,6 +1,12 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
+# torch 是 funasr 运行时的硬依赖，但 funasr 1.2.6 并不在 requires 中声明它，缺了会在推理时
+# 报 ModuleNotFoundError。这里只锁版本、不锁 local version：具体装 torch-2.5.1+cpu 还是
+# +cu121，由 Dockerfile 的 --extra-index-url https://download.pytorch.org/whl/${TORCH_VARIANT}
+# 决定（同版本下带 local label 的 2.5.1+cpu / 2.5.1+cu121 排序高于 PyPI 上的 2.5.1，
+# 因此 CPU 镜像不会退回到自带 CUDA 的默认 wheel）。
+torch==2.5.1
 funasr==1.2.6
 modelscope==1.22.0
 numpy<2

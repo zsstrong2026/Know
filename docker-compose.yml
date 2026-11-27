@@ -419,6 +419,14 @@ services:
       # 已废弃：解析模式改在数据源编辑页按数据源配置（默认 blocks）。此变量仅在
       # 数据源未配置 parse_mode 时回退读取并打印弃用警告，后续版本将移除。
       - FEISHU_DOCX_PARSE_MODE=${FEISHU_DOCX_PARSE_MODE:-}
+      # ========== 会议记录 / ASR sidecar ==========
+      # 刻意不加 depends_on: asr-sidecar：sidecar 起不来不应拖垮应用，
+      # 只让转写任务在调用时失败报错。
+      - ASR_SIDECAR_ENABLED=${ASR_SIDECAR_ENABLED:-true}
+      - ASR_SIDECAR_ADDR=${ASR_SIDECAR_ADDR:-asr-sidecar:9000}
+      - ASR_SIDECAR_TIMEOUT=${ASR_SIDECAR_TIMEOUT:-900}
+      - MEETING_AUDIO_MAX_MB=${MEETING_AUDIO_MAX_MB:-500}
+      - MEETING_AUDIO_RETENTION_DAYS=${MEETING_AUDIO_RETENTION_DAYS:-30}
     depends_on:
       redis:
         condition: service_started
@@ -584,6 +592,39 @@ services:
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  asr-sidecar:
+    image: wechatopenai/weknora-asr:${WEKNORA_VERSION:-latest}
+    build:
+      context: ./asr-sidecar
+      args:
+        TORCH_VARIANT: ${ASR_TORCH_VARIANT:-cpu}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        APT_MIRROR: ${APT_MIRROR:-}
+    container_name: WeKnora-asr
+    # 仅在内网被 app 调用，不映射到宿主机（同 docreader 的安全边界）。
+    expose:
+      - "9000"
+    volumes:
+      - asr-models:/models
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - ASR_DEVICE=${ASR_DEVICE:-auto}
+      - ASR_SIDECAR_MODEL=${ASR_SIDECAR_MODEL:-paraformer-zh}
+      - ASR_MAX_CONCURRENCY=${ASR_MAX_CONCURRENCY:-1}
+      - ASR_MAX_AUDIO_SECONDS=${ASR_MAX_AUDIO_SECONDS:-2400}
+      - ASR_ENABLE_SPEAKER=${ASR_ENABLE_SPEAKER:-true}
+      - MODEL_SCOPE=${MODEL_SCOPE:-}
+      - HF_ENDPOINT=${HF_ENDPOINT:-}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    networks:
+      - WeKnora-network
+    restart: unless-stopped
 
   # OpenDataLoader hybrid backend (optional). Default --no-ocr (no EasyOCR/libGL).
   # Local build only — not published to Docker Hub; use --profile odl-hybrid --build.
@@ -1121,6 +1162,9 @@ volumes:
   postgres-data:
   data-files:
   docreader-tmp:
+  # ASR 模型权重（paraformer-zh / fsmn-vad / ct-punc / cam++）。
+  # 内网离线部署可改为 bind mount ./asr-models:/models:ro，见 scripts/asr-models-bundle.sh。
+  asr-models:
   minio_data:
   neo4j-data:
   qdrant_data:
