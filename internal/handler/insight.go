@@ -96,31 +96,16 @@ func (h *WorkbenchInsightHandler) ListThemeRuns(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": runs})
 }
 
-// ImportTheme POST /api/v1/workbench/insights/theme-import
+// SuggestTheme POST /api/v1/workbench/insights/theme-suggest
 //
-// 只解析方法包并返回草稿，不落库；是否创建由用户在表单里确认。
-func (h *WorkbenchInsightHandler) ImportTheme(c *gin.Context) {
-	file, err := c.FormFile("file")
-	if err != nil {
-		c.Error(apperrors.NewValidationError("method package file is required").WithDetails(err.Error()))
+// AI 辅助创建：用户给一句需求，模型返回可编辑的主题草稿，不落库。
+func (h *WorkbenchInsightHandler) SuggestTheme(c *gin.Context) {
+	var req types.SuggestInsightThemeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(apperrors.NewValidationError("Invalid request data").WithDetails(err.Error()))
 		return
 	}
-	if file.Size > 10<<20 {
-		c.Error(apperrors.NewValidationError("method package is too large"))
-		return
-	}
-	opened, err := file.Open()
-	if err != nil {
-		c.Error(apperrors.NewValidationError("cannot open method package").WithDetails(err.Error()))
-		return
-	}
-	defer opened.Close()
-	data, err := io.ReadAll(io.LimitReader(opened, 10<<20))
-	if err != nil {
-		c.Error(apperrors.NewValidationError("cannot read method package").WithDetails(err.Error()))
-		return
-	}
-	draft, err := h.service.ImportThemePackage(file.Filename, data)
+	draft, err := h.service.SuggestTheme(c.Request.Context(), req.Requirement)
 	if err != nil {
 		h.fail(c, err)
 		return

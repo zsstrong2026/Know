@@ -153,19 +153,46 @@ void t;
   border-radius: var(--app-radius-md);
   background: var(--td-bg-color-container);
   box-shadow: var(--td-shadow-2);
-}
+  /* 弹层内一律左起排版，隔离宿主页面的 text-align / direction */
+  direction: ltr;
+  text-align: left;
+  /* 显式 block：不会被外部 flex 布局把选项行挤成收缩宽度后再右对齐 */
+  display: block;
 
-.sop-msel-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 6px;
-  border-radius: var(--app-radius-sm);
-  font-size: var(--app-text-sm);
-  cursor: pointer;
+  /* 选项行用 grid 两列（勾选框 / 文字）：列宽固定，任何父级 text-align、
+     justify-content 都无法把内容推到右侧或被拉伸 */
+  .sop-msel-row {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+    width: 100%;
+    padding: 5px 6px;
+    border-radius: var(--app-radius-sm);
+    font-size: var(--app-text-sm);
+    text-align: left;
+    cursor: pointer;
 
-  &:hover {
-    background: var(--td-bg-color-container-hover);
+    input {
+      grid-column: 1;
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: var(--td-brand-color);
+    }
+
+    > span {
+      grid-column: 2;
+      min-width: 0;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &:hover {
+      background: var(--td-bg-color-container-hover);
+    }
   }
 }
 

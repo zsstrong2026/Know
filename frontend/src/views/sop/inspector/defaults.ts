@@ -16,7 +16,8 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
     task_prompt: '',
     task_refs: [],
     extra_rules: '',
-    skills: null,
+    // 技能默认一个都不勾：null 在后端表示「角色全部技能」，新节点应显式从空集开始
+    skills: [],
     mcp: ['know-kb'],
     artifact_outputs: [],
     gate_commands: [],

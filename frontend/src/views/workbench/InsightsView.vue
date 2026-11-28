@@ -135,7 +135,7 @@
             </span>
           </button>
           <div v-if="!store.themes.length" class="empty-box">
-            <b>还没有洞察主题</b>点击右上角「新建主题」，或从内置模板开始。
+            <b>还没有洞察主题</b>点击右上角「新建主题」，用一句话让 AI 生成草稿，或参考内置模板。
           </div>
         </div>
       </aside>
@@ -147,7 +147,7 @@
               <div class="detail-title">
                 <h2>{{ selected.name }}</h2>
                 <span class="ins-tag" :class="selected.builtin ? 'green' : 'outline'">
-                  {{ selected.builtin ? '内置模板' : '自定义方法包' }}
+                  {{ selected.builtin ? '内置模板' : '自定义主题' }}
                 </span>
                 <span v-if="selected.sensitive" class="ins-tag amber">敏感</span>
               </div>
@@ -155,7 +155,7 @@
             </div>
             <div class="detail-actions">
               <button class="ins-btn ghost" @click="openEditTheme">
-                <t-icon name="edit" size="12px" />编辑方法
+                <t-icon name="edit" size="12px" />编辑主题
               </button>
               <button class="ins-btn primary" @click="startFlow">
                 {{ selected.report_count ? '再次分析' : '开始分析' }}
@@ -929,77 +929,65 @@
           </div>
           <button class="ins-icon-btn" @click="closeThemeDialog"><t-icon name="close" size="15px" /></button>
         </div>
-        <div v-if="!editingThemeId" class="tabs">
-          <button class="tab" :class="{ on: themeTab === 'tpl' }" @click="themeTab = 'tpl'">从内置模板</button>
-          <button class="tab" :class="{ on: themeTab === 'write' }" @click="themeTab = 'write'">手写提示词</button>
-          <button class="tab" :class="{ on: themeTab === 'file' }" @click="themeTab = 'file'">上传方法包</button>
-        </div>
         <div class="modal-body" style="padding-top: 14px">
-          <div v-if="themeTab === 'tpl' && !editingThemeId" class="tpl-grid">
-            <button
-              v-for="p in presets"
-              :key="p.name"
-              class="tpl"
-              :class="{ on: draft.name === p.name }"
-              @click="applyPreset(p)"
-            >
-              <b><t-icon :name="presetIcon(p.name)" size="12px" />{{ p.name }}</b>
-              <p>{{ p.description }}</p>
-            </button>
-          </div>
-          <div v-if="themeTab === 'tpl' && !editingThemeId" class="hint-box" style="margin-top: 12px">
-            <t-icon name="info-circle" size="13px" />
-            <span>模板会复制成可编辑的主题，内置模板本身不会被改动。</span>
-          </div>
-
-          <template v-if="themeTab === 'write' || editingThemeId">
-            <div class="field"><label>主题名称</label><input v-model="draft.name" placeholder="例如：我的决策复盘" /></div>
-            <div class="field"><label>一句话说明</label><input v-model="draft.description" placeholder="这个主题想回答什么问题？" /></div>
-            <div class="field">
-              <label>分析维度与判断口径</label>
-              <div v-for="(d, i) in draft.dimensions" :key="i" class="dim-edit">
-                <input v-model="d.name" placeholder="维度名称" />
-                <input v-model="d.criteria" placeholder="判断标准" />
-                <select v-model="d.scale"><option value="0–100">0–100</option></select>
-                <button class="ins-icon-btn" @click="draft.dimensions.splice(i, 1)"><t-icon name="close" size="12px" /></button>
-              </div>
-              <button class="ins-btn small" @click="draft.dimensions.push({ name: '', criteria: '', scale: '0–100' })">
-                <t-icon name="add" size="12px" />添加维度
+          <!-- AI 辅助创建：只生成可编辑草稿，用户确认后才落库 -->
+          <div v-if="!editingThemeId" class="suggest-card">
+            <div class="suggest-head">
+              <t-icon name="lightbulb" size="13px" />
+              <b>AI 辅助创建</b>
+              <span>用一句话说清想从文档里看什么，AI 帮你补全分析维度与判断口径</span>
+            </div>
+            <textarea
+              v-model="suggestText"
+              rows="2"
+              placeholder="例如：我在做取舍时真正看重什么，说的和做的有没有差别"
+            />
+            <div class="suggest-foot">
+              <span class="suggest-hint">生成结果会填进下面的表单，可继续修改</span>
+              <button class="ins-btn small" :disabled="suggesting || !suggestText.trim()" @click="runSuggest">
+                <t-icon :name="suggesting ? 'loading' : 'robot'" :class="{ spinning: suggesting }" size="12px" />
+                {{ suggesting ? '生成中…' : 'AI 生成草稿' }}
               </button>
             </div>
-            <div class="rule" style="border: 1px solid var(--td-component-stroke); border-radius: 9px">
-              <div class="rule-main"><b>标记为敏感主题</b><span>首次运行需要额外确认，报告中带敏感声明</span></div>
-              <div class="switch" :class="{ on: draft.sensitive }" @click="draft.sensitive = !draft.sensitive" />
+            <div class="preset-row">
+              <span>参考内置模板</span>
+              <button
+                v-for="p in presets"
+                :key="p.name"
+                class="preset-chip"
+                :title="p.description"
+                @click="applyPreset(p)"
+              >
+                <t-icon :name="presetIcon(p.name)" size="11px" />{{ p.name }}
+              </button>
             </div>
-          </template>
+          </div>
 
-          <div v-if="themeTab === 'file' && !editingThemeId">
-            <label class="drop">
-              <t-icon name="upload" size="22px" style="margin-bottom: 6px" />
-              <b>{{ uploading ? '正在解析…' : '选择 SKILL.md 或 .zip 方法包' }}</b>
-              需包含 frontmatter（name / description / dimensions），正文作为分析口径；上传后可在表单里微调
-              <input type="file" accept=".zip,.md,.markdown,.txt" hidden @change="onMethodFile" />
-            </label>
-            <div class="code">---
-name: 决策复盘
-description: 从复盘文档中检查决策过程
-dimensions:
-  - name: 决策质量
-    criteria: 是否记录了备选方案与放弃理由
-    scale: 0-100
-    requires_evidence: true
-  - name: 事后偏差
-    criteria: 是否出现"早就知道"类表述
-    scale: 0-100
----
-
-# 分析方法
-1. 先定位每个决策节点……
-2. 区分结果好与决策好……</div>
-            <div class="hint-box" style="margin-top: 12px">
-              <t-icon name="lock-on" size="13px" />
-              <span>方法包只作为分析与提示词规范加载，不执行其中的任何代码，也不会进入沙箱镜像。</span>
+          <div class="field"><label>主题名称</label><input v-model="draft.name" placeholder="例如：我的决策复盘" /></div>
+          <div class="field"><label>一句话说明</label><input v-model="draft.description" placeholder="这个主题想回答什么问题？" /></div>
+          <div class="field">
+            <label>分析维度与判断口径</label>
+            <div v-for="(d, i) in draft.dimensions" :key="i" class="dim-edit">
+              <input v-model="d.name" placeholder="维度名称" />
+              <input v-model="d.criteria" placeholder="判断标准" />
+              <select v-model="d.scale"><option value="0–100">0–100</option></select>
+              <button class="ins-icon-btn" @click="draft.dimensions.splice(i, 1)"><t-icon name="close" size="12px" /></button>
             </div>
+            <button class="ins-btn small" @click="draft.dimensions.push({ name: '', criteria: '', scale: '0–100' })">
+              <t-icon name="add" size="12px" />添加维度
+            </button>
+          </div>
+          <div class="field">
+            <label>分析口径（选填）</label>
+            <textarea
+              v-model="draft.instructions"
+              rows="3"
+              placeholder="例如：只看实际选择与代价，不看自述；推断要标注，不用标签替代证据"
+            />
+          </div>
+          <div class="rule" style="border: 1px solid var(--td-component-stroke); border-radius: 9px">
+            <div class="rule-main"><b>标记为敏感主题</b><span>首次运行需要额外确认，报告中带敏感声明</span></div>
+            <div class="switch" :class="{ on: draft.sensitive }" @click="draft.sensitive = !draft.sensitive" />
           </div>
         </div>
         <div class="modal-foot">
@@ -1076,9 +1064,10 @@ const maskSummary = computed(() => {
   return `将替换 ${total} 个词${maskDraft.hide_evidence_quotes ? '，并隐藏证据原文' : ''}`
 })
 const scope = reactive<InsightScope>({ folder_path: '', recent_days: 0 })
-const themeTab = ref<'tpl' | 'write' | 'file'>('tpl')
+/** 新建时展示 AI 辅助创建：一句需求 → 可编辑草稿；编辑时不展示。 */
+const suggestText = ref('')
+const suggesting = ref(false)
 const editingThemeId = ref('')
-const uploading = ref(false)
 let pollTimer: number | null = null
 let selfTimer: number | null = null
 
@@ -1806,7 +1795,7 @@ function backHome() {
 
 function openNewTheme() {
   editingThemeId.value = ''
-  themeTab.value = 'tpl'
+  suggestText.value = ''
   Object.assign(draft, {
     name: '',
     description: '',
@@ -1814,14 +1803,12 @@ function openNewTheme() {
     instructions: '',
     dimensions: [{ name: '', criteria: '', scale: '0–100' }],
   })
-  applyPreset(presets[0])
   dialogs.theme = true
 }
 
 function openEditTheme() {
   if (!selected.value) return
   editingThemeId.value = selected.value.id
-  themeTab.value = 'write'
   Object.assign(draft, {
     name: selected.value.name,
     description: selected.value.description,
@@ -1832,6 +1819,7 @@ function openEditTheme() {
   dialogs.theme = true
 }
 
+/** 参考内置模板：只把模板内容填进表单，用户可继续改，不改动模板本身。 */
 function applyPreset(preset: CreateThemePayload) {
   Object.assign(draft, {
     name: preset.name,
@@ -1840,7 +1828,28 @@ function applyPreset(preset: CreateThemePayload) {
     instructions: preset.instructions,
     dimensions: preset.dimensions.map((d) => ({ ...d })),
   })
-  themeTab.value = 'write'
+}
+
+/** AI 辅助创建：用需求描述生成草稿，填进表单后仍需用户确认保存。 */
+async function runSuggest() {
+  const text = suggestText.value.trim()
+  if (!text || suggesting.value) return
+  suggesting.value = true
+  try {
+    const parsed = await store.suggestTheme(text)
+    draft.name = parsed.name
+    draft.description = parsed.description
+    draft.sensitive = parsed.sensitive
+    draft.instructions = parsed.instructions
+    if (parsed.dimensions.length) {
+      draft.dimensions = parsed.dimensions.map((d) => ({ ...d }))
+    }
+    MessagePlugin.success('草稿已生成，可继续修改')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || 'AI 生成失败，请稍后重试')
+  } finally {
+    suggesting.value = false
+  }
 }
 
 function closeThemeDialog() {
@@ -1867,30 +1876,6 @@ async function saveTheme() {
     MessagePlugin.success('已保存')
   } catch {
     MessagePlugin.error('保存失败')
-  }
-}
-
-async function onMethodFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  uploading.value = true
-  try {
-    const parsed = await store.importTheme(file)
-    draft.name = parsed.name
-    draft.description = parsed.description
-    draft.sensitive = parsed.sensitive
-    draft.instructions = parsed.instructions
-    draft.dimensions = parsed.dimensions.length
-      ? parsed.dimensions
-      : draft.dimensions
-    themeTab.value = 'write'
-    MessagePlugin.success('方法包已解析')
-  } catch (e: any) {
-    MessagePlugin.error(e?.message || '方法包解析失败')
-  } finally {
-    uploading.value = false
-    input.value = ''
   }
 }
 
@@ -2385,22 +2370,25 @@ blockquote { margin: 0 0 10px; padding: 11px 13px; border-left: 2px solid var(--
 /* 固定策略：保持「已开启」外观，但不接受点击 */
 .switch.fixed { cursor: default; opacity: 0.9; }
 .hint-box { display: flex; gap: 8px; padding: 9px 11px; border-radius: 9px; background: var(--td-brand-color-1); color: var(--td-text-color-secondary); font-size: 11px; line-height: 1.7; }
-.tabs { display: flex; gap: 2px; padding: 0 20px; border-bottom: 1px solid var(--td-component-stroke); }
-.tab { padding: 9px 10px; font-size: 12px; color: var(--td-text-color-secondary); border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; cursor: pointer; }
-.tab.on { color: var(--td-brand-color-7); border-bottom-color: var(--td-brand-color); font-weight: 500; }
 .field { margin-bottom: 12px; }
 .field label { display: block; font-size: 11px; color: var(--td-text-color-placeholder); margin-bottom: 5px; }
-.field input, .field select { width: 100%; border: 1px solid var(--td-component-stroke); border-radius: 8px; padding: 7px 9px; font-size: 12px; background: var(--td-bg-color-container); color: var(--td-text-color-primary); outline: none; box-sizing: border-box; }
-.field input:focus { border-color: var(--td-brand-color); }
-.tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tpl { border: 1px solid var(--td-component-stroke); border-radius: 10px; padding: 11px 12px; text-align: left; background: transparent; cursor: pointer; }
-.tpl:hover { border-color: var(--td-brand-color); }
-.tpl.on { border-color: var(--td-brand-color); background: var(--td-brand-color-1); }
-.tpl b { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
-.tpl p { margin: 4px 0 0; font-size: 10.5px; color: var(--td-text-color-placeholder); line-height: 1.6; }
-.drop { display: block; margin-top: 4px; border: 1px dashed var(--td-component-stroke); border-radius: 12px; padding: 26px; text-align: center; color: var(--td-text-color-placeholder); font-size: 11.5px; line-height: 1.8; cursor: pointer; }
-.drop b { display: block; font-size: 12px; color: var(--td-text-color-secondary); margin-bottom: 2px; }
-.code { margin-top: 12px; padding: 10px 12px; border-radius: 9px; background: #fafafa; font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; line-height: 1.8; color: var(--td-text-color-secondary); white-space: pre-wrap; }
+.field input, .field select, .field textarea { width: 100%; border: 1px solid var(--td-component-stroke); border-radius: 8px; padding: 7px 9px; font-size: 12px; background: var(--td-bg-color-container); color: var(--td-text-color-primary); outline: none; box-sizing: border-box; font-family: inherit; }
+.field textarea { resize: vertical; line-height: 1.7; }
+.field input:focus, .field textarea:focus { border-color: var(--td-brand-color); }
+/* AI 辅助创建：需求描述 + 参考内置模板 */
+.suggest-card { border: 1px solid var(--td-component-stroke); border-radius: 10px; padding: 11px 12px; margin-bottom: 14px; background: var(--td-bg-color-secondarycontainer); }
+.suggest-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--td-brand-color-7); margin-bottom: 8px; }
+.suggest-head span { font-weight: 400; font-size: 10.5px; color: var(--td-text-color-placeholder); line-height: 1.6; }
+.suggest-card textarea { width: 100%; resize: vertical; font-size: 12px; line-height: 1.7; border: 1px solid var(--td-component-stroke); border-radius: 8px; padding: 7px 9px; background: var(--td-bg-color-container); color: var(--td-text-color-primary); outline: none; box-sizing: border-box; font-family: inherit; }
+.suggest-card textarea:focus { border-color: var(--td-brand-color); }
+.suggest-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.suggest-hint { flex: 1; font-size: 10.5px; color: var(--td-text-color-placeholder); line-height: 1.6; }
+.preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--td-component-stroke); }
+.preset-row > span { font-size: 10.5px; color: var(--td-text-color-placeholder); margin-right: 2px; }
+.preset-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px solid var(--td-component-stroke); border-radius: 999px; background: var(--td-bg-color-container); font-size: 11px; color: var(--td-text-color-secondary); cursor: pointer; }
+.preset-chip:hover { border-color: var(--td-brand-color); color: var(--td-brand-color-7); }
+.spinning { animation: ins-spin 1s linear infinite; }
+@keyframes ins-spin { to { transform: rotate(360deg); } }
 .dim-edit { display: grid; grid-template-columns: 1fr 1.6fr 88px 24px; gap: 6px; margin-bottom: 6px; align-items: center; }
 .dim-edit input, .dim-edit select { width: 100%; border: 1px solid var(--td-component-stroke); border-radius: 7px; padding: 6px 8px; font-size: 11.5px; background: var(--td-bg-color-container); color: var(--td-text-color-primary); box-sizing: border-box; }
 .shield { width: 40px; height: 40px; border-radius: 12px; background: var(--td-brand-color-1); color: var(--td-brand-color-7); display: grid; place-items: center; margin-bottom: 12px; }

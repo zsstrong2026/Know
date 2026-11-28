@@ -18,10 +18,6 @@
         <div v-if="store.currentRoom?.description" class="tb-desc">{{ store.currentRoom.description }}</div>
       </div>
       <div class="tb-actions">
-        <t-button size="small" theme="primary" :loading="artifactGenerating"
-          :disabled="store.discussing || isArchived" @click="openGenerate('solution')">
-          {{ $t('meeting.generateSolution') }}
-        </t-button>
         <t-button size="small" theme="default" variant="outline" :disabled="!store.discussing" @click="interrupt">
           {{ $t('meeting.interrupt') }}
         </t-button>
@@ -334,7 +330,7 @@ const mentions = ref<MeetingParticipant[]>([]);
 const showArtifacts = ref(false); // 历史产物抽屉可见性（视图本地状态，不入 store）
 const showTimeline = ref(false); // 会议时间线抽屉可见性
 const showGenerate = ref(false); // 产物生成弹窗可见性（视图本地状态）
-// 弹窗打开时的预选形态：顶部「生成方案」直达方案形态，其余入口用默认形态
+// 弹窗打开时的预选形态：「下一步」的生成方案入口直达方案形态，其余入口用默认形态
 const generateKind = ref<ArtifactKindType | undefined>(undefined);
 const scrollRef = ref<HTMLElement | null>(null);
 let closeStream: (() => void) | null = null;

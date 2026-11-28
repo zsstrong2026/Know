@@ -16,7 +16,7 @@ export default {
     "exitSelect": "Exit selection"
   },
   "menu": {
-    "meetings": "Meeting Rooms",
+    "meetings": "Echo",
     "docAssistant": "Solution Assistant",
     "pm": "PM Workstation",
     "sop": "SOP Workbench",
@@ -1194,6 +1194,7 @@ export default {
         "ai": "AI extracted",
         "archive": "Doc archive"
       },
+      "relationOpenFailed": "Document not found: {title}",
       "menu": {
         "viewSettings": "View settings",
         "viewName": "View name",
@@ -2898,8 +2899,9 @@ export default {
     "placeholder": "This view is under construction"
   },
   "meeting": {
+    "listTitle": "Echo Records",
     "create": "Create Meeting",
-    "title": "Meeting Title",
+    "title": "Echo title",
     "topic": "Topic",
     "topicPlaceholder": "What problem should this discussion solve…",
     "mode": "Meeting mode",

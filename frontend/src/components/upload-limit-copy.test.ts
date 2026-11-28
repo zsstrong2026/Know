@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createI18n } from 'vue-i18n'
+import { createI18n, type I18nOptions } from 'vue-i18n'
 
 import enUS from '../i18n/locales/en-US.ts'
 import jaJP from '../i18n/locales/ja-JP.ts'
@@ -10,6 +10,8 @@ import ruRU from '../i18n/locales/ru-RU.ts'
 import zhCN from '../i18n/locales/zh-CN.ts'
 import zhTW from '../i18n/locales/zh-TW.ts'
 
+// 各语言包结构不同，收成宽松类型即可：这里只验证插值，不校验 key 集合。
+// 显式标注 I18nOptions，避免 vue-tsc 对完整语言包做过深的泛型推导。
 const messages = {
   'en-US': enUS,
   'ja-JP': jaJP,
@@ -17,7 +19,7 @@ const messages = {
   'ru-RU': ruRU,
   'zh-CN': zhCN,
   'zh-TW': zhTW,
-}
+} as NonNullable<I18nOptions['messages']>
 
 test('knowledge upload hints interpolate the configured limit in every locale', () => {
   const size = 73

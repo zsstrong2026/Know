@@ -118,6 +118,10 @@
               @exit-click="onExitClick"
             />
           </template>
+          <!-- 失败打回走底部车道，避免回边横穿卡片被遮挡 -->
+          <template #edge-sop-reject="edgeProps">
+            <SopRejectEdge v-bind="edgeProps" />
+          </template>
         </VueFlow>
 
         <SopCanvasToolbar
@@ -226,6 +230,7 @@ import { useEditorResourcesStore } from '@/stores/editorResources';
 import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
 import SopNodeCard from './components/SopNodeCard.vue';
+import SopRejectEdge from './components/SopRejectEdge.vue';
 import SopCanvasToolbar from './components/SopCanvasToolbar.vue';
 import StarBorderButton from './components/StarBorderButton.vue';
 import SopInspector from './components/SopInspector.vue';
@@ -361,21 +366,26 @@ const flowEdges = computed<Edge[]>(() => {
     });
   }
   // 打回关系不是 edges 表里的行（后端写 node.reject_to），单独画红色虚线
+  const rejects: FlowEdge[] = [];
   for (const node of definition.value.nodes || []) {
     if (!node.reject_to) continue;
     if (!(definition.value.nodes || []).some((n) => n.id === node.reject_to)) continue;
-    edges.push({
+    rejects.push({
       id: `reject:${node.id}->${node.reject_to}`,
       source: node.id,
       target: node.reject_to,
       sourceHandle: 'reject',
       targetHandle: 'in',
-      type: 'smoothstep',
-      pathOptions: { borderRadius: 10, offset: 24 },
+      // 自定义回边：统一从卡片下方车道绕回，多条线按序号错开避免重叠
+      type: 'sop-reject',
       style: { stroke: 'var(--td-error-color)', strokeDasharray: '4 4' },
       animated: false,
     });
   }
+  rejects.forEach((edge, laneIndex) => {
+    edge.data = { laneIndex };
+  });
+  edges.push(...rejects);
   return edges;
 });
 
@@ -500,7 +510,8 @@ function makeNode(type: string, position: { x: number; y: number }): SopNode {
     task_prompt: '',
     task_refs: [],
     extra_rules: '',
-    skills: null,
+    // 与检查器默认值一致：新节点不预勾任何技能（null 会被后端解释为角色全部技能）
+    skills: [],
     mcp: ['know-kb'],
     artifact_outputs: [],
     gate_commands: [],

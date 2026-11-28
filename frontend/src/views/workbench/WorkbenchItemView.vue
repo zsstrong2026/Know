@@ -407,6 +407,7 @@ import type { TemplateCardItem } from '@/workbench/templates/picker'
 import type { ArchiveStatus, WorkbenchItem } from '@/types/workbench'
 import type { ItemCandidate, ItemCandidateOrigin } from '@/workbench/ai/item-candidates'
 import { buildItemPatch, dedupeCandidates } from '@/workbench/ai/item-candidates'
+import { attachRelationLinks, resolveWorkbenchDocId, workbenchDocIdFromHref } from '@/workbench/doc-link'
 import type { DatabaseToolbarController } from '@/workbench/editor/database-session'
 import type { DatabaseRowDetail } from '@/workbench/editor/database-session'
 import type { DatabaseToolbarState } from '@/workbench/editor/database-state'
@@ -2084,7 +2085,15 @@ async function setupDatabaseTools(handle: NonNullable<typeof session.editor.valu
   // 与工具条同生命周期：编辑器重建（版本恢复/冲突重载）后重新安装。
   stopTextLocale = installDatabaseTextLocale(host)
   // 单元格装饰：状态文字色、优先级圆点、负责人头像、逾期标红、空值占位。
-  stopCellDecorator = installDatabaseCellDecorator(host)
+  // 关联文档的站内链接在捕获阶段接管，避免上游默认「新标签页打开」，走同一个 SPA 路由。
+  stopCellDecorator = installDatabaseCellDecorator(host, {
+    onOpenRelation: ({ title, href }) => {
+      const internalId = workbenchDocIdFromHref(href)
+      // 非站内链接（用户自己贴的外链）交回浏览器默认行为
+      if (href && !internalId) return false
+      void openRelationDoc(internalId, title)
+    },
+  })
   // 行内「查看详情」改走自研抽屉（原型 .db-drawer）。
   stopRowDetailTrigger = installRowDetailTrigger(host)
   // 上游自己的行详情抽屉（行菜单 / 看板卡片 / 日历事项 / 新建行）也补上删除入口。
@@ -2127,7 +2136,8 @@ async function applyPendingCollect(controller: DatabaseToolbarController) {
     MessagePlugin.info(t('workbench.collect.aiNotFound'))
     return
   }
-  const patch = buildItemPatch(kept, schema)
+  // 关联文档只解析一次：命中现有文档就写成可点击引用，命中不了保持纯文本。
+  const patch = buildItemPatch(await attachRelationLinks(kept, itemId.value), schema)
   const outcome = controller.applyAiPatch(patch, false)
   if (!outcome) {
     // 未绑定 / 只读 / 写入被拒：放回，避免静默丢掉这批事项。
@@ -2135,6 +2145,23 @@ async function applyPendingCollect(controller: DatabaseToolbarController) {
     return
   }
   MessagePlugin.success(t('workbench.collect.applied', { count: outcome.rows }))
+}
+
+/**
+ * 打开事项表里的关联文档。
+ *
+ * 单元格带站内链接时直接按 id 跳转；只有纯文本（历史数据）时按标题精确匹配一次，
+ * 匹配不到就提示，不做模糊跳转，避免把用户带到错误文档。
+ */
+async function openRelationDoc(inlineId: string, title: string) {
+  const targetId = inlineId || (await resolveWorkbenchDocId(title, { excludeId: itemId.value }))
+  if (!targetId) {
+    MessagePlugin.warning(t('workbench.database.relationOpenFailed', { title }))
+    return
+  }
+  // 指向自己时不跳转：这里本来就是目标文档，跳一次只会多一次保存与重载
+  if (targetId === itemId.value) return
+  void router.push({ name: 'workbenchItem', params: { itemId: targetId } })
 }
 
 /**
@@ -2697,6 +2724,11 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   background: var(--td-bg-color-container);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+/* 深色主题：浅投影在暗底上几乎不可见，加深一档 */
+:global(:root[theme-mode='dark']) .db-pager {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
 
 /**

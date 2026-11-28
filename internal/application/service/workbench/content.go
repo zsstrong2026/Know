@@ -293,7 +293,7 @@ func decodeYDoc(raw string) ([]byte, error) {
 }
 
 // mapSaveError 把仓储错误翻译成对外错误码：
-// 版本冲突 → 2401（带当前版本，供前端重载后重试），不存在/越权 → 2400。
+// 版本冲突 → 9001（带当前版本，供前端重载后重试），不存在/越权 → 9000。
 func mapSaveError(err error, currentVersion int, updatedAt time.Time) error {
 	if errors.Is(err, types.ErrWorkbenchVersionConflict) {
 		var conflict *types.WorkbenchVersionConflictError

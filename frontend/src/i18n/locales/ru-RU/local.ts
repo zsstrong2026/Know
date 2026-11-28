@@ -266,7 +266,7 @@ export default {
     "exitSelect": "Выйти из выбора"
   },
   "menu": {
-    "meetings": "Комнаты встреч",
+    "meetings": "Эхо",
     "docAssistant": "Помощник по решениям",
     "pm": "Рабочее место PM",
     "sop": "SOP-воркбенч",
@@ -1444,6 +1444,7 @@ export default {
         "ai": "Распознано ИИ",
         "archive": "Из архива документа"
       },
+      "relationOpenFailed": "Документ не найден: {title}",
       "menu": {
         "viewSettings": "Настройки вида",
         "viewName": "Название вида",
@@ -3148,8 +3149,9 @@ export default {
     "placeholder": "Этот экран в разработке"
   },
   "meeting": {
+    "listTitle": "Записи эха",
     "create": "Создать встречу",
-    "title": "Название встречи",
+    "title": "Заголовок эха",
     "topic": "Тема обсуждения",
     "topicPlaceholder": "Какую задачу нужно решить в этом обсуждении…",
     "mode": "Режим встречи",

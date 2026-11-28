@@ -110,3 +110,27 @@ test('buildItemPatch：写入来源与来源文档', () => {
   assert.equal(cells['c-owner'], '李昀')
   assert.equal(cells['c-date'], '2026-11-06')
 })
+
+test('buildItemPatch：关联文档解析到文档时写入链接', () => {
+  const schema: ItemWriteSchema = {
+    ...SCHEMA,
+    relationColumnId: 'c-relation',
+    relationColumnName: '关联文档',
+  }
+  const patch = buildItemPatch(
+    [
+      { title: '补充部署文档', relation: '季度计划', relationHref: '/platform/workbench/items/doc-1' },
+      { title: '完成评审', relation: '季度计划（草稿）' },
+    ],
+    schema,
+  )
+  const [linked, plain] = patch.ops
+  assert.ok(linked.kind === 'add_row' && plain.kind === 'add_row')
+  const linkedCell = linked.cells.find((cell) => cell.columnId === 'c-relation')
+  assert.equal(linkedCell?.value, '季度计划')
+  assert.equal(linkedCell?.link, '/platform/workbench/items/doc-1')
+  // 解析不到文档时保持纯文本，不写死链
+  const plainCell = plain.cells.find((cell) => cell.columnId === 'c-relation')
+  assert.equal(plainCell?.value, '季度计划（草稿）')
+  assert.equal(plainCell?.link, undefined)
+})

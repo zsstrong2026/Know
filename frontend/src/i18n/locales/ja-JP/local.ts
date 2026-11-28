@@ -16,7 +16,7 @@ export default {
     "exitSelect": "選択を終了"
   },
   "menu": {
-    "meetings": "会議室",
+    "meetings": "エコー",
     "docAssistant": "ソリューションアシスタント",
     "pm": "PMワークステーション",
     "sop": "SOPワークベンチ",
@@ -1194,6 +1194,7 @@ export default {
         "ai": "AI 抽出",
         "archive": "文書アーカイブ"
       },
+      "relationOpenFailed": "該当する文書が見つかりません：{title}",
       "menu": {
         "viewSettings": "ビュー設定",
         "viewName": "ビュー名",
@@ -2898,8 +2899,9 @@ export default {
     "placeholder": "この画面は準備中です"
   },
   "meeting": {
+    "listTitle": "エコー記録",
     "create": "会議を作成",
-    "title": "会議名",
+    "title": "エコーのタイトル",
     "topic": "討論テーマ",
     "topicPlaceholder": "今回の討論で解決したい課題…",
     "mode": "会議モード",

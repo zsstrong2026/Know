@@ -162,9 +162,10 @@
       />
       <label class="sop-field">
         <span>{{ $t('sop.insp.skills') }}</span>
+        <!-- null（历史/后端「角色全部技能」）在界面上按「一个都没勾」呈现，避免默认全选 -->
         <SopMultiSelect
           :options="skillOptions"
-          :model-value="node.skills"
+          :model-value="node.skills || []"
           :all-label="$t('sop.insp.skillsAll')"
           :placeholder="$t('sop.insp.skillsNone')"
           @update:model-value="update('skills', $event)"

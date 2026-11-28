@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test, { type TestContext } from 'node:test'
-import { createI18n } from 'vue-i18n'
+import { createI18n, type I18nOptions } from 'vue-i18n'
 import * as vue from 'vue'
 import * as stall from '../../utils/knowledgeProcessingStall.ts'
 import { fixture, flush } from '../../test-utils/vueFixture.ts'
@@ -138,7 +138,9 @@ test('the breadcrumb omits the folder segment when the folder has no sub-folders
   assert.equal(f.vm.showFolderContentsCount, false)
   // The same branch feeds the existing single-number message; rendered for
   // real, it cannot contain a "/ 0 folders" tail.
-  const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } })
+  // 完整语言包体量大，按 I18nOptions 的宽口径传入，避免 vue-tsc 泛型推导过深。
+  const messages = { 'zh-CN': zhCN } as NonNullable<I18nOptions['messages']>
+  const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages })
   const text = i18n.global.t('knowledgeBase.documentCount', { count: 2 })
   assert.equal(text, '2 个文档')
   assert.doesNotMatch(text, /文件夹/)

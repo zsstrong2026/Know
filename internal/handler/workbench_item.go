@@ -185,7 +185,7 @@ func (h *WorkbenchItemHandler) GetContent(c *gin.Context) {
 // SaveContent PUT /api/v1/workbench/items/:id/content
 //
 // body 复用 types.SaveWorkbenchContentRequest（base_version 为乐观锁基线）。
-// 版本冲突由服务层映射为 2401，details 带 current_version 供前端重发。
+// 版本冲突由服务层映射为 9001，details 带 current_version 供前端重发。
 func (h *WorkbenchItemHandler) SaveContent(c *gin.Context) {
 	var req types.SaveWorkbenchContentRequest
 	if err := c.ShouldBindJSON(&req); err != nil && err != io.EOF {

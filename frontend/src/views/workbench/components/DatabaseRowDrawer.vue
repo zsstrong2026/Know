@@ -38,8 +38,13 @@
           <span v-else-if="field.type === 'date' && field.value" class="date">
             {{ field.value }}<span class="rel">{{ relativeDays(field.value) }}</span>
           </span>
-          <!-- 关联文档：次要信息 -->
-          <span v-else-if="field.columnId === relationColumnId" class="muted">{{ field.value || '—' }}</span>
+          <!-- 关联文档：原型是次要信息；能解析到文档时升级为可点击引用 -->
+          <span v-else-if="field.columnId === relationColumnId" class="muted">
+            <button v-if="field.value" type="button" class="ref-link" @click="openRelation(field)">
+              {{ field.value }}
+            </button>
+            <template v-else>—</template>
+          </span>
           <span v-else class="text">{{ field.value || '—' }}</span>
         </span>
       </div>
@@ -62,7 +67,11 @@
  * 列 id 用固定常量（与 database-seed.ts 保持一致），仅用于选择渲染方式
  * （胶囊/圆点/头像），未知列一律按文本渲染。
  */
-import type { DatabaseRowDetail } from '@/workbench/editor/database-session'
+import type { DatabaseRowDetail, DatabaseRowDetailField } from '@/workbench/editor/database-session'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { resolveWorkbenchDocId, workbenchDocIdFromHref } from '@/workbench/doc-link'
 
 defineProps<{
   open: boolean
@@ -71,7 +80,32 @@ defineProps<{
   readonly?: boolean
 }>()
 
-defineEmits<{ close: []; delete: [] }>()
+const emit = defineEmits<{ close: []; delete: [] }>()
+
+const router = useRouter()
+const { t } = useI18n()
+
+/**
+ * 打开关联文档：单元格里带站内链接就直接用，否则按标题精确匹配一次。
+ * 找不到时只提示、不乱跳，避免把同名或潦草录入的标题带偏。
+ */
+async function openRelation(field: DatabaseRowDetailField) {
+  const href = field.link ?? ''
+  const internalId = workbenchDocIdFromHref(href)
+  // 用户自己贴的外链：交回浏览器新标签页打开
+  if (href && !internalId) {
+    window.open(href, '_blank', 'noopener')
+    return
+  }
+  const targetId = internalId || (await resolveWorkbenchDocId(field.value))
+  if (!targetId) {
+    MessagePlugin.warning(t('workbench.database.relationOpenFailed', { title: field.value }))
+    return
+  }
+  // 抽屉属于当前行，换条目后先收起，避免停在上一条的详情上
+  emit('close')
+  void router.push({ name: 'workbenchItem', params: { itemId: targetId } })
+}
 
 const statusColumnId = 'wb-col-status'
 const priorityColumnId = 'wb-col-priority'
@@ -315,9 +349,71 @@ function relativeDays(value: string): string {
   font-size: 11px;
 }
 
+/* 关联文档：可点击引用（品牌色 + 虚线下划线，悬停变实线） */
+.ref-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--td-brand-color);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ref-link:hover {
+  text-decoration-style: solid;
+}
+
 .text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 深色主题：浅色分隔线与浅色胶囊在暗底上过亮，统一换成主题色 / 半透明底 */
+:global(:root[theme-mode='dark']) .drawer-head,
+:global(:root[theme-mode='dark']) .drawer-foot {
+  border-color: var(--td-component-stroke);
+}
+
+:global(:root[theme-mode='dark']) .prop-row {
+  border-bottom-color: var(--td-component-stroke);
+}
+
+:global(:root[theme-mode='dark']) .pill.is-todo {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--td-text-color-secondary);
+}
+
+:global(:root[theme-mode='dark']) .pill.is-doing {
+  background: rgba(74, 127, 212, 0.2);
+  color: #8db4f2;
+}
+
+:global(:root[theme-mode='dark']) .pill.is-done {
+  background: rgba(11, 154, 106, 0.2);
+  color: #6fd6a8;
+}
+
+:global(:root[theme-mode='dark']) .pill.is-gray {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:global(:root[theme-mode='dark']) .avatar {
+  background: rgba(11, 154, 106, 0.24);
+  color: #8fe3c2;
+}
+
+:global(:root[theme-mode='dark']) .drawer-delete {
+  border-color: var(--td-component-stroke);
+}
+
+:global(:root[theme-mode='dark']) .drawer-delete:hover {
+  border-color: rgba(227, 77, 89, 0.45);
+  background: rgba(227, 77, 89, 0.12);
 }
 </style>

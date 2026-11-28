@@ -5,7 +5,7 @@
     <aside class="room-sidebar">
       <div class="sb-head">
         <div class="sb-title-row">
-          <span class="sb-title">{{ $t('menu.meetings') }}</span>
+          <span class="sb-title">{{ $t('meeting.listTitle') }}</span>
           <t-button size="small" theme="primary" @click="showCreate = true">
             <template #icon><t-icon name="add" /></template>
             {{ $t('meeting.createShort') }}

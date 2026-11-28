@@ -70,7 +70,7 @@ func TestAskStream_NotConfigured(t *testing.T) {
 	assert.Equal(t, 1008, int(mustAppError(t, err).Code), "未装配应返回 1008 服务不可用")
 }
 
-// 空问题 → 400；超长 → 2402。
+// 空问题 → 400；超长 → 9002。
 func TestAskStream_QuestionValidation(t *testing.T) {
 	retriever := &fakeRetriever{}
 	svc := newInlineService(&fakeModels{model: &fakeChat{modelID: "m"}}, &fakeAgents{}, nil).
@@ -84,7 +84,7 @@ func TestAskStream_QuestionValidation(t *testing.T) {
 		Question: strings.Repeat("问", types.WorkbenchAITextMaxRunes+1),
 	})
 	require.Error(t, err)
-	assert.Equal(t, 2402, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchTooLarge), int(mustAppError(t, err).Code))
 }
 
 // 命中检索时先发 references 帧，再发正文与 done。
@@ -186,7 +186,7 @@ func TestToWorkbenchReferences_EmptyIsSlice(t *testing.T) {
 
 // 编译期断言：假实现满足窄接口。
 var (
-	_ aiRetriever     = (*fakeRetriever)(nil)
+	_ aiRetriever      = (*fakeRetriever)(nil)
 	_ aiWorkKBProvider = (*fakeWorkKB)(nil)
 	_                  = apperrors.ErrWorkbenchNoModel
 )

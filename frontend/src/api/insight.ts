@@ -4,7 +4,7 @@
  * 约束与工作台一致：组件不拼 URL；owner 由服务端从上下文取；
  * 响应统一为 { success, data }，这里直接解包成业务对象。
  */
-import { del, get, post, postUpload, put } from '@/utils/request'
+import { del, get, post, put } from '@/utils/request'
 
 const BASE = '/api/v1/workbench/insights'
 
@@ -270,11 +270,11 @@ export function listInsightRuns(themeId: string): Promise<InsightRun[]> {
   )
 }
 
-/** 上传 .md / .zip 方法包，返回解析后的主题草稿（不落库）。 */
-export function importInsightTheme(file: File): Promise<CreateThemePayload> {
-  const form = new FormData()
-  form.append('file', file)
-  return postUpload(`${BASE}/theme-import`, form).then((r) => r.data as CreateThemePayload)
+/** AI 辅助创建：一句需求 → 可编辑的主题草稿（不落库）。 */
+export function suggestInsightTheme(requirement: string): Promise<CreateThemePayload> {
+  return post<{ success: boolean; data: CreateThemePayload }>(`${BASE}/theme-suggest`, {
+    requirement,
+  }).then((r) => r.data)
 }
 
 export function startInsightRun(themeId: string, payload: StartRunPayload): Promise<InsightRun> {

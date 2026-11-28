@@ -1,17 +1,20 @@
 <template>
     <div class="dialogue-wrap">
-        <!-- 背景光：顶部聚焦、底部与左侧淡出，浅色下作为极淡的品牌色氛围 -->
+        <!-- 背景光：顶部聚焦、底部与左侧淡出，浅色下作为品牌色氛围，需保持可辨识但压过标题 -->
         <div class="dialogue-backdrop" aria-hidden="true">
             <div class="dialogue-backdrop__inner">
-                <GradientASCII shape="horizon" :colors="['#0f7a45', '#bfeed3', '#cfe2ff', '#8fc7ff']"
-                    :dark-colors="['#0c3b26', '#17995f', '#123f2c', '#18505c']" :cell-size="18" :density="0.55"
-                    :glyph-opacity="0.32" :gradient-opacity="0.62" :glow="0.12" :grain="0.03" :flicker="0.08"
-                    :speed="0.6" :scale="1" :scramble-radius="0.08" click-effect="none" />
+                <GradientASCII shape="horizon" :colors="['#0b8a4d', '#8fdcb6', '#a8cbff', '#5aa8f5']"
+                    :dark-colors="['#1e3fd8', '#f6f8ff', '#a5d8ff', '#38bdf8']" :glyph-whiten="0.85"
+                    :cell-size="18" :density="0.7" :glyph-opacity="0.45" :gradient-opacity="0.78" :glow="0.22"
+                    :grain="0.03" :flicker="0.08" :speed="0.6" :scale="1.1" :scramble-radius="0.08"
+                    click-effect="none" />
             </div>
         </div>
         <div class="dialogue-answers">
             <div class="dialogue-title" style="--wails-draggable: drag">
-                <span style="--wails-draggable: drag">{{ $t('createChat.title') }}</span>
+                <TextType as="span" :text="$t('createChat.title')" :typing-speed="70" :initial-delay="260"
+                    :pause-duration="3200" :deleting-speed="26" type-effect="fade" cursor-style="bar"
+                    :mistakes="0" :loop="false" style="--wails-draggable: drag" />
             </div>
             <!-- 推荐问题 -->
             <div ref="sqContainerRef" class="suggested-questions-container">
@@ -90,6 +93,7 @@ import { ref, watch, onMounted, nextTick, computed } from 'vue';
 import ContextualGuide from '@/components/ContextualGuide.vue';
 import ElectricBorder from '@/components/ElectricBorder.vue';
 import GradientASCII from '@/components/GradientASCII.vue';
+import TextType from '@/components/TextType.vue';
 import InputField from '@/components/Input-field.vue';
 import { createSessions } from "@/api/chat/index";
 import { pickHostProjectDir } from '@/utils/desktopProjectDir';
@@ -372,15 +376,15 @@ async function openProjectDir() {
     transition: opacity 0.4s ease;
     /* 上半屏保留光带，底部输入框区域回到纯色 */
     mask-image: linear-gradient(to bottom,
-            rgba(0, 0, 0, 0.92) 0%,
-            rgba(0, 0, 0, 0.7) 34%,
-            rgba(0, 0, 0, 0.2) 60%,
-            transparent 80%);
+            #000 0%,
+            rgba(0, 0, 0, 0.92) 40%,
+            rgba(0, 0, 0, 0.5) 62%,
+            transparent 86%);
     -webkit-mask-image: linear-gradient(to bottom,
-            rgba(0, 0, 0, 0.92) 0%,
-            rgba(0, 0, 0, 0.7) 34%,
-            rgba(0, 0, 0, 0.2) 60%,
-            transparent 80%);
+            #000 0%,
+            rgba(0, 0, 0, 0.92) 40%,
+            rgba(0, 0, 0, 0.5) 62%,
+            transparent 86%);
 }
 
 .dialogue-backdrop__inner {
@@ -391,9 +395,9 @@ async function openProjectDir() {
     -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8%);
 }
 
-/* 深色主题下减弱，避免与输入框电流边框抢视觉 */
+/* 深色主题下保留完整强度：蓝白配色本身就是深色页面的主视觉 */
 :root[theme-mode='dark'] .dialogue-backdrop {
-    opacity: 0.45;
+    opacity: 0.9;
 }
 
 /* 浅色主题：背景光区域内的卡片改成半透明白，让光透出来，
@@ -503,10 +507,15 @@ async function openProjectDir() {
 
 .dialogue-title {
     display: flex;
-    color: var(--td-text-color-primary);
+    /* 白色标题：浅色主题靠文字阴影保证可读，深色主题天然清晰 */
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 18px rgba(0, 0, 0, 0.12);
     font-family: var(--app-font-family);
     font-size: 28px;
     font-weight: 600;
+    line-height: 1.35;
+    /* 打字过程中字数是变化的，预留两行高度避免下方内容上下跳动 */
+    min-height: calc(1.35em * 2);
     align-items: center;
     margin-bottom: 0;
 

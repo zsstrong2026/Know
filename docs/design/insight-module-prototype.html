@@ -3,7 +3,7 @@
   墨匣 · 洞察模块 交互原型（单文件，直接双击打开）
   覆盖：一级导航入口 / 主题列表与详情 / 素材体检 / 小样试跑 / 两阶段运行 /
         证据集（可剔除不可编辑）/ 不可变报告（六段骨架 + 维度评分 + chunk 引用 + 推断标注）/
-        报告内追问 / 新建主题（模板 · 手写 · 上传方法包）/ 敏感主题隐私确认
+        报告内追问 / 新建主题（AI 辅助创建 · 参考内置模板）/ 敏感主题隐私确认
   说明：所有数据为演示数据；右上角「设计说明」可查看与已确认方案的对应关系。
 -->
 <html lang="zh-CN" theme-mode="light">
@@ -372,23 +372,22 @@
   .hint-box.warn{background:var(--amber-bg);color:#8a4a1e}
   .hint-box .ico{margin-top:1px}
 
-  .tabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--line)}
-  .tab{padding:9px 10px;font-size:12px;color:var(--text2);border-bottom:2px solid transparent;margin-bottom:-1px}
-  .tab.on{color:var(--brand-dark);border-bottom-color:var(--brand);font-weight:500}
   .field{margin-bottom:12px}
   .field label{display:block;font-size:11px;color:var(--text3);margin-bottom:5px}
   .field input,.field textarea,.field select{width:100%;border:1px solid var(--stroke);border-radius:8px;padding:7px 9px;font-size:12px;background:#fff}
   .field input:focus,.field textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-light)}
-  .tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .tpl{border:1px solid var(--line);border-radius:10px;padding:11px 12px;text-align:left}
-  .tpl:hover{border-color:var(--brand)}
-  .tpl.on{border-color:var(--brand);background:var(--brand-light)}
-  .tpl b{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
-  .tpl p{margin-top:4px;font-size:10.5px;color:var(--text3);line-height:1.6}
-  .drop{margin-top:4px;border:1px dashed #c5c5c5;border-radius:12px;padding:26px;text-align:center;color:var(--text3);font-size:11.5px;line-height:1.8}
-  .drop .ico{width:24px;height:24px;color:var(--text4);margin-bottom:6px}
-  .drop b{display:block;font-size:12px;color:var(--text2);margin-bottom:2px}
-  .code{margin-top:12px;padding:10px 12px;border-radius:9px;background:#fafafa;font-family:ui-monospace,Consolas,monospace;font-size:10.5px;line-height:1.8;color:var(--text2);white-space:pre-wrap}
+  /* AI 辅助创建：需求描述 + 参考内置模板 */
+  .suggest-card{border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:14px;background:#fafafa}
+  .suggest-head{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--brand-dark);margin-bottom:8px}
+  .suggest-head span{font-weight:400;font-size:10.5px;color:var(--text3);line-height:1.6}
+  .suggest-card textarea{width:100%;resize:vertical;font-size:12px;line-height:1.7;border:1px solid var(--stroke);border-radius:8px;padding:7px 9px;background:#fff;box-sizing:border-box;font-family:inherit}
+  .suggest-card textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-light)}
+  .suggest-foot{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .suggest-hint{flex:1;font-size:10.5px;color:var(--text3);line-height:1.6}
+  .preset-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:9px;border-top:1px dashed #e5e5e5}
+  .preset-row>span{font-size:10.5px;color:var(--text3);margin-right:2px}
+  .preset-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border:1px solid var(--stroke);border-radius:999px;background:#fff;font-size:11px;color:var(--text2);cursor:pointer}
+  .preset-chip:hover{border-color:var(--brand);color:var(--brand-dark)}
   .dim-edit{display:grid;grid-template-columns:1fr 1.6fr 88px 24px;gap:6px;margin-bottom:6px;align-items:center}
   .dim-edit input,.dim-edit select{width:100%;border:1px solid var(--stroke);border-radius:7px;padding:6px 8px;font-size:11.5px;background:#fff}
 
@@ -1255,62 +1254,41 @@
       </div>
       <button class="icon-btn close" onclick="closeModal('maskNewTheme')"><svg class="ico"><use href="#i-x"/></svg></button>
     </div>
-    <div class="tabs">
-      <button class="tab on" data-tab="tpl" onclick="switchTab('tpl')">从内置模板</button>
-      <button class="tab" data-tab="write" onclick="switchTab('write')">手写提示词</button>
-      <button class="tab" data-tab="zip" onclick="switchTab('zip')">上传方法包</button>
-    </div>
     <div class="modal-body" style="padding-top:14px">
-      <div id="tab-tpl">
-        <div class="tpl-grid">
-          <button class="tpl on"><b><svg class="ico sm"><use href="#i-spark"/></svg>思维模式</b><p>识别稳定的思考路径与决策惯性</p></button>
-          <button class="tpl"><b><svg class="ico sm"><use href="#i-star"/></svg>价值观</b><p>找到真正看重的东西与言行落差</p></button>
-          <button class="tpl"><b><svg class="ico sm"><use href="#i-info"/></svg>思维陷阱</b><p>过度概括、确认偏误、沉没成本</p></button>
-          <button class="tpl"><b><svg class="ico sm"><use href="#i-layers"/></svg>价值澄清</b><p>核心价值观、反价值与领域权重</p></button>
-          <button class="tpl"><b><svg class="ico sm"><use href="#i-table"/></svg>MBTI 倾向</b><p>四个维度的倾向与证据分布</p></button>
-          <button class="tpl"><b><svg class="ico sm"><use href="#i-clock"/></svg>主要矛盾</b><p>目标冲突、资源约束、关系张力</p></button>
+      <!-- AI 辅助创建：只生成可编辑草稿，用户确认后才创建 -->
+      <div class="suggest-card">
+        <div class="suggest-head"><svg class="ico sm"><use href="#i-spark"/></svg><b>AI 辅助创建</b><span>用一句话说清想从文档里看什么，AI 帮你补全分析维度与判断口径</span></div>
+        <textarea rows="2" placeholder="例如：我在做取舍时真正看重什么，说的和做的有没有差别"></textarea>
+        <div class="suggest-foot">
+          <span class="suggest-hint">生成结果会填进下面的表单，可继续修改</span>
+          <button class="btn sm" onclick="toast('原型：AI 已生成草稿，可继续修改后创建')"><svg class="ico sm"><use href="#i-spark"/></svg>AI 生成草稿</button>
         </div>
-        <div class="hint-box" style="margin-top:12px"><svg class="ico sm"><use href="#i-info"/></svg><span>模板会复制成可编辑的主题，内置模板本身不会被改动。</span></div>
-      </div>
-
-      <div id="tab-write" style="display:none">
-        <div class="field"><label>主题名称</label><input placeholder="例如：我的决策复盘" /></div>
-        <div class="field"><label>一句话说明</label><input placeholder="这个主题想回答什么问题？" /></div>
-        <div class="field">
-          <label>分析维度与判断口径</label>
-          <div class="dim-edit"><input placeholder="维度名称" value="决策质量" /><input placeholder="判断标准" value="是否记录了备选方案与放弃理由" /><select><option>0–100</option></select><button class="icon-btn"><svg class="ico sm"><use href="#i-x"/></svg></button></div>
-          <div class="dim-edit"><input placeholder="维度名称" value="信息充分度" /><input placeholder="判断标准" value="决策前是否列出关键未知项" /><select><option>0–100</option></select><button class="icon-btn"><svg class="ico sm"><use href="#i-x"/></svg></button></div>
-          <button class="btn sm" style="margin-top:4px"><svg class="ico sm"><use href="#i-plus"/></svg>添加维度</button>
-        </div>
-        <div class="rule" style="border:1px solid var(--line);border-radius:9px">
-          <div class="rule-main"><b>标记为敏感主题</b><span>首次运行需要额外确认，报告中带敏感声明</span></div>
-          <div class="switch" onclick="this.classList.toggle('on')"></div>
+        <div class="preset-row">
+          <span>参考内置模板</span>
+          <button class="preset-chip" onclick="toast('原型：已把「思维模式」填进下方表单，可继续修改')"><svg class="ico sm"><use href="#i-spark"/></svg>思维模式</button>
+          <button class="preset-chip" onclick="toast('原型：已把「价值观」填进下方表单，可继续修改')"><svg class="ico sm"><use href="#i-star"/></svg>价值观</button>
+          <button class="preset-chip" onclick="toast('原型：已把「思维陷阱」填进下方表单，可继续修改')"><svg class="ico sm"><use href="#i-info"/></svg>思维陷阱</button>
+          <button class="preset-chip" onclick="toast('原型：已把「价值澄清」填进下方表单，可继续修改')"><svg class="ico sm"><use href="#i-layers"/></svg>价值澄清</button>
+          <button class="preset-chip" onclick="toast('原型：已把「MBTI 倾向」填进下方表单，可继续修改')"><svg class="ico sm"><use href="#i-table"/></svg>MBTI 倾向</button>
+          <button class="preset-chip" onclick="toast('原型：已把「主要矛盾」填进下方表单，可继续修改')"><svg class="ico sm"><use href="#i-clock"/></svg>主要矛盾</button>
         </div>
       </div>
 
-      <div id="tab-zip" style="display:none">
-        <div class="drop">
-          <svg class="ico"><use href="#i-upload"/></svg>
-          <b>拖入 .zip 方法包，或点击选择文件</b>
-          需包含 SKILL.md（frontmatter 声明 name / description / dimensions），可附带参考文件
-        </div>
-        <div class="code">---
-name: 决策复盘
-description: 从复盘文档中检查决策过程
-dimensions:
-  - name: 决策质量
-    criteria: 是否记录了备选方案与放弃理由
-    scale: 0-100
-    requires_evidence: true
-  - name: 事后偏差
-    criteria: 是否出现“早就知道”类表述
-    scale: 0-100
----
-
-# 分析方法
-1. 先定位每个决策节点……
-2. 区分结果好与决策好……</div>
-        <div class="hint-box" style="margin-top:12px"><svg class="ico sm"><use href="#i-lock"/></svg><span>方法包只作为分析与提示词规范加载，不执行其中的任何代码，也不会进入沙箱镜像。</span></div>
+      <div class="field"><label>主题名称</label><input placeholder="例如：我的决策复盘" /></div>
+      <div class="field"><label>一句话说明</label><input placeholder="这个主题想回答什么问题？" /></div>
+      <div class="field">
+        <label>分析维度与判断口径</label>
+        <div class="dim-edit"><input placeholder="维度名称" value="决策质量" /><input placeholder="判断标准" value="是否记录了备选方案与放弃理由" /><select><option>0–100</option></select><button class="icon-btn"><svg class="ico sm"><use href="#i-x"/></svg></button></div>
+        <div class="dim-edit"><input placeholder="维度名称" value="信息充分度" /><input placeholder="判断标准" value="决策前是否列出关键未知项" /><select><option>0–100</option></select><button class="icon-btn"><svg class="ico sm"><use href="#i-x"/></svg></button></div>
+        <button class="btn sm" style="margin-top:4px"><svg class="ico sm"><use href="#i-plus"/></svg>添加维度</button>
+      </div>
+      <div class="field">
+        <label>分析口径（选填）</label>
+        <textarea rows="3" placeholder="例如：只看实际选择与代价，不看自述；推断要标注，不用标签替代证据"></textarea>
+      </div>
+      <div class="rule" style="border:1px solid var(--line);border-radius:9px">
+        <div class="rule-main"><b>标记为敏感主题</b><span>首次运行需要额外确认，报告中带敏感声明</span></div>
+        <div class="switch" onclick="this.classList.toggle('on')"></div>
       </div>
     </div>
     <div class="modal-foot">
@@ -1411,7 +1389,7 @@ const THEMES = [
   },
   {
     id:'decision', name:'我的决策复盘', builtin:false, sensitive:false, glyph:'i-edit',
-    desc:'自定义方法包：检查每个决策节点是否记录了备选方案、关键未知项与事后偏差。',
+    desc:'自定义主题：检查每个决策节点是否记录了备选方案、关键未知项与事后偏差。',
     dims:[
       ['决策质量','是否记录备选方案与放弃理由','0–100'],
       ['信息充分度','决策前列出的关键未知项','0–100'],
@@ -1486,7 +1464,7 @@ function renderDetail(){
       <div>
         <div class="detail-title">
           <h2>${t.name}</h2>
-          <span class="tag ${t.builtin?'green':'outline'}">${t.builtin?'内置模板':'自定义方法包'}</span>
+          <span class="tag ${t.builtin?'green':'outline'}">${t.builtin?'内置模板':'自定义主题'}</span>
           ${t.sensitive?'<span class="tag amber">敏感</span>':''}
         </div>
         <p class="detail-desc">${t.desc}</p>
@@ -1742,10 +1720,6 @@ function sendSelfAsk(){
 function openModal(id){ document.getElementById(id).classList.add('open'); }
 function closeModal(id){ document.getElementById(id).classList.remove('open'); }
 function openNewTheme(){ openModal('maskNewTheme'); }
-function switchTab(tab){
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on', t.dataset.tab===tab));
-  ['tpl','write','zip'].forEach(k=>document.getElementById('tab-'+k).style.display = (k===tab?'block':'none'));
-}
 function createTheme(){
   closeModal('maskNewTheme');
   toast('原型：主题创建后出现在「我的主题」，不会自动运行');
@@ -1773,12 +1747,6 @@ function toast(msg){
 /* ---------------- 初始化 ---------------- */
 renderList();
 renderDetail();
-document.querySelectorAll('.tpl').forEach(el=>{
-  el.addEventListener('click', ()=>{
-    document.querySelectorAll('.tpl').forEach(x=>x.classList.remove('on'));
-    el.classList.add('on');
-  });
-});
 document.addEventListener('keydown', e=>{
   if (e.key === 'Escape') document.querySelectorAll('.mask.open').forEach(m=>m.classList.remove('open'));
 });

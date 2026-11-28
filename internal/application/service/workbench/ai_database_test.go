@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,12 +37,12 @@ func TestDatabasePatch_ParsesFencedJSON(t *testing.T) {
 	assert.Equal(t, "登录页改版", result.Patch.Ops[1].Title)
 }
 
-// 模型输出不是 JSON / 补丁非法：按 2410 返回，前端提示重新生成。
+// 模型输出不是 JSON / 补丁非法：按 9010 返回，前端提示重新生成。
 func TestDatabasePatch_RejectsInvalidModelOutput(t *testing.T) {
 	cases := map[string]string{
-		"非 JSON":  "我觉得你应该加一列风险等级。",
-		"坏了":     `{"ops":[{"op":"drop_table"}]}`,
-		"空 ops":  `{"ops":[]}`,
+		"非 JSON":   "我觉得你应该加一列风险等级。",
+		"坏了":       `{"ops":[{"op":"drop_table"}]}`,
+		"空 ops":    `{"ops":[]}`,
 		"截断的 JSON": `{"ops":[{"op":"add_row"`,
 	}
 	for name, content := range cases {
@@ -55,12 +56,12 @@ func TestDatabasePatch_RejectsInvalidModelOutput(t *testing.T) {
 				ItemID: "item-1", Prompt: "随便加点什么",
 			})
 			require.Error(t, err)
-			assert.Equal(t, 2410, int(mustAppError(t, err).Code))
+			assert.Equal(t, int(apperrors.ErrWorkbenchStreamBroken), int(mustAppError(t, err).Code))
 		})
 	}
 }
 
-// item_id 必填且必须是自己的条目；别人的条目 2400。
+// item_id 必填且必须是自己的条目；别人的条目 9000。
 func TestDatabasePatch_RequiresOwnedItem(t *testing.T) {
 	models := &fakeModels{
 		model:  &fakeChat{modelID: "m1"},
@@ -70,21 +71,21 @@ func TestDatabasePatch_RequiresOwnedItem(t *testing.T) {
 
 	_, err := svc.DatabasePatch(inlineCtx(), types.WorkbenchAIDatabaseRequest{Prompt: "加一列"})
 	require.Error(t, err)
-	assert.Equal(t, 2400, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNotFound), int(mustAppError(t, err).Code))
 
 	_, err = svc.DatabasePatch(inlineCtx(), types.WorkbenchAIDatabaseRequest{
 		ItemID: "someone-else", Prompt: "加一列",
 	})
 	require.Error(t, err)
-	assert.Equal(t, 2400, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNotFound), int(mustAppError(t, err).Code))
 }
 
-// 无可用模型 → 2408，不会等到模型输出才发现。
+// 无可用模型 → 9008，不会等到模型输出才发现。
 func TestDatabasePatch_NoModel(t *testing.T) {
 	svc := newInlineService(&fakeModels{models: []*types.Model{}}, &fakeAgents{}, map[string]bool{"i": true})
 	_, err := svc.DatabasePatch(inlineCtx(), types.WorkbenchAIDatabaseRequest{ItemID: "i", Prompt: "加一列"})
 	require.Error(t, err)
-	assert.Equal(t, 2408, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNoModel), int(mustAppError(t, err).Code))
 }
 
 // 提示词里必须带上列 id 与行标题：模型要能引用它们写 set_cell。

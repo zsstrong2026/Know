@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { createI18n, type ComposerTranslation } from 'vue-i18n'
+import { createI18n, type ComposerTranslation, type I18nOptions } from 'vue-i18n'
 import { LOCALE_BUNDLES } from '../i18n/localeKeyAudit'
 import {
   docHits,
@@ -23,7 +23,9 @@ const t = ((key: string, params?: Record<string, unknown>) => {
 }) as ComposerTranslation
 
 test('operation titles follow the UI locale for live events, history, and status changes', () => {
-  const { global } = createI18n({ legacy: false, locale: 'zh-CN', messages: LOCALE_BUNDLES })
+  // 语言包体量大，按 I18nOptions 的宽口径传入，避免 vue-tsc 在泛型推导上过深递归。
+  const messages = LOCALE_BUNDLES as I18nOptions['messages']
+  const { global } = createI18n({ legacy: false, locale: 'zh-CN', messages })
   const event = { tool_name: 'run_operation', arguments: { operation: 'model.list' } }
   assert.equal(getCatalogToolTitle(global.t, event), '执行操作：获取模型列表')
   assert.equal(getCatalogToolTitle(global.t, {
@@ -52,7 +54,9 @@ test('every backend catalog operation has a label in every UI locale', () => {
   }
   assert.ok(ids.size > 0)
   for (const [locale, bundle] of Object.entries(LOCALE_BUNDLES)) {
-    const { global } = createI18n({ legacy: false, locale, fallbackLocale: false, messages: { [locale]: bundle } })
+    // 语言包体量大，显式放宽 messages 类型，避免 vue-tsc 在泛型推导上过深递归。
+    const messages = { [locale]: bundle } as I18nOptions['messages']
+    const { global } = createI18n({ legacy: false, locale, fallbackLocale: false, messages })
     for (const id of ids) {
       assert.ok(global.te(`agentStream.operations.names.${id}`), `${locale}: missing ${id}`)
       assert.notEqual(getOperationLabel(global.t, id), id, `${locale}: untranslated ${id}`)

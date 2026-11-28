@@ -38,6 +38,8 @@ const (
 	InsightDocTextLimit    = 6000
 	InsightQuoteRuneLimit  = 120
 	InsightDimensionMaxLen = 64
+	// InsightSuggestRequirementMaxRunes 是 AI 辅助创建主题时需求描述的最大长度。
+	InsightSuggestRequirementMaxRunes = 2000
 )
 
 // InsightDimension 是主题的分析维度定义。
@@ -198,6 +200,11 @@ type CreateInsightThemeRequest struct {
 	Sensitive    bool               `json:"sensitive"`
 	Dimensions   []InsightDimension `json:"dimensions"`
 	Instructions string             `json:"instructions"`
+}
+
+// SuggestInsightThemeRequest 是 AI 辅助创建主题的请求：只给一句需求描述。
+type SuggestInsightThemeRequest struct {
+	Requirement string `json:"requirement"`
 }
 
 // InsightCheckup 是素材体检结果。优先归类：空 → 附件 → 重复 → 过短 → 可分析。

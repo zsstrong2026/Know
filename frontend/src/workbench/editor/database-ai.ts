@@ -10,6 +10,7 @@
  */
 import type { AIColumn, AIRow, AIColumnType, ResolvedPatch } from '../ai/database-patch'
 import { AI_CONTEXT_ROW_LIMIT } from '../ai/database-patch'
+import { Text } from '@blocksuite/store'
 import { columnsFromModel, rowsFromDataSource, type CsvColumnLike } from './database-csv'
 import { dateOnlyToTimestamp, parseDateOnly, timestampToDateOnly } from './database-dates'
 import { WORKBENCH_DB_COLUMNS, WORKBENCH_SOURCE_OPTIONS } from './database-columns'
@@ -147,7 +148,7 @@ export function applyDatabasePatch(options: {
         for (const cell of op.cells) {
           const columnId = columnIds.get(cell.columnName.trim().toLowerCase()) ?? cell.columnId
           if (!columnId) continue
-          if (writeCell(dataSource, rowId, columnId, cell.type, cell.value)) {
+          if (writeCell(dataSource, rowId, columnId, cell.type, cell.value, cell.link)) {
             outcome.cells += 1
           }
         }
@@ -213,8 +214,9 @@ function writeCell(
   columnId: string,
   type: AIColumnType,
   value: string,
+  link?: string,
 ): boolean {
-  const raw = toRawValue(dataSource, columnId, type, value)
+  const raw = toRawValue(dataSource, columnId, type, value, link)
   if (raw === undefined) return false
   dataSource.cellValueChange(rowId, columnId, raw)
   return true
@@ -225,14 +227,21 @@ function writeCell(
  *
  * 富文本必须走列的 `rawValue.fromJson`（它返回 `Text`），直接传字符串会渲染成空；
  * 日期是毫秒时间戳、多选是数组，按上游契约自己转换。
+ * 带 `link` 时用 delta 构造 `Text`：脱离 Y.Doc 的 Text 不能 `format`，只能整段带属性新建。
  */
 function toRawValue(
   dataSource: any,
   columnId: string,
   type: AIColumnType,
   value: string,
+  link?: string,
 ): unknown {
   switch (type) {
+    case 'rich-text': {
+      if (link) return new Text([{ insert: value, attributes: { link } }])
+      const fromJson = dataSource.propertyMetaGet(type)?.config?.rawValue?.fromJson
+      return fromJson ? fromJson({ value }) : value
+    }
     case 'date': {
       const iso = parseDateOnly(value)
       return iso ? dateOnlyToTimestamp(iso) : undefined

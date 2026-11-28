@@ -4,6 +4,16 @@
     <!-- 入端口 id 必须与边上的 targetHandle="in" 一致，否则 Vue Flow 找不到锚点、边不渲染 -->
     <Handle id="in" type="target" :position="Position.Left" class="sop-handle sop-handle--in" />
 
+    <!-- 成功出口独立挂在卡片上，钉在右缘垂直中心（不再跟随出口文字行） -->
+    <Handle
+      v-if="!readonly"
+      id="success"
+      type="source"
+      :position="Position.Right"
+      class="sop-handle sop-handle--success"
+      @click.stop="emit('exit-click', node.id, 'success')"
+    />
+
     <div class="sop-node-head">
       <span class="sop-node-type" :class="`is-${node.type}`">{{ typeLabel }}</span>
       <b class="sop-node-name">{{ node.name || node.id }}</b>
@@ -17,16 +27,10 @@
 
     <template v-if="!readonly">
       <div class="sop-node-exits" @mousedown.stop>
+        <!-- 成功出口的端口已上移到卡片右缘中心，这里只保留图例 -->
         <div class="sop-exit">
           <span class="sop-dot is-success" />
           <span class="sop-exit-label">{{ $t('sop.designer.exitSuccess') }}</span>
-          <Handle
-            id="success"
-            type="source"
-            :position="Position.Right"
-            class="sop-handle sop-handle--success"
-            @click.stop="emit('exit-click', node.id, 'success')"
-          />
         </div>
         <div class="sop-exit">
           <span class="sop-dot is-reject" />

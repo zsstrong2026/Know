@@ -73,7 +73,7 @@ const releaseSlides = [
 ].map(withAvailability);
 const assistantSlides = [
   {
-    name: "WeKnora 助手", icon: "agent", title: "在当前页面直接请助手办事",
+    name: "天禄助手", icon: "agent", title: "在当前页面直接请助手办事",
     description: "在知识库页面请助手把活动资料整理成筹备清单，或在设置页询问模型怎么配置。助手能查阅产品文档，也能按你的权限创建智能体、整理知识。",
     shots: [
       { label: "任务协助", icon: "agent", image: "assistant-overview", alt: "助手在读书会知识库旁，根据活动资料整理筹备建议" },

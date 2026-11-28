@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,11 +37,11 @@ func TestExtractItems_ParsesFencedJSON(t *testing.T) {
 	assert.Equal(t, "m1", result.ModelID)
 }
 
-// 模型输出非法：按 2410 返回，前端提示重新识别。
+// 模型输出非法：按 9010 返回，前端提示重新识别。
 func TestExtractItems_RejectsInvalidOutput(t *testing.T) {
 	cases := map[string]string{
-		"非 JSON":   "我识别到三件事。",
-		"标题为空":     `{"items":[{"title":"  "}]}`,
+		"非 JSON":    "我识别到三件事。",
+		"标题为空":      `{"items":[{"title":"  "}]}`,
 		"缺 items 键": `{"foo":1}`,
 	}
 	for name, content := range cases {
@@ -54,7 +55,7 @@ func TestExtractItems_RejectsInvalidOutput(t *testing.T) {
 				ItemID: "doc-1", Markdown: "正文",
 			})
 			require.Error(t, err)
-			assert.Equal(t, 2410, int(mustAppError(t, err).Code))
+			assert.Equal(t, int(apperrors.ErrWorkbenchStreamBroken), int(mustAppError(t, err).Code))
 		})
 	}
 }
@@ -108,13 +109,13 @@ func TestExtractItems_RequiresOwnedItemAndMarkdown(t *testing.T) {
 	_, err := svc.ExtractItems(inlineCtx(), types.WorkbenchAIItemsRequest{ItemID: "mine"})
 	require.Error(t, err)
 	// 缺正文走通用参数错误（400），不是条目不存在。
-	assert.NotEqual(t, 2400, int(mustAppError(t, err).Code))
+	assert.NotEqual(t, int(apperrors.ErrWorkbenchNotFound), int(mustAppError(t, err).Code))
 
 	_, err = svc.ExtractItems(inlineCtx(), types.WorkbenchAIItemsRequest{
 		ItemID: "someone-else", Markdown: "正文",
 	})
 	require.Error(t, err)
-	assert.Equal(t, 2400, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNotFound), int(mustAppError(t, err).Code))
 }
 
 // 候选超过 limit 时截断，避免一次写入过多行。

@@ -58,7 +58,8 @@ const LITERAL_COLORS: Record<string, string> = {
   '#fff3e0': 'orange',
 }
 
-const { status: STATUS_COLUMN, priority: PRIORITY_COLUMN } = WORKBENCH_DB_COLUMNS
+const { status: STATUS_COLUMN, priority: PRIORITY_COLUMN, relation: RELATION_COLUMN } =
+  WORKBENCH_DB_COLUMNS
 const OWNER_COLUMN = WORKBENCH_DB_COLUMNS.owner
 const DATE_COLUMN = WORKBENCH_DB_COLUMNS.date
 
@@ -186,6 +187,11 @@ function decorate(cell: Element): void {
     }
   }
 
+  // 关联文档：带 link 的富文本会渲染成 <a>，标记出来给 CSS 做可点击态。
+  if (columnId === RELATION_COLUMN) {
+    setAttr(cell, 'data-wb-link', cell.querySelector('a[href]') ? 'true' : null)
+  }
+
   // 空值占位：只处理事项表自己的列，避免用户新增的列也被补「—」。
   // 判定只看文本，**不能**把类型图标（svg）当成内容：空 select 单元格里
   // 只有一个类型图标，旧逻辑会把它误判成「有内容」，看板卡片就留下一排空行。
@@ -254,6 +260,22 @@ function isInsideEditing(target: Node): boolean {
   return Boolean(el?.closest('[data-editing="true"]'))
 }
 
+/** 关联文档单元格点击回调；href 为空表示单元格里只有纯文本。 */
+export interface RelationOpenPayload {
+  title: string
+  href: string
+}
+
+export interface DatabaseCellDecoratorOptions {
+  /**
+   * 点击「关联文档」单元格里的链接。
+   *
+   * 返回 false 时保留浏览器默认行为（例如单元格里放的是外链）；
+   * 返回 true / 不返回值则由调用方接管（站内路由跳转）。
+   */
+  onOpenRelation?: (payload: RelationOpenPayload) => boolean | void
+}
+
 /**
  * 在数据库宿主上安装装饰层，返回卸载函数。
  *
@@ -264,7 +286,10 @@ function isInsideEditing(target: Node): boolean {
  * 在这里补齐标记，标签的首帧就已经是「圆点 + 文字」/ 原型配色，
  * 不会先闪一下上游的橙色胶囊再变形。
  */
-export function installDatabaseCellDecorator(host: HTMLElement): () => void {
+export function installDatabaseCellDecorator(
+  host: HTMLElement,
+  options: DatabaseCellDecoratorOptions = {},
+): () => void {
   const observer = new MutationObserver((records) => {
     if (records.length && records.every((record) => isInsideEditing(record.target))) return
     decorateAll(host)
@@ -280,5 +305,25 @@ export function installDatabaseCellDecorator(host: HTMLElement): () => void {
   })
   decorateAll(host)
 
-  return () => observer.disconnect()
+  // 关联文档的链接点击：抓住捕获阶段，先于上游 <a> 的「新标签页打开」。
+  // 只处理链接本体，点到单元格空白处仍进入编辑，不影响手工修改。
+  const onClick = (event: MouseEvent) => {
+    if (!options.onOpenRelation) return
+    const target = event.target
+    const anchor = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href]') : null
+    if (!anchor) return
+    const cell = anchor.closest(`[data-column-id="${RELATION_COLUMN}"]`)
+    if (!cell || isEditing(cell)) return
+    const href = anchor.getAttribute('href') ?? ''
+    const title = (cell.textContent ?? '').trim()
+    if (options.onOpenRelation({ title, href }) === false) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  host.addEventListener('click', onClick, true)
+
+  return () => {
+    observer.disconnect()
+    host.removeEventListener('click', onClick, true)
+  }
 }

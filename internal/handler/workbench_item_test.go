@@ -50,7 +50,7 @@ func newWorkbenchHandlerEngine(repo interfaces.WorkbenchRepository) *gin.Engine 
 	return r
 }
 
-// 保存冲突必须渲染成 HTTP 409 + code 2401 + details.current_version。
+// 保存冲突必须渲染成 HTTP 409 + code 9001 + details.current_version。
 func TestWorkbenchSaveContentHandler_ConflictRenders409(t *testing.T) {
 	updatedAt := time.Date(2026, 10, 29, 1, 2, 3, 0, time.UTC)
 	engine := newWorkbenchHandlerEngine(conflictWorkbenchRepo{currentVersion: 7, updatedAt: updatedAt})
@@ -79,7 +79,7 @@ func TestWorkbenchSaveContentHandler_ConflictRenders409(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	assert.False(t, resp.Success)
-	assert.Equal(t, 2401, resp.Error.Code)
+	assert.Equal(t, 9001, resp.Error.Code)
 	assert.EqualValues(t, 7, resp.Error.Details["current_version"], "前端靠 current_version 恢复")
 	assert.NotEmpty(t, resp.Error.Details["updated_at"])
 }

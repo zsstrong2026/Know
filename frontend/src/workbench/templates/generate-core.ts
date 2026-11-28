@@ -33,8 +33,8 @@ export type TemplateLine =
 
 export const TEMPLATE_DOCS: Record<string, TemplateLine[]> = {
   'meeting-notes': [
-    { h: 1, text: '会议纪要' },
-    { h: 2, text: '会议信息' },
+    { h: 1, text: '回声纪要' },
+    { h: 2, text: '回声信息' },
     '时间：',
     '地点：',
     '参会人：',
@@ -48,7 +48,7 @@ export const TEMPLATE_DOCS: Record<string, TemplateLine[]> = {
     { h: 2, text: '行动项' },
     { bullet: '负责人 / 截止时间 / 交付物' },
     { bullet: '负责人 / 截止时间 / 交付物' },
-    { h: 2, text: '下次会议' },
+    { h: 2, text: '下次回声' },
     '时间与议题待定。',
   ],
   'project-brief': [

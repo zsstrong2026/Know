@@ -26,6 +26,8 @@ export interface ItemCandidate {
   due?: string
   priority?: string
   relation?: string
+  /** 关联文档对应的站内链接；解析不到时保持纯文本 */
+  relationHref?: string
   /** 原文里的支撑句，用于让用户在确认前判断真假 */
   evidence?: string
   /** 0–1 的置信度；缺省按 1 处理 */
@@ -154,7 +156,17 @@ export function buildItemPatch(candidates: ItemCandidate[], schema: ItemWriteSch
     push(schema.priorityColumnId, schema.priorityColumnName, 'select', candidate.priority)
     push(schema.ownerColumnId, schema.ownerColumnName, 'rich-text', candidate.owner)
     push(schema.dateColumnId, schema.dateColumnName, 'date', candidate.due)
-    push(schema.relationColumnId, schema.relationColumnName, 'rich-text', candidate.relation)
+    // 关联文档：能解析到文档时写成带 link 的富文本，表格里可直接点开；
+    // 解析不到就保持纯文本，避免把不存在的条目写成死链。
+    if (schema.relationColumnId && schema.relationColumnName && candidate.relation?.trim()) {
+      cells.push({
+        columnId: schema.relationColumnId,
+        columnName: schema.relationColumnName,
+        type: 'rich-text',
+        value: candidate.relation.trim(),
+        ...(candidate.relationHref ? { link: candidate.relationHref } : {}),
+      })
+    }
     push(schema.sourceColumnId, schema.sourceColumnName, 'select', schema.sourceLabel)
     push(
       schema.sourceDocColumnId,

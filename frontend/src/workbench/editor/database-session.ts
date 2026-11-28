@@ -52,6 +52,8 @@ export interface DatabaseRowDetailField {
   label: string
   type: string
   value: string
+  /** 富文本单元格里的站内链接（关联文档写成可点击引用时存在） */
+  link?: string
   /** select 选项的底色（原型抽屉里状态/优先级是按值着色的）。 */
   color?: string
 }
@@ -744,7 +746,13 @@ export class DatabaseToolbarController {
     }
     if (raw == null) return { value: '' }
     const text = typeof raw?.toString === 'function' ? String(raw.toString()) : String(raw)
-    return { value: text.trim() }
+    // 富文本单元格的 link 属性藏在 delta 里：取第一段带链接的文本作为跳转地址。
+    const richText = raw as {
+      yText?: { toDelta?: () => Array<{ attributes?: { link?: string | null } }> }
+    }
+    const deltas = typeof richText?.yText?.toDelta === 'function' ? richText.yText.toDelta() : []
+    const link = deltas.find((delta) => typeof delta?.attributes?.link === 'string')?.attributes?.link
+    return { value: text.trim(), ...(link ? { link } : {}) }
   }
 
   /** 导出当前全部行（不受筛选影响）：往返不丢列是 P3-4 的硬约束。 */

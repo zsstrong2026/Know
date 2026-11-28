@@ -134,11 +134,16 @@ function onNoticeReadAll() {
    app 保持主题自带值，因此这里只覆盖 plain / contrast 两种。 */
 .workbench-shell[data-canvas-scheme='plain'] {
   --affine-edgeless-grid-color: transparent;
-  --affine-background-primary-color: #ffffff;
 }
 
 .workbench-shell[data-canvas-scheme='contrast'] {
   --affine-edgeless-grid-color: var(--td-text-color-placeholder);
+}
+
+/* 纯白底色只挂在画布视口上：它同时是页面 / 数据库的通用底色变量，
+   若写在壳上会串到文档页与事项页，深色主题下把整页刷成白色。 */
+.workbench-shell[data-canvas-scheme='plain'] :deep(.affine-edgeless-viewport),
+.workbench-shell[data-canvas-scheme='contrast'] :deep(.affine-edgeless-viewport) {
   --affine-background-primary-color: #ffffff;
 }
 

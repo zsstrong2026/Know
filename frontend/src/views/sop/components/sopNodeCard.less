@@ -130,8 +130,9 @@
   background: var(--td-text-color-placeholder);
 }
 
-/* 出口贴到卡片右外缘：抵消卡片 12px 内边距，连线不再从卡片内部钻出被遮挡 */
-.sop-handle.sop-handle--success,
+/* 成功出口用 Vue Flow 默认的 Position.Right 定位（右缘垂直中心），无需额外调整 */
+
+/* 打回出口仍在「失败打回」行内，需要抵消 12px 内边距才能贴到卡片外缘 */
 .sop-handle.sop-handle--reject {
   right: calc(var(--app-space-3) * -1);
   transform: translate(50%, -50%);

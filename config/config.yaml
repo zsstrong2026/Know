@@ -129,8 +129,9 @@ meeting:
 #   WEKNORA_WORKBENCH_ENABLED / _TEMPLATES_ENABLED / _JOURNALS_ENABLED /
 #   _AI_ENABLED / _DUAL_MODE_ENABLED
 workbench:
-  enabled: false
+  enabled: true
   templates_enabled: false
   journals_enabled: false
   ai_enabled: false
   dual_mode_enabled: false
+  meetings_enabled: true

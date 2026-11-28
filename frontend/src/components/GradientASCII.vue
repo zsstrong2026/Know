@@ -73,6 +73,8 @@ const props = withDefaults(
     maxFps?: number
     /** 画布像素预算，超出时自动降采样 */
     pixelBudget?: number
+    /** 深色主题下字符泛白程度；0 为原版（字符叠加底色亮度），1 为纯白字 */
+    glyphWhiten?: number
   }>(),
   {
     colors: () => ['#0a7a45', '#7ed3a8', '#cde7d9', '#bcdcff'],
@@ -101,6 +103,7 @@ const props = withDefaults(
     dpr: undefined,
     maxFps: 30,
     pixelBudget: 2.4e6,
+    glyphWhiten: 0,
   },
 )
 
@@ -311,6 +314,7 @@ uniform float uDepth;
 uniform float uGlyphTime;
 uniform float uSeedValue;
 uniform float uLight;
+uniform float uGlyphWhiten;
 ${COMMON}
 float sampleGlyph(float index, vec2 local, vec2 coord, float soft) {
   float column = mod(index, uAtlasGrid.x);
@@ -349,7 +353,9 @@ vec4 glyphAt(vec2 px) {
   float alpha = uOpacity * present * cutoff * coverage * mix(1.0, 0.35 + 0.65 * level, 0.55) * (1.0 - focus * 0.5);
   if (uLight < 0.5) {
     vec3 light = field.rgb * 0.55 + vec3(0.03) * field.a;
-    return vec4(light * alpha, 0.6 * field.a * alpha);
+    // 深色主题下 uGlyphWhiten 把字符从「底色压暗」推向纯白，得到原版的白字效果
+    vec3 ink = mix(light, vec3(1.0), uGlyphWhiten);
+    return vec4(ink * alpha, mix(0.6, 0.92, uGlyphWhiten) * field.a * alpha);
   }
   vec3 ink = visible * 0.8;
   return vec4(ink * alpha, alpha);
@@ -414,6 +420,7 @@ void main() {
 const GLYPH_UNIFORMS = [
   'uField', 'uAux', 'uAtlas', 'uResolution', 'uCell', 'uOffset', 'uAtlasGrid',
   'uCount', 'uDensity', 'uOpacity', 'uFlicker', 'uDepth', 'uGlyphTime', 'uSeedValue', 'uLight',
+  'uGlyphWhiten',
 ]
 const FIELD_UNIFORMS = [
   'uAspect', 'uTime', 'uShape', 'uRamp', 'uCount', 'uScale', 'uSoftness', 'uFlow',
@@ -481,6 +488,7 @@ const settings = computed(() => {
     clickEffect: CLICK_EFFECTS[props.clickEffect] ?? 1,
     intro: props.intro,
     light: isLight.value,
+    glyphWhiten: clamp(props.glyphWhiten, 0, 1),
     fontFamily: props.fontFamily || 'monospace',
   }
 })
@@ -705,6 +713,7 @@ const setup = () => {
     gl.uniform1f(u.uGlyphTime, glyphTime)
     gl.uniform1f(u.uSeedValue, s.variation)
     gl.uniform1f(u.uLight, s.light ? 1 : 0)
+    gl.uniform1f(u.uGlyphWhiten, s.glyphWhiten)
   }
 
   const draw = () => {

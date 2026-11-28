@@ -190,15 +190,15 @@ func TestInlineStream_RejectsOversizeText(t *testing.T) {
 	assert.Equal(t, int64(types.WorkbenchAITextMaxRunes), appErr.Details.(map[string]any)["limit"])
 }
 
-// 无可用模型 → 2408/409，而不是 500。
+// 无可用模型 → 9008/409，而不是 500。
 func TestInlineStream_NoModel(t *testing.T) {
 	svc := newInlineService(&fakeModels{models: []*types.Model{}}, &fakeAgents{}, nil)
 	_, err := svc.InlineStream(inlineCtx(), types.InlineAIRequest{Action: "polish", Text: "x"})
 	require.Error(t, err)
-	assert.Equal(t, 2408, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNoModel), int(mustAppError(t, err).Code))
 }
 
-// item_id 非本人条目 → 2400（不是 403）。
+// item_id 非本人条目 → 9000（不是 403）。
 func TestInlineStream_RejectsForeignItem(t *testing.T) {
 	models := &fakeModels{
 		model:  &fakeChat{modelID: "model-1"},
@@ -209,10 +209,10 @@ func TestInlineStream_RejectsForeignItem(t *testing.T) {
 		Action: "polish", Text: "x", ItemID: "someone-else",
 	})
 	require.Error(t, err)
-	assert.Equal(t, 2400, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNotFound), int(mustAppError(t, err).Code))
 }
 
-// 智能体不存在 → 2400；存在时用它的模型与提示词。
+// 智能体不存在 → 9000；存在时用它的模型与提示词。
 func TestInlineStream_AgentResolution(t *testing.T) {
 	models := &fakeModels{
 		model:  &fakeChat{modelID: "agent-model"},
@@ -242,10 +242,10 @@ func TestInlineStream_AgentResolution(t *testing.T) {
 		Action: "polish", Text: "x", AgentID: "missing",
 	})
 	require.Error(t, err)
-	assert.Equal(t, 2400, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchNotFound), int(mustAppError(t, err).Code))
 }
 
-// 上游在流中途报错 → 保留已生成正文并给出 error 帧（2410 语义）。
+// 上游在流中途报错 → 保留已生成正文并给出 error 帧（9010 语义）。
 func TestInlineStream_UpstreamErrorMidStream(t *testing.T) {
 	models := &fakeModels{
 		model:  &fakeChat{modelID: "m", chunks: []string{"前半"}, errResp: true},
@@ -260,7 +260,7 @@ func TestInlineStream_UpstreamErrorMidStream(t *testing.T) {
 	assert.False(t, done, "中断不应再发 done")
 }
 
-// 模型调用在开流前就失败 → 2410/502（普通错误，不是流内错误）。
+// 模型调用在开流前就失败 → 9010/502（普通错误，不是流内错误）。
 func TestInlineStream_ModelCallFailsBeforeStream(t *testing.T) {
 	models := &fakeModels{
 		model:  &fakeChat{modelID: "m", failNow: true},
@@ -269,7 +269,7 @@ func TestInlineStream_ModelCallFailsBeforeStream(t *testing.T) {
 	svc := newInlineService(models, &fakeAgents{}, nil)
 	_, err := svc.InlineStream(inlineCtx(), types.InlineAIRequest{Action: "polish", Text: "x"})
 	require.Error(t, err)
-	assert.Equal(t, 2410, int(mustAppError(t, err).Code))
+	assert.Equal(t, int(apperrors.ErrWorkbenchStreamBroken), int(mustAppError(t, err).Code))
 }
 
 // 流式输出要剥掉“以下是润色后的文本：”这类开场白，且不能吞掉正文。

@@ -4,7 +4,8 @@ import { inspectorDefaults, rejectCandidates, failureHelpText } from './defaults
 
 test('新节点默认值与 spec §16.15 一致', () => {
   const n = inspectorDefaults('agent');
-  assert.equal(n.skills, null);
+  // 技能默认全不选中：空数组，而非 null（null 会被后端解释为「角色全部技能」）
+  assert.deepEqual(n.skills, []);
   assert.deepEqual(n.mcp, ['know-kb']);
   assert.equal(n.carry_over, true);
   assert.equal(n.max_attempts, 3);

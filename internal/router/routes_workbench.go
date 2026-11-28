@@ -150,7 +150,8 @@ func RegisterWorkbenchRoutes(
 		group.GET("/insights/themes/:id/checkup", g.Viewer(), insightHandler.Checkup)
 		group.POST("/insights/themes/:id/runs", g.Viewer(), insightHandler.StartRun)
 		group.GET("/insights/themes/:id/runs", g.Viewer(), insightHandler.ListThemeRuns)
-		group.POST("/insights/theme-import", g.Viewer(), insightHandler.ImportTheme)
+		// AI 辅助创建：一句需求 → 可编辑的主题草稿，不落库。
+		group.POST("/insights/theme-suggest", g.Viewer(), insightHandler.SuggestTheme)
 		group.GET("/insights/themes/:id/reports", g.Viewer(), insightHandler.ListReports)
 
 		group.GET("/insights/runs/:id", g.Viewer(), insightHandler.GetRun)

@@ -439,6 +439,18 @@ affine-database .affine-database-block-row [data-column-id='wb-col-relation'] * 
   font-size: 11px;
 }
 
+/* 关联文档的链接：能点开的引用用品牌色 + 虚线，和普通快照文本区分开。
+   链接元素自带行内 color 样式，这里用 !important 统一成原型配色。 */
+affine-database .affine-database-block-row [data-column-id='wb-col-relation'] a {
+  color: var(--td-brand-color) !important;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+affine-database .affine-database-block-row [data-column-id='wb-col-relation'] a:hover {
+  text-decoration-style: solid;
+}
+
 /* 日期列：原型用等宽数字（.cell-date），避免行间数字宽度跳动。 */
 affine-database .affine-database-block-row [data-column-id='wb-col-date'] {
   font-variant-numeric: tabular-nums;
@@ -1441,4 +1453,103 @@ editor-toolbar[data-wb-portal='true'] {
   touch-action: pan-x;
   /* 压在画布之上，但不盖住右侧抽屉（抽屉 z-index: 40） */
   z-index: 30;
+}
+
+/**
+ * 深色主题适配（事项页：表格 / 看板 / 行详情）。
+ *
+ * 上面的视觉是按浅色原型写的：行悬停近白、看板列浅灰、状态胶囊浅底、
+ * 头像浅绿底……放到深色主题下就是一块块刺眼的白斑，文字也失去对比。
+ * 这里不改浅色取值，只补一组暗色覆盖：底面回落到容器 / 次级容器，
+ * 语义色（待开始 / 进行中 / 已完成 / 逾期）改为低透明度深底 + 提亮文字。
+ */
+:root[theme-mode='dark'] {
+  /* 选项标签底色：浅色是糖果色，深色改为同色相的半透明底，避免整块发亮 */
+  --affine-tag-red: rgba(227, 77, 89, 0.2);
+  --affine-tag-pink: rgba(227, 94, 141, 0.2);
+  --affine-tag-orange: rgba(237, 123, 47, 0.2);
+  --affine-tag-yellow: rgba(214, 176, 32, 0.2);
+  --affine-tag-green: rgba(11, 154, 106, 0.22);
+  --affine-tag-teal: rgba(7, 130, 160, 0.22);
+  --affine-tag-blue: rgba(74, 127, 212, 0.22);
+  --affine-tag-purple: rgba(132, 46, 211, 0.22);
+  --affine-tag-gray: rgba(255, 255, 255, 0.08);
+  --affine-tag-white: var(--td-bg-color-container);
+}
+
+/* 数据行分隔线：浅色 #f0f1ef 在暗底上过亮，换回主题描边色 */
+:root[theme-mode='dark'] affine-database .affine-database-block-row {
+  border-bottom-color: var(--td-component-stroke);
+}
+
+/* 行悬停：近白 #fbfcfa 改为极淡的白叠加，保持“只亮一点点”的层级 */
+:root[theme-mode='dark'] affine-database .affine-database-block-row:hover dv-table-view-cell-container {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+/* 选中行：浅绿底改为低透明度品牌底，左侧色条保留 */
+:root[theme-mode='dark'] affine-database .affine-database-block-row:has(.row-select-checkbox.selected) {
+  background-color: color-mix(in srgb, var(--td-brand-color) 16%, transparent);
+}
+
+/* 看板列：浅灰卡片底在暗底上会浮成白块，改用次级容器色 + 主题描边 */
+:root[theme-mode='dark'] affine-database affine-data-view-kanban-group {
+  background-color: var(--td-bg-color-secondarycontainer);
+  border-color: var(--td-component-stroke);
+}
+
+/* 列头计数胶囊 */
+:root[theme-mode='dark'] affine-data-view-kanban-group .group-header-count {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* 卡片悬停描边：浅绿灰改为半透明白 */
+:root[theme-mode='dark'] affine-database affine-data-view-kanban-card:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+/* 状态胶囊：深底 + 提亮文字（浅色规则带 !important，这里同样需要） */
+:root[theme-mode='dark'] affine-database .select-selected[data-wb-tone='todo'] {
+  color: var(--td-text-color-secondary);
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+:root[theme-mode='dark'] affine-database .select-selected[data-wb-tone='doing'] {
+  color: #8db4f2;
+  background-color: rgba(74, 127, 212, 0.2) !important;
+}
+
+:root[theme-mode='dark'] affine-database .select-selected[data-wb-tone='done'] {
+  color: #6fd6a8;
+  background-color: rgba(11, 154, 106, 0.2) !important;
+}
+
+/* 负责人头像：浅绿底浅绿字改为半透明品牌底 + 浅字 */
+:root[theme-mode='dark'] affine-database [data-column-id='wb-col-owner'][data-wb-initial]::before {
+  background-color: rgba(11, 154, 106, 0.24);
+  color: #8fe3c2;
+}
+
+/* 逾期日期：表格与看板卡片都换成深色主题下更亮的错误色 */
+:root[theme-mode='dark'] affine-database [data-column-id='wb-col-date'][data-wb-late='true'],
+:root[theme-mode='dark']
+  affine-database
+  affine-data-view-kanban-card
+  .card-body
+  affine-data-view-kanban-cell[data-column-id='wb-col-date'][data-wb-late='true'] {
+  color: var(--td-error-color-7);
+}
+
+/* 上游行详情抽屉（center-peek）底部的删除区：浅色描边/浅红底换主题色 */
+:root[theme-mode='dark'] body center-peek .wb-peek-footer {
+  border-top-color: var(--td-component-stroke);
+}
+
+:root[theme-mode='dark'] body center-peek .wb-peek-delete {
+  border-color: var(--td-component-stroke);
+}
+
+:root[theme-mode='dark'] body center-peek .wb-peek-delete:hover {
+  border-color: rgba(227, 77, 89, 0.45);
+  background: rgba(227, 77, 89, 0.12);
 }

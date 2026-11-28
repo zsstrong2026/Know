@@ -266,7 +266,7 @@ export default {
     "exitSelect": "선택 종료"
   },
   "menu": {
-    "meetings": "회의실",
+    "meetings": "에코",
     "docAssistant": "솔루션 도우미",
     "pm": "PM 워크스테이션",
     "sop": "SOP 워크벤치",
@@ -1444,6 +1444,7 @@ export default {
         "ai": "AI 인식",
         "archive": "문서 아카이브"
       },
+      "relationOpenFailed": "해당 문서를 찾을 수 없습니다: {title}",
       "menu": {
         "viewSettings": "뷰 설정",
         "viewName": "뷰 이름",
@@ -3148,8 +3149,9 @@ export default {
     "placeholder": "이 화면은 준비 중입니다"
   },
   "meeting": {
+    "listTitle": "에코 기록",
     "create": "회의 만들기",
-    "title": "회의 이름",
+    "title": "에코 제목",
     "topic": "토론 주제",
     "topicPlaceholder": "이번 토론에서 해결할 문제…",
     "mode": "회의 모드",

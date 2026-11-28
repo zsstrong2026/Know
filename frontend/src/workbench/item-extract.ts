@@ -21,6 +21,7 @@ import { applyDatabasePatch } from '@/workbench/editor/database-ai'
 import { timestampToDateOnly } from '@/workbench/editor/database-dates'
 import { buildExistingFingerprints, buildItemPatch, dedupeCandidates } from '@/workbench/ai/item-candidates'
 import type { ItemWriteSchema } from '@/workbench/ai/item-candidates'
+import { attachRelationLinks } from '@/workbench/doc-link'
 import { base64ToBytes, bytesToBase64 } from '@/workbench/editor/use-editor-session'
 import { projectMarkdown } from '@/workbench/editor/projection'
 import { currentClientId } from '@/workbench/save-queue'
@@ -161,6 +162,8 @@ export async function syncItemsAfterArchive(options: {
     })
     const { kept } = dedupeCandidates(response.items ?? [])
     if (!kept.length) return { rows: 0, rowIds: [] }
+    // 关联文档先解析成站内链接：命中则写成可点击引用，未命中保持纯文本。
+    const withLinks = await attachRelationLinks(kept, options.itemId)
 
     const outcome = await withThingsEditor(
       ({ store, model, dataSource, schema }) => {
@@ -179,7 +182,7 @@ export async function syncItemsAfterArchive(options: {
           },
         }))
         const existing = buildExistingFingerprints(rows, WORKBENCH_DB_COLUMNS.date)
-        const { kept: fresh } = dedupeCandidates(kept, existing)
+        const { kept: fresh } = dedupeCandidates(withLinks, existing)
         if (!fresh.length) return { rows: 0, rowIds: [] }
         const patch = buildItemPatch(fresh, schema)
         const result = applyDatabasePatch({

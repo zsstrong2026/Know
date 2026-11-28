@@ -617,7 +617,8 @@ function newRow() {
 
 .db-save.is-error,
 .db-save.is-conflict {
-  color: #c9353f;
+  /* light：#c9353f；dark：更亮的错误色，避免暗底上读不清 */
+  color: var(--td-error-color-7);
 }
 
 .spacer {

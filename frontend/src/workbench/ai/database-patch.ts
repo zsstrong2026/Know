@@ -102,6 +102,8 @@ export interface ResolvedCell {
   columnName: string
   type: AIColumnType
   value: string
+  /** 富文本可选的链接地址：关联文档写成可点击引用时使用 */
+  link?: string
 }
 
 export interface ResolvedPatch {

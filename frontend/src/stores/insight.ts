@@ -22,7 +22,6 @@ import {
   getInsightReport,
   getInsightRun,
   getInsightSelf,
-  importInsightTheme,
   listInsightEvidence,
   listInsightReportMessages,
   listInsightReports,
@@ -30,6 +29,7 @@ import {
   listInsightSelfMessages,
   listInsightThemes,
   startInsightRun,
+  suggestInsightTheme,
   updateInsightPrivacy,
   updateInsightTheme,
   type CreateThemePayload,
@@ -134,8 +134,9 @@ export const useInsightStore = defineStore('insight', () => {
     await loadThemes()
   }
 
-  async function importTheme(file: File) {
-    return importInsightTheme(file)
+  /** AI 辅助创建：只生成草稿，落库仍走 createTheme。 */
+  async function suggestTheme(requirement: string) {
+    return suggestInsightTheme(requirement)
   }
 
   async function createTheme(payload: CreateThemePayload) {
@@ -311,7 +312,7 @@ export const useInsightStore = defineStore('insight', () => {
     loadCheckup,
     loadRuns,
     removeRun,
-    importTheme,
+    suggestTheme,
     createTheme,
     updateTheme,
     removeTheme,
