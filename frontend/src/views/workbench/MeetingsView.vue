@@ -91,6 +91,16 @@
         <div class="mcard-right">
           <span class="mcard-date">{{ formatDate(row.created_at) }}</span>
           <span class="mcard-dur">{{ formatDuration(row.duration_ms) }}</span>
+          <!-- 删除放在卡片右上：列表是清理失败记录的唯一入口，没有它坏记录会永远堆在这里 -->
+          <button
+            class="mcard-del"
+            :title="$t('workbench.meeting.delete.action')"
+            :aria-label="$t('workbench.meeting.delete.action')"
+            @click.stop="confirmDelete(row)"
+            @keydown.enter.stop.prevent="confirmDelete(row)"
+          >
+            <t-icon name="delete" size="14px" />
+          </button>
         </div>
       </article>
     </div>
@@ -117,10 +127,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import MeetingNewDrawer from './components/MeetingNewDrawer.vue'
 import MeetingDetail from './components/MeetingDetail.vue'
-import { listMeetingRecordings, meetingStatusLabel } from '@/api/workbench'
+import { deleteMeetingRecording, listMeetingRecordings, meetingStatusLabel } from '@/api/workbench'
 import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
 
 const props = defineProps<{
@@ -348,6 +358,37 @@ onBeforeUnmount(() => {
 
 function openDetail(id: string) {
   void router.push({ name: 'workbenchMeetingDetail', params: { recordingId: id } })
+}
+
+/**
+ * 删除一条会议记录（软删 + 删音频，后端已实现）。
+ *
+ * 为什么要二次确认：删除会连带删掉原始音频，而音频是不可重建的 —— 纪要能重跑，
+ * 录音不能重录。列表是清理失败记录的唯一入口（失败记录永远进不了详情页的
+ * 正常流程），所以入口必须在这里，但不能一点就走。
+ *
+ * 删除后本地立即移除那一行，不重拉整个列表：轮询每 2 秒一次，重拉反而会让
+ * 卡片先消失再出现。
+ */
+function confirmDelete(row: MeetingRecording) {
+  const dialog = DialogPlugin.confirm({
+    header: t('workbench.meeting.delete.title'),
+    body: t('workbench.meeting.delete.body', { title: row.title || t('workbench.item.untitled') }),
+    confirmBtn: t('workbench.meeting.delete.confirm'),
+    cancelBtn: t('workbench.meeting.delete.cancel'),
+    theme: 'danger',
+    onConfirm: async () => {
+      dialog.hide()
+      try {
+        await deleteMeetingRecording(row.id)
+        records.value = records.value.filter((item) => item.id !== row.id)
+        uploadWatch.delete(row.id)
+        MessagePlugin.success(t('workbench.meeting.delete.done'))
+      } catch {
+        MessagePlugin.error(t('workbench.meeting.delete.failed'))
+      }
+    },
+  })
 }
 
 /**
@@ -657,6 +698,34 @@ function formatDate(raw: string): string {
   gap: 4px;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-placeholder);
+}
+
+/* 删除按钮默认不可见：卡片整体是可点区域，常驻一个图标会让误删风险变高。
+   悬停/键盘聚焦时才出现，且只在悬停态给 hover 样式。 */
+.mcard-del {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 2px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.mcard:hover .mcard-del,
+.mcard:focus-within .mcard-del,
+.mcard-del:focus-visible {
+  opacity: 1;
+}
+
+.mcard-del:hover {
+  background: var(--td-error-color-1);
+  color: var(--td-error-color);
 }
 
 .wb-loading {

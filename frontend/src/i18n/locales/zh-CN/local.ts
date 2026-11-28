@@ -1425,6 +1425,15 @@ export default {
         "cancelled": "已取消"
       },
       "staleUploading": "上传中断（可能已关闭页面）",
+      "delete": {
+        "action": "删除这条记录",
+        "title": "删除会议记录",
+        "body": "将删除「{title}」及其原始音频。音频无法恢复（纪要可以重新生成，录音不能）。",
+        "confirm": "删除",
+        "cancel": "取消",
+        "done": "已删除",
+        "failed": "删除失败，请重试"
+      },
       "summary": {
         "aiNote": "AI 生成，可编辑",
         "actionCount": "{count} 条事项",

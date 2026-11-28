@@ -1425,6 +1425,15 @@ export default {
         "cancelled": "已取消"
       },
       "staleUploading": "上傳中斷（可能已關閉頁面）",
+      "delete": {
+        "action": "刪除這筆記錄",
+        "title": "刪除會議記錄",
+        "body": "將刪除「{title}」及其原始音訊。音訊無法復原（紀要可以重新產生，錄音不能）。",
+        "confirm": "刪除",
+        "cancel": "取消",
+        "done": "已刪除",
+        "failed": "刪除失敗，請重試"
+      },
       "summary": {
         "aiNote": "AI 產生，可編輯",
         "actionCount": "{count} 條事項",

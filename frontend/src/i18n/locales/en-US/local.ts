@@ -1175,6 +1175,15 @@ export default {
         "cancelled": "Cancelled"
       },
       "staleUploading": "Upload interrupted (the tab was probably closed)",
+      "delete": {
+        "action": "Delete this recording",
+        "title": "Delete meeting recording",
+        "body": "\"{title}\" and its original audio will be deleted. Audio cannot be recovered (minutes can be regenerated, the recording cannot).",
+        "confirm": "Delete",
+        "cancel": "Cancel",
+        "done": "Deleted",
+        "failed": "Delete failed, please try again"
+      },
       "summary": {
         "aiNote": "AI generated, editable",
         "actionCount": "{count} action items",

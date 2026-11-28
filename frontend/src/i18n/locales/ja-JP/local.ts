@@ -1175,6 +1175,15 @@ export default {
         "cancelled": "キャンセル済み"
       },
       "staleUploading": "アップロード中断(ページを閉じた可能性)",
+      "delete": {
+        "action": "この記録を削除",
+        "title": "会議記録を削除",
+        "body": "「{title}」と元の音声を削除します。音声は復元できません（議事録は再生成できますが、録音はできません）。",
+        "confirm": "削除",
+        "cancel": "キャンセル",
+        "done": "削除しました",
+        "failed": "削除に失敗しました。もう一度お試しください"
+      },
       "summary": {
         "aiNote": "AI 生成・編集可",
         "actionCount": "アクション項目 {count} 件",

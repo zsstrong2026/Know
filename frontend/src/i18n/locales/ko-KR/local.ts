@@ -1425,6 +1425,15 @@ export default {
         "cancelled": "취소됨"
       },
       "staleUploading": "업로드 중단됨(페이지가 닫혔을 수 있음)",
+      "delete": {
+        "action": "이 기록 삭제",
+        "title": "회의 기록 삭제",
+        "body": "「{title}」과 원본 오디오가 삭제됩니다. 오디오는 복구할 수 없습니다(회의록은 다시 생성할 수 있지만 녹음은 불가능합니다).",
+        "confirm": "삭제",
+        "cancel": "취소",
+        "done": "삭제되었습니다",
+        "failed": "삭제하지 못했습니다. 다시 시도해 주세요"
+      },
       "summary": {
         "aiNote": "AI 생성, 편집 가능",
         "actionCount": "할 일 {count}건",
