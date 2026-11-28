@@ -31,11 +31,21 @@
           </span>
         </div>
       </div>
-      <!-- 导出与同步是两个独立按钮（spec §6.5）：分开才能避免「只想导出却顺手写了事项」 -->
+      <!-- 导出与同步是两个独立按钮（spec §6.5）：分开才能避免「只想导出却顺手写了事项」。
+           位置对齐原型：两者并排放在详情页头部右侧。 -->
       <div v-if="record" class="mdt-actions">
         <t-button size="small" variant="outline" :disabled="!canExport" @click="exportOpen = true">
           <template #icon><t-icon name="file-paste" size="13px" /></template>
           {{ t('workbench.meeting.detail.export.entry') }}
+        </t-button>
+        <t-button
+          size="small"
+          variant="outline"
+          :disabled="!hasActionItems"
+          @click="openSyncConfirm"
+        >
+          <template #icon><t-icon name="task" size="13px" /></template>
+          {{ t('workbench.meeting.detail.actions.sync') }}
         </t-button>
       </div>
     </header>
@@ -546,6 +556,21 @@ const canExport = computed(() => {
   if (rec.status !== 'ready' && rec.status !== 'partial') return false
   return Boolean(rec.summary) || (rec.segments?.length ?? 0) > 0
 })
+
+/** 头部「同步事项」入口是否可用：与事项 Tab 同一份数据源。 */
+const hasActionItems = computed(() => (record.value?.summary?.actionItems?.length ?? 0) > 0)
+
+/**
+ * 头部「同步事项」：先切到事项 Tab 再拉起确认弹窗。
+ *
+ * 子组件（MeetingActions）只在事项 Tab 挂载，直接调用 ref 会是 null；
+ * 切 Tab 后等一个 tick 再调它的 openConfirm，弹窗与列表页入口完全同一套。
+ */
+function openSyncConfirm() {
+  if (!hasActionItems.value) return
+  activeTab.value = 'actions'
+  void nextTick(() => actionsRef.value?.openConfirm())
+}
 
 /** 侧栏改名成功：用服务端返回的记录直接覆盖，不额外回源一次。 */
 function onRecordUpdated(next: MeetingRecording) {

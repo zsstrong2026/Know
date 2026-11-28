@@ -1,5 +1,5 @@
 <template>
-  <!-- 事项 Tab（对齐原型 .ai-row / 写入目标 /「同步事项」确认弹窗） -->
+  <!-- 事项 Tab（对齐原型 .ai-row / 写入目标）；「同步事项」按钮在详情页头部右上（原型 .detail-actions） -->
   <div class="mact">
     <div class="mact-head">
       <span class="mact-title">
@@ -7,16 +7,6 @@
         {{ t('workbench.meeting.detail.actions.found', { count: items.length }) }}
       </span>
       <span class="mact-hint">{{ t('workbench.meeting.detail.actions.selectHint') }}</span>
-      <t-button
-        size="small"
-        theme="primary"
-        :disabled="items.length === 0"
-        :loading="syncing"
-        @click="openConfirm"
-      >
-        <template #icon><t-icon name="task" size="13px" /></template>
-        {{ t('workbench.meeting.detail.actions.sync') }}
-      </t-button>
     </div>
 
     <div v-if="items.length === 0" class="mact-empty">
