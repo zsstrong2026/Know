@@ -1458,7 +1458,8 @@ export default {
             "unsupportedFormat": "지원하지 않는 오디오 형식입니다",
             "audioTooLarge": "파일이 크기 한도를 초과했습니다",
             "summaryFailed": "변환은 완료되었지만 회의록 생성에 실패했습니다. 회의록만 다시 실행할 수 있습니다",
-            "localFileUnreadable": "로컬 오디오 파일을 읽을 수 없습니다"
+            "localFileUnreadable": "로컬 오디오 파일을 읽을 수 없습니다",
+            "uploadInterrupted": "녹음이 중단되었습니다. 종료 전에 클라이언트가 분할 전송을 멈춰 이 녹음은 불완전합니다. 다시 녹음해 주세요"
           },
           "retry": "재시도",
           "retryQueued": "다시 대기열에 올렸습니다. 진행 상황은 자동으로 갱신됩니다",

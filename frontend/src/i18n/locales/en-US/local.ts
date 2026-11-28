@@ -1208,7 +1208,8 @@ export default {
             "unsupportedFormat": "Unsupported audio format",
             "audioTooLarge": "The file exceeds the size limit",
             "summaryFailed": "Transcription finished but the summary failed — you can regenerate just the summary",
-            "localFileUnreadable": "The local audio file cannot be read"
+            "localFileUnreadable": "The local audio file cannot be read",
+            "uploadInterrupted": "The recording was interrupted: the client stopped sending chunks before finishing, so it is incomplete. Please record again"
           },
           "retry": "Retry",
           "retryQueued": "Re-queued; progress refreshes automatically",

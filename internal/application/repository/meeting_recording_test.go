@@ -217,7 +217,66 @@ func TestMeetingRecordingListRecordingsSkipsSoftDeletedAndOtherTenant(t *testing
 	require.Len(t, missing, 0)
 }
 
-// 断言：TouchAudioExpiry 把卡住的队头推到未来，使下一轮 ListExpiredAudio 的窗口
+// 断言：状态谓词命中才写，未命中一个字都不改（取消不能被并发 worker 覆盖）。
+func TestMeetingRecordingUpdateFieldsIfStatusPredicate(t *testing.T) {
+	repo := NewMeetingRecordingRepository(newMeetingDB(t))
+	ctx := context.Background()
+	require.NoError(t, repo.CreateRecording(ctx, newMeetingRow("r1")))
+
+	// 行是 queued，只允许写 transcribing/summarizing → 命中。
+	written, err := repo.UpdateFieldsIfStatus(ctx, 1, "u1", "r1",
+		[]string{types.MeetingStatusQueued, types.MeetingStatusTranscribing},
+		map[string]any{"status": types.MeetingStatusTranscribing})
+	require.NoError(t, err)
+	require.True(t, written)
+
+	got, err := repo.GetRecording(ctx, 1, "u1", "r1")
+	require.NoError(t, err)
+	require.Equal(t, types.MeetingStatusTranscribing, got.Status)
+
+	// 用户并发取消：再想让行回到 ready 必须落空（这就是 TOCTOU 的那一步）。
+	require.NoError(t, repo.UpdateFields(ctx, 1, "u1", "r1",
+		map[string]any{"status": types.MeetingStatusCancelled}))
+	written, err = repo.UpdateFieldsIfStatus(ctx, 1, "u1", "r1",
+		[]string{types.MeetingStatusTranscribing},
+		map[string]any{"status": types.MeetingStatusReady})
+	require.NoError(t, err)
+	require.False(t, written, "cancelled 之后不再满足谓词，写入必须被拒绝")
+
+	got, err = repo.GetRecording(ctx, 1, "u1", "r1")
+	require.NoError(t, err)
+	require.Equal(t, types.MeetingStatusCancelled, got.Status, "取消不能被覆盖")
+
+	// 白名单之外的列同样被丢弃。
+	written, err = repo.UpdateFieldsIfStatus(ctx, 1, "u1", "r1",
+		[]string{types.MeetingStatusCancelled}, map[string]any{"owner_id": "attacker"})
+	require.NoError(t, err)
+	require.True(t, written, "谓词命中即算写入（只是没有合法列可改）")
+	got, err = repo.GetRecording(ctx, 1, "u1", "r1")
+	require.NoError(t, err)
+	require.Equal(t, "u1", got.OwnerID)
+
+	// allowed 为空表示什么都不写；行不存在同样是 false + 无错误。
+	written, err = repo.UpdateFieldsIfStatus(ctx, 1, "u1", "r1", nil,
+		map[string]any{"status": types.MeetingStatusReady})
+	require.NoError(t, err)
+	require.False(t, written)
+	written, err = repo.UpdateFieldsIfStatus(ctx, 1, "u1", "missing",
+		[]string{types.MeetingStatusQueued}, map[string]any{"status": types.MeetingStatusReady})
+	require.NoError(t, err)
+	require.False(t, written)
+}
+
+// 断言：谓词未命中时返回 false 而不是 gorm.ErrRecordNotFound —— 对状态机而言
+// 「轮不到我写」与「行没了」是同一件事，调用方只有一条分支要处理。
+func TestMeetingRecordingUpdateFieldsIfStatusNoRowIsFalseNotError(t *testing.T) {
+	repo := NewMeetingRecordingRepository(newMeetingDB(t))
+	written, err := repo.UpdateFieldsIfStatus(context.Background(), 1, "u1", "nope",
+		[]string{types.MeetingStatusQueued}, map[string]any{"status": types.MeetingStatusReady})
+	require.NoError(t, err)
+	require.False(t, written)
+}
+
 // 从后面的行开始 —— 毒行不能再永久占据队头（这是清理自愈的仓储侧保证）。
 func TestMeetingRecordingTouchAudioExpiryRotatesQueueHead(t *testing.T) {
 	db := newMeetingDB(t)

@@ -47,6 +47,10 @@ const (
 	// 所以落库只用一个码，不制造前端认不出的第二种。
 	MeetingErrAudioTooLarge = "audio_too_large"
 	MeetingErrSummaryFailed = "summary_failed"
+	// MeetingErrUploadInterrupted 表示麦克风录音传过分片、却再没等到拼装请求
+	// （客户端关闭/断网/崩溃）。兜底任务重试用尽后落这个码，把记录从 uploading
+	// 里救出来：前端据此告诉用户「录音中断、可以重录」，而不是无限等待。
+	MeetingErrUploadInterrupted = "upload_interrupted"
 )
 
 var (

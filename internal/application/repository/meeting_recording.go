@@ -147,6 +147,65 @@ func (r *meetingRecordingRepository) UpdateFields(
 	return nil
 }
 
+// UpdateFieldsIfStatus 在 status 仍属于 allowed 时更新；返回是否写入。
+//
+// 为什么需要它：UpdateFields 没有状态谓词，「读状态 → 判定 → 写」之间用户的一次
+// Cancel 会被并发 worker 覆盖（cancelled → ready 依然可达）。把状态放进同一条
+// UPDATE 的 WHERE 里，判定与写入就是一次原子比较，取消语义不再依赖调用方的时序。
+//
+// 谓词没命中时返回 (false, nil)：对状态机而言「行已经被别人推进/取消」与「行不存在」
+// 是同一件事 —— 轮不到我写。数据库错误才返回非 nil error。
+func (r *meetingRecordingRepository) UpdateFieldsIfStatus(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+	allowed []string, fields map[string]any,
+) (bool, error) {
+	// 空集合等于「任何状态都不许写」：不能退化成无谓词的 UPDATE，那正是要堵的洞。
+	if len(allowed) == 0 {
+		return false, nil
+	}
+	updates := make(map[string]any, len(fields)+1)
+	for key, value := range fields {
+		if !meetingRecordingMutableFields[key] {
+			continue
+		}
+		updates[key] = value
+	}
+	scoped := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where("id = ? AND tenant_id = ? AND owner_id = ? AND status IN ? AND deleted_at IS NULL",
+			id, tenantID, ownerID, allowed)
+	if len(updates) == 0 {
+		// 全是非法列：不写库，但仍要如实报告「谓词是否命中这一行」。
+		return predicateHits(r.db.WithContext(ctx), tenantID, ownerID, id, allowed)
+	}
+	res := scoped.Updates(updates)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		// MySQL 在「新值等于旧值」时也报 0 行：0 行不能直接当成谓词拒绝，
+		// 必须再查一次谓词。命中说明这次写入只是没有产生变更，仍然算写成功。
+		return predicateHits(r.db.WithContext(ctx), tenantID, ownerID, id, allowed)
+	}
+	return true, nil
+}
+
+// predicateHits 复核「这一行仍在 allowed 里」。
+func predicateHits(
+	db *gorm.DB, tenantID uint64, ownerID, id string, allowed []string,
+) (bool, error) {
+	var count int64
+	err := db.
+		Model(&types.MeetingRecording{}).
+		Where("id = ? AND tenant_id = ? AND owner_id = ? AND status IN ? AND deleted_at IS NULL",
+			id, tenantID, ownerID, allowed).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 // SoftDelete 写 deleted_at；软删是唯一的删除方式（音频文件由保留期任务清理）。
 func (r *meetingRecordingRepository) SoftDelete(
 	ctx context.Context, tenantID uint64, ownerID, id string,

@@ -69,6 +69,12 @@ func (s *Service) StartMic(ctx context.Context, itemID, title string) (*StartMic
 		return nil, apperrors.NewInternalServerError("failed to create meeting recording").
 			WithDetails(err.Error())
 	}
+	// 兜底任务必须延迟入队（见 finalizeSafetyDelay）：它在正常路径上什么都不做，
+	// 只负责把「客户端消失、从没发过 finalize」的记录从 uploading 里救出来。
+	// 入队失败不回滚记录 —— 用户仍可正常录音，只是失去这层保险。
+	if err := s.enqueueFinalize(ctx, rec, finalizeSafetyDelay); err != nil {
+		logger.Warnf(ctx, "meeting: enqueue finalize safety net for %s failed: %v", rec.ID, err)
+	}
 	return &StartMicResult{Recording: rec, ChunkMs: MicChunkMs}, nil
 }
 
@@ -306,6 +312,9 @@ func (s *Service) Finalize(ctx context.Context, id string) (*types.MeetingRecord
 	rec.Status = types.MeetingStatusQueued
 	rec.AudioPath = path
 	rec.AudioBytes = int64(len(data))
+	// duration_ms 必须同步到内存里的这份：enqueueTranscribe 按 rec.DurationMs 算任务
+	// 超时预算，不同步的话刚拼完的长录音会带着「时长未知」的宽预算入队。
+	rec.DurationMs = last.StartMs + MicChunkMs
 	if err := s.enqueueTranscribe(ctx, rec, RetryScope{SliceIndex: -1}); err != nil {
 		logger.Warnf(ctx, "meeting: enqueue transcribe for %s failed: %v", rec.ID, err)
 	}

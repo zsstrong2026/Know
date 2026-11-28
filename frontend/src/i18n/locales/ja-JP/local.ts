@@ -1208,7 +1208,8 @@ export default {
             "unsupportedFormat": "対応していない音声形式です",
             "audioTooLarge": "ファイルがサイズ上限を超えています",
             "summaryFailed": "文字起こしは完了しましたが、議事録の生成に失敗しました。議事録だけ再実行できます",
-            "localFileUnreadable": "ローカルの音声ファイルを読み取れません"
+            "localFileUnreadable": "ローカルの音声ファイルを読み取れません",
+            "uploadInterrupted": "録音が中断されました。終了前にクライアントが分割データの送信を止めたため、この録音は不完全です。録音し直してください"
           },
           "retry": "再試行",
           "retryQueued": "再キュー済みです。進捗は自動で更新されます",

@@ -82,6 +82,30 @@ func (r *memRepo) ListChunks(context.Context, string) ([]*types.MeetingRecording
 	return r.chunks, nil
 }
 
+// UpdateFieldsIfStatus 复刻真实仓储的状态谓词：当前状态不在 allowed 里就拒绝写入。
+func (r *memRepo) UpdateFieldsIfStatus(
+	_ context.Context, tenantID uint64, ownerID, id string,
+	allowed []string, fields map[string]any,
+) (bool, error) {
+	if r.row == nil {
+		return false, nil
+	}
+	matched := false
+	for _, status := range allowed {
+		if r.row.Status == status {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false, nil
+	}
+	if err := r.UpdateFields(context.Background(), tenantID, ownerID, id, fields); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (r *memRepo) DeleteChunks(_ context.Context, _ string) error {
 	r.chunks = nil
 	return nil
@@ -316,6 +340,110 @@ func TestProcessChunkFinalizeSemantics(t *testing.T) {
 		svc, _, _ := newUploadFixture(t, rec)
 		require.NoError(t, svc.ProcessChunkFinalize(context.Background(), taskFor(t, rec)))
 	})
+}
+
+// retryCtx 伪造 asynq 的重试元数据。
+//
+// asynq 把它放在自己的私有 ctx key 里，外部包构造不出来，所以生产代码把取值
+// 收在 asynqRetryCount / asynqMaxRetry 两个包级变量上，这里替换它们。
+func retryCtx(t *testing.T, retried, maxRetry int) {
+	t.Helper()
+	origCount, origMax := asynqRetryCount, asynqMaxRetry
+	asynqRetryCount = func(context.Context) (int, bool) { return retried, true }
+	asynqMaxRetry = func(context.Context) (int, bool) { return maxRetry, true }
+	t.Cleanup(func() { asynqRetryCount, asynqMaxRetry = origCount, origMax })
+}
+
+// 断言：兜底任务在最后一次尝试时把有分片的 uploading 记录落成
+// failed/upload_interrupted —— 否则它会永远停在 uploading，重试按钮也不出现。
+func TestProcessChunkFinalizeFinalAttemptMarksInterrupted(t *testing.T) {
+	rec := &types.MeetingRecording{
+		ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+	}
+	svc, repo, _ := newUploadFixture(t, rec)
+	repo.chunks = []*types.MeetingRecordingChunk{{RecordingID: rec.ID, Seq: 0}}
+	body, err := json.Marshal(types.MeetingChunkFinalizePayload{
+		TenantID: 1, OwnerID: "user-a", Recording: rec.ID,
+	})
+	require.NoError(t, err)
+
+	retryCtx(t, finalizeMaxRetry, finalizeMaxRetry)
+	require.NoError(t, svc.ProcessChunkFinalize(context.Background(),
+		asynq.NewTask(types.TypeMeetingChunkFinalize, body)))
+
+	require.Equal(t, types.MeetingStatusFailed, repo.row.Status, "最后一次尝试必须落终态")
+	require.Equal(t, types.MeetingErrUploadInterrupted, repo.row.ErrorCode)
+	require.NotEmpty(t, repo.row.ErrorMessage, "文案要说明客户端已停止上传")
+}
+
+// 断言：还没到最后一次尝试时只返回错误（让 asynq 继续重试），不落终态。
+func TestProcessChunkFinalizeNonFinalAttemptDefers(t *testing.T) {
+	rec := &types.MeetingRecording{
+		ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+	}
+	svc, repo, _ := newUploadFixture(t, rec)
+	repo.chunks = []*types.MeetingRecordingChunk{{RecordingID: rec.ID, Seq: 0}}
+	body, err := json.Marshal(types.MeetingChunkFinalizePayload{
+		TenantID: 1, OwnerID: "user-a", Recording: rec.ID,
+	})
+	require.NoError(t, err)
+
+	retryCtx(t, 0, finalizeMaxRetry)
+	err = svc.ProcessChunkFinalize(context.Background(),
+		asynq.NewTask(types.TypeMeetingChunkFinalize, body))
+	require.Error(t, err, "还有重试机会时应当返回错误")
+	require.True(t, errors.Is(err, errFinalizeNotReady))
+	require.Equal(t, types.MeetingStatusUploading, repo.row.Status, "不能提前判死")
+	require.Empty(t, repo.row.ErrorCode)
+}
+
+// 断言：Lite 模式（SyncTaskExecutor）注入的 TaskRetryMetadata 同样能判出最后一次。
+//
+// 那条路径不经过 asynq，asynq.GetRetryCount 永远拿不到值；只看 asynq 的话兜底
+// 任务在 Lite 部署下到死都不会落终态。
+func TestProcessChunkFinalizeUnderstandsLiteRetryMetadata(t *testing.T) {
+	rec := &types.MeetingRecording{
+		ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+	}
+	svc, repo, _ := newUploadFixture(t, rec)
+	repo.chunks = []*types.MeetingRecordingChunk{{RecordingID: rec.ID, Seq: 0}}
+	body, err := json.Marshal(types.MeetingChunkFinalizePayload{
+		TenantID: 1, OwnerID: "user-a", Recording: rec.ID,
+	})
+	require.NoError(t, err)
+
+	ctx := types.WithTaskRetryMetadata(context.Background(), finalizeMaxRetry, finalizeMaxRetry)
+	require.NoError(t, svc.ProcessChunkFinalize(ctx,
+		asynq.NewTask(types.TypeMeetingChunkFinalize, body)))
+	require.Equal(t, types.MeetingStatusFailed, repo.row.Status)
+	require.Equal(t, types.MeetingErrUploadInterrupted, repo.row.ErrorCode)
+}
+
+// 断言：StartMic 会入队一条**延迟**的 finalize 兜底任务。
+//
+// 这是 C 的回归：enqueueFinalize 从前没有生产调用方，客户端消失后录音永远停在
+// uploading。延迟是必须的 —— 立即入队会与客户端自己的同步 finalize 抢同一行。
+func TestStartMicEnqueuesDelayedFinalize(t *testing.T) {
+	svc, _, queue := newUploadFixture(t, nil)
+
+	result, err := svc.StartMic(callerCtx(), "item-a", "现场会")
+	require.NoError(t, err)
+	require.NotNil(t, result.Recording)
+
+	require.Len(t, queue.tasks, 1, "StartMic 必须为学生成一条兜底任务")
+	task := queue.tasks[0]
+	require.Equal(t, types.TypeMeetingChunkFinalize, task.Type)
+	require.Equal(t, finalizeSafetyDelay, optionValue(task.Opts, asynq.ProcessInOpt),
+		"兜底任务必须延迟：立即执行会与客户端的 finalize 抢同一行")
+	require.Equal(t, finalizeMaxRetry, optionValue(task.Opts, asynq.MaxRetryOpt),
+		"兜底任务需要重试，不能复用转写任务的 MaxRetry(0)")
+
+	var payload types.MeetingChunkFinalizePayload
+	require.NoError(t, json.Unmarshal(task.Payload, &payload))
+	require.Equal(t, result.Recording.ID, payload.Recording)
 }
 
 // 断言：改说话人只重跑摘要——不重新转写，模型只被调一次，segments 一字不动。

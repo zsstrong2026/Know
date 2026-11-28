@@ -26,6 +26,13 @@ export const MEETING_ERR_UNSUPPORTED_FORMAT = 'unsupported_format'
 export const MEETING_ERR_AUDIO_TOO_LARGE = 'audio_too_large'
 export const MEETING_ERR_SUMMARY_FAILED = 'summary_failed'
 export const MEETING_ERR_LOCAL_FILE_UNREADABLE = 'local_file_unreadable'
+/**
+ * 麦克风录音传过分片却再没等到结束请求（客户端关闭 / 断网 / 崩溃）。
+ *
+ * 后端兜底任务重试用尽后落这个码，把记录从 `uploading` 里救出来；它对用户的
+ * 含义是「这段录音不完整了，需要重录」，与转写引擎故障完全不同。
+ */
+export const MEETING_ERR_UPLOAD_INTERRUPTED = 'upload_interrupted'
 
 /**
  * 错误码 → 提示文案的 i18n 键。
@@ -46,6 +53,8 @@ export function meetingErrorHintKey(code: string | null | undefined): string | u
       return 'workbench.meeting.detail.statebar.error.summaryFailed'
     case MEETING_ERR_LOCAL_FILE_UNREADABLE:
       return 'workbench.meeting.detail.statebar.error.localFileUnreadable'
+    case MEETING_ERR_UPLOAD_INTERRUPTED:
+      return 'workbench.meeting.detail.statebar.error.uploadInterrupted'
     default:
       return undefined
   }

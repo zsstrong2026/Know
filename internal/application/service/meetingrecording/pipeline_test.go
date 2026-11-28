@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
@@ -237,6 +238,115 @@ func TestParseRetryScope(t *testing.T) {
 	}
 }
 
+// freezeClock 把包级时钟钉在 now 上（见 service.go 的 timeNow）。
+//
+// 心跳判定（micLiveWindow）直接读时钟，靠 time.Sleep 去凑窗口边界既慢又脆，
+// 所以生产代码把「现在几点」收成了一个可替换的变量。
+func freezeClock(t *testing.T, now time.Time) {
+	t.Helper()
+	orig := timeNow
+	timeNow = func() time.Time { return now }
+	t.Cleanup(func() { timeNow = orig })
+}
+
+// finalizeTaskFor 造一份指向 rec 的兜底任务。
+func finalizeTaskFor(t *testing.T, rec *types.MeetingRecording) *asynq.Task {
+	t.Helper()
+	body, err := json.Marshal(types.MeetingChunkFinalizePayload{
+		TenantID: rec.TenantID, OwnerID: rec.OwnerID, Recording: rec.ID,
+	})
+	require.NoError(t, err)
+	return asynq.NewTask(types.TypeMeetingChunkFinalize, body)
+}
+
+// 断言：兜底任务不再把「还在正常录音的长会议」判死。
+//
+// 这是本轮修复的回归测试。兜底任务在 StartMic 之后 10 分钟触发、最多重试 3 次，
+// 而一场 40 分钟的会议在第 10 分钟时本来就还是 uploading（用户没按结束）。没有
+// 心跳判定时，最后一次尝试会把它写成 failed/upload_interrupted —— 用户丢掉
+// 自己还在开的那场会的全部转写。
+//
+// 判定口径：updated_at 是 PutChunk 每接受一片的写入副作用（updateSliceProgress
+// 写 slice_state），客户端每 30 秒一片，因此 2 分钟内的写入 = 活的。
+func TestProcessChunkFinalizeHeartbeatGuard(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	liveChunks := func(id string) []*types.MeetingRecordingChunk {
+		return []*types.MeetingRecordingChunk{
+			{RecordingID: id, Seq: 0}, {RecordingID: id, Seq: 1}, {RecordingID: id, Seq: 2},
+		}
+	}
+	cases := []struct {
+		name       string
+		lastWrite  time.Time
+		final      bool
+		wantErr    bool
+		wantStatus string
+		wantCode   string
+	}{
+		{
+			name:       "心跳新鲜：最后一次尝试也不判死",
+			lastWrite:  now,
+			final:      true,
+			wantStatus: types.MeetingStatusUploading,
+		},
+		{
+			name:       "心跳凉了：还有重试机会就返回错误让 asynq 再等一轮",
+			lastWrite:  now.Add(-10 * time.Minute),
+			final:      false,
+			wantErr:    true,
+			wantStatus: types.MeetingStatusUploading,
+		},
+		{
+			name:       "心跳凉了：重试用尽才落 failed/upload_interrupted",
+			lastWrite:  now.Add(-10 * time.Minute),
+			final:      true,
+			wantStatus: types.MeetingStatusFailed,
+			wantCode:   types.MeetingErrUploadInterrupted,
+		},
+		{
+			// 边界：判定用的是 idle < micLiveWindow，恰好等于窗口按「凉了」处理。
+			// 宁可多给一次重试（非最后一次尝试返回 error 会再等一轮），也不要让一条
+			// 可能已经断掉的记录永远停在 uploading。
+			name:       "心跳正好落在窗口边界：按凉了处理",
+			lastWrite:  now.Add(-micLiveWindow),
+			final:      false,
+			wantErr:    true,
+			wantStatus: types.MeetingStatusUploading,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			freezeClock(t, now)
+			rec := &types.MeetingRecording{
+				ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+				Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+				UpdatedAt: tc.lastWrite,
+			}
+			svc, repo, _ := newUploadFixture(t, rec)
+			repo.chunks = liveChunks(rec.ID)
+			retried := 0
+			if tc.final {
+				retried = finalizeMaxRetry
+			}
+			retryCtx(t, retried, finalizeMaxRetry)
+
+			err := svc.ProcessChunkFinalize(context.Background(), finalizeTaskFor(t, rec))
+			if tc.wantErr {
+				require.Error(t, err, "应当返回错误让 asynq 重试")
+				require.True(t, errors.Is(err, errFinalizeNotReady), "实际错误 %v", err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantStatus, repo.row.Status)
+			require.Equal(t, tc.wantCode, repo.row.ErrorCode)
+			if tc.wantStatus == types.MeetingStatusUploading {
+				require.Empty(t, repo.updates,
+					"活着的录音不该被兜底任务写任何列（写 slice_state 的心跳会把它自己喂活）")
+			}
+		})
+	}
+}
+
 // 断言：整段录音（未切片）时失败片号不越界，state.Total 是 1。
 func TestRunSlicesEmptyStarts(t *testing.T) {
 	_, state, err := runSlices(context.Background(), nil, nil, t.TempDir(), nil, "")
@@ -291,6 +401,14 @@ func TestMeetingErrorCodeMapping(t *testing.T) {
 			name: "无法归类的错误",
 			err:  errors.New("boom"),
 			want: types.MeetingErrEngineUnavailable,
+		},
+		{
+			// 麦克风兜底任务的重试用尽：这条不是 sidecar 的错，必须单独成码，
+			// 否则会被末尾兜底压成 engine_unavailable —— 用户就再也看不到
+			// 「重新录音」这条提示。
+			name: "客户端中途消失",
+			err:  fmt.Errorf("%w: no more chunks", errUploadInterrupted),
+			want: types.MeetingErrUploadInterrupted,
 		},
 		{
 			name: "nil",

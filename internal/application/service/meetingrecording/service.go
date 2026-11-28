@@ -234,17 +234,33 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*types.MeetingRec
 		s.deleteAudio(ctx, path)
 		return nil, apperrors.NewInternalServerError("failed to create meeting recording").WithDetails(err.Error())
 	}
+	// 入队之前先探一次时长：任务超时是按音频时长算的，而 0 会被当成「时长未知」
+	// 吃满上限预算（见 meetingTaskTimeout）。等流水线自己探测太晚 —— 那时任务
+	// 早就带着一份错误的预算在跑了，两小时的录音可能被提前杀掉。
+	//
+	// 探测放在落库之后：探不出来（ffmpeg 缺失、容器头损坏）也必须留下一条可重试
+	// 的记录，而不是让上传整个失败。失败时 duration_ms 保持 0，入队走
+	// unknownDurationTimeout 的宽预算。
+	fields := map[string]any{
+		"status":        types.MeetingStatusQueued,
+		"error_code":    "",
+		"error_message": "",
+	}
+	if durationMs, probeErr := probeUploadedDuration(ctx, data, strings.ToLower(filepath.Ext(in.FileName))); probeErr != nil {
+		logger.Warnf(ctx, "meeting: probe duration of %s failed, enqueue with %v budget: %v",
+			rec.ID, unknownDurationTimeout, probeErr)
+	} else {
+		fields["duration_ms"] = durationMs
+		rec.DurationMs = durationMs
+	}
+
 	// 上传路径没有分片、也不需要拼装：音频已经在存储里，直接把状态推到 queued
 	// 并入队转写。这里绝不能入队 finalize —— 那个 handler 只服务麦克风分片，
 	// 对上传记录是一次空转，行会永远停在 uploading（C1 的原始症状）。
 	//
 	// 状态与错误列在同一次 UpdateFields 里落库：分两步写会出现「queued 但
 	// error_code 还留着上一次的值」的中间态。
-	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, map[string]any{
-		"status":        types.MeetingStatusQueued,
-		"error_code":    "",
-		"error_message": "",
-	}); err != nil {
+	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, fields); err != nil {
 		// 行已经建好、音频也在：这里失败只意味着没法自动开跑，用户仍能在详情页重试。
 		logger.Warnf(ctx, "meeting: mark %s queued failed: %v", rec.ID, err)
 		return rec, nil
@@ -582,6 +598,43 @@ func (s *Service) Retry(ctx context.Context, id, rawScope string) (*types.Meetin
 	return rec, nil
 }
 
+// probeUploadedDuration 在入队前探一次上传音频的时长（毫秒）。
+//
+// 为什么必须在入队前探：meetingTaskTimeout 按时长算预算，而任务里的探测发生在
+// 任务已经带着预算跑起来之后 —— 那时预算已经定了。两小时的录音如果带着
+// 「时长未知」的预算入队，就会被提前杀掉，且 failRecording 也写不进去（ctx 已死），
+// 行从此永远停在中间态、retryGuard 还不放行。
+//
+// 代价控制：字节已经在内存里，落到一个独占临时目录再交给 ffprobe，用完立刻删。
+// 任何一步失败都只返回 error 让调用方退回宽预算，绝不让上传本身失败 ——
+// 「探不出时长」不是拒绝上传的理由。
+func probeUploadedDuration(ctx context.Context, data []byte, ext string) (int64, error) {
+	if len(data) == 0 {
+		return 0, errors.New("empty audio")
+	}
+	if ext == "" {
+		ext = ".audio"
+	}
+	dir, err := NewWorkDir("")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "probe"+ext)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return 0, fmt.Errorf("write probe file: %w", err)
+	}
+	durationMs, err := probeDurationFn(ctx, path)
+	if err != nil {
+		return 0, err
+	}
+	if durationMs <= 0 {
+		// 0 与「未知」同义，返回错误让调用方走宽预算，而不是写一个假的 0。
+		return 0, fmt.Errorf("ffprobe returned non-positive duration %d", durationMs)
+	}
+	return durationMs, nil
+}
+
 // enqueueTranscribe 入队转写任务。
 //
 // 超时按音频时长算（meetingTaskTimeout）：asynq 默认 30 分钟，两小时的会议
@@ -615,10 +668,13 @@ func (s *Service) enqueueTranscribe(ctx context.Context, rec *types.MeetingRecor
 // 上传路径刻意不调它：那条记录没有分片，音频已经在存储里，入队 finalize 只会
 // 让 handler 空转一次（C1 的原始 bug 就是这样把行留在 uploading 的）。
 //
-// 保留这个入口是给「安全网」用的：客户端中途消失、没有发 finalize 请求时，
-// 运维/后续补偿逻辑可以据此重新驱动一次拼装。超时固定为 5 分钟（它不转写，
-// 只查记录与分片），与转写任务的时长派生超时区分开。
-func (s *Service) enqueueFinalize(ctx context.Context, rec *types.MeetingRecording) error {
+// delay 是这条任务的全部意义：正常拼装走 HTTP 同步完成，兜底任务只负责捞起
+// 「客户端消失了」的会话。因此它必须晚到 —— 立即入队会与客户端自己的 finalize
+// 抢同一行（那份任务会在 uploading 阶段看到半截分片并触发重试），而 0 延迟
+// 也意味着它救不了任何东西。
+func (s *Service) enqueueFinalize(
+	ctx context.Context, rec *types.MeetingRecording, delay time.Duration,
+) error {
 	if s.queue == nil {
 		return errors.New("task queue is not configured")
 	}
@@ -630,8 +686,11 @@ func (s *Service) enqueueFinalize(ctx context.Context, rec *types.MeetingRecordi
 	if err != nil {
 		return fmt.Errorf("marshal finalize payload: %w", err)
 	}
-	_, err = s.queue.Enqueue(asynqTask(types.TypeMeetingChunkFinalize, body),
-		meetingTaskOptions(finalizeTaskTimeout)...)
+	opts := finalizeTaskOptions(finalizeTaskTimeout)
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = s.queue.Enqueue(asynqTask(types.TypeMeetingChunkFinalize, body), opts...)
 	return err
 }
 
@@ -641,8 +700,11 @@ func asynqTask(taskType string, payload []byte) *asynq.Task {
 	return asynq.NewTask(taskType, payload)
 }
 
-// timeNow 是更新时间戳出口，抽出来便于将来注入时钟。
-func timeNow() time.Time { return time.Now().UTC() }
+// timeNow 是更新时间戳出口（包级变量，与 probeDurationFn 同一做法）。
+//
+// 做成变量而不是普通函数只为一件事：兜底任务的「心跳是否还活着」判定需要一个
+// 可控的时钟，否则测试只能靠 time.Sleep 去凑窗口边界。生产路径永远指向真实时钟。
+var timeNow = func() time.Time { return time.Now().UTC() }
 
 // finalizeTaskTimeout 是拼装兜底任务的固定超时。
 //
@@ -650,13 +712,63 @@ func timeNow() time.Time { return time.Now().UTC() }
 // 真正的拼装在 HTTP 里同步做完，兜底不需要跟着音频变长。
 const finalizeTaskTimeout = 5 * time.Minute
 
+// finalizeSafetyDelay 是麦克风兜底任务延迟多久执行。
+//
+// 为什么是 10 分钟而不是立即：正常路径是同步 HTTP finalize，这条任务只在客户端
+// 消失时才有意义。太早会与客户端自己的 finalize 抢同一行（那份任务会看到半截
+// 分片、白跑一轮重试）；10 分钟足够覆盖一次「传完最后一片再点结束」的抖动，
+// 又远短于用户对「录音卡住了」的容忍上限。
+const finalizeSafetyDelay = 10 * time.Minute
+
+// micLiveWindow 是「这条麦克风录音还活着」的心跳窗口。
+//
+// UpdateFields 每次写入都会刷新 updated_at，而 PutChunk 每接受一片就会写一次
+// slice_state，所以 updated_at 实际上是一条心跳：客户端真的在录音时，它每
+// MicChunkMs（30 秒）就前进一次。
+//
+// 取 2 分钟而不是 30 秒：客户端每 30 秒发一片，2 分钟的空白容忍三次连续丢片
+// （网络抖动、切后台、浏览器掐一下定时器），又不至于让一个真的消失的客户端
+// 躲过兜底 —— 10 分钟的 safety delay 内一定判得出来，而 40 分钟的会议在
+// 第 10 分钟时心跳必然是新鲜的（否则它就不是「还在录」，而是真的断了）。
+//
+// 这个常量存在的唯一目的是修掉一个致命误判：没有它，兜底任务在最后一次重试时
+// 会把一条仍在录音的长会议直接写成 failed/upload_interrupted，用户丢掉自己
+// 还在开的那场会的全部转写。
+const micLiveWindow = 2 * time.Minute
+
+// unknownDurationTimeout 是「时长探测失败」时的任务预算。
+//
+// 取上限而不是 30 分钟下限：探测失败意味着我们不知道这份音频有多长，而被
+// 提前杀掉的长任务会留下一条永远停在中间态、且 retryGuard 也不放行的记录
+// （用户没有任何出路）。宁可多占一会儿 worker 槽位，也不要中途杀长文件。
+const unknownDurationTimeout = 4 * time.Hour
+
+// finalizeTaskOptions 是拼装兜底任务自己的选项。
+//
+// 不能复用 meetingTaskOptions：那里把 MaxRetry 钉成 0（转写重试是用户的显式
+// 动作），而兜底任务恰恰需要重试 —— 它的职责是等到「客户端不再发片」这个
+// 事实成立，第一次看到 uploading 时有分片是正常现象。3 次足够覆盖一次
+// 客户端抖动，又不会把一条坏记录长期占在队列上。
+func finalizeTaskOptions(timeout time.Duration) []asynq.Option {
+	return []asynq.Option{
+		asynq.Queue(types.QueueMeeting),
+		asynq.MaxRetry(finalizeMaxRetry),
+		asynq.Timeout(timeout),
+	}
+}
+
+// finalizeMaxRetry 是兜底任务的重试次数（与 ProcessChunkFinalize 的
+// 「最后一次尝试」判定共用同一个数字）。
+const finalizeMaxRetry = 3
+
 // meetingTaskTimeout 按音频时长给会议任务算超时。
 //
 // 下限 30 分钟（与 asynq 默认一致，短音频不至于被收紧）；在此之上每 20 分钟
 // 音频加一份切片预算（单片 20 分钟，但 CPU 上转写比实时慢，给 2 倍），
 // 上限 4 小时防止一条坏记录把 worker 永远占住。
 //
-// durationMs <= 0（时长未知，例如 mic 拼装刚完成还没探测）时按下限。
+// durationMs <= 0（时长未知）时给 unknownDurationTimeout（即上限），而不是下限：
+// 见那个常量的注释 —— 宁可多占槽位也不能杀掉一份未知长度的长音频。
 func meetingTaskTimeout(durationMs int64) time.Duration {
 	const (
 		floor   = 30 * time.Minute
@@ -667,7 +779,7 @@ func meetingTaskTimeout(durationMs int64) time.Duration {
 		sliceMs     = int64(SliceLengthMs)
 	)
 	if durationMs <= 0 {
-		return floor
+		return unknownDurationTimeout
 	}
 	budget := floor + time.Duration(durationMs/sliceMs)*sliceBudget
 	if budget > ceiling {
@@ -681,9 +793,10 @@ func meetingTaskTimeout(durationMs int64) time.Duration {
 
 // meetingTaskOptions 把会议任务固定投到 QueueMeeting，并钉死重试与超时。
 //
-// MaxRetry(0) 是刻意的：转写与拼装都在内部做了「单次失败即降级」的判断
-// （见 pipeline.go），重试是用户点按钮的显式动作。留 asynq 默认的 25 次，
+// MaxRetry(0) 是刻意的：转写内部的「单次失败即降级」判断（见 pipeline.go）
+// 已经把可恢复的窗口用完了，重试是用户点按钮的显式动作。留 asynq 默认的 25 次，
 // 一条注定失败的记录会以串行方式把队列堵上几个小时，还把失败藏起来。
+// 拼装兜底任务不用这套选项 —— 它恰恰需要重试，见 finalizeTaskOptions。
 //
 // 超时也必须显式给：只设 queue 一项时 asynq 会套用 30 分钟默认值，长会议
 // 的任务会被静默杀掉，行永远停在中间态。

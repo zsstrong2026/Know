@@ -66,6 +66,10 @@ test('meetingErrorHintKey 覆盖可分支的错误码，其余返回 undefined',
     meetingErrorHintKey('local_file_unreadable'),
     'workbench.meeting.detail.statebar.error.localFileUnreadable',
   )
+  assert.equal(
+    meetingErrorHintKey('upload_interrupted'),
+    'workbench.meeting.detail.statebar.error.uploadInterrupted',
+  )
   assert.equal(meetingErrorHintKey(''), undefined)
   assert.equal(meetingErrorHintKey('something_new'), undefined)
 })

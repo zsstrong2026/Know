@@ -1458,7 +1458,8 @@ export default {
             "unsupportedFormat": "不支援的音訊格式",
             "audioTooLarge": "檔案超過大小上限",
             "summaryFailed": "轉寫已完成，紀要生成失敗，可只重跑摘要",
-            "localFileUnreadable": "本機音訊檔案無法讀取"
+            "localFileUnreadable": "本機音訊檔案無法讀取",
+            "uploadInterrupted": "錄音中斷：用戶端在結束前停止上傳分片，這段錄音不完整，請重新錄音"
           },
           "retry": "重試",
           "retryQueued": "已重新排入佇列，進度會自動刷新",

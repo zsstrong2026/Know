@@ -34,11 +34,54 @@ var (
 // errSidecarDisabled 表示服务端没配置 sidecar：转写注定失败，且不是用户能修的。
 var errSidecarDisabled = errors.New("asr sidecar is not configured")
 
+// asynqRetryCount / asynqMaxRetry 是 asynq 重试元数据的取值出口。
+//
+// 抽成包级变量只为一件事：asynq 把重试次数放在自己的私有 ctx key 里，外部包
+// 无法构造（`internal/context` 不可 import），单测拿不到「第几次尝试」。
+// 生产路径永远指向 asynq 的公开取值函数。
+var (
+	asynqRetryCount = func(ctx context.Context) (int, bool) { return asynq.GetRetryCount(ctx) }
+	asynqMaxRetry   = func(ctx context.Context) (int, bool) { return asynq.GetMaxRetry(ctx) }
+)
+
+// isFinalAttempt 报告这次是不是最后一次尝试（再返回 error 任务就会被归档）。
+//
+// 两种执行器都要认：标准模式由 asynq 注入重试计数，Lite 模式由 SyncTaskExecutor
+// 注入 types.TaskRetryMetadata（它不经过 asynq，取不到那两个值）。只看 asynq 的话
+// Lite 部署下这里永远判「不是最后一次」，兜底任务到死都不会落终态。
+//
+// 两者都缺失（直接调用 handler 的单测、非队列调用）时返回 false：那说明这不是
+// 队列驱动的一次尝试，不该按「重试已用尽」处理。
+func isFinalAttempt(ctx context.Context) bool {
+	retried, maxRetry := 0, 0
+	countOK, maxOK := false, false
+	if n, ok := asynqRetryCount(ctx); ok {
+		retried, countOK = n, true
+	}
+	if n, ok := asynqMaxRetry(ctx); ok {
+		maxRetry, maxOK = n, true
+	}
+	// Lite 模式的元数据优先：那条路径上没有 asynq 的值，存在即说明是它。
+	if n, limit, ok := types.TaskRetryMetadataFromContext(ctx); ok {
+		retried, maxRetry, countOK, maxOK = n, limit, true, true
+	}
+	if !countOK || !maxOK {
+		return false
+	}
+	return retried >= maxRetry
+}
+
 // errFinalizeNotReady 表示拼装兜底任务来早了（客户端可能还在传最后几片）。
 //
 // 单独成一个哨兵而不是裸 errors.New：调用方（测试与将来的重试策略）需要
 // 「这是可重试的暂态」与「这是不可恢复的坏记录」之间的区分。
 var errFinalizeNotReady = errors.New("recording is not ready to finalize")
+
+// errUploadInterrupted 表示客户端在传过分片之后再没出现（重试用尽仍停在 uploading）。
+//
+// 它不是转写链路的错误，但同样要经过 meetingErrorCode 落成一个稳定错误码：
+// 让「错误 → 错误码」只有一张翻译表，前端的分支也就只有一处契约。
+var errUploadInterrupted = errors.New("client stopped sending chunks")
 
 // sidecarCodeAudioTooLong 是 sidecar 自己的时长安全阀错误码。
 //
@@ -300,6 +343,12 @@ func meetingErrorCode(err error) string {
 	if err == nil {
 		return types.MeetingErrEngineUnavailable
 	}
+	// 上传中断先判：它不是 sidecar 的拒绝，也没有 ErrUnavailable 归类，
+	// 落到末尾的兜底分支会被压成 engine_unavailable，前端就永远给不出
+	// 「重新录音」这条正确的提示。
+	if errors.Is(err, errUploadInterrupted) {
+		return types.MeetingErrUploadInterrupted
+	}
 	var rejected *asrclient.RejectedError
 	if errors.As(err, &rejected) {
 		switch rejected.Code {
@@ -329,14 +378,20 @@ func meetingErrorCode(err error) string {
 //
 // 正常情况下麦克风的拼装根本不到这里：HTTP 的 finalize 已经同步拼完、置 queued
 // 并入队转写（用户点了结束就该立刻看到结果）。这个 handler 只是安全网 ——
-// 万一 finalize 请求丢失、服务在拼装中途重启，队列里残留的这条任务要能被消费掉，
-// 而不是因为「没注册 handler」被 asynq 归档堆积。
+// StartMic 会为每条麦克风录音入队一份延迟任务（finalizeSafetyDelay），万一客户端
+// 中途消失、没有发 finalize 请求，这份任务负责把记录从 uploading 里救出来。
 //
-// 分两种情况：
-//   - 还在 uploading 且一片都没有：客户端可能刚开录音，什么都不用做，消费掉即可；
-//   - 还在 uploading 但已有分片：说明客户端确实传过片，只是没走到 finalize。
-//     这里不能静默丢（那会让记录永远停在 uploading），返回 error 让 asynq
-//     稍后重试 —— 客户端可能正在上传最后几片。
+// 分四种情况：
+//   - 已经离开 uploading：无事可做（正常 finalize 抢先跑完了，或已终态）；
+//   - 还在 uploading 且一片都没有：客户端可能刚开录音，消费掉即可；
+//   - 还在 uploading、有分片、但心跳（updated_at）仍然新鲜：录音是活的。
+//     长会议在第 10 分钟时本来就还在 uploading（用户没按结束），这不是异常；
+//     此时必须直接返回 nil —— 对一条活着的录音重试是白跑，而把它判死会丢掉
+//     用户还在开的这场会的全部转写。客户端自己会发 finalize，兜底到此为止。
+//   - 还在 uploading、有分片、心跳已经凉了：客户端确实不再发片。
+//     非最后一次尝试时返回 error 让 asynq 稍后重试（可能只是抖了一下）；
+//     到了最后一次尝试还这样，说明客户端真的消失了 —— 必须把行落成
+//     failed/upload_interrupted，否则它会永远停在 uploading（重试按钮也就永远不可用）。
 func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error {
 	payload, ok := decodeFinalize(t)
 	if !ok {
@@ -360,6 +415,30 @@ func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error
 	if len(chunks) == 0 {
 		logger.Warnf(ctx, "meeting: recording %s is still uploading with no chunks, skip finalize", rec.ID)
 		return nil
+	}
+	// 心跳判定（见 micLiveWindow）：updated_at 是 PutChunk 每片的写入副作用，
+	// 因此「最近 2 分钟内还写过这一行」等于「客户端还在录音」。
+	//
+	// 严格小于窗口才算活的：恰好落在边界上的记录按「凉了」处理，宁可多给一次
+	// 重试（非最后一次尝试返回 error 会再等一轮），也不要让一条可能已经断掉的
+	// 记录永远停在 uploading。
+	if idle := timeNow().Sub(rec.UpdatedAt); idle < micLiveWindow {
+		logger.Infof(ctx,
+			"meeting: safety net sees live recording %s (last write %v ago, %d chunks), leave it to the client",
+			rec.ID, idle, len(chunks))
+		// 不返回 error：asynq 会把这条任务当成失败并继续重试，对一条活着的录音
+		// 反复跑同一个判定没有任何意义 —— 兜底任务在这一刻已经完成了它的职责。
+		return nil
+	}
+	if isFinalAttempt(ctx) {
+		// 重试已经用尽：继续「稍后再说」只会把用户锁在一个永远不动的转圈上。
+		// 落 failed 让重试按钮可用 —— 用户至少能从详情页把这条记录重新跑一遍。
+		logger.Warnf(ctx, "meeting: recording %s abandoned with %d chunks, mark upload_interrupted",
+			rec.ID, len(chunks))
+		// 错误码统一走 meetingErrorCode：「错误 → 码」只有一张翻译表，
+		// 前端的分支也只有一处契约（新增码忘记接进表里就会退化成引擎不可用）。
+		return s.failRecording(ctx, rec, meetingErrorCode(errUploadInterrupted),
+			"客户端已停止上传分片，录音不完整，请重新录音或重试")
 	}
 	logger.Warnf(ctx, "meeting: recording %s still uploading with %d chunks, defer finalize",
 		rec.ID, len(chunks))
@@ -691,37 +770,68 @@ func (s *Service) patchForce(ctx context.Context, rec *types.MeetingRecording, f
 	return s.patchMode(ctx, rec, fields, patchForce)
 }
 
-// patchMode 是 patch 的唯一实现：先读一次当前状态判定守卫，再写。
+// patchMode 是 patch 的唯一实现：把「允许写在哪些状态」变成 UPDATE 的状态谓词。
 //
-// 为什么多读一次而不是把状态放进 UPDATE 的 WHERE：仓储的 UpdateFields 是
-// 「按列白名单局部更新」，没有 CAS 参数；在服务层读一次并判定，能把错误信息
-// 带上真实状态（日志与测试都要看到「为什么没写进去」）。真正的写竞争由
-// 单 worker 串行（同一录音只有一个在跑的任务）保证。
+// 为什么不再「先读一次再写」：读与写之间用户可能刚点了取消，而那条 UPDATE 没有
+// 状态谓词，取消就会被并发 worker 覆盖（cancelled → ready 依然可达）。
+// 现在谓词与更新在同一条 SQL 里，写不进去就是写不进去。
+//
+// 谓词未命中要打日志并返回 errRecordingTerminal：对调用方而言语义与从前的
+// 守卫一致 —— 这次写入轮不到我，立刻收手，不要继续写别的列。
 func (s *Service) patchMode(
 	ctx context.Context, rec *types.MeetingRecording, fields map[string]any, mode patchMode,
 ) error {
-	current, err := s.repo.GetRecording(ctx, rec.TenantID, rec.OwnerID, rec.ID)
+	allowed := patchableStatuses(mode)
+	written, err := s.repo.UpdateFieldsIfStatus(
+		ctx, rec.TenantID, rec.OwnerID, rec.ID, allowed, fields)
 	if err != nil {
-		logger.Warnf(ctx, "meeting: cannot reload recording %s before patch: %v", rec.ID, err)
-		return err
-	}
-	// 守卫看着的是「库里的」状态，不是内存里的 rec：内存里的那份可能已经
-	// 落后于用户刚才点下的取消。
-	if current.Status == types.MeetingStatusCancelled ||
-		(mode == patchIfInFlight && current.IsTerminal()) {
-		logger.Warnf(ctx, "meeting: refuse to patch %s in status %s (fields=%v)",
-			rec.ID, current.Status, keysOf(fields))
-		return fmt.Errorf("%w: status=%s", errRecordingTerminal, current.Status)
-	}
-	if err := s.repo.UpdateFields(ctx, rec.TenantID, rec.OwnerID, rec.ID, fields); err != nil {
 		logger.Warnf(ctx, "meeting: update recording %s failed: %v", rec.ID, err)
 		return err
+	}
+	if !written {
+		// 谓词未命中要分两种情形给调用方：行没了（被删/被转走）还是仍在但状态
+		// 已经变了（被取消、或被另一个 worker 推到了下一阶段）。前者继续写只会
+		// 不停报 NotFound，后者是「这次写入轮不到我」。日志带上真实状态便于排障。
+		current, readErr := s.repo.GetRecording(ctx, rec.TenantID, rec.OwnerID, rec.ID)
+		if readErr != nil {
+			logger.Warnf(ctx, "meeting: cannot reload recording %s after refused patch: %v",
+				rec.ID, readErr)
+			return readErr
+		}
+		status := rec.Status
+		if current != nil {
+			status = current.Status
+		}
+		logger.Warnf(ctx, "meeting: refuse to patch %s in status %s (fields=%v)",
+			rec.ID, status, keysOf(fields))
+		return fmt.Errorf("%w: status=%s", errRecordingTerminal, status)
 	}
 	rec.UpdatedAt = timeNow()
 	if next, ok := fields["status"].(string); ok {
 		rec.Status = next
 	}
 	return nil
+}
+
+// patchableStatuses 返回某个模式愿意写入的状态集合。
+//
+//   - 普通 patch 只认中间态：终态行（ready / partial / failed / cancelled）的进度
+//     回写一律丢弃，取消语义就落在这一条上；
+//   - patchForce 额外放行终态，用来把失败如实落库，但 cancelled 永远是硬边界 ——
+//     用户的取消不该被任何自动流程改写。
+func patchableStatuses(mode patchMode) []string {
+	inFlight := []string{
+		types.MeetingStatusUploading,
+		types.MeetingStatusQueued,
+		types.MeetingStatusPreprocessing,
+		types.MeetingStatusTranscribing,
+		types.MeetingStatusSummarizing,
+	}
+	if mode == patchIfInFlight {
+		return inFlight
+	}
+	return append(inFlight,
+		types.MeetingStatusReady, types.MeetingStatusPartial, types.MeetingStatusFailed)
 }
 
 // keysOf 把字段名排成稳定顺序的切片，仅供日志使用。

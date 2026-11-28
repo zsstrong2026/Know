@@ -33,7 +33,8 @@ WEKNORA_WORKBENCH_ENABLED=true
 # 2) 会议记录功能开关（关闭时侧栏不出现入口，服务端也不注册相关端点）
 WEKNORA_WORKBENCH_MEETINGS_ENABLED=true
 # 3) 转写客户端开关：只影响「能不能调 sidecar」。
-#    置 false 时功能仍然可见，只是每次转写立刻以 engine_unavailable 失败；
+#    置 false 时功能仍然可见：音频照常上传保存，流水线也会先做探测/规范化/切片，
+#    直到第一次调用转写（预处理之后）才以 engine_unavailable 失败；
 #    要隐藏整个功能请关第 2 步的开关。
 ASR_SIDECAR_ENABLED=true
 ```

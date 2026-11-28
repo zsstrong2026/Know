@@ -47,6 +47,31 @@ func (r *snapshotRepo) UpdateFields(
 	return nil
 }
 
+// UpdateFieldsIfStatus 复刻仓储的状态谓词：不在 allowed 里就一个字都不写。
+// 真实实现是一条带 WHERE status IN (?) 的 UPDATE，这里把它压成同一语义。
+func (r *snapshotRepo) UpdateFieldsIfStatus(
+	_ context.Context, _ uint64, _ string, _ string,
+	allowed []string, fields map[string]any,
+) (bool, error) {
+	if r.row == nil {
+		return false, nil
+	}
+	matched := false
+	for _, status := range allowed {
+		if r.row.Status == status {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false, nil
+	}
+	if err := r.UpdateFields(context.Background(), 0, "", "", fields); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // consecutiveStatusUpdates 返回每一次写入里带的 status（没有就记空串）。
 func consecutiveStatusUpdates(updates []map[string]any) []string {
 	out := make([]string, 0, len(updates))
@@ -168,7 +193,7 @@ func TestPatchTerminalStatusMatrix(t *testing.T) {
 // 断言：取消之后跑完的孤儿 worker 无法把行翻回 ready。
 //
 // 这是取消语义的保护点：asynq 里已派发的任务不能被中断，只能靠写入时的
-// 终态守卫把它的结果丢掉。
+// 状态谓词把它的结果丢掉。
 func TestCancelledWorkerCannotFlipRecordingBackToReady(t *testing.T) {
 	repo := &snapshotRepo{row: &types.MeetingRecording{
 		ID: "rec-1", TenantID: 1, OwnerID: "u1", Status: types.MeetingStatusCancelled,
@@ -188,6 +213,67 @@ func TestCancelledWorkerCannotFlipRecordingBackToReady(t *testing.T) {
 	err = svc.failRecording(context.Background(), stale, types.MeetingErrEngineUnavailable, "boom")
 	require.Error(t, err)
 	require.Equal(t, types.MeetingStatusCancelled, repo.row.Status)
+}
+
+// raceRepo 在「写入真正落库前」插入一次并发取消，用来复现 TOCTOU 窗口。
+//
+// 旧实现是「先 GetRecording 判定、再 UpdateFields 写入」；把取消放在这两步之间，
+// 写入就会覆盖掉 cancelled。新实现把状态放进 UPDATE 的谓词里，窗口不存在 ——
+// 这里把取消插在 UPDATE 之前，正是最接近真实竞态的那个瞬间。
+type raceRepo struct {
+	snapshotRepo
+	// cancelBeforeWrite 为真时，写入执行前先把行改成 cancelled（模拟用户并发取消）。
+	cancelBeforeWrite bool
+}
+
+func (r *raceRepo) UpdateFieldsIfStatus(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+	allowed []string, fields map[string]any,
+) (bool, error) {
+	if r.cancelBeforeWrite {
+		r.row.Status = types.MeetingStatusCancelled
+	}
+	return r.snapshotRepo.UpdateFieldsIfStatus(ctx, tenantID, ownerID, id, allowed, fields)
+}
+
+// 断言：worker 回写时若行已被并发取消，写入必须被拒绝，状态保持 cancelled。
+//
+// 这是 B 的回归：advisory「先读后写」在两次调用之间留了一个窗口，取消会被
+// 覆盖成 ready —— cancelled → ready 因此是可达的。现在谓词与更新在同一条
+// UPDATE 里，那个窗口消失。
+func TestPatchRefusedWhenCancelLandsMidFlight(t *testing.T) {
+	repo := &raceRepo{
+		snapshotRepo: snapshotRepo{row: &types.MeetingRecording{
+			ID: "rec-1", TenantID: 1, OwnerID: "u1", Status: types.MeetingStatusTranscribing,
+		}},
+		cancelBeforeWrite: true,
+	}
+	svc := NewService(repo, nil, nil, nil, config.MeetingRecordingConfig{})
+	rec := *repo.row
+
+	err := svc.patch(context.Background(), &rec, map[string]any{"status": types.MeetingStatusReady})
+	require.Error(t, err, "并发取消之后的写入必须被拒绝")
+	require.True(t, errors.Is(err, errRecordingTerminal))
+	require.Equal(t, types.MeetingStatusCancelled, repo.row.Status, "cancelled 不能被覆盖")
+	require.Empty(t, repo.updates, "被拒绝的写入不能落到仓储")
+	require.NotEqual(t, types.MeetingStatusReady, rec.Status, "内存里的副本也不该被改成 ready")
+}
+
+// 断言：两种模式允许写入的状态集合就是状态机契约。
+func TestPatchableStatusesContract(t *testing.T) {
+	inFlight := []string{
+		types.MeetingStatusUploading, types.MeetingStatusQueued,
+		types.MeetingStatusPreprocessing, types.MeetingStatusTranscribing,
+		types.MeetingStatusSummarizing,
+	}
+	require.Equal(t, inFlight, patchableStatuses(patchIfInFlight),
+		"普通 patch 只写中间态：终态是取消/完成生效的地方")
+	require.Equal(t,
+		append(append([]string{}, inFlight...),
+			types.MeetingStatusReady, types.MeetingStatusPartial, types.MeetingStatusFailed),
+		patchableStatuses(patchForce),
+		"force 放行终态，但 cancelled 永远是硬边界")
+	require.NotContains(t, patchableStatuses(patchForce), types.MeetingStatusCancelled)
 }
 
 // 断言：scope=summary 的重试同样只在终态放行，且必须先有转写。

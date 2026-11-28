@@ -34,6 +34,17 @@ type MeetingRecordingRepository interface {
 	// 只写白名单内且行存在时生效；行不存在或已软删时返回 gorm.ErrRecordNotFound。
 	UpdateFields(ctx context.Context, tenantID uint64, ownerID, id string, fields map[string]any) error
 
+	// UpdateFieldsIfStatus 在 status 仍属于 allowed 时更新；返回是否写入。
+	// 用于「状态机迁移必须原子」的场景（取消/终止不能被并发 worker 覆盖）：
+	// 状态谓词与更新在同一条 UPDATE 里，调用方的「先读后判」不再存在竞态窗口。
+	// 白名单与 UpdateFields 相同；allowed 为空表示什么都不写。
+	// 谓词未命中（行已推进/已取消/已软删/不存在）返回 (false, nil)，只有数据库错误
+	// 才返回 error —— 调用方据此区分「轮不到我写」与「真的写失败了」。
+	UpdateFieldsIfStatus(
+		ctx context.Context, tenantID uint64, ownerID, id string,
+		allowed []string, fields map[string]any,
+	) (bool, error)
+
 	// SoftDelete 写 deleted_at，行不存在或已软删时返回 gorm.ErrRecordNotFound。
 	SoftDelete(ctx context.Context, tenantID uint64, ownerID, id string) error
 

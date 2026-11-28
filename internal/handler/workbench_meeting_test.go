@@ -96,6 +96,31 @@ func (r *fakeMeetingRepo) UpdateFields(
 	return nil
 }
 
+// UpdateFieldsIfStatus 复刻真实仓储的状态谓词：当前状态不在 allowed 里就拒绝写入。
+func (r *fakeMeetingRepo) UpdateFieldsIfStatus(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+	allowed []string, fields map[string]any,
+) (bool, error) {
+	rec, ok := r.rows[id]
+	if !ok || rec.TenantID != tenantID || rec.OwnerID != ownerID {
+		return false, nil
+	}
+	matched := false
+	for _, status := range allowed {
+		if rec.Status == status {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false, nil
+	}
+	if err := r.UpdateFields(ctx, tenantID, ownerID, id, fields); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (r *fakeMeetingRepo) SoftDelete(_ context.Context, tenantID uint64, ownerID, id string) error {
 	rec, ok := r.rows[id]
 	if !ok || rec.TenantID != tenantID || rec.OwnerID != ownerID {

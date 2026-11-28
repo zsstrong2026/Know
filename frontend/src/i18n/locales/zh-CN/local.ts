@@ -1458,7 +1458,8 @@ export default {
             "unsupportedFormat": "不支持的音频格式",
             "audioTooLarge": "文件超过大小上限",
             "summaryFailed": "转写已完成，纪要生成失败，可只重跑摘要",
-            "localFileUnreadable": "本地音频文件不可读"
+            "localFileUnreadable": "本地音频文件不可读",
+            "uploadInterrupted": "录音中断：客户端在结束前停止上传分片，这段录音不完整，请重新录音"
           },
           "retry": "重试",
           "retrySummary": "重跑摘要",

@@ -3,12 +3,14 @@ package meetingrecording
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"sort"
 	"testing"
 	"time"
 
+	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -60,6 +62,32 @@ func (r *chunkRepo) UpdateFields(
 		r.rec.AudioPath = path
 	}
 	return nil
+}
+
+// UpdateFieldsIfStatus 复刻真实仓储的状态谓词语义：当前状态不在 allowed 里
+// 就一个字都不写，返回 false。（真实实现是一条 UPDATE 的 WHERE，这里是同一件事
+// 的单线程版本 —— 竞态本身由仓储保证，替身只需把契约表达清楚。）
+func (r *chunkRepo) UpdateFieldsIfStatus(
+	_ context.Context, tenantID uint64, ownerID, id string,
+	allowed []string, fields map[string]any,
+) (bool, error) {
+	if r.rec == nil {
+		return false, nil
+	}
+	matched := false
+	for _, status := range allowed {
+		if r.rec.Status == status {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false, nil
+	}
+	if err := r.UpdateFields(context.Background(), tenantID, ownerID, id, fields); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r *chunkRepo) SoftDelete(context.Context, uint64, string, string) error { return nil }
@@ -238,4 +266,37 @@ func TestCancelRejectsTerminalRecording(t *testing.T) {
 	_, err := svc.Cancel(callerCtx(), "rec-1")
 	require.Error(t, err)
 	require.Equal(t, types.MeetingStatusReady, repo.rec.Status)
+}
+
+// 断言：麦克风拼装完成之后，转写任务的超时预算按刚算出的时长给，
+// 而不是「时长未知」的宽预算 —— 预算必须与这一行的真实长度对上。
+func TestFinalizeEnqueuesWithDurationDerivedTimeout(t *testing.T) {
+	repo := &chunkRepo{rec: &types.MeetingRecording{
+		ID: "rec-1", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+		CreatedAt: time.Now().UTC(),
+	}}
+	queue := &recordingQueue{}
+	files := newCountingFiles()
+	svc := NewService(repo, files, queue, nil, config.MeetingRecordingConfig{})
+
+	// 三片 30 秒 → 拼装后的时长是 90 秒（最后一片起点 + 片长）。
+	for seq := 0; seq < 3; seq++ {
+		path := fmt.Sprintf("local://c%d", seq)
+		files.objects[path] = []byte("RIFF")
+		require.NoError(t, repo.UpsertChunk(context.Background(), &types.MeetingRecordingChunk{
+			ID: fmt.Sprintf("c%d", seq), RecordingID: "rec-1", Seq: seq,
+			StartMs: int64(seq) * MicChunkMs, Bytes: 4, StoragePath: path,
+		}))
+	}
+
+	rec, err := svc.Finalize(callerCtx(), "rec-1")
+	require.NoError(t, err)
+	require.EqualValues(t, 3*MicChunkMs, rec.DurationMs)
+
+	require.Len(t, queue.tasks, 1)
+	require.Equal(t, types.TypeMeetingTranscribe, queue.tasks[0].Type)
+	require.Equal(t, meetingTaskTimeout(3*MicChunkMs),
+		optionValue(queue.tasks[0].Opts, asynq.TimeoutOpt),
+		"超时预算必须按刚算出的时长给，而不是宽预算")
 }
