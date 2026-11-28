@@ -202,10 +202,10 @@
       <div class="mdt-grid">
         <div class="mdt-main">
           <t-tabs v-model="activeTab" class="mdt-tabs">
-            <t-tab-panel value="summary" :label="t('workbench.meeting.detail.tabs.summary')">
+            <t-tab-panel value="summary" :label="summaryTabLabel">
               <MeetingSummary :record="record" :summary="record.summary ?? null" @seek="seekTo" @show-actions="activeTab = 'actions'" />
             </t-tab-panel>
-            <t-tab-panel value="timeline" :label="t('workbench.meeting.detail.tabs.timeline')">
+            <t-tab-panel value="timeline" :label="timelineTabLabel">
               <MeetingTimeline
                 :segments="record.segments"
                 :speaker-map="record.speaker_map"
@@ -215,7 +215,7 @@
                 @seek="seekTo"
               />
             </t-tab-panel>
-            <t-tab-panel value="actions" :label="t('workbench.meeting.detail.tabs.actions')">
+            <t-tab-panel value="actions" :label="actionsTabLabel">
               <MeetingActions
                 ref="actionsRef"
                 :record="record"
@@ -272,9 +272,9 @@
  * 用 axios 拉成 Blob 再 createObjectURL。代价是整段音频进内存、丢掉 Range，
  * 但 blob URL 在本地可 seek，拖动进度与点击跳播都不受影响。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { Icon, MessagePlugin } from 'tdesign-vue-next'
 import MeetingTimeline from './MeetingTimeline.vue'
 import MeetingSummary from './MeetingSummary.vue'
 import MeetingActions from './MeetingActions.vue'
@@ -559,6 +559,29 @@ const canExport = computed(() => {
 
 /** 头部「同步事项」入口是否可用：与事项 Tab 同一份数据源。 */
 const hasActionItems = computed(() => (record.value?.summary?.actionItems?.length ?? 0) > 0)
+
+/**
+ * Tab 标题（对齐原型 .tab 的「图标 + 文字」）。
+ *
+ * t-tab-panel 的 label 支持传渲染函数，这里统一拼成「图标 + 文案」，
+ * 图标与原型一致：纪要=spark（ai）、时间轴=wave（activity）、事项=todo（task）。
+ */
+function tabLabel(icon: string, text: string) {
+  return () => h('span', { class: 'mdt-tab-label' }, [
+    h(Icon, { name: icon, size: '14px' }),
+    h('span', text),
+  ])
+}
+
+const summaryTabLabel = computed(() =>
+  tabLabel('ai', t('workbench.meeting.detail.tabs.summary')),
+)
+const timelineTabLabel = computed(() =>
+  tabLabel('activity', t('workbench.meeting.detail.tabs.timeline')),
+)
+const actionsTabLabel = computed(() =>
+  tabLabel('task', t('workbench.meeting.detail.tabs.actions')),
+)
 
 /**
  * 头部「同步事项」：先切到事项 Tab 再拉起确认弹窗。
@@ -1356,6 +1379,13 @@ defineExpose({
 
 .mdt-tabs :deep(.t-tabs__content) {
   padding-top: 0;
+}
+
+/* 原型 .tab：图标与文字横排，间距 6px；图标继承 tab 的选中色 */
+.mdt-tabs :deep(.mdt-tab-label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /*
