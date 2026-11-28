@@ -1324,6 +1324,15 @@ defineExpose({
   min-height: 0;
 }
 
+/* 原型 .tabs（margin-bottom:12px）：tab 栏与纪要卡片之间留出间距 */
+.mdt-tabs :deep(.t-tabs__nav) {
+  margin-bottom: var(--app-space-3);
+}
+
+.mdt-tabs :deep(.t-tabs__content) {
+  padding-top: 0;
+}
+
 /*
  * 主区 + 右栏（原型 .detail-body 的 1fr / 320px）。
  *
@@ -1340,15 +1349,15 @@ defineExpose({
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  margin: var(--app-space-3) 0 0;
+  margin: 0;
 }
 
-/* 原型 .detail-main：主区独立滚动 */
+/* 原型 .detail-main（padding:14px 22px 26px）：主区独立滚动 */
 .mdt-main {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--app-space-5) var(--app-space-6);
+  padding: var(--app-space-3) var(--app-space-5) var(--app-space-6);
 }
 
 /* 原型 .detail-side：右栏浅灰底 + 左侧分割线，独立滚动 */
