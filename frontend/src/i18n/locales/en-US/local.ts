@@ -932,6 +932,7 @@ export default {
       "beta": "BETA",
       "recent": "Recent",
       "insights": "Insights",
+      "meetings": "Echo",
       "databases": "Items",
       "favorites": "Favorites",
       "templates": "Templates",
@@ -1078,6 +1079,238 @@ export default {
       "restoreFailed": "Restore failed",
       "favoriteFailed": "Failed to update favorite",
       "more": "More actions"
+    },
+    "meeting": {
+      "title": "Echo Records",
+      "subtitle": "Recordings are transcribed automatically; AI drafts the summary and action items",
+      "new": "New",
+      "total": "{count} recordings",
+      "loadFailed": "Could not load meeting recordings, please refresh",
+      "backToList": "Back to list",
+      "partialNote": "Slices missing: {slices}",
+      "failedNote": "Transcription failed",
+      "source": {
+        "mic": "Microphone",
+        "upload": "Uploaded file"
+      },
+      "filter": {
+        "all": "All",
+        "active": "In progress",
+        "ready": "Ready"
+      },
+      "filterEmpty": {
+        "title": "No recordings match this filter",
+        "hint": "Try a different filter, or start a new meeting recording."
+      },
+      "empty": {
+        "title": "No meeting recordings yet",
+        "hint": "Upload a meeting recording, or capture the discussion with the microphone. Transcription and summaries run in the background.",
+        "action": "New meeting recording"
+      },
+      "tab": {
+        "upload": "Upload audio or video",
+        "uploadHint": "Recordings and screen captures exported from meeting apps",
+        "mic": "Microphone",
+        "micHint": "In-room meetings and face-to-face talks"
+      },
+      "field": {
+        "title": "Meeting title",
+        "titlePlaceholder": "e.g. Q4 product planning weekly",
+        "file": "Audio or video file",
+        "language": "Spoken language",
+        "hotwords": "Hotwords (optional)",
+        "hotwordsPlaceholder": "Attendee names and project codes, comma separated",
+        "hotwordsHint": "Names reduce proper-noun mistakes and improve owner detection in the summary."
+      },
+      "language": {
+        "zh": "Chinese",
+        "en": "English",
+        "auto": "Auto detect"
+      },
+      "upload": {
+        "pick": "Choose a file",
+        "pickHint": "m4a / mp3 / wav / mp4 / mov supported; video tracks are extracted automatically",
+        "formats": "500MB per file by default",
+        "remove": "Remove file",
+        "submitted": "Submitted, preprocessing the audio…",
+        "failed": "Upload failed, please check the file format and size"
+      },
+      "rec": {
+        "ready": "Ready to record",
+        "readyHint": "Press “Start recording” and allow microphone access; a chunk is uploaded every 30 seconds.",
+        "note": "Streamed while recording: closing the page does not lose what was already uploaded. Finishing assembles the audio and starts transcription.",
+        "counts": "{uploaded} chunks uploaded · {pending} pending",
+        "stopFirst": "Recording is in progress, stop it first",
+        "state": {
+          "preparing": "Opening the microphone",
+          "recording": "Recording",
+          "uploading": "Finishing up"
+        }
+      },
+      "drawer": {
+        "title": "New meeting recording",
+        "cancel": "Cancel",
+        "submitUpload": "Start transcription",
+        "startMic": "Start recording",
+        "stopMic": "Stop and transcribe"
+      },
+      "micFailed": "Could not start recording, please check microphone permission",
+      "failReason": {
+        "unsupported": "This browser cannot record audio, please upload a file instead.",
+        "permission": "Microphone permission was denied or the device is unavailable.",
+        "no-recording": "The recording has not been created yet, please start again.",
+        "network": "Some chunks failed to upload; what was recorded is still kept on the server.",
+        "backpressure": "The network cannot keep up with recording, so capture was stopped to avoid losing more audio.",
+        "finalize": "The finish request failed; uploaded chunks are kept and can be retried from the detail page."
+      },
+      "status": {
+        "uploading": "Uploading",
+        "queued": "Queued",
+        "preprocessing": "Preprocessing",
+        "transcribing": "Transcribing",
+        "summarizing": "Writing summary",
+        "ready": "Ready",
+        "partial": "Partially complete",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "staleUploading": "Upload interrupted (the tab was probably closed)",
+      "delete": {
+        "action": "Delete this recording",
+        "title": "Delete meeting recording",
+        "body": "\"{title}\" and its original audio will be deleted. Audio cannot be recovered (minutes can be regenerated, the recording cannot).",
+        "confirm": "Delete",
+        "cancel": "Cancel",
+        "done": "Deleted",
+        "failed": "Delete failed, please try again"
+      },
+      "summary": {
+        "aiNote": "AI generated, editable",
+        "actionCount": "{count} action items",
+        "lead": "Topic of this meeting: {title}",
+        "points": "Key points",
+        "decisions": "Decisions",
+        "questions": "Open questions",
+        "blockers": "Blockers",
+        "actions": "Action items",
+        "viewAll": "All",
+        "empty": "No summary content has been generated for this recording yet"
+      },
+      "detail": {
+        "back": "Back to meetings",
+        "loading": "Loading the meeting…",
+        "loadFailed": "Could not load the meeting, please try again later",
+        "notFound": "This meeting no longer exists or was deleted",
+        "speakers": "{count} speakers",
+        "statebar": {
+          "transcribing": "Transcribing",
+          "stages": {
+            "upload": "Upload",
+            "preprocess": "Preprocess",
+            "transcribe": "Transcribe",
+            "summarize": "Write summary"
+          },
+          "partial": "Slice {slices} failed ({ranges}); the other slices are usable. Missing ranges are marked in the timeline.",
+          "retrySlice": "Retry slice",
+          "failedHint": "The transcription service is not running. The audio is saved — you can retry.",
+          "error": {
+            "unsupportedFormat": "Unsupported audio format",
+            "audioTooLarge": "The file exceeds the size limit",
+            "summaryFailed": "Transcription finished but the summary failed — you can regenerate just the summary",
+            "localFileUnreadable": "The local audio file cannot be read",
+            "uploadInterrupted": "The recording was interrupted: the client stopped sending chunks before finishing, so it is incomplete. Please record again"
+          },
+          "retry": "Retry",
+          "retryQueued": "Re-queued; progress refreshes automatically",
+          "retrySummary": "Regenerate summary",
+          "retrySummaryQueued": "Summary regeneration queued; progress refreshes automatically",
+          "retryFailed": "Retry failed, please try again later",
+          "cancelled": "This recording was cancelled and cannot be transcribed again."
+        },
+        "expiry": {
+          "soon": "The original audio will be deleted on {date}. After that the summary, timeline and action items stay, but playback stops working."
+        },
+        "player": {
+          "play": "Play",
+          "pause": "Pause",
+          "seek": "Drag to seek",
+          "loading": "Loading audio…",
+          "unavailable": "Audio unavailable (expired or cleaned up)"
+        },
+        "tabs": {
+          "summary": "Summary",
+          "timeline": "Timeline",
+          "actions": "Action items"
+        },
+        "timeline": {
+          "searchPlaceholder": "Search the transcript (names, keywords)",
+          "copyAll": "Copy transcript",
+          "copyDone": "Transcript copied",
+          "copyFailed": "Copy failed, please select the text manually",
+          "empty": "No transcript to show yet",
+          "noMatch": "No matching line",
+          "speakerUnknown": "Unknown speaker",
+          "sliceGap": "Slice {index} ({range}) failed to transcribe"
+        },
+        "side": {
+          "speakers": "Speakers",
+          "speakersHint": "Rename, then recompute",
+          "renameLabel": "Rename speaker {label}",
+          "sentenceCount": "{count} lines",
+          "jumpToFirst": "Jump to first appearance at {time}",
+          "longMeetingHint": "Long meetings are transcribed in slices; above 40 minutes the same person may be split into two labels. Verify before assigning owners.",
+          "recompute": "Recompute summary with new names",
+          "recomputeQueued": "Summary regeneration queued; progress refreshes automatically",
+          "recomputeFailed": "Could not recompute the summary, please try again later",
+          "renameFailed": "Could not rename the speaker, please try again later",
+          "source": "Source",
+          "mode": "Captured via",
+          "duration": "Duration",
+          "asrModel": "Transcription model",
+          "asrDefault": "Default model",
+          "audioRetention": "Audio retention",
+          "audioUntil": "Deleted on {date}",
+          "audioKeptForever": "Kept indefinitely",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "{count} action items found",
+          "selectHint": "Select items, then use “Sync items” to write them to the task library",
+          "sync": "Sync items",
+          "empty": "No actionable items were found",
+          "ownerMissing": "Owner to fill in",
+          "due": "Due {date}",
+          "targets": "Write to",
+          "targetLibrary": "Task library · default view",
+          "targetLinkedDocNote": "Meeting records hang off their own meeting container; to write into a document, export it as a document first, then sync.",
+          "syncTitle": "Sync {count} action items",
+          "syncLead": "They will be written to the task library. Owners come from speaker names; unrecognized ones stay blank for you to fill in.",
+          "syncEmpty": "No action items selected yet",
+          "syncConfirm": "Sync",
+          "syncFailed": "Sync failed, please try again later",
+          "cancel": "Cancel"
+        },
+        "export": {
+          "entry": "Export as document",
+          "title": "Export as document",
+          "titleSuffix": "Meeting notes",
+          "attendees": "{count} attendees",
+          "transcriptHeading": "Full transcript",
+          "lead": "A new document will be created in 墨匣 with the summary and the full timed transcript. The original audio is not copied.",
+          "docTitle": "Document title",
+          "folder": "Folder",
+          "includeSummary": "Include the structured summary (key points / decisions / open questions / blockers)",
+          "includeTranscript": "Include the full timed transcript",
+          "includeActions": "Include the action item list (also writes them to the task library)",
+          "actionsNote": "When checked, the “Sync items” confirmation opens after the document is created.",
+          "confirm": "Create document",
+          "cancel": "Cancel",
+          "done": "Document “{title}” created",
+          "failed": "Could not create the document, please try again later",
+          "empty": "This recording has nothing to export yet",
+          "moveFailed": "The document was created, but moving it into the chosen folder failed"
+        }
+      }
     },
     "noteDetail": {
       "title": "Document details",
@@ -2899,9 +3132,8 @@ export default {
     "placeholder": "This view is under construction"
   },
   "meeting": {
-    "listTitle": "Echo Records",
     "create": "Create Meeting",
-    "title": "Echo title",
+    "title": "Meeting Title",
     "topic": "Topic",
     "topicPlaceholder": "What problem should this discussion solve…",
     "mode": "Meeting mode",

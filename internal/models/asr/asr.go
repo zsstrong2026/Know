@@ -12,6 +12,9 @@ type Segment struct {
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
 	Text  string  `json:"text"`
+	// Speaker 是说话人标签（如 "spk0"）。厂商不返回时为空串，
+	// 调用方应把它当作「未知说话人」而不是「没有说话人概念」。
+	Speaker string `json:"speaker,omitempty"`
 }
 
 // TranscriptionResult holds the full text and its segments.

@@ -1,0 +1,769 @@
+<template>
+  <!--
+    会议记录：列表与详情共用同一个视图组件（路由 props 分流）。
+
+    详情页本体在 MeetingDetail；这里只把 recordingId 传下去并接住返回事件，
+    列表侧的轮询与数据在这个分支下必须停掉（见下方 watch）。
+  -->
+  <MeetingDetail v-if="recordingId" :recording-id="recordingId" @back="backToList" />
+
+  <section v-else class="wb-page">
+    <header class="page-head">
+      <div>
+        <div class="page-title">{{ $t('workbench.meeting.title') }}</div>
+        <div class="page-sub">{{ $t('workbench.meeting.subtitle') }}</div>
+      </div>
+      <span class="spacer" />
+      <t-button theme="primary" @click="drawerOpen = true">
+        <template #icon><t-icon name="add" /></template>
+        {{ $t('workbench.meeting.new') }}
+      </t-button>
+    </header>
+
+    <div class="list-toolbar">
+      <!-- 前端过滤，不做服务端分页：列表一次最多 50 条 -->
+      <t-radio-group v-model="filter" variant="default-filled" size="small">
+        <t-radio-button value="all">{{ $t('workbench.meeting.filter.all') }}</t-radio-button>
+        <t-radio-button value="active">{{ $t('workbench.meeting.filter.active') }}</t-radio-button>
+        <t-radio-button value="ready">{{ $t('workbench.meeting.filter.ready') }}</t-radio-button>
+      </t-radio-group>
+      <span class="spacer" />
+      <span class="toolbar-meta">{{ $t('workbench.meeting.total', { count: visible.length }) }}</span>
+    </div>
+
+    <div v-if="loading && records.length === 0" class="wb-loading">
+      <t-loading :loading="true" size="small" />
+    </div>
+
+    <div v-else-if="records.length === 0" class="wb-empty">
+      <div class="empty-glyph"><t-icon name="microphone" size="26px" /></div>
+      <div class="empty-title">{{ $t('workbench.meeting.empty.title') }}</div>
+      <div class="empty-sub">{{ $t('workbench.meeting.empty.hint') }}</div>
+      <t-button size="small" theme="primary" @click="drawerOpen = true">
+        {{ $t('workbench.meeting.empty.action') }}
+      </t-button>
+    </div>
+
+    <div v-else-if="visible.length === 0" class="wb-empty">
+      <div class="empty-title">{{ $t('workbench.meeting.filterEmpty.title') }}</div>
+      <div class="empty-sub">{{ $t('workbench.meeting.filterEmpty.hint') }}</div>
+      <t-button size="small" variant="outline" @click="resetFilters">
+        {{ $t('workbench.meeting.filter.all') }}
+      </t-button>
+    </div>
+
+    <div v-else class="list-scroll">
+      <article
+        v-for="row in visible"
+        :key="row.id"
+        class="mcard"
+        role="button"
+        tabindex="0"
+        @click="openDetail(row.id)"
+        @keydown.enter.prevent="openDetail(row.id)"
+        @keydown.space.prevent="openDetail(row.id)"
+      >
+        <div class="mcard-glyph" :class="glyphTone(row)">
+          <t-icon :name="glyphIcon(row)" size="20px" />
+        </div>
+
+        <div class="mcard-main">
+          <div class="mcard-title">{{ row.title || $t('workbench.item.untitled') }}</div>
+          <div class="mcard-meta">
+            <span class="mcard-src">
+              <t-icon :name="row.source === 'mic' ? 'microphone' : 'upload'" size="12px" />
+              {{ $t(`workbench.meeting.source.${row.source}`) }}
+            </span>
+            <template v-if="failureNote(row)">
+              <span class="sep" />
+              <span class="mcard-note">{{ failureNote(row) }}</span>
+            </template>
+          </div>
+        </div>
+
+        <div class="mcard-prog">
+          <div v-if="progressOf(row) !== null" class="bar">
+            <i :style="{ width: `${progressOf(row)}%` }" />
+          </div>
+          <span class="tag" :class="tagTone(row)">{{ statusLabel(row) }}</span>
+        </div>
+
+        <div class="mcard-right">
+          <span class="mcard-date">{{ formatDate(row.created_at) }}</span>
+          <span class="mcard-dur">{{ formatDuration(row.duration_ms) }}</span>
+          <!-- 删除放在卡片右上：列表是清理失败记录的唯一入口，没有它坏记录会永远堆在这里 -->
+          <button
+            class="mcard-del"
+            :title="$t('workbench.meeting.delete.action')"
+            :aria-label="$t('workbench.meeting.delete.action')"
+            @click.stop="confirmDelete(row)"
+            @keydown.enter.stop.prevent="confirmDelete(row)"
+          >
+            <t-icon name="delete" size="14px" />
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <MeetingNewDrawer v-model:visible="drawerOpen" @created="onCreated" />
+  </section>
+</template>
+
+<script setup lang="ts">
+/**
+ * 会议记录列表。
+ *
+ * 轮询策略：只有存在非终态记录时才每 2 秒回源一次。终态（ready / partial /
+ * failed / cancelled）不会自行变化，继续轮询只会白白打接口；全部终态后
+ * 立刻清掉定时器，用户下次进来或新建记录时再启动。
+ *
+ * 列表与详情共用本组件，而 `WorkbenchLayout` 的 `<RouterView />` 不带 key，
+ * 路由切换时 Vue 会复用同一个实例：`onMounted` 只跑一次，所以必须监听
+ * `recordingId` 自己收拾轮询与列表数据（见下面的 watch）。
+ *
+ * 列表接口一次最多 50 条且不含 segments/summary（体积大），筛选与搜索
+ * 都在前端做，不再引入分页状态。
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
+import MeetingNewDrawer from './components/MeetingNewDrawer.vue'
+import MeetingDetail from './components/MeetingDetail.vue'
+import { deleteMeetingRecording, listMeetingRecordings, meetingStatusLabel } from '@/api/workbench'
+import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
+
+const props = defineProps<{
+  /** 详情路由注入；列表路由为空串 */
+  recordingId?: string
+}>()
+
+const POLL_MS = 2000
+
+/**
+ * 「上传中」多久没动静就算废弃（毫秒）。
+ *
+ * 录音器每 30 秒上传一片，每片落库都会刷新服务端的 updated_at。这个阈值衡量
+ * 的是「本客户端观测到该行多久没有变化」——只做本地时间相减，不拿本地时钟去
+ * 比较服务端的 updated_at，因为两者的时钟偏差无法控制：
+ *   - 客户端快 30 分钟以上，所有真正在录音的行都会被判定为废弃（灰标签、
+ *     轮询被停掉，活跃录音再也刷新不出来）；
+ *   - 客户端慢，阈值永远不触发，原来那个「无限轮询」的 bug 原样保留。
+ * 所以只用客户端自己的前后两次 Date.now() 之差，时区与时钟偏差都不影响判定。
+ * 30 分钟 = 60 个分片周期，足够容忍后台标签页被节流或一次长时间断网。
+ */
+const STALE_UPLOADING_MS = 30 * 60 * 1000
+
+/** 终态：这些状态下服务端不会再推进，轮询可以停。 */
+const TERMINAL: ReadonlySet<MeetingStatus> = new Set<MeetingStatus>([
+  'ready',
+  'partial',
+  'failed',
+  'cancelled',
+])
+
+const router = useRouter()
+const route = useRoute()
+const { t, locale } = useI18n()
+
+/**
+ * 从工作台列表点进来的会议条目 id（`?item=`）。
+ *
+ * 会议条目本身是个容器，列表页的 open() 不会打开编辑器，而是带着这个 query
+ * 跳到这里：这里再按 item 过滤、并在只有一条录音时直接进详情。画布/数据库
+ * 条目不经过这条路径，行为不变。
+ */
+const itemFilter = computed(() => String(route.query.item ?? ''))
+
+const records = ref<MeetingRecording[]>([])
+const loading = ref(false)
+const filter = ref<'all' | 'active' | 'ready'>('all')
+const drawerOpen = ref(false)
+
+let timer: ReturnType<typeof setInterval> | null = null
+/** 组件是否已销毁：迟到的异步结果不得再写状态、重启轮询。 */
+let disposed = false
+/** 请求代次：详情分支的旧请求晚到时，不能把列表数据又填回去。 */
+let loadToken = 0
+
+/**
+ * 每行 uploading 记录的「客户端观测快照」：id → 首次看到该行的时间 + 当时
+ * 服务端给的 updated_at。判定废弃只看本客户端观测了多久没变化，避免拿本地
+ * 时钟去比服务端时间戳（时钟偏差会让判定整体失效）。
+ *
+ * 必须随组件实例存在（setup 作用域内的普通 Map）：换实例 = 换观测者，
+ * 沿用上一实例的 firstSeen 会让新页面一进来就把行判成废弃。
+ */
+const uploadWatch = new Map<string, { updatedAt: string; firstSeen: number }>()
+
+/**
+ * 用最新一次列表结果刷新观测快照。
+ *
+ * - 首次见到某条 uploading：记录「本客户端第一眼看到它」的时刻；
+ * - updated_at 变了：服务端 worker 刚摸过这行，刷新两个字段，重新计时；
+ * - 不再出现的 id（转终态、被删除）：删掉条目，Map 不会无限增长。
+ */
+function syncUploadWatch(rows: MeetingRecording[]) {
+  const seen = new Set<string>()
+  for (const row of rows) {
+    if (row.status !== 'uploading') continue
+    seen.add(row.id)
+    const watch = uploadWatch.get(row.id)
+    if (!watch || watch.updatedAt !== row.updated_at) {
+      uploadWatch.set(row.id, { updatedAt: row.updated_at, firstSeen: Date.now() })
+    }
+  }
+  for (const id of uploadWatch.keys()) {
+    if (!seen.has(id)) uploadWatch.delete(id)
+  }
+}
+
+/**
+ * 上传中断的判定：uploading 且本客户端持续观测到它没有任何变化。
+ *
+ * 残留缺口：卡在 queued / transcribing 的行（worker 已死）依旧会被当成
+ * 「活着」而无限轮询。这类僵尸行只有后端扫尾任务能收敛，本视图无从判断
+ * （它看不到 worker 的心跳），所以不在前端猜。
+ */
+function isAbandonedUploading(row: MeetingRecording): boolean {
+  if (row.status !== 'uploading') return false
+  const watch = uploadWatch.get(row.id)
+  if (!watch) return false
+  // updated_at 变化过 → 服务端还有人在推进这一行，快照已在 syncUploadWatch 重置
+  if (watch.updatedAt !== row.updated_at) return false
+  // 只用客户端自己的两次 Date.now() 相减，不拿本地时钟比对服务端时间戳
+  return Date.now() - watch.firstSeen > STALE_UPLOADING_MS
+}
+
+/** 还会自己变化的记录：非终态且不是被遗弃的 uploading。 */
+function isAlive(row: MeetingRecording): boolean {
+  return !TERMINAL.has(row.status) && !isAbandonedUploading(row)
+}
+
+const visible = computed(() => {
+  // `?item=` 是「只看这个会议条目」的入口（工作台列表跳过来的），优先于状态过滤。
+  const rows = itemFilter.value
+    ? records.value.filter((row) => row.item_id === itemFilter.value)
+    : records.value
+  // 「进行中」按状态过滤（含上传中断的那条，它确实还没就绪）；
+  // 只有「是否还该轮询」才需要排除它，见 hasRunning。
+  if (filter.value === 'active') return rows.filter((row) => !TERMINAL.has(row.status))
+  if (filter.value === 'ready') return rows.filter((row) => row.status === 'ready')
+  return rows
+})
+
+const hasRunning = computed(() => records.value.some(isAlive))
+
+/** 有非终态记录才需要轮询；watch 而不是在 load 里判断，避免重复起两个定时器。 */
+watch(hasRunning, (running) => {
+  if (running) startPolling()
+  else stopPolling()
+})
+
+/**
+ * `?item=` 变化（从工作台列表点了另一个会议条目）：视图实例被复用、不会重新
+ * 挂载，数据也已经在手，直接据此挑一条打开即可。数据还没到时交给 load 的收尾。
+ */
+watch(itemFilter, () => {
+  if (disposed || records.value.length === 0) return
+  openSingleRecordingOfItem()
+})
+
+/**
+ * 列表 ⇄ 详情切换。
+ *
+ * 进详情时列表的定时器与数据都失去意义，必须停掉并清空——否则详情占位页上
+ * 仍有 2 秒一次的请求在跑；回到列表时实例被复用、`onMounted` 不会再触发，
+ * 所以这里补一次 `load()`，`hasRunning` 随结果变化自动起重启轮询。
+ */
+watch(
+  () => props.recordingId,
+  (id) => {
+    if (disposed) return
+    if (id) {
+      stopPolling()
+      // 代次 +1 让还在飞的列表响应作废，避免它把 records 填回来又拉起轮询
+      loadToken += 1
+      records.value = []
+      // 观测快照跟着列表一起清：回到列表时重新以「第一眼」起算
+      uploadWatch.clear()
+      loading.value = false
+      return
+    }
+    void load()
+  },
+)
+
+function startPolling() {
+  if (timer !== null) return
+  timer = setInterval(() => {
+    void load(true)
+  }, POLL_MS)
+}
+
+function stopPolling() {
+  if (timer === null) return
+  clearInterval(timer)
+  timer = null
+}
+
+async function load(silent = false) {
+  const token = ++loadToken
+  if (!silent) loading.value = true
+  try {
+    const rows = await listMeetingRecordings()
+    // 已销毁 / 已切到详情 / 被更新的请求超越：丢弃这次结果
+    if (token !== loadToken || disposed || props.recordingId) return
+    // 先更新观测快照再替换 records：isAbandonedUploading 依赖快照判断「多久没变」
+    syncUploadWatch(rows)
+    records.value = rows
+    openSingleRecordingOfItem()
+  } catch {
+    // 轮询失败不打断界面：保留上一份数据，下一次 tick 再试
+    if (!silent && token === loadToken && !disposed && !props.recordingId) {
+      MessagePlugin.error(t('workbench.meeting.loadFailed'))
+    }
+  } finally {
+    if (!silent && token === loadToken && !disposed) loading.value = false
+  }
+}
+
+/**
+ * `?item=` 入口的收尾：该会议条目下只有一条录音时直接进详情。
+ *
+ * 只有一条才自动打开是刻意的：多条录音说明用户在这个条目下录过多次，需要自己
+ * 挑一条；零条时留在列表（空态引导新建），绝不为了「看起来打开了」而造一条。
+ * `replace` 而不是 `push`：从会议列表跳详情不该在浏览器历史里留下中间态；
+ * 详情页的「返回」会回到不带 query 的列表。
+ */
+function openSingleRecordingOfItem() {
+  const item = itemFilter.value
+  if (!item || props.recordingId) return
+  const matched = records.value.filter((row) => row.item_id === item)
+  if (matched.length !== 1) return
+  void router.replace({ name: 'workbenchMeetingDetail', params: { recordingId: matched[0].id } })
+}
+
+onMounted(() => {
+  // 详情路由直链进入时不要先为空列表打一次接口
+  if (!props.recordingId) void load()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  // 销毁后即使还有迟到的响应也不会再启动新的定时器
+  loadToken += 1
+  stopPolling()
+})
+
+function openDetail(id: string) {
+  void router.push({ name: 'workbenchMeetingDetail', params: { recordingId: id } })
+}
+
+/**
+ * 删除一条会议记录（软删 + 删音频，后端已实现）。
+ *
+ * 为什么要二次确认：删除会连带删掉原始音频，而音频是不可重建的 —— 纪要能重跑，
+ * 录音不能重录。列表是清理失败记录的唯一入口（失败记录永远进不了详情页的
+ * 正常流程），所以入口必须在这里，但不能一点就走。
+ *
+ * 删除后本地立即移除那一行，不重拉整个列表：轮询每 2 秒一次，重拉反而会让
+ * 卡片先消失再出现。
+ */
+function confirmDelete(row: MeetingRecording) {
+  const dialog = DialogPlugin.confirm({
+    header: t('workbench.meeting.delete.title'),
+    body: t('workbench.meeting.delete.body', { title: row.title || t('workbench.item.untitled') }),
+    confirmBtn: t('workbench.meeting.delete.confirm'),
+    cancelBtn: t('workbench.meeting.delete.cancel'),
+    theme: 'danger',
+    onConfirm: async () => {
+      dialog.hide()
+      try {
+        await deleteMeetingRecording(row.id)
+        records.value = records.value.filter((item) => item.id !== row.id)
+        uploadWatch.delete(row.id)
+        MessagePlugin.success(t('workbench.meeting.delete.done'))
+      } catch {
+        MessagePlugin.error(t('workbench.meeting.delete.failed'))
+      }
+    },
+  })
+}
+
+/**
+ * 空态里的「查看全部」：同时清掉状态过滤与 `?item=`（会议条目过滤）。
+ *
+ * 只清 filter 不够：从工作台列表带 `?item=` 进来、而该条目没有录音时，用户点
+ * 这个按钮会看到列表还是空的 —— 因为条目过滤仍在生效。
+ */
+function resetFilters() {
+  filter.value = 'all'
+  if (itemFilter.value) {
+    void router.replace({ name: 'workbenchMeetings' })
+  }
+}
+
+function backToList() {
+  void router.push({ name: 'workbenchMeetings' })
+}
+
+/** 新建完成：抽屉已在录音/上传后跳转，这里只做一次回源保证卡片就位。 */
+function onCreated() {
+  void load(true)
+}
+
+/** 卡片图标：失败优先用告警色，否则按采集方式区分麦克风与文件。 */
+function glyphIcon(row: MeetingRecording): string {
+  if (row.status === 'failed') return 'error-circle'
+  if (row.status === 'partial') return 'time'
+  return row.source === 'mic' ? 'microphone' : 'file'
+}
+
+function glyphTone(row: MeetingRecording): string {
+  if (row.status === 'failed') return 'is-err'
+  if (row.status === 'partial') return 'is-warn'
+  return ''
+}
+
+/**
+ * 状态标签配色：与原型标签同一套语义（绿=就绪、蓝=进行中、橙=部分、红=失败）。
+ * 上传中断的记录用灰色：它不会再自己动，不该继续显示成「进行中」的蓝。
+ */
+function tagTone(row: MeetingRecording): string {
+  if (isAbandonedUploading(row)) return 'is-gray'
+  const status = row.status
+  if (status === 'ready') return 'is-green'
+  if (status === 'partial') return 'is-amber'
+  if (status === 'failed') return 'is-red'
+  if (status === 'cancelled') return 'is-gray'
+  return 'is-blue'
+}
+
+/**
+ * 卡片上的状态文案。
+ *
+ * 被遗弃的 uploading 单独给一句「上传中断」：它和正在录像的「上传中」在
+ * 界面上必须能区分，否则用户会一直等一个永远不会结束的转圈。
+ */
+function statusLabel(row: MeetingRecording): string {
+  if (isAbandonedUploading(row)) return t('workbench.meeting.staleUploading')
+  return meetingStatusLabel(row.status, t)
+}
+
+/**
+ * 进度百分比：仅转写中且有 slice_state 时给出，其余状态不画进度条。
+ *
+ * done/total 是切片粒度的进度；后端未写 slice_state 时返回 null，
+ * 让卡片退化成「只有状态标签」，不画一条永远 0% 的假进度。
+ */
+function progressOf(row: MeetingRecording): number | null {
+  if (row.status !== 'transcribing') return null
+  const state = row.slice_state
+  if (!state || state.total <= 0) return null
+  return Math.min(100, Math.round((state.done / state.total) * 100))
+}
+
+/** partial / failed 的内联说明：前者缺片区间，后者服务端错误文案。 */
+function failureNote(row: MeetingRecording): string {
+  if (row.status === 'partial') {
+    const failed = row.slice_state?.failed ?? []
+    if (failed.length === 0) return ''
+    return t('workbench.meeting.partialNote', { slices: failed.map((n) => n + 1).join(', ') })
+  }
+  if (row.status === 'failed') return row.error_message || t('workbench.meeting.failedNote')
+  return ''
+}
+
+/** 时长 mm:ss / h:mm:ss；未知（0）显示破折号，避免出现 00:00 的误导。 */
+function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—'
+  const total = Math.round(ms / 1000)
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`
+}
+
+/** 日期：当语言环境可本地化就用短日期，非法值留空。 */
+function formatDate(raw: string): string {
+  const time = new Date(raw)
+  if (!Number.isFinite(time.getTime())) return ''
+  return time.toLocaleDateString(locale.value, { month: 'numeric', day: 'numeric' })
+}
+</script>
+
+<style lang="less" scoped>
+.wb-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--app-space-5) var(--app-space-6) 0;
+  overflow: hidden;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-4);
+}
+
+.page-title {
+  font-size: var(--app-text-3xl);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--td-text-color-primary);
+}
+
+.page-sub {
+  margin-top: 3px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-4);
+}
+
+.toolbar-meta {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
+}
+
+.list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--app-space-1) var(--app-space-6);
+}
+
+/* 原型 .mcard：图标 / 主信息 / 进度 / 日期四列 */
+.mcard {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 168px 92px;
+  align-items: center;
+  gap: var(--app-space-3);
+  padding: var(--app-space-3);
+  margin-top: 10px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-lg);
+  background: var(--td-bg-color-container);
+  cursor: pointer;
+  transition:
+    border-color var(--app-motion-fast) ease,
+    box-shadow var(--app-motion-fast) ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--td-brand-color-4);
+    box-shadow: 0 8px 20px rgba(22, 32, 26, 0.06);
+    outline: none;
+  }
+}
+
+.mcard-glyph {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--app-radius-lg);
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color-7);
+
+  &.is-warn {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color-7);
+  }
+
+  &.is-err {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color-7);
+  }
+}
+
+.mcard-main {
+  min-width: 0;
+}
+
+.mcard-title {
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mcard-meta {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+}
+
+.mcard-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mcard-meta .sep {
+  width: 1px;
+  height: 10px;
+  background: var(--td-component-stroke);
+}
+
+.mcard-note {
+  color: var(--td-warning-color-7);
+}
+
+.mcard-dur {
+  font-variant-numeric: tabular-nums;
+}
+
+.mcard-prog {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.bar {
+  width: 128px;
+  height: 5px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-secondarycontainer);
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    border-radius: var(--app-radius-pill);
+    background: var(--td-brand-color);
+    transition: width 0.4s ease;
+  }
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--app-radius-pill);
+  font-size: var(--app-text-2xs);
+  font-weight: 500;
+  line-height: 1.6;
+  white-space: nowrap;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+
+  &.is-green {
+    background: var(--td-success-color-1);
+    color: var(--td-success-color-7);
+  }
+
+  &.is-blue {
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color-7);
+  }
+
+  &.is-amber {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color-7);
+  }
+
+  &.is-red {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color-7);
+  }
+}
+
+.mcard-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+}
+
+/* 删除按钮默认不可见：卡片整体是可点区域，常驻一个图标会让误删风险变高。
+   悬停/键盘聚焦时才出现，且只在悬停态给 hover 样式。 */
+.mcard-del {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 2px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.mcard:hover .mcard-del,
+.mcard:focus-within .mcard-del,
+.mcard-del:focus-visible {
+  opacity: 1;
+}
+
+.mcard-del:hover {
+  background: var(--td-error-color-1);
+  color: var(--td-error-color);
+}
+
+.wb-loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
+.wb-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-2);
+  text-align: center;
+}
+
+.empty-glyph {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  margin-bottom: var(--app-space-1);
+  border-radius: var(--app-radius-xl);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-placeholder);
+}
+
+.empty-title {
+  font-size: var(--app-text-xl);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.empty-sub {
+  max-width: 420px;
+  font-size: var(--app-text-md);
+  color: var(--td-text-color-placeholder);
+}
+</style>

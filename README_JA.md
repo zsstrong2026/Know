@@ -58,6 +58,7 @@ https://github.com/user-attachments/assets/de0e490a-e738-405e-bb3a-64b63edd7278
 そのほか：
 
 - **メモリとナレッジ整理**：クロスセッション長期メモリが、ユーザーが確認したプロフィール・好み・事実を保持します。フォルダーアップロードは元のディレクトリ構造を保ち、検索チャンクは編集・差分比較・ロールバックできます。
+- **会議記録**：会議の録音をアップロードするかアプリ内で録音すると、話者とタイムスタンプ付きの文字起こしが得られます。AI が構造化議事録（要点 / 決定 / 未確認事項 / ブロッカー。いずれも音声で裏取り可能）とアクション候補を作成し、確認後にのみアイテム DB に書き込まれます。文字起こしは専用の FunASR sidecar が担い、完全にオンプレミスで運用できます。[ドキュメント →](https://weknora.weixin.qq.com/docs/03-features/29-meeting-recording)
 - **データソースとフォーマット**：Feishu ナレッジベース / Feishu クラウドドライブ / Confluence / GitLab / Tencent IMA / Notion / Yuque / DingTalk Docs / Seafile / RSS の自動同期（順次拡充中）。PDF、Word、画像、Excel、XMind など 10 以上のフォーマットに対応し、Office 文書は anydoc でプロセス内解析します。
 - **チャネルと連携**：WeChat Work、Feishu、Slack、Telegram などの IM で直接 Q&A、ウェブサイト埋め込み Widget で外部サイトにエージェントを公開、組み込み MCP Server で Cursor や Claude などの AI ツールと接続、スコープ付き API キーと Principal モデルでプログラム連携。
 - **モデル**：31 の組み込みベンダーと自動生成のモデルカタログ。OpenAI、DeepSeek、Qwen（Alibaba Cloud）、Zhipu、Hunyuan、Gemini、MiniMax、NVIDIA、LiteLLM、Ollama などに対応。
@@ -334,6 +335,7 @@ docker compose up -d    # 新しいイメージでコンテナを再作成
 | [Wiki](https://weknora.weixin.qq.com/docs/03-features/14-wiki) | エージェントが相互リンクされた Wiki ページとナレッジグラフを生成。ブラウザ内編集、バージョン差分とロールバック |
 | [スキルとサンドボックス](https://weknora.weixin.qq.com/docs/03-features/22-skills-sandbox) | ClawHub / SkillHub / Git / ZIP からインストールするスキルカタログ。セッション単位で永続する Docker / E2B / Cube サンドボックスと設定単位のネットワークポリシー。チャットの横にインタラクティブターミナルとグラフィカルデスクトップ |
 | [ナレッジベース](https://weknora.weixin.qq.com/docs/03-features/02-knowledge-base) | FAQ・ドキュメント・Wiki の 3 種類。フォルダーツリー、チャンク編集とバージョン履歴、アップロード単位の解析・チャンキング・マルチモーダル設定、自動タグ付け |
+| [会議記録](https://weknora.weixin.qq.com/docs/03-features/29-meeting-recording) | 録音のアップロードまたはアプリ内録音から、話者・タイムスタンプ付きの文字起こしを生成。構造化議事録とアクション候補は確認後にのみアイテム DB へ書き込み。専用 FunASR sidecar により完全オンプレミス運用が可能 |
 | [検索](https://weknora.weixin.qq.com/docs/03-features/05-retrieval-engines) | キーワード + ベクトルのハイブリッド検索、リランク、親子チャンキング、GraphRAG（[Neo4j](https://weknora.weixin.qq.com/docs/03-features/09-knowledge-graph)）。リコール的中率と BLEU / ROUGE によるエンドツーエンド評価 |
 | [権限とセキュリティ](https://weknora.weixin.qq.com/docs/03-features/01-tenant-auth) | 4 階層ロールと監査ログを備えたワークスペース RBAC、スコープ付き API キー、OIDC、AES-256-GCM による資格情報の暗号化、SSRF 対策済みの外部通信とホワイトリスト限定モード |
 | [運用](https://weknora.weixin.qq.com/docs/03-features/16-observability) | Langfuse による Agent ステップ・トークン消費・パイプラインのトレーシング、ドキュメント解析タイムライン、Worker プール付きのタスクキューダッシュボード、バージョンアップ時の自動 DB マイグレーション |

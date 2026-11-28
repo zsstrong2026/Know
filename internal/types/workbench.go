@@ -16,6 +16,9 @@ import (
 const (
 	WorkbenchKindCanvas   = "canvas"
 	WorkbenchKindDatabase = "database"
+	// WorkbenchKindMeeting 是会议记录（录音转写 + 纪要 + 事项）。
+	// 它不进 Journals，current_mode 只允许 page：会议没有画布形态。
+	WorkbenchKindMeeting = "meeting"
 
 	WorkbenchSourceDoc  = "doc"
 	WorkbenchSourceItem = "item"
@@ -90,7 +93,13 @@ const WorkbenchItemTitleMaxRunes = 200
 
 // DefaultModeForKind 是 current_mode 为 NULL 时的唯一兜底口径，
 // 服务层、handler、前端都必须走它，不要各自写 if kind == "canvas"。
-func DefaultModeForKind(kind string) string { return WorkbenchModeEdgeless }
+// 会议没有画布形态（没有 Y.Doc），只可能是 page。
+func DefaultModeForKind(kind string) string {
+	if kind == WorkbenchKindMeeting {
+		return WorkbenchModePage
+	}
+	return WorkbenchModeEdgeless
+}
 
 // 工作台域错误。前两个的错误文本是规格固定值，不得改动。
 var (
@@ -284,6 +293,11 @@ func (it *WorkbenchItem) IsDatabase() bool {
 	return it != nil && it.Kind == WorkbenchKindDatabase
 }
 
+// IsMeeting 判断是否为会议记录条目。
+func (it *WorkbenchItem) IsMeeting() bool {
+	return it != nil && it.Kind == WorkbenchKindMeeting
+}
+
 // EnsureDefaults 兜底可空默认值，保持幂等；不猜测 kind（kind 由 Validate 校验）。
 func (it *WorkbenchItem) EnsureDefaults() {
 	if it == nil {
@@ -306,7 +320,8 @@ func (it *WorkbenchItem) Validate() error {
 	if it == nil {
 		return ErrWorkbenchInvalidKind
 	}
-	if it.Kind != WorkbenchKindCanvas && it.Kind != WorkbenchKindDatabase {
+	if it.Kind != WorkbenchKindCanvas && it.Kind != WorkbenchKindDatabase &&
+		it.Kind != WorkbenchKindMeeting {
 		return fmt.Errorf("%w: %q", ErrWorkbenchInvalidKind, it.Kind)
 	}
 	n := utf8.RuneCountInString(strings.TrimSpace(it.Title))
@@ -649,6 +664,9 @@ type WorkbenchFeatureToggles struct {
 	Journals  bool `json:"journals"`
 	AI        bool `json:"ai"`
 	DualMode  bool `json:"dual_mode"`
+	// Meetings 会议记录：与 WEKNORA_WORKBENCH_MEETINGS_ENABLED 同源。
+	// 关闭时前端隐藏侧栏入口，服务端也不注册 /meeting-recordings 端点。
+	Meetings bool `json:"meetings"`
 }
 
 // WorkbenchBootstrap 工作台启动聚合响应。
@@ -667,8 +685,10 @@ type WorkbenchItemFilter struct {
 	TenantID uint64
 	OwnerID  string
 	Kind     string
-	// ExcludeKind 非空时排除该类型。「最近」用它挡掉事项（kind=database）：
-	// 事项是全局单例视图，不是普通条目，只在「事项」列表里出现。
+	// ExcludeKind 非空时排除这些类型，逗号分隔（如 "database,meeting"）。
+	// 「最近」用它挡掉事项（kind=database）与会议（kind=meeting）：两者都是
+	// 全局单例视图，各自有导航入口，不作为普通条目出现在「最近」里。
+	// 单值时行为与「排除该类型」完全一致。
 	ExcludeKind string
 	FolderID    *string
 	Favorite    *bool

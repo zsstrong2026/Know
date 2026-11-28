@@ -1182,6 +1182,7 @@ export default {
       "beta": "BETA",
       "recent": "최근",
       "insights": "인사이트",
+      "meetings": "에코",
       "databases": "항목",
       "favorites": "즐겨찾기",
       "templates": "템플릿",
@@ -1328,6 +1329,238 @@ export default {
       "restoreFailed": "복원하지 못했습니다",
       "favoriteFailed": "즐겨찾기를 갱신하지 못했습니다",
       "more": "추가 작업"
+    },
+    "meeting": {
+      "title": "에코 기록",
+      "subtitle": "녹음은 자동으로 전사되고 AI가 회의록과 할 일을 작성합니다",
+      "new": "새로 만들기",
+      "total": "기록 {count}개",
+      "loadFailed": "회의 기록을 불러오지 못했습니다. 새로고침해 주세요",
+      "backToList": "목록으로",
+      "partialNote": "{slices}번 조각 누락",
+      "failedNote": "전사 실패",
+      "source": {
+        "mic": "마이크 녹음",
+        "upload": "파일 업로드"
+      },
+      "filter": {
+        "all": "전체",
+        "active": "진행 중",
+        "ready": "준비됨"
+      },
+      "filterEmpty": {
+        "title": "이 필터에 맞는 기록이 없습니다",
+        "hint": "다른 조건으로 바꾸거나 새 회의 기록을 만드세요."
+      },
+      "empty": {
+        "title": "아직 회의 기록이 없습니다",
+        "hint": "회의 녹음을 업로드하거나 마이크로 현장 논의를 녹음하세요. 전사와 회의록은 백그라운드에서 진행됩니다.",
+        "action": "회의 기록 만들기"
+      },
+      "tab": {
+        "upload": "음성/영상 업로드",
+        "uploadHint": "회의 앱에서 내보낸 녹음·화면 녹화 파일",
+        "mic": "마이크 녹음",
+        "micHint": "대면 회의, 직접 대화"
+      },
+      "field": {
+        "title": "회의 제목",
+        "titlePlaceholder": "예: Q4 제품 기획 주간회의",
+        "file": "음성/영상 파일",
+        "language": "인식 언어",
+        "hotwords": "핫워드(선택)",
+        "hotwordsPlaceholder": "참석자 이름, 프로젝트 코드(쉼표 구분)",
+        "hotwordsHint": "이름을 넣으면 고유명사 오류가 줄고 회의록의 담당자 인식도 좋아집니다."
+      },
+      "language": {
+        "zh": "중국어",
+        "en": "영어",
+        "auto": "자동 감지"
+      },
+      "upload": {
+        "pick": "파일 선택",
+        "pickHint": "m4a / mp3 / wav / mp4 / mov 지원, 영상은 자동으로 음성을 추출합니다",
+        "formats": "파일당 기본 최대 500MB",
+        "remove": "파일 제거",
+        "submitted": "제출했습니다. 오디오를 전처리하는 중…",
+        "failed": "업로드에 실패했습니다. 형식과 크기를 확인하세요"
+      },
+      "rec": {
+        "ready": "녹음 준비",
+        "readyHint": "아래 «녹음 시작»을 누르면 브라우저가 마이크 권한을 요청합니다. 30초마다 한 조각씩 자동 업로드합니다.",
+        "note": "녹음과 동시에 업로드합니다. 도중에 페이지를 닫아도 이미 업로드된 내용은 남습니다. 종료하면 이어 붙여 전사를 시작합니다.",
+        "counts": "{uploaded}조각 업로드됨 · {pending}조각 대기",
+        "stopFirst": "녹음 중입니다. 먼저 녹음을 종료하세요",
+        "state": {
+          "preparing": "마이크를 여는 중",
+          "recording": "녹음 중",
+          "uploading": "마무리 중"
+        }
+      },
+      "drawer": {
+        "title": "회의 기록 만들기",
+        "cancel": "취소",
+        "submitUpload": "전사 시작",
+        "startMic": "녹음 시작",
+        "stopMic": "종료 후 전사"
+      },
+      "micFailed": "녹음을 시작하지 못했습니다. 마이크 권한을 확인하세요",
+      "failReason": {
+        "unsupported": "이 브라우저는 마이크 녹음을 지원하지 않습니다. 파일 업로드를 사용하세요.",
+        "permission": "마이크 권한이 거부되었거나 장치를 사용할 수 없습니다.",
+        "no-recording": "녹음 기록이 아직 만들어지지 않았습니다. 다시 시작하세요.",
+        "network": "일부 조각 업로드에 실패했습니다. 녹음된 내용은 서버에 남아 있습니다.",
+        "backpressure": "네트워크가 녹음 속도를 따라가지 못해 더 잃지 않도록 녹음을 중지했습니다.",
+        "finalize": "마무리 요청이 실패했습니다. 업로드된 조각은 남아 있으니 상세 화면에서 재시도할 수 있습니다."
+      },
+      "status": {
+        "uploading": "업로드 중",
+        "queued": "대기 중",
+        "preprocessing": "전처리 중",
+        "transcribing": "변환 중",
+        "summarizing": "회의록 생성 중",
+        "ready": "준비 완료",
+        "partial": "일부 완료",
+        "failed": "실패",
+        "cancelled": "취소됨"
+      },
+      "staleUploading": "업로드 중단됨(페이지가 닫혔을 수 있음)",
+      "delete": {
+        "action": "이 기록 삭제",
+        "title": "회의 기록 삭제",
+        "body": "「{title}」과 원본 오디오가 삭제됩니다. 오디오는 복구할 수 없습니다(회의록은 다시 생성할 수 있지만 녹음은 불가능합니다).",
+        "confirm": "삭제",
+        "cancel": "취소",
+        "done": "삭제되었습니다",
+        "failed": "삭제하지 못했습니다. 다시 시도해 주세요"
+      },
+      "summary": {
+        "aiNote": "AI 생성, 편집 가능",
+        "actionCount": "할 일 {count}건",
+        "lead": "이번 회의 주제: {title}",
+        "points": "요점",
+        "decisions": "결정",
+        "questions": "미확인",
+        "blockers": "차단 사항",
+        "actions": "할 일",
+        "viewAll": "전체",
+        "empty": "이 기록에는 아직 회의록이 생성되지 않았습니다"
+      },
+      "detail": {
+        "back": "회의 목록으로 돌아가기",
+        "loading": "회의를 불러오는 중…",
+        "loadFailed": "회의를 불러오지 못했습니다. 잠시 후 다시 시도하세요",
+        "notFound": "이 회의는 존재하지 않거나 삭제되었습니다",
+        "speakers": "화자 {count}명",
+        "statebar": {
+          "transcribing": "변환 중",
+          "stages": {
+            "upload": "업로드",
+            "preprocess": "전처리",
+            "transcribe": "변환",
+            "summarize": "회의록 생성"
+          },
+          "partial": "{slices}번 조각({ranges}) 변환에 실패했습니다. 나머지 조각은 사용할 수 있으며, 누락 구간은 타임라인에 표시됩니다.",
+          "retrySlice": "조각 재시도",
+          "failedHint": "변환 서비스가 실행 중이 아닙니다. 오디오는 저장되어 있으니 다시 시도할 수 있습니다.",
+          "error": {
+            "unsupportedFormat": "지원하지 않는 오디오 형식입니다",
+            "audioTooLarge": "파일이 크기 한도를 초과했습니다",
+            "summaryFailed": "변환은 완료되었지만 회의록 생성에 실패했습니다. 회의록만 다시 실행할 수 있습니다",
+            "localFileUnreadable": "로컬 오디오 파일을 읽을 수 없습니다",
+            "uploadInterrupted": "녹음이 중단되었습니다. 종료 전에 클라이언트가 분할 전송을 멈춰 이 녹음은 불완전합니다. 다시 녹음해 주세요"
+          },
+          "retry": "재시도",
+          "retryQueued": "다시 대기열에 올렸습니다. 진행 상황은 자동으로 갱신됩니다",
+          "retrySummary": "회의록 다시 생성",
+          "retrySummaryQueued": "회의록 재생성을 다시 대기열에 올렸습니다. 진행 상황은 자동으로 갱신됩니다",
+          "retryFailed": "재시도에 실패했습니다. 잠시 후 다시 시도하세요",
+          "cancelled": "이 녹음은 취소되어 더 이상 변환할 수 없습니다."
+        },
+        "expiry": {
+          "soon": "원본 오디오는 {date}에 자동 삭제됩니다. 삭제 후에도 회의록·타임라인·할 일은 남지만 다시 들을 수는 없습니다."
+        },
+        "player": {
+          "play": "재생",
+          "pause": "일시정지",
+          "seek": "드래그하여 재생 위치 이동",
+          "loading": "오디오를 불러오는 중…",
+          "unavailable": "오디오를 사용할 수 없습니다(만료 또는 정리됨)"
+        },
+        "tabs": {
+          "summary": "회의록",
+          "timeline": "타임라인",
+          "actions": "할 일"
+        },
+        "timeline": {
+          "searchPlaceholder": "변환 내용 검색(이름, 키워드)",
+          "copyAll": "전체 복사",
+          "copyDone": "전체를 복사했습니다",
+          "copyFailed": "복사에 실패했습니다. 텍스트를 직접 선택하세요",
+          "empty": "표시할 변환 내용이 아직 없습니다",
+          "noMatch": "일치하는 문장이 없습니다",
+          "speakerUnknown": "알 수 없는 화자",
+          "sliceGap": "{index}번 조각({range}) 변환 실패"
+        },
+        "side": {
+          "speakers": "화자",
+          "speakersHint": "이름을 바꾼 뒤 회의록을 재계산할 수 있습니다",
+          "renameLabel": "화자 {label} 이름 변경",
+          "sentenceCount": "{count}문장",
+          "jumpToFirst": "첫 등장 {time}으로 이동",
+          "longMeetingHint": "긴 회의는 조각으로 나눠 변환하므로 40분을 넘으면 같은 사람이 두 개의 번호로 나뉠 수 있습니다. 담당자를 정하기 전에 확인하세요.",
+          "recompute": "새 이름으로 회의록 재계산",
+          "recomputeQueued": "회의록 재생성을 대기열에 넣었습니다. 진행 상황은 자동으로 갱신됩니다",
+          "recomputeFailed": "회의록 재계산에 실패했습니다. 잠시 후 다시 시도하세요",
+          "renameFailed": "화자 이름 변경에 실패했습니다. 잠시 후 다시 시도하세요",
+          "source": "소스 정보",
+          "mode": "수집 방식",
+          "duration": "길이",
+          "asrModel": "변환 모델",
+          "asrDefault": "기본 모델",
+          "audioRetention": "오디오 보관",
+          "audioUntil": "{date}에 삭제",
+          "audioKeptForever": "장기 보관",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "할 일 {count}건 감지",
+          "selectHint": "선택한 뒤 오른쪽 위 '할 일 동기화'로 할 일 라이브러리에 기록합니다",
+          "sync": "할 일 동기화",
+          "empty": "실행할 수 있는 항목을 찾지 못했습니다",
+          "ownerMissing": "담당자 미정",
+          "due": "마감 {date}",
+          "targets": "기록 대상",
+          "targetLibrary": "할 일 라이브러리 · 기본 보기",
+          "targetLinkedDocNote": "회의 기록은 회의 컨테이너에 연결되어 있습니다. 문서에 기록하려면 먼저 '문서로 내보내기'로 생성한 뒤 동기화하세요.",
+          "syncTitle": "할 일 {count}건 동기화",
+          "syncLead": "확인하면 할 일 라이브러리에 기록합니다. 담당자는 화자 이름에서 가져오며, 인식되지 않은 항목은 비워 둡니다.",
+          "syncEmpty": "아직 선택한 항목이 없습니다",
+          "syncConfirm": "동기화",
+          "syncFailed": "동기화에 실패했습니다. 잠시 후 다시 시도하세요",
+          "cancel": "취소"
+        },
+        "export": {
+          "entry": "문서로 내보내기",
+          "title": "문서로 내보내기",
+          "titleSuffix": "회의록",
+          "attendees": "참석자 {count}명",
+          "transcriptHeading": "전체 스크립트",
+          "lead": "墨匣에 새 문서를 만들고 회의록 본문과 시간 표시가 포함된 전체 변환 내용을 담습니다. 원본 오디오는 복사하지 않습니다.",
+          "docTitle": "문서 제목",
+          "folder": "저장 폴더",
+          "includeSummary": "구조화된 회의록 포함(요점 / 결정 / 미확인 / 차단 사항)",
+          "includeTranscript": "타임라인 전체 변환 포함",
+          "includeActions": "할 일 목록 포함(할 일 라이브러리에도 기록)",
+          "actionsNote": "선택하면 문서 생성이 끝난 뒤 '할 일 동기화' 확인 창이 열립니다.",
+          "confirm": "문서 생성",
+          "cancel": "취소",
+          "done": "문서 '{title}'을(를) 생성했습니다",
+          "failed": "문서 생성에 실패했습니다. 잠시 후 다시 시도하세요",
+          "empty": "이 기록에는 아직 내보낼 내용이 없습니다",
+          "moveFailed": "문서는 생성되었지만 선택한 폴더로 이동하지 못했습니다"
+        }
+      }
     },
     "noteDetail": {
       "title": "문서 상세",
@@ -3149,9 +3382,8 @@ export default {
     "placeholder": "이 화면은 준비 중입니다"
   },
   "meeting": {
-    "listTitle": "에코 기록",
     "create": "회의 만들기",
-    "title": "에코 제목",
+    "title": "회의 이름",
     "topic": "토론 주제",
     "topicPlaceholder": "이번 토론에서 해결할 문제…",
     "mode": "회의 모드",

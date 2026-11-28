@@ -7,7 +7,11 @@
  *   - current_mode 为 null 时按 kind 兜底为 edgeless（后端 DefaultModeForKind 同口径）。
  */
 
-export type WorkbenchItemKind = 'canvas' | 'database'
+/**
+ * 条目类型。meeting 是会议记录（录音转写 + 纪要），只能由会议流程创建，
+ * 不出现在画布/数据库的常规入口里。
+ */
+export type WorkbenchItemKind = 'canvas' | 'database' | 'meeting'
 
 export type WorkbenchScope = 'recent' | 'database' | 'folder' | 'favorites' | 'trash'
 
@@ -65,6 +69,8 @@ export interface WorkbenchFeatureToggles {
   journals: boolean
   ai: boolean
   dual_mode: boolean
+  /** 会议记录：与 WEKNORA_WORKBENCH_MEETINGS_ENABLED 同源，关闭时侧栏不出现入口 */
+  meetings: boolean
 }
 
 export interface WorkbenchBootstrap {
@@ -281,6 +287,90 @@ export interface WorkbenchNotice {
 export interface WorkbenchNoticePage {
   items: WorkbenchNotice[]
   unread: number
+}
+
+// ---- 会议录音（kind=meeting） ----
+// 与后端 internal/types/meeting_recording.go 的 json tag 一一对应；
+// segments / speaker_map / summary / slice_state 是 JSONB 列，后端下发的是
+// 已解析对象而不是字符串，因此这里按结构化类型声明（不要 JSON.parse）。
+
+/** 状态机（spec §3.4）。partial 是终态：有可用转写但缺片，不是错误码。 */
+export type MeetingStatus =
+  | 'uploading' | 'queued' | 'preprocessing' | 'transcribing'
+  | 'summarizing' | 'ready' | 'partial' | 'failed' | 'cancelled'
+
+export type MeetingSource = 'upload' | 'mic'
+
+/** 时间轴上的一句话。 */
+export interface MeetingSegment {
+  startMs: number
+  endMs: number
+  text: string
+  speaker: string
+}
+
+/** 纪要里带时间点的一条：前端据此跳到播放位置回听。 */
+export interface MeetingPoint {
+  text: string
+  atMs: number
+}
+
+/** 事项候选；evidence 是原文摘录，owner 未识别时为空串。 */
+export interface MeetingActionItem {
+  description: string
+  owner: string
+  due?: string
+  evidence: string
+  atMs: number
+}
+
+export interface MeetingSummary {
+  title: string
+  durationMinutes: number
+  attendees: string[]
+  keyPoints: MeetingPoint[]
+  decisions: MeetingPoint[]
+  openQuestions: MeetingPoint[]
+  blockers: MeetingPoint[]
+  actionItems: MeetingActionItem[]
+}
+
+/** 切片转写进度：failed 是失败片号，done 与 total 的差额即缺失量。 */
+export interface MeetingSliceState {
+  total: number
+  done: number
+  failed: number[]
+}
+
+export interface MeetingRecording {
+  id: string
+  item_id: string
+  source: MeetingSource
+  status: MeetingStatus
+  title: string
+  audio_mime: string
+  audio_bytes: number
+  duration_ms: number
+  /** 音频保留到期的时刻；null 表示未计算或永久保留 */
+  audio_expires_at: string | null
+  language: string
+  /** 转写用的 ASR 模型 id；未配置时为空串，侧栏按「默认模型」展示 */
+  asr_model_id?: string
+  segments?: MeetingSegment[] | null
+  speaker_map?: Record<string, string> | null
+  summary?: MeetingSummary | null
+  slice_state?: MeetingSliceState | null
+  /** 空串表示没有错误；partial 时这里也可能为空 */
+  error_code: string
+  error_message: string
+  created_at: string
+  updated_at: string
+}
+
+/** 开一条麦克风录音的返回：记录 + 前端应按多长切一片。 */
+export interface MeetingStartMicResult {
+  recording: MeetingRecording
+  chunkMs: number
 }
 
 /** 离开 workspace 前的只读统计（§7.7）。 */

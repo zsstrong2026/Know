@@ -1182,6 +1182,7 @@ export default {
       "beta": "BETA",
       "recent": "最近",
       "insights": "洞察",
+      "meetings": "回聲",
       "databases": "事項",
       "favorites": "收藏",
       "templates": "範本",
@@ -1328,6 +1329,238 @@ export default {
       "restoreFailed": "還原失敗",
       "favoriteFailed": "更新收藏失敗",
       "more": "更多操作"
+    },
+    "meeting": {
+      "title": "回聲記錄",
+      "subtitle": "錄音自動轉寫，AI 產生紀要與待辦",
+      "new": "新建",
+      "total": "共 {count} 筆記錄",
+      "loadFailed": "回聲記錄載入失敗，請重新整理",
+      "backToList": "返回列表",
+      "partialNote": "缺少第 {slices} 片",
+      "failedNote": "轉寫失敗",
+      "source": {
+        "mic": "麥克風錄音",
+        "upload": "上傳檔案"
+      },
+      "filter": {
+        "all": "全部",
+        "active": "進行中",
+        "ready": "已就緒"
+      },
+      "filterEmpty": {
+        "title": "此篩選下沒有記錄",
+        "hint": "換一個篩選條件，或新建一筆回聲記錄。"
+      },
+      "empty": {
+        "title": "還沒有回聲記錄",
+        "hint": "上傳一段會議錄音，或直接用麥克風記錄現場討論；轉寫與紀要在背景完成。",
+        "action": "新建回聲記錄"
+      },
+      "tab": {
+        "upload": "上傳音視訊",
+        "uploadHint": "會議軟體匯出的錄音、錄影檔",
+        "mic": "麥克風錄音",
+        "micHint": "現場會議、當面溝通"
+      },
+      "field": {
+        "title": "回聲標題",
+        "titlePlaceholder": "例如：Q4 產品規劃週會",
+        "file": "音視訊檔案",
+        "language": "辨識語言",
+        "hotwords": "熱詞（選填）",
+        "hotwordsPlaceholder": "與會人名、專案代號，以逗號分隔",
+        "hotwordsHint": "填入人名可降低專有名詞錯誤，並影響紀要裡的負責人辨識。"
+      },
+      "language": {
+        "zh": "中文",
+        "en": "英文",
+        "auto": "自動偵測"
+      },
+      "upload": {
+        "pick": "點擊選擇檔案",
+        "pickHint": "支援 m4a / mp3 / wav / mp4 / mov，影片會自動擷取音軌",
+        "formats": "單檔預設上限 500MB",
+        "remove": "移除檔案",
+        "submitted": "已提交，正在預處理音訊…",
+        "failed": "上傳失敗，請檢查檔案格式與大小"
+      },
+      "rec": {
+        "ready": "準備錄音",
+        "readyHint": "點擊下方「開始錄音」，瀏覽器會請求麥克風權限；每 30 秒自動上傳一片。",
+        "note": "邊錄邊傳：中途關閉頁面已錄內容不會遺失；結束後自動拼裝並開始轉寫。",
+        "counts": "已上傳 {uploaded} 片 · 待上傳 {pending} 片",
+        "stopFirst": "錄音進行中，請先結束錄音",
+        "state": {
+          "preparing": "正在開啟麥克風",
+          "recording": "錄音中",
+          "uploading": "正在收尾"
+        }
+      },
+      "drawer": {
+        "title": "新建回聲記錄",
+        "cancel": "取消",
+        "submitUpload": "開始轉寫",
+        "startMic": "開始錄音",
+        "stopMic": "結束並轉寫"
+      },
+      "micFailed": "錄音啟動失敗，請檢查麥克風權限",
+      "failReason": {
+        "unsupported": "目前瀏覽器不支援麥克風錄音，請改用上傳檔案。",
+        "permission": "麥克風權限被拒絕或裝置無法使用。",
+        "no-recording": "錄音記錄尚未建立，請重新開始。",
+        "network": "部分分片上傳失敗，已錄內容仍保留在伺服器。",
+        "backpressure": "網路跟不上錄製速度，已停止錄音以避免遺失更多內容。",
+        "finalize": "收尾請求失敗，已上傳的分片仍在，可在詳情頁重試。"
+      },
+      "status": {
+        "uploading": "上傳中",
+        "queued": "排隊中",
+        "preprocessing": "前處理中",
+        "transcribing": "轉寫中",
+        "summarizing": "生成紀要",
+        "ready": "已就緒",
+        "partial": "部分完成",
+        "failed": "失敗",
+        "cancelled": "已取消"
+      },
+      "staleUploading": "上傳中斷（可能已關閉頁面）",
+      "delete": {
+        "action": "刪除這筆記錄",
+        "title": "刪除回聲記錄",
+        "body": "將刪除「{title}」及其原始音訊。音訊無法復原（紀要可以重新產生，錄音不能）。",
+        "confirm": "刪除",
+        "cancel": "取消",
+        "done": "已刪除",
+        "failed": "刪除失敗，請重試"
+      },
+      "summary": {
+        "aiNote": "AI 產生，可編輯",
+        "actionCount": "{count} 條事項",
+        "lead": "本次會議主題：{title}",
+        "points": "要點",
+        "decisions": "決定",
+        "questions": "待確認",
+        "blockers": "阻塞",
+        "actions": "事項",
+        "viewAll": "全部",
+        "empty": "這條記錄還沒有產生紀要內容"
+      },
+      "detail": {
+        "back": "返回會議列表",
+        "loading": "正在載入回聲記錄…",
+        "loadFailed": "回聲記錄載入失敗，請稍後重試",
+        "notFound": "回聲記錄不存在或已被刪除",
+        "speakers": "{count} 位說話人",
+        "statebar": {
+          "transcribing": "正在轉寫",
+          "stages": {
+            "upload": "上傳",
+            "preprocess": "前處理",
+            "transcribe": "轉寫",
+            "summarize": "生成紀要"
+          },
+          "partial": "第 {slices} 片轉寫失敗（{ranges}），其餘片段可用；缺失區間已在時間軸中以佔位標出。",
+          "retrySlice": "重試片段",
+          "failedHint": "轉寫服務未啟動，音訊已保留，可重試。",
+          "error": {
+            "unsupportedFormat": "不支援的音訊格式",
+            "audioTooLarge": "檔案超過大小上限",
+            "summaryFailed": "轉寫已完成，紀要生成失敗，可只重跑摘要",
+            "localFileUnreadable": "本機音訊檔案無法讀取",
+            "uploadInterrupted": "錄音中斷：用戶端在結束前停止上傳分片，這段錄音不完整，請重新錄音"
+          },
+          "retry": "重試",
+          "retryQueued": "已重新排入佇列，進度會自動刷新",
+          "retrySummary": "重跑摘要",
+          "retrySummaryQueued": "已重新生成紀要，進度會自動刷新",
+          "retryFailed": "重試失敗，請稍後重試",
+          "cancelled": "這條錄音已取消，無法繼續轉寫。"
+        },
+        "expiry": {
+          "soon": "原始音訊將於 {date} 到期自動刪除；到期後紀要、時間軸與事項仍會保留，但無法回聽原聲。"
+        },
+        "player": {
+          "play": "播放",
+          "pause": "暫停",
+          "seek": "拖動調整播放位置",
+          "loading": "正在載入音訊…",
+          "unavailable": "音訊不可用（可能已過期或被清理）"
+        },
+        "tabs": {
+          "summary": "紀要",
+          "timeline": "時間軸",
+          "actions": "事項"
+        },
+        "timeline": {
+          "searchPlaceholder": "在轉寫裡搜尋（支援人名、關鍵詞）",
+          "copyAll": "複製全文",
+          "copyDone": "已複製全文",
+          "copyFailed": "複製失敗，請手動選取文字",
+          "empty": "還沒有可顯示的轉寫",
+          "noMatch": "沒有符合的句子",
+          "speakerUnknown": "未知說話人",
+          "sliceGap": "第 {index} 片（{range}）轉寫失敗"
+        },
+        "side": {
+          "speakers": "說話人",
+          "speakersHint": "改名後可重算紀要",
+          "renameLabel": "重新命名說話人 {label}",
+          "sentenceCount": "{count} 句",
+          "jumpToFirst": "跳轉到首次出現 {time}",
+          "longMeetingHint": "長會議按片段轉寫，超過 40 分鐘可能出現同一人被拆成兩個編號，請核對後再改負責人。",
+          "recompute": "按新名字重算紀要",
+          "recomputeQueued": "已重新產生紀要，進度會自動重新整理",
+          "recomputeFailed": "重算紀要失敗，請稍後重試",
+          "renameFailed": "說話人改名失敗，請稍後重試",
+          "source": "來源資訊",
+          "mode": "採集方式",
+          "duration": "時長",
+          "asrModel": "轉寫模型",
+          "asrDefault": "預設模型",
+          "audioRetention": "音訊保留",
+          "audioUntil": "{date} 到期刪除",
+          "audioKeptForever": "長期保留",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "已識別 {count} 條事項",
+          "selectHint": "勾選後點右上「同步事項」寫入事項庫",
+          "sync": "同步事項",
+          "empty": "沒有識別到可執行事項",
+          "ownerMissing": "負責人待補",
+          "due": "截止 {date}",
+          "targets": "寫入目標",
+          "targetLibrary": "事項庫 · 預設視圖",
+          "targetLinkedDocNote": "回聲記錄目前掛在會議容器上；需要寫進文件時請用「匯出為文件」產生後再同步。",
+          "syncTitle": "同步 {count} 條事項",
+          "syncLead": "確認後寫入事項庫。負責人來自說話人名，未識別的留空由你補充。",
+          "syncEmpty": "還沒有勾選任何事項",
+          "syncConfirm": "確認同步",
+          "syncFailed": "同步失敗，請稍後重試",
+          "cancel": "取消"
+        },
+        "export": {
+          "entry": "匯出為文件",
+          "title": "匯出為文件",
+          "titleSuffix": "會議紀要",
+          "attendees": "{count} 位參會人",
+          "transcriptHeading": "轉寫全文",
+          "lead": "將在墨匣新建一篇文件，包含紀要正文與帶時間點的完整轉寫。原始音訊不複製。",
+          "docTitle": "文件標題",
+          "folder": "歸屬資料夾",
+          "includeSummary": "包含結構化紀要（要點 / 決定 / 待確認 / 阻塞）",
+          "includeTranscript": "包含完整時間軸轉寫",
+          "includeActions": "包含事項清單（同時寫入事項庫）",
+          "actionsNote": "勾選後會在文件產生完成時繼續開啟「同步事項」確認。",
+          "confirm": "產生文件",
+          "cancel": "取消",
+          "done": "已產生文件「{title}」",
+          "failed": "產生文件失敗，請稍後重試",
+          "empty": "這條記錄還沒有可匯出的內容",
+          "moveFailed": "文件已產生，但移動到所選資料夾失敗"
+        }
+      }
     },
     "noteDetail": {
       "title": "文件詳情",
@@ -3149,7 +3382,6 @@ export default {
     "placeholder": "此檢視正在建置中"
   },
   "meeting": {
-    "listTitle": "會議記錄",
     "create": "建立會議",
     "title": "會議標題",
     "topic": "討論主題",

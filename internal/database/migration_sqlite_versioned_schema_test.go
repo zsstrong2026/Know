@@ -24,6 +24,7 @@ import (
 // 000072 sop_runs / sop_node_runs / sop_artifacts。
 // 000073 sop_cli_credentials / sop_trigger_configs / sop_trigger_logs /
 // sop_dispatch_reservations。
+// 000079 meeting_recordings / meeting_recording_chunks（会议记录）。
 var versionedSQLiteTables = []string{
 	"memory_extraction_sessions",
 	"task_pending_ops",
@@ -78,6 +79,8 @@ var versionedSQLiteTables = []string{
 	"sop_dispatch_reservations",
 	"sop_project_notes",
 	"credential_vault_items",
+	"meeting_recordings",
+	"meeting_recording_chunks",
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -133,8 +136,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 编号排在 T6 的 000073 之后）同批落地；T6 补 000073 后仍为 74；
 // 000075（T7 内置模板 seed，只插行不建表）把版本推到 75；
 // 000076（T59 项目黑板表 + parent 部分索引）推到 76；
-// 上游的 credential_vault / im_session_mode_indexes 冲突后顺延为 000077/000078。
-const expectedSQLiteMigrationVersion = 78
+// 上游的 credential_vault / im_session_mode_indexes 冲突后顺延为 000077/000078；
+// 000079（会议记录 meeting_recordings / meeting_recording_chunks，对应 PG 000179）推到 79。
+const expectedSQLiteMigrationVersion = 79
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

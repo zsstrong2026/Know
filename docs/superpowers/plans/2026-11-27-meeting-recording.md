@@ -681,7 +681,7 @@ git commit -m "feat(asr-sidecar): compose 编排、环境变量与离线模型�
 - Produces:
   - 常量 `MeetingSourceUpload` / `MeetingSourceMic`
   - 常量 `MeetingStatusUploading|Queued|Preprocessing|Transcribing|Summarizing|Ready|Partial|Failed|Cancelled`（值即字符串）
-  - 常量 `MeetingErrEngineUnavailable|UnsupportedFormat|AudioTooLarge|SummaryFailed|QuotaExceeded`
+  - 常量 `MeetingErrEngineUnavailable|UnsupportedFormat|AudioTooLarge|SummaryFailed`
   - `MeetingSegment{StartMs,EndMs int64; Text,Speaker string}`
   - `MeetingPoint{Text string; AtMs int64}`
   - `MeetingActionItem{Description,Owner,Due,Evidence string; AtMs int64}`
@@ -808,7 +808,6 @@ const (
 	MeetingErrUnsupportedFormat = "unsupported_format"
 	MeetingErrAudioTooLarge     = "audio_too_large"
 	MeetingErrSummaryFailed     = "summary_failed"
-	MeetingErrQuotaExceeded     = "quota_exceeded"
 )
 
 var (

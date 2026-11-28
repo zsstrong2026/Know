@@ -932,6 +932,7 @@ export default {
       "beta": "BETA",
       "recent": "最近",
       "insights": "インサイト",
+      "meetings": "エコー",
       "databases": "事項",
       "favorites": "お気に入り",
       "templates": "テンプレート",
@@ -1078,6 +1079,238 @@ export default {
       "restoreFailed": "復元に失敗しました",
       "favoriteFailed": "お気に入りの更新に失敗しました",
       "more": "その他の操作"
+    },
+    "meeting": {
+      "title": "エコー記録",
+      "subtitle": "録音は自動で文字起こしされ、AI が議事録と ToDo を作成します",
+      "new": "新規",
+      "total": "{count} 件の記録",
+      "loadFailed": "会議記録を読み込めませんでした。再読み込みしてください",
+      "backToList": "一覧に戻る",
+      "partialNote": "第 {slices} 片が欠落",
+      "failedNote": "文字起こしに失敗しました",
+      "source": {
+        "mic": "マイク録音",
+        "upload": "ファイルをアップロード"
+      },
+      "filter": {
+        "all": "すべて",
+        "active": "進行中",
+        "ready": "準備完了"
+      },
+      "filterEmpty": {
+        "title": "この絞り込みに一致する記録はありません",
+        "hint": "別の条件にするか、新しい会議記録を作成してください。"
+      },
+      "empty": {
+        "title": "会議記録はまだありません",
+        "hint": "会議の録音をアップロードするか、マイクで打ち合わせを録音してください。文字起こしと議事録はバックグラウンドで進みます。",
+        "action": "会議記録を作成"
+      },
+      "tab": {
+        "upload": "音声・動画をアップロード",
+        "uploadHint": "会議アプリから書き出した録音・録画ファイル",
+        "mic": "マイク録音",
+        "micHint": "対面の会議や打ち合わせ"
+      },
+      "field": {
+        "title": "会議タイトル",
+        "titlePlaceholder": "例：Q4 製品計画 週次会議",
+        "file": "音声・動画ファイル",
+        "language": "認識言語",
+        "hotwords": "ホットワード（任意）",
+        "hotwordsPlaceholder": "参加者名・プロジェクト名をカンマ区切りで",
+        "hotwordsHint": "人名を入れると固有名詞の誤りが減り、議事録の担当者判定も改善します。"
+      },
+      "language": {
+        "zh": "中国語",
+        "en": "英語",
+        "auto": "自動検出"
+      },
+      "upload": {
+        "pick": "ファイルを選択",
+        "pickHint": "m4a / mp3 / wav / mp4 / mov に対応。動画は自動で音声を抽出します",
+        "formats": "1 ファイルあたり既定で最大 500MB",
+        "remove": "ファイルを削除",
+        "submitted": "送信しました。音声を前処理しています…",
+        "failed": "アップロードに失敗しました。形式とサイズを確認してください"
+      },
+      "rec": {
+        "ready": "録音の準備",
+        "readyHint": "下の「録音開始」を押すとマイクの許可を求められます。30 秒ごとに自動アップロードします。",
+        "note": "録音しながら送信します。途中でページを閉じても送信済みの内容は残ります。終了後に結合して文字起こしを始めます。",
+        "counts": "{uploaded} 片送信済み · {pending} 片待機",
+        "stopFirst": "録音中です。先に録音を終了してください",
+        "state": {
+          "preparing": "マイクを開いています",
+          "recording": "録音中",
+          "uploading": "終了処理中"
+        }
+      },
+      "drawer": {
+        "title": "会議記録を作成",
+        "cancel": "キャンセル",
+        "submitUpload": "文字起こし開始",
+        "startMic": "録音開始",
+        "stopMic": "終了して文字起こし"
+      },
+      "micFailed": "録音を開始できませんでした。マイクの許可を確認してください",
+      "failReason": {
+        "unsupported": "このブラウザはマイク録音に対応していません。ファイルのアップロードをご利用ください。",
+        "permission": "マイクの許可が拒否されたか、デバイスを利用できません。",
+        "no-recording": "録音記録がまだ作成されていません。もう一度開始してください。",
+        "network": "一部の片の送信に失敗しました。録音済みの内容はサーバーに残っています。",
+        "backpressure": "ネットワークが録音に追いつかないため、それ以上の欠落を避けて録音を停止しました。",
+        "finalize": "終了リクエストに失敗しました。送信済みの片は残っているので、詳細画面で再試行できます。"
+      },
+      "status": {
+        "uploading": "アップロード中",
+        "queued": "待機中",
+        "preprocessing": "前処理中",
+        "transcribing": "文字起こし中",
+        "summarizing": "議事録を生成中",
+        "ready": "準備完了",
+        "partial": "一部のみ完了",
+        "failed": "失敗",
+        "cancelled": "キャンセル済み"
+      },
+      "staleUploading": "アップロード中断(ページを閉じた可能性)",
+      "delete": {
+        "action": "この記録を削除",
+        "title": "会議記録を削除",
+        "body": "「{title}」と元の音声を削除します。音声は復元できません（議事録は再生成できますが、録音はできません）。",
+        "confirm": "削除",
+        "cancel": "キャンセル",
+        "done": "削除しました",
+        "failed": "削除に失敗しました。もう一度お試しください"
+      },
+      "summary": {
+        "aiNote": "AI 生成・編集可",
+        "actionCount": "アクション項目 {count} 件",
+        "lead": "今回の会議テーマ：{title}",
+        "points": "要点",
+        "decisions": "決定",
+        "questions": "未確認",
+        "blockers": "ブロッカー",
+        "actions": "アクション項目",
+        "viewAll": "すべて",
+        "empty": "この記録にはまだ議事録が生成されていません"
+      },
+      "detail": {
+        "back": "会議一覧に戻る",
+        "loading": "会議を読み込み中…",
+        "loadFailed": "会議を読み込めませんでした。しばらくしてから再試行してください",
+        "notFound": "この会議は存在しないか削除されています",
+        "speakers": "{count} 人の話者",
+        "statebar": {
+          "transcribing": "文字起こし中",
+          "stages": {
+            "upload": "アップロード",
+            "preprocess": "前処理",
+            "transcribe": "文字起こし",
+            "summarize": "議事録を生成"
+          },
+          "partial": "{slices} 番目の片（{ranges}）の文字起こしに失敗しました。他の片は利用できます。欠落区間はタイムラインに表示しています。",
+          "retrySlice": "片を再試行",
+          "failedHint": "文字起こしサービスが起動していません。音声は保存済みなので再試行できます。",
+          "error": {
+            "unsupportedFormat": "対応していない音声形式です",
+            "audioTooLarge": "ファイルがサイズ上限を超えています",
+            "summaryFailed": "文字起こしは完了しましたが、議事録の生成に失敗しました。議事録だけ再実行できます",
+            "localFileUnreadable": "ローカルの音声ファイルを読み取れません",
+            "uploadInterrupted": "録音が中断されました。終了前にクライアントが分割データの送信を止めたため、この録音は不完全です。録音し直してください"
+          },
+          "retry": "再試行",
+          "retryQueued": "再キュー済みです。進捗は自動で更新されます",
+          "retrySummary": "議事録を再生成",
+          "retrySummaryQueued": "議事録の再生成を再キューしました。進捗は自動で更新されます",
+          "retryFailed": "再試行に失敗しました。しばらくしてから再試行してください",
+          "cancelled": "この録音はキャンセル済みのため、文字起こしを再開できません。"
+        },
+        "expiry": {
+          "soon": "元の音声は {date} に自動削除されます。削除後も議事録・タイムライン・アクション項目は残りますが、再生はできなくなります。"
+        },
+        "player": {
+          "play": "再生",
+          "pause": "一時停止",
+          "seek": "ドラッグして再生位置を移動",
+          "loading": "音声を読み込み中…",
+          "unavailable": "音声を利用できません（期限切れまたは削除済み）"
+        },
+        "tabs": {
+          "summary": "議事録",
+          "timeline": "タイムライン",
+          "actions": "アクション項目"
+        },
+        "timeline": {
+          "searchPlaceholder": "文字起こしを検索（人名・キーワード）",
+          "copyAll": "全文をコピー",
+          "copyDone": "全文をコピーしました",
+          "copyFailed": "コピーに失敗しました。テキストを手動で選択してください",
+          "empty": "表示できる文字起こしがまだありません",
+          "noMatch": "一致する行がありません",
+          "speakerUnknown": "不明な話者",
+          "sliceGap": "{index} 番目の片（{range}）の文字起こしに失敗"
+        },
+        "side": {
+          "speakers": "話者",
+          "speakersHint": "改名後に議事録を再計算できます",
+          "renameLabel": "話者 {label} を改名",
+          "sentenceCount": "{count} 文",
+          "jumpToFirst": "初出 {time} へ移動",
+          "longMeetingHint": "長い会議は分割して文字起こしするため、40 分を超えると同じ人が 2 つの番号に分かれることがあります。担当者を決める前にご確認ください。",
+          "recompute": "新しい名前で議事録を再計算",
+          "recomputeQueued": "議事録の再生成をキューに追加しました。進捗は自動で更新されます",
+          "recomputeFailed": "議事録の再計算に失敗しました。しばらくしてから再試行してください",
+          "renameFailed": "話者の改名に失敗しました。しばらくしてから再試行してください",
+          "source": "ソース情報",
+          "mode": "収録方法",
+          "duration": "長さ",
+          "asrModel": "文字起こしモデル",
+          "asrDefault": "既定モデル",
+          "audioRetention": "音声の保存",
+          "audioUntil": "{date} に削除",
+          "audioKeptForever": "長期保存",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "{count} 件のアクション項目を検出",
+          "selectHint": "選択して右上の「アクション項目を同期」からタスクライブラリへ書き込みます",
+          "sync": "アクション項目を同期",
+          "empty": "実行可能なアクション項目は見つかりませんでした",
+          "ownerMissing": "担当者未定",
+          "due": "期限 {date}",
+          "targets": "書き込み先",
+          "targetLibrary": "タスクライブラリ · 既定ビュー",
+          "targetLinkedDocNote": "会議記録は会議用コンテナに紐づいています。ドキュメントへ書き込むには、先に「ドキュメントとして書き出す」で生成してから同期してください。",
+          "syncTitle": "{count} 件のアクション項目を同期",
+          "syncLead": "確定するとタスクライブラリへ書き込みます。担当者は話者名から取り、未認識のものは空欄のまま残します。",
+          "syncEmpty": "まだ項目が選択されていません",
+          "syncConfirm": "同期する",
+          "syncFailed": "同期に失敗しました。しばらくしてから再試行してください",
+          "cancel": "キャンセル"
+        },
+        "export": {
+          "entry": "ドキュメントとして書き出す",
+          "title": "ドキュメントとして書き出す",
+          "titleSuffix": "議事録",
+          "attendees": "参加者 {count} 名",
+          "transcriptHeading": "文字起こし全文",
+          "lead": "墨匣に新しいドキュメントを作成し、議事録本文とタイムスタンプ付きの全文文字起こしを含めます。元の音声はコピーしません。",
+          "docTitle": "ドキュメント名",
+          "folder": "保存先フォルダー",
+          "includeSummary": "構造化議事録を含める（要点 / 決定 / 未確認 / ブロッカー）",
+          "includeTranscript": "タイムライン付きの全文文字起こしを含める",
+          "includeActions": "アクション項目一覧を含める（タスクライブラリにも書き込みます）",
+          "actionsNote": "チェックすると、ドキュメント作成後に「アクション項目を同期」の確認が開きます。",
+          "confirm": "ドキュメントを作成",
+          "cancel": "キャンセル",
+          "done": "ドキュメント「{title}」を作成しました",
+          "failed": "ドキュメントの作成に失敗しました。しばらくしてから再試行してください",
+          "empty": "この記録にはまだ書き出せる内容がありません",
+          "moveFailed": "ドキュメントは作成されましたが、選択したフォルダーへの移動に失敗しました"
+        }
+      }
     },
     "noteDetail": {
       "title": "ドキュメントの詳細",
@@ -2899,9 +3132,8 @@ export default {
     "placeholder": "この画面は準備中です"
   },
   "meeting": {
-    "listTitle": "エコー記録",
     "create": "会議を作成",
-    "title": "エコーのタイトル",
+    "title": "会議名",
     "topic": "討論テーマ",
     "topicPlaceholder": "今回の討論で解決したい課題…",
     "mode": "会議モード",

@@ -24,6 +24,7 @@ import {
   type DatabaseSeedLabels,
 } from './database-seed'
 import { createCanvasAssetResolver, type CanvasAssetResolver } from './assets'
+import { defaultEditorMode } from './editor-mode'
 import { touchWorkbenchAssets } from '@/api/workbench'
 import { useWorkbenchPrefs } from '@/workbench/use-workbench-prefs'
 import type {
@@ -127,8 +128,23 @@ export interface TemplateMountOptions {
   editorSchemaVersion: number
 }
 
+/**
+ * 条目类型 → 编辑器类型。
+ *
+ * meeting 映射到 canvas 是刻意的，不是漏写：会议条目没有自己的块结构，
+ * `current_mode` 恒为 page（后端 applyJournalAndMode 强制），所以它在编辑器里
+ * 就是一篇普通页面文档，与画布条目走完全相同的挂载路径。
+ *
+ * 这层显式映射的作用是把「哪种 kind 用哪种编辑器形态」这个决定集中写在一处、
+ * 并在阅读时一眼可见 —— mountEditor 只读 item 的其它字段，并不校验 options.kind，
+ * 编译器也不会因为这里少写一个分支就报错。也就是说它是文档 + 单一入口，而不是
+ * 类型系统强制的安全网：新增 kind 时仍需人工回到这里决定它该用哪种形态。
+ */
 function kindOf(item: WorkbenchItem | null): EditorKind {
-  return (item?.kind ?? 'canvas') as EditorKind
+  const kind = item?.kind ?? 'canvas'
+  if (kind === 'database') return 'database'
+  // meeting 与 canvas 都按画布会话挂载；meeting 的 mode 由后端固定为 page。
+  return 'canvas'
 }
 
 /**
@@ -182,9 +198,10 @@ export function editorSeedLabels(): DatabaseSeedLabels {
 }
 
 function defaultMode(item: WorkbenchItem | null): EditorMode {
-  if (item?.current_mode === 'page' || item?.current_mode === 'edgeless') return item.current_mode
-  // 与后端 DefaultModeForKind 一致：画布默认无限画布，数据库默认文档
-  return kindOf(item) === 'canvas' ? 'edgeless' : 'page'
+  // 规则本体在 editor-mode.ts（无 Vue / BlockSuite 依赖，可单测）：兜底必须看
+  // 原始 item.kind —— kindOf 把 meeting 归一到 canvas，用它推形态会让会议条目
+  // 落到 edgeless，与后端 DefaultModeForKind(meeting) = page 相悖。
+  return defaultEditorMode(item?.kind, item?.current_mode)
 }
 
 export function useEditorSession(options: EditorSessionOptions): EditorSession {

@@ -370,6 +370,34 @@ func TestWorkbenchListItemsExcludeKind(t *testing.T) {
 	assert.Equal(t, canvasItem.ID, remaining[0].ID)
 }
 
+// 逗号分隔的多值排除：会议与事项各有导航入口，都不该进「最近」。
+func TestWorkbenchListItemsExcludeKindList(t *testing.T) {
+	db := setupWorkbenchTestDB(t)
+	repo := &workbenchRepository{db: db}
+	ctx := t.Context()
+
+	canvasItem := newTestItem(t, db, 1, "user-a")
+	things := newTestItem(t, db, 1, "user-a")
+	require.NoError(t, db.Table("workbench_items").Where("id = ?", things.ID).
+		Update("kind", types.WorkbenchKindDatabase).Error)
+	meeting := newTestItem(t, db, 1, "user-a")
+	require.NoError(t, db.Table("workbench_items").Where("id = ?", meeting.ID).
+		Update("kind", types.WorkbenchKindMeeting).Error)
+
+	remaining, _, err := repo.ListItems(ctx, 1, "user-a", types.WorkbenchItemFilter{
+		// 逗号两侧带空格也要能认出来：前端拼 query 时不保证没有空格。
+		ExcludeKind: "database, meeting",
+	})
+	require.NoError(t, err)
+	require.Len(t, remaining, 1, "只剩画布条目")
+	assert.Equal(t, canvasItem.ID, remaining[0].ID)
+
+	// 空值/纯逗号等价于不排除，不能退化成「排除空字符串」。
+	all, _, err := repo.ListItems(ctx, 1, "user-a", types.WorkbenchItemFilter{ExcludeKind: " , "})
+	require.NoError(t, err)
+	assert.Len(t, all, 3)
+}
+
 // 版本历史：插入去重、列表按版本倒序、恢复用「当前+1」。
 func TestWorkbenchVersionHistoryAndRestore(t *testing.T) {
 	db := setupWorkbenchTestDB(t)

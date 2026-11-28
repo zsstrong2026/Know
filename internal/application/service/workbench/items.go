@@ -29,8 +29,9 @@ func (s *Service) CreateItem(
 		return nil, apperrors.NewBadRequestError("request body is required")
 	}
 	kind := strings.TrimSpace(req.Kind)
-	if kind != types.WorkbenchKindCanvas && kind != types.WorkbenchKindDatabase {
-		return nil, apperrors.NewBadRequestError("kind must be canvas or database")
+	if kind != types.WorkbenchKindCanvas && kind != types.WorkbenchKindDatabase &&
+		kind != types.WorkbenchKindMeeting {
+		return nil, apperrors.NewBadRequestError("kind must be canvas, database or meeting")
 	}
 	title, err := normalizeTitle(req.Title)
 	if err != nil {
@@ -73,7 +74,8 @@ func (s *Service) CreateItem(
 // 规则（§7.4 三态）：
 //   - journal_date 缺省或 "" → 不钉日历（Valid=false，写 NULL）；
 //   - "YYYY-MM-DD" → 钉到该日，必须是真实日历日，且 kind 必须是 canvas；
-//   - current_mode 缺省 → 不写，读取时按 kind 兜底。
+//   - current_mode 缺省 → 不写，读取时按 kind 兜底；
+//   - kind 为 meeting → 无视传入值，一律写 page（会议没有画布形态）。
 func applyJournalAndMode(item *types.WorkbenchItem, journalDate, currentMode *string) error {
 	if journalDate != nil && *journalDate != "" {
 		parsed, err := types.ParseDateOnly(*journalDate)
@@ -91,6 +93,12 @@ func applyJournalAndMode(item *types.WorkbenchItem, journalDate, currentMode *st
 			return apperrors.NewWorkbenchInvalidField("current_mode", "page | edgeless")
 		}
 		mode := *currentMode
+		item.CurrentMode = &mode
+	}
+	if item.Kind == types.WorkbenchKindMeeting {
+		// 会议不是画布：忽略前端传来的 mode，统一按 page 存，
+		// 避免有人用 edgeless 打开一条没有 YDoc 的会议条目。
+		mode := types.WorkbenchModePage
 		item.CurrentMode = &mode
 	}
 	return nil
@@ -124,7 +132,9 @@ func (s *Service) UpdateItem(
 		return nil, apperrors.NewBadRequestError("request body is required")
 	}
 	// 先用 GetItemMeta 判存在性：回收站里的条目对 PUT 而言就是 404/2400。
-	if _, err := s.repo.GetItemMeta(ctx, tenantID, ownerID, id); err != nil {
+	// 同时留住 kind，供下面的 journal_date 校验用。
+	existing, err := s.repo.GetItemMeta(ctx, tenantID, ownerID, id)
+	if err != nil {
 		return nil, mapItemError(err)
 	}
 
@@ -152,6 +162,11 @@ func (s *Service) UpdateItem(
 	// journal_date 三态：nil 不改；"" 取消钉（写 NULL，由仓储换成显式 NULL）；
 	// "YYYY-MM-DD" 钉/改期，必须校验格式与 kind。
 	if req.JournalDate != nil {
+		// 与创建期同口径：Journals 只包含画布条目（§3.5 不变量 12），
+		// 因此对 meeting / database 既不能钉日历，也不能用 "" 取消钉。
+		if existing.Kind != types.WorkbenchKindCanvas {
+			return nil, apperrors.NewWorkbenchInvalidField("journal_date", "canvas items only")
+		}
 		if *req.JournalDate == "" {
 			fields["journal_date"] = nil
 		} else {
@@ -167,7 +182,16 @@ func (s *Service) UpdateItem(
 		if *req.CurrentMode != types.WorkbenchModePage && *req.CurrentMode != types.WorkbenchModeEdgeless {
 			return nil, apperrors.NewWorkbenchInvalidField("current_mode", "page | edgeless")
 		}
-		fields["current_mode"] = *req.CurrentMode
+		// 与创建期 applyJournalAndMode 同一条不变量：会议不是画布，没有
+		// edgeless 形态。创建时已经强制写成 page，更新时不跟着强制就会留下
+		// 「用 edgeless 打开一条没有 YDoc 的会议条目」的入口，创建期的收敛
+		// 也就白做了。这里不报错而是静默归一到 page，与创建期一致：前端切换
+		// 形态时不应该因为 kind 而弹一个用户无法理解的 400。
+		if existing.Kind == types.WorkbenchKindMeeting {
+			fields["current_mode"] = types.WorkbenchModePage
+		} else {
+			fields["current_mode"] = *req.CurrentMode
+		}
 	}
 
 	item, err := s.repo.UpdateItem(ctx, tenantID, ownerID, id, fields, req.MoveToRoot)

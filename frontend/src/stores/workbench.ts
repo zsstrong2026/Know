@@ -60,8 +60,9 @@ export function scopeToParams(
     case 'folder':
       return { ...base, folder_id: options.folderId }
     default:
-      // 最近：事项是全局单例视图，不是普通条目，只在「事项」里出现。
-      return { ...base, exclude_kind: 'database' }
+      // 最近：事项与会议都是全局单例视图，各自有导航入口，不是普通条目，
+      // 一律不在这里出现。多值用逗号分隔（后端按 NOT IN 处理）。
+      return { ...base, exclude_kind: 'database,meeting' }
   }
 }
 
@@ -143,6 +144,7 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
     journals: false,
     ai: false,
     dual_mode: false,
+    meetings: false,
   })
 
   async function fetchBootstrap() {

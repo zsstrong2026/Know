@@ -1,0 +1,1328 @@
+<template>
+  <!--
+    会议详情页（对齐原型 .detail-head / .player / .statebar / .tabs）。
+  -->
+  <section class="mdt">
+    <header class="mdt-head">
+      <t-button variant="text" shape="square" :aria-label="t('workbench.meeting.detail.back')" @click="emit('back')">
+        <template #icon><t-icon name="chevron-left" size="18px" /></template>
+      </t-button>
+      <div class="mdt-title">
+        <h2>{{ record?.title || t('workbench.item.untitled') }}</h2>
+        <div class="mdt-meta">
+          <span v-if="record" class="mdt-tag" :class="tagTone">
+            {{ meetingStatusLabel(record.status, t) }}
+          </span>
+          <span v-if="record" class="mdt-meta-item">
+            <t-icon :name="record.source === 'mic' ? 'microphone' : 'upload'" size="12px" />
+            {{ t(`workbench.meeting.source.${record.source}`) }}
+          </span>
+          <span v-if="record" class="mdt-meta-item">{{ formatDate(record.created_at) }}</span>
+          <span v-if="record" class="mdt-meta-item mono">{{ formatDuration(record.duration_ms) }}</span>
+          <span v-if="speakerCount > 0" class="mdt-meta-item">
+            {{ t('workbench.meeting.detail.speakers', { count: speakerCount }) }}
+          </span>
+        </div>
+      </div>
+      <!-- 导出与同步是两个独立按钮（spec §6.5）：分开才能避免「只想导出却顺手写了事项」 -->
+      <div v-if="record" class="mdt-actions">
+        <t-button size="small" variant="outline" :disabled="!canExport" @click="exportOpen = true">
+          <template #icon><t-icon name="file-paste" size="13px" /></template>
+          {{ t('workbench.meeting.detail.export.entry') }}
+        </t-button>
+      </div>
+    </header>
+
+    <div v-if="loading && !record" class="mdt-loading">
+      <t-loading :loading="true" size="small" />
+      <span>{{ t('workbench.meeting.detail.loading') }}</span>
+    </div>
+
+    <div v-else-if="!record" class="mdt-empty">
+      <t-icon name="error-circle" size="22px" />
+      <span>{{ t('workbench.meeting.detail.notFound') }}</span>
+    </div>
+
+    <div v-else class="mdt-body">
+      <!-- 状态条：转写中四步 / 部分完成缺片 / 失败重试 / 已取消 -->
+      <div v-if="stateTone" class="mdt-statebar" :class="`is-${stateTone}`">
+        <t-icon :name="stateTone === 'inflight' ? 'refresh' : 'error-circle'" size="15px" />
+        <div class="mdt-state-text">
+          <template v-if="record.status === 'transcribing' || record.status === 'summarizing'">
+            <b>{{ t('workbench.meeting.detail.statebar.transcribing') }}</b>
+            <div class="mdt-steps">
+              <span class="mdt-step is-done">
+                <span class="mdt-step-n">1</span>{{ t('workbench.meeting.detail.statebar.stages.upload') }}
+              </span>
+              <span class="mdt-step is-done">
+                <span class="mdt-step-n">2</span>{{ t('workbench.meeting.detail.statebar.stages.preprocess') }}
+              </span>
+              <span class="mdt-step" :class="summarizing ? 'is-done' : 'is-now'">
+                <span class="mdt-step-n">3</span>{{ t('workbench.meeting.detail.statebar.stages.transcribe') }}
+              </span>
+              <span class="mdt-step" :class="summarizing ? 'is-now' : ''">
+                <span class="mdt-step-n">4</span>{{ t('workbench.meeting.detail.statebar.stages.summarize') }}
+              </span>
+            </div>
+          </template>
+          <template v-else-if="record.status === 'uploading' || record.status === 'queued' || record.status === 'preprocessing'">
+            {{ meetingStatusLabel(record.status, t) }}
+          </template>
+          <template v-else-if="record.status === 'partial'">
+            {{
+              t('workbench.meeting.detail.statebar.partial', {
+                slices: failedSliceNumbers,
+                ranges: failedSliceRanges,
+              })
+            }}
+            <div v-if="summaryFailed" class="mdt-state-sub">
+              {{ t('workbench.meeting.detail.statebar.error.summaryFailed') }}
+            </div>
+          </template>
+          <template v-else-if="record.status === 'ready' && summaryFailed">
+            <div>{{ t('workbench.meeting.detail.statebar.error.summaryFailed') }}</div>
+          </template>
+          <template v-else-if="record.status === 'failed'">
+            <div>{{ failedHeadline }}</div>
+          </template>
+          <template v-else-if="record.status === 'cancelled'">
+            {{ t('workbench.meeting.detail.statebar.cancelled') }}
+          </template>
+        </div>
+        <div v-if="canRetrySlices || canRetrySummary || canRetryFailed" class="mdt-state-right mdt-state-actions">
+          <t-button
+            v-if="canRetrySlices"
+            size="small"
+            variant="outline"
+            :loading="retrying"
+            @click="retry('slice')"
+          >
+            <template #icon><t-icon name="refresh" size="13px" /></template>
+            {{ t('workbench.meeting.detail.statebar.retrySlice') }}
+          </t-button>
+          <t-button
+            v-if="canRetrySummary"
+            size="small"
+            variant="outline"
+            :loading="retrying"
+            @click="retry('summary')"
+          >
+            <template #icon><t-icon name="refresh" size="13px" /></template>
+            {{ t('workbench.meeting.detail.statebar.retrySummary') }}
+          </t-button>
+          <t-button
+            v-if="canRetryFailed"
+            size="small"
+            variant="outline"
+            :loading="retrying"
+            @click="retry(failedRetryScope)"
+          >
+            <template #icon><t-icon name="refresh" size="13px" /></template>
+            {{ t('workbench.meeting.detail.statebar.retry') }}
+          </t-button>
+        </div>
+      </div>
+
+      <!-- 音频临近过期：7 天内提醒一次，到期后纪要与时间轴仍在 -->
+      <div v-if="audioExpiringSoon" class="mdt-statebar is-warn">
+        <t-icon name="time" size="15px" />
+        <div class="mdt-state-text">
+          {{ t('workbench.meeting.detail.expiry.soon', { date: formatDate(record.audio_expires_at) }) }}
+        </div>
+      </div>
+
+      <!-- 播放器：src 用带鉴权拉下来的 blob，<audio> 本身发不出 Authorization -->
+      <div class="mdt-player">
+        <button
+          type="button"
+          class="mdt-play"
+          :disabled="!audioReady"
+          :aria-label="playing ? t('workbench.meeting.detail.player.pause') : t('workbench.meeting.detail.player.play')"
+          @click="togglePlay"
+        >
+          <t-icon :name="playing ? 'pause' : 'play'" size="16px" />
+        </button>
+        <div class="mdt-track">
+          <div
+            ref="barRef"
+            class="mdt-bar"
+            role="slider"
+            tabindex="0"
+            :aria-label="t('workbench.meeting.detail.player.seek')"
+            :aria-valuemin="0"
+            :aria-valuemax="Math.round(displayTotalMs / 1000)"
+            :aria-valuenow="Math.round(currentMs / 1000)"
+            @click="seekByEvent"
+            @keydown.left.prevent="nudge(-5000)"
+            @keydown.right.prevent="nudge(5000)"
+          >
+            <i class="mdt-bar-fill" :style="{ width: `${progressPercent}%` }" />
+            <span class="mdt-bar-knob" :style="{ left: `${progressPercent}%` }" />
+          </div>
+          <div class="mdt-times">
+            <span class="mono">{{ formatMeetingTimestamp(currentMs) }}</span>
+            <span class="mono">{{ formatMeetingTimestamp(displayTotalMs) }}</span>
+          </div>
+          <div v-if="audioError" class="mdt-player-note">{{ audioError }}</div>
+          <div v-else-if="audioLoading" class="mdt-player-note">{{ t('workbench.meeting.detail.player.loading') }}</div>
+        </div>
+        <div class="mdt-rates">
+          <button
+            v-for="rate in RATES"
+            :key="rate"
+            type="button"
+            class="mdt-rate"
+            :class="{ 'is-on': playbackRate === rate }"
+            :disabled="!audioReady"
+            @click="setRate(rate)"
+          >
+            {{ rate }}x
+          </button>
+        </div>
+      </div>
+
+      <!-- 主区（Tab）与右栏（说话人 / 来源）两列；窄屏时右栏落到下方 -->
+      <div class="mdt-grid">
+        <t-tabs v-model="activeTab" class="mdt-tabs">
+          <t-tab-panel value="summary" :label="t('workbench.meeting.detail.tabs.summary')">
+            <MeetingSummary :record="record" :summary="record.summary ?? null" @seek="seekTo" @show-actions="activeTab = 'actions'" />
+          </t-tab-panel>
+          <t-tab-panel value="timeline" :label="t('workbench.meeting.detail.tabs.timeline')">
+            <MeetingTimeline
+              :segments="record.segments"
+              :speaker-map="record.speaker_map"
+              :slice-state="record.slice_state"
+              :duration-ms="record.duration_ms"
+              :current-ms="currentMs"
+              @seek="seekTo"
+            />
+          </t-tab-panel>
+          <t-tab-panel value="actions" :label="t('workbench.meeting.detail.tabs.actions')">
+            <MeetingActions
+              ref="actionsRef"
+              :record="record"
+              :linked-doc-title="linkedDocTitle"
+              @seek="seekTo"
+              @synced="onActionsSynced"
+            />
+          </t-tab-panel>
+        </t-tabs>
+
+        <MeetingSidePanel
+          :record="record"
+          @seek="seekTo"
+          @updated="onRecordUpdated"
+          @recompute-started="syncPolling"
+        />
+      </div>
+    </div>
+
+    <MeetingExportDialog
+      v-if="record"
+      v-model:visible="exportOpen"
+      :record="record"
+      @exported="onExported"
+    />
+
+    <!-- 隐藏的 <audio>：只是解码与时钟源，交互全部走上面的自绘播放条 -->
+    <audio
+      ref="audioRef"
+      class="mdt-audio"
+      :src="audioUrl || undefined"
+      preload="metadata"
+      @timeupdate="onTimeUpdate"
+      @loadedmetadata="onLoadedMetadata"
+      @play="playing = true"
+      @pause="playing = false"
+      @ended="playing = false"
+    />
+  </section>
+</template>
+
+<script setup lang="ts">
+/**
+ * 会议详情容器。
+ *
+ * 轮询：只有非终态才每 3 秒回源。ready / partial / failed / cancelled 都不会
+ * 再自己变化，继续轮询只是白打接口。终态后立刻清定时器，等用户触发的重试
+ * （重试接口返回新状态）会通过 refresh 重新把轮询拉起来。
+ *
+ * 音频：`<audio src>` 发不出 Authorization 头，而音频端点按属主鉴权，所以先
+ * 用 axios 拉成 Blob 再 createObjectURL。代价是整段音频进内存、丢掉 Range，
+ * 但 blob URL 在本地可 seek，拖动进度与点击跳播都不受影响。
+ */
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { MessagePlugin } from 'tdesign-vue-next'
+import MeetingTimeline from './MeetingTimeline.vue'
+import MeetingSummary from './MeetingSummary.vue'
+import MeetingActions from './MeetingActions.vue'
+import MeetingSidePanel from './MeetingSidePanel.vue'
+import MeetingExportDialog from './MeetingExportDialog.vue'
+import {
+  fetchMeetingAudio,
+  getMeetingRecording,
+  getWorkbenchItem,
+  meetingStatusLabel,
+  retryMeetingRecording,
+} from '@/api/workbench'
+import {
+  MEETING_ERR_AUDIO_TOO_LARGE,
+  MEETING_ERR_LOCAL_FILE_UNREADABLE,
+  MEETING_ERR_SUMMARY_FAILED,
+  MEETING_ERR_UNSUPPORTED_FORMAT,
+  formatMeetingTimestamp,
+  meetingErrorHintKey,
+  meetingSliceRanges,
+} from '@/workbench/meeting-slice'
+import { buildMeetingSpeakerRows } from '@/workbench/meeting-speakers'
+import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
+
+const props = defineProps<{
+  recordingId: string
+}>()
+
+const emit = defineEmits<{
+  /** 返回列表：路由跳转由父视图负责，详情页不自己 push */
+  back: []
+}>()
+
+const POLL_MS = 3000
+
+/** 终态：这些状态下服务端不会再推进，轮询可以停。 */
+const TERMINAL: ReadonlySet<MeetingStatus> = new Set<MeetingStatus>([
+  'ready',
+  'partial',
+  'failed',
+  'cancelled',
+])
+
+/** 音频到期前多久开始提醒（7 天）。 */
+const EXPIRY_WARN_MS = 7 * 24 * 60 * 60 * 1000
+
+const RATES = [1, 1.5, 2] as const
+
+const { t, locale } = useI18n()
+
+const record = ref<MeetingRecording | null>(null)
+const loading = ref(false)
+const retrying = ref(false)
+/**
+ * 默认落在纪要：录音转写的主要产出就是纪要，时间轴是「回听核对」时的第二落点。
+ * （16a 期间纪要与事项还是占位，才临时默认到时间轴。）
+ */
+const activeTab = ref<'summary' | 'timeline' | 'actions'>('summary')
+
+/** 导出弹窗；只有转写成功的记录才给入口（failed / 转写中没有可导出的正文）。 */
+const exportOpen = ref(false)
+/**
+ * 关联文档标题。
+ *
+ * 会议记录自带一个 kind=meeting 的容器条目（新建时创建，正文是录音元数据），
+ * 它不算「关联文档」——导出/同步写到它上面没有意义。只有 item_id 指向别的
+ * 形态（用户把会议挂到普通文档上）时才展示「同时写入关联文档」。
+ */
+const linkedDocTitle = ref('')
+/** 「包含事项」导出完成后要接着打开同步确认，靠这个句柄拉起子组件的弹窗。 */
+const actionsRef = ref<{ openConfirm: () => void } | null>(null)
+
+const audioRef = ref<HTMLAudioElement | null>(null)
+const barRef = ref<HTMLElement | null>(null)
+const audioUrl = ref('')
+const audioLoading = ref(false)
+const audioError = ref('')
+const currentMs = ref(0)
+const totalMs = ref(0)
+const playing = ref(false)
+const playbackRate = ref<number>(1)
+
+let timer: ReturnType<typeof setInterval> | null = null
+/** 组件是否已销毁：迟到的异步结果不得再写状态、重启轮询。 */
+let disposed = false
+/** 关联文档标题是否已尝试加载：轮询期间不必重复取。 */
+let linkedLoaded = false
+/** 请求代次：recordingId 换掉后，旧请求晚到不能把数据写回来。 */
+let loadToken = 0
+/**
+ * 待落地的跳播目标（毫秒）。
+ *
+ * 用户可能在音频还没加载完时点时间轴（尤其是 blob 刚换、metadata 未到）；
+ * 那时写 `currentTime` 不生效，先存这里，等 `loadedmetadata` 再设。
+ */
+let pendingSeekMs: number | null = null
+/**
+ * 是否正在跑「Infinity 时长」修复。
+ *
+ * 修复会把 `currentTime` 设成 1e101 再回 0，这期间的 timeupdate 报的是天文数字，
+ * 不能写进 `currentMs`，否则进度条会瞬间冲到 100% 再跳回 0。
+ */
+let resolvingDuration = false
+/** 修复只跑一次/源：同一条 webm 再触发 loadedmetadata 也不重复跑。 */
+let durationFixDone = false
+/** durationchange / seeked 监听器的解绑函数；`releaseAudio` 必须清掉。 */
+let detachDurationFix: (() => void) | null = null
+
+const tagTone = computed(() => {
+  const rec = record.value
+  const status = rec?.status
+  // 转写成功但纪要失败：状态条已经转 warn，标签继续绿会让同一屏出现两种说法。
+  // 直接读 record 而不引 summaryFailed：后者在本文件更靠后声明，向前引用会被
+  // no-use-before-define 拦下。
+  if (rec && rec.status !== 'failed' && rec.error_code === MEETING_ERR_SUMMARY_FAILED) return 'is-amber'
+  if (status === 'ready') return 'is-green'
+  if (status === 'partial') return 'is-amber'
+  if (status === 'failed') return 'is-red'
+  if (status === 'cancelled') return 'is-gray'
+  return 'is-blue'
+})
+
+const stateTone = computed(() => {
+  const status = record.value?.status
+  if (status === 'transcribing' || status === 'summarizing') return 'inflight'
+  if (status === 'uploading' || status === 'queued' || status === 'preprocessing') return 'inflight'
+  if (status === 'failed' || status === 'cancelled') return 'err'
+  // 转写成功但纪要失败是终态 ready/partial + error_code=summary_failed：
+  // 状态本身不是错误，但用户需要看到「纪要没生成」与重跑入口。
+  if (summaryFailed.value || status === 'partial') return 'warn'
+  return ''
+})
+
+/**
+ * 说话人数量：与右侧栏同一份行集（`buildMeetingSpeakerRows`）。
+ *
+ * 只数 `speaker_map` 的键会少算：没跑过说话人分离、或映射缺一条时，时间轴里
+ * 明明有人，头部却说「1 位说话人」；两处口径必须一致，否则用户不知道该信哪个。
+ */
+const speakerCount = computed(() => buildMeetingSpeakerRows(record.value).length)
+
+const audioReady = computed(() => !!audioUrl.value)
+
+/**
+ * 四步指示的当前位置。
+ *
+ * 后端没有给「预处理完成/开始转写」的独立事件，只有 transcribing → summarizing
+ * 这一次跃迁；因此整理成两段：转写前把第 3 步点亮，进入 summarizing 后第 3 步
+ * 算完成、第 4 步点亮。不按 slice_state 的 done/total 猜——那是片级进度，
+ * 在转写开始前是 0、结束后不会变，拿它驱动步骤会闪。
+ */
+const summarizing = computed(() => record.value?.status === 'summarizing')
+
+/**
+ * 纪要失败但转写还在：状态停在 ready/partial，只有 error_code 说明问题。
+ *
+ * 排除 failed：`runSummaryOnly` 在「没有可用转写」时也会写 summary_failed，
+ * 那时整条记录是失败的，只重跑摘要必然再失败一次，不能给「重跑摘要」按钮。
+ */
+const summaryFailed = computed(() => {
+  const rec = record.value
+  if (!rec || rec.status === 'failed') return false
+  return rec.error_code === MEETING_ERR_SUMMARY_FAILED
+})
+
+/**
+ * 失败态的头部文案按 error_code 分流。
+ *
+ * 后端只给稳定错误码 + 一句面向开发者的 error_message；直接展示原文会让用户
+ * 看到英文堆栈。认不出的码退回 error_message（至少是服务端的真实描述），
+ * 再退回通用「转写失败」。
+ *
+ * summary_failed 单独处理：它在「转写成功、纪要失败」时是 ready/partial，
+ * 文案是「可只重跑摘要」；但 `runSummaryOnly` 发现没有转写时会把状态落到
+ * failed，这时说「转写已完成」就是假的，退回 error_message 更诚实。
+ */
+const failedHeadline = computed(() => {
+  const rec = record.value
+  if (!rec) return ''
+  if (rec.error_code === MEETING_ERR_SUMMARY_FAILED) {
+    return rec.error_message || t('workbench.meeting.failedNote')
+  }
+  const key = meetingErrorHintKey(rec.error_code)
+  if (key) return t(key)
+  return rec.error_message || t('workbench.meeting.failedNote')
+})
+
+const failedSliceNumbers = computed(() => {
+  const failed = record.value?.slice_state?.failed ?? []
+  // 后端片号从 0 起，文案里给人看的是从 1 起
+  return failed.map((n) => n + 1).join(', ')
+})
+
+const failedSliceRanges = computed(() =>
+  meetingSliceRanges(record.value?.slice_state, record.value?.duration_ms ?? 0)
+    .map((range) => range.label)
+    .join(', '),
+)
+
+/**
+ * 本次会话已经点过重试的片号。
+ *
+ * 后端重试接口会先把记录推回 queued，成功返回后按钮就消失了；但如果那片又
+ * 失败（记录回到 partial），再点一次会重新打同一个 `slice:N`。记下已试过的
+ * 片号，让连续点击依次覆盖所有失败片，而不是在原地打转。
+ */
+const attemptedSlices = ref<Set<number>>(new Set())
+
+/** partial 下可重试的下一片；全都试过就回到第一个（引擎恢复后仍值得再试）。 */
+const nextFailedSlice = computed<number | null>(() => {
+  const failed = record.value?.slice_state?.failed ?? []
+  if (failed.length === 0) return null
+  const fresh = failed.find((index) => !attemptedSlices.value.has(index))
+  return fresh ?? failed[0]
+})
+
+const canRetrySlices = computed(
+  () => record.value?.status === 'partial' && (record.value?.slice_state?.failed?.length ?? 0) > 0,
+)
+
+/** 只重跑纪要：转写已在，失败的是摘要。 */
+const canRetrySummary = computed(() => summaryFailed.value)
+
+/**
+ * 失败态是否给「重试」按钮。
+ *
+ * unsupported_format / audio_too_large / local_file_unreadable 三种码重试也不会
+ * 变（换文件 / 换小文件 / 重传才有用），后端 meetingErrorCode 的注释也是这个
+ * 口径：只对「引擎不可用」这一档显示重试。其余码（含空串、认不出的新码）
+ * 仍给整单重试——第一次失败没带码时，让用户无处可点更糟。
+ */
+const NON_RETRYABLE_FAILED_CODES: ReadonlySet<string> = new Set([
+  MEETING_ERR_UNSUPPORTED_FORMAT,
+  MEETING_ERR_AUDIO_TOO_LARGE,
+  MEETING_ERR_LOCAL_FILE_UNREADABLE,
+])
+
+const canRetryFailed = computed(() => {
+  const rec = record.value
+  if (!rec || rec.status !== 'failed') return false
+  return !NON_RETRYABLE_FAILED_CODES.has(rec.error_code)
+})
+
+/** 失败态一律整单重跑（不传 scope），免得把整条失败只重跑了一片。 */
+const failedRetryScope = 'whole' as const
+
+/** 距到期不足 7 天：还没过期且确实给了时间。 */
+const audioExpiringSoon = computed(() => {
+  const raw = record.value?.audio_expires_at
+  if (!raw) return false
+  const expires = new Date(raw).getTime()
+  if (!Number.isFinite(expires)) return false
+  const left = expires - Date.now()
+  return left > 0 && left <= EXPIRY_WARN_MS
+})
+
+/**
+ * 展示用的总时长。
+ *
+ * 麦克风录音是逐段拼接的裸 `audio/webm`，Chrome 解出 `duration === Infinity`
+ * （或 NaN），元素自己报不出总长；这一段时间轴的「总长」用后端的 `duration_ms`
+ * 顶上，用户看到的永远是一个真实数字，而不是 Infinity / NaN。
+ */
+const displayTotalMs = computed(() => {
+  if (totalMs.value > 0) return totalMs.value
+  const backend = record.value?.duration_ms ?? 0
+  return Number.isFinite(backend) && backend > 0 ? backend : 0
+})
+
+const progressPercent = computed(() => {
+  if (displayTotalMs.value <= 0) return 0
+  return Math.min(100, Math.max(0, (currentMs.value / displayTotalMs.value) * 100))
+})
+
+/** 有转写与纪要才有可导出的正文；failed / 转写中只给重试入口。 */
+const canExport = computed(() => {
+  const rec = record.value
+  if (!rec) return false
+  if (rec.status !== 'ready' && rec.status !== 'partial') return false
+  return Boolean(rec.summary) || (rec.segments?.length ?? 0) > 0
+})
+
+/** 侧栏改名成功：用服务端返回的记录直接覆盖，不额外回源一次。 */
+function onRecordUpdated(next: MeetingRecording) {
+  if (disposed) return
+  record.value = next
+  syncPolling()
+}
+
+/**
+ * 同步事项后回源一次。
+ *
+ * 事项页消费暂存是异步的（要等数据视图就绪），这里只是把本条记录的最新
+ * 状态取回来——会议记录本身不会因同步而变化，回源是为了把「刚离开又返回」
+ * 期间可能错过的轮询结果补齐。
+ */
+function onActionsSynced() {
+  void load(true)
+}
+
+/**
+ * 导出完成。
+ *
+ * 「包含事项」勾了就在这里接着拉起同步确认弹窗：用户明确表示要把事项也带上，
+ * 再让他自己回事项 Tab 点一次是多余的一步；弹窗仍是同一个确认流程。
+ */
+function onExported(_itemId: string, wantActions: boolean) {
+  if (!wantActions) return
+  activeTab.value = 'actions'
+  // 子组件在 Tab 切换后才挂载，等一个 tick 再调它的 openConfirm
+  void nextTick(() => actionsRef.value?.openConfirm())
+}
+
+/** 关联文档标题：只有条目不是会议容器时才取，失败静默（侧栏少一行不影响主流程）。 */
+async function loadLinkedDocTitle(itemId: string) {
+  linkedDocTitle.value = ''
+  if (!itemId) return
+  try {
+    const item = await getWorkbenchItem(itemId)
+    if (disposed) return
+    linkedDocTitle.value = item.kind === 'meeting' ? '' : item.title
+  } catch {
+    // 条目可能已被删除：没有关联文档就不显示那一行
+  }
+}
+
+function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—'
+  return formatMeetingTimestamp(ms)
+}
+
+function formatDate(raw?: string | null): string {
+  if (!raw) return ''
+  const time = new Date(raw)
+  if (!Number.isFinite(time.getTime())) return ''
+  return time.toLocaleDateString(locale.value, { month: 'numeric', day: 'numeric' })
+}
+
+/** 只在该记录的终态之外轮询；进终态就停，重试会把它重新拉起来。 */
+function syncPolling() {
+  const status = record.value?.status
+  if (!status || TERMINAL.has(status)) {
+    stopPolling()
+    return
+  }
+  startPolling()
+}
+
+function startPolling() {
+  if (timer !== null) return
+  timer = setInterval(() => {
+    void load(true)
+  }, POLL_MS)
+}
+
+function stopPolling() {
+  if (timer === null) return
+  clearInterval(timer)
+  timer = null
+}
+
+async function load(silent = false) {
+  const token = ++loadToken
+  if (!silent) loading.value = true
+  try {
+    const rec = await getMeetingRecording(props.recordingId)
+    if (token !== loadToken || disposed) return
+    record.value = rec
+    // 关联文档标题只在首次加载时取：轮询每 3 秒一次，没必要为一行标题重复请求
+    if (!linkedLoaded) {
+      linkedLoaded = true
+      void loadLinkedDocTitle(rec.item_id)
+    }
+    syncPolling()
+  } catch {
+    if (token === loadToken && !disposed && !silent) {
+      record.value = null
+      MessagePlugin.error(t('workbench.meeting.detail.loadFailed'))
+    }
+  } finally {
+    if (!silent && token === loadToken && !disposed) loading.value = false
+  }
+}
+
+/**
+ * 拉音频字节；失败只提示「音频不可用」，文字与时间轴仍可看。
+ *
+ * 超时预算按记录的 `audio_bytes` 推算：后端允许 500MB，axios 默认 30s 只够
+ * 小文件，真正长的录音会整段超时、播放器只剩「音频不可用」。
+ */
+async function loadAudio() {
+  releaseAudio()
+  const id = props.recordingId
+  const expectedBytes = record.value?.audio_bytes ?? 0
+  audioLoading.value = true
+  try {
+    const blob = await fetchMeetingAudio(id, expectedBytes)
+    // id 已换 / 已销毁：丢弃这次结果，避免把上一条的音频播出来
+    if (disposed || props.recordingId !== id) return
+    audioUrl.value = URL.createObjectURL(blob)
+    audioError.value = ''
+    // src 由模板绑定，这里只把速率补回去：换 src 会把 playbackRate 重置为 1
+    const el = audioRef.value
+    if (el) el.playbackRate = playbackRate.value
+  } catch {
+    if (disposed || props.recordingId !== id) return
+    audioError.value = t('workbench.meeting.detail.player.unavailable')
+  } finally {
+    if (!disposed && props.recordingId === id) audioLoading.value = false
+  }
+}
+
+function releaseAudio() {
+  // 逼时长的监听器挂在元素上，源一换就必须摘掉：否则下一条录音的 durationchange
+  // 会把旧闭包跑一遍，把 currentTime 抢回 0
+  if (detachDurationFix) detachDurationFix()
+  detachDurationFix = null
+  resolvingDuration = false
+  durationFixDone = false
+  const el = audioRef.value
+  if (el) {
+    el.pause()
+    el.removeAttribute('src')
+    el.load()
+  }
+  if (audioUrl.value) {
+    URL.revokeObjectURL(audioUrl.value)
+    audioUrl.value = ''
+  }
+  playing.value = false
+  currentMs.value = 0
+  totalMs.value = 0
+  audioError.value = ''
+  // 待跳位置属于上一条音频：换 src 后不能让旧目标落到新录音上
+  pendingSeekMs = null
+}
+
+function onTimeUpdate() {
+  const el = audioRef.value
+  if (!el) return
+  // 仍不可 seek 时不要拿元素的位置覆盖乐观高亮：metadata 到达前 timeupdate 会报 0，
+  // 那一瞬间时间轴会跳回第一句，等落地后再跳回来。判断只看「能不能 seek」，
+  // 不看 duration 是否有限——麦克风 webm 的 duration 长期是 Infinity。
+  if (pendingSeekMs !== null || resolvingDuration || !mediaReady(el)) return
+  currentMs.value = el.currentTime * 1000
+}
+
+/**
+ * metadata 到了才真正能 seek：在此之前写 `currentTime` 会被浏览器丢掉（或只
+ * 生效到 0），于是时间轴高亮已经跳到目标句、音频却还停在开头。
+ *
+ * 麦克风录音（拼接的裸 webm）在这里读到的是 `duration === Infinity`：浏览器只
+ * 给了能播的字节，没给总长。这条路径走 `resolveInfiniteDuration()` 把真实总长
+ * 逼出来（Chrome/Firefox 的经典做法），落地后由 `landPendingSeek()` 接管。
+ */
+function onLoadedMetadata() {
+  const el = audioRef.value
+  if (!el) return
+  if (hasFiniteDuration(el)) {
+    totalMs.value = el.duration * 1000
+    landPendingSeek()
+    return
+  }
+  // 总长未知：展示层退回 record.duration_ms，同时把元素的总长逼出来
+  totalMs.value = 0
+  resolveInfiniteDuration(el)
+}
+
+/**
+ * 逼出 webm 的真实时长。
+ *
+ * 原理：给 `currentTime` 一个远超任何真实文件的值，浏览器会跳到「流末尾」并
+ * 借此算出总长，随后触发 `durationchange`（`duration` 变成有限值）与
+ * `seeked`。拿到后立刻把 `currentTime` 归 0 并落地待跳位置。
+ *
+ * 只在 duration 不是有限值时跑，每条源最多一次（`durationFixDone`），
+ * 监听器由 `releaseAudio` 统一清理。
+ */
+function resolveInfiniteDuration(el: HTMLAudioElement) {
+  if (resolvingDuration || durationFixDone) return
+  resolvingDuration = true
+  durationFixDone = true
+  let giveUpTimer: ReturnType<typeof setTimeout> | null = null
+
+  const detach = () => {
+    el.removeEventListener('durationchange', onDurationChange)
+    el.removeEventListener('seeked', onSeeked)
+    if (giveUpTimer !== null) {
+      clearTimeout(giveUpTimer)
+      giveUpTimer = null
+    }
+    if (detachDurationFix === detach) detachDurationFix = null
+  }
+
+  /** 拿到有限时长就收工：归零（或直接落到待跳位置），随后恢复 timeupdate。 */
+  const settle = () => {
+    if (!hasFiniteDuration(el)) return
+    detach()
+    resolvingDuration = false
+    totalMs.value = el.duration * 1000
+    if (pendingSeekMs === null) el.currentTime = 0
+    landPendingSeek()
+  }
+
+  function onDurationChange() {
+    settle()
+  }
+
+  function onSeeked() {
+    // 少数实现只发 seeked 不发 durationchange；此时 duration 仍可能是 Infinity，
+    // 不能就此收工，继续等 durationchange（兜底计时器会处理顽固路径）
+    settle()
+  }
+
+  detachDurationFix = detach
+  el.addEventListener('durationchange', onDurationChange)
+  el.addEventListener('seeked', onSeeked)
+  // 兜底：浏览器始终不给总长时也要解除「修复中」，否则高亮与时钟会永久冻住。
+  // 展示总长仍由 record.duration_ms 顶着，不影响可读性。
+  giveUpTimer = setTimeout(() => {
+    detach()
+    resolvingDuration = false
+    landPendingSeek()
+  }, 3000)
+  el.currentTime = 1e101
+}
+
+/** 有可以落地的总长时才把待跳位置写进去。 */
+function landPendingSeek() {
+  const el = audioRef.value
+  if (!el || pendingSeekMs === null) return
+  const target = clampToDuration(pendingSeekMs, el, totalMs.value)
+  pendingSeekMs = null
+  el.currentTime = target / 1000
+  currentMs.value = target
+}
+
+async function togglePlay() {
+  const el = audioRef.value
+  if (!el || !audioReady.value) return
+  if (el.paused) {
+    try {
+      await el.play()
+    } catch {
+      // 自动播放策略或解码失败：状态槽已经由 play/pause 事件维护，这里不重复报错
+    }
+  } else {
+    el.pause()
+  }
+}
+
+function setRate(rate: number) {
+  playbackRate.value = rate
+  const el = audioRef.value
+  if (el) el.playbackRate = rate
+}
+
+/** 点击轨道：按比例换算成毫秒，先暂停不必要——直接改 currentTime 即可。 */
+function seekByEvent(event: MouseEvent) {
+  const bar = barRef.value
+  if (!bar) return
+  const rect = bar.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+  // 总长用展示值：元素自己还是 Infinity 时，按 Infinity 换算会得到 Infinity
+  const target = ratio * displayTotalMs.value
+  seekTo(target)
+}
+
+function nudge(deltaMs: number) {
+  seekTo(currentMs.value + deltaMs)
+}
+
+/**
+ * 跳播：时间轴的点击与纪要里的时间点最终都走这里。
+ *
+ * 元素还没到 `loadedmetadata` 时 `currentTime` 写不进去（浏览器要么忽略、要么
+ * 立刻被重置为 0），所以这种情况下只记下目标位置，等 metadata 事件到达后由
+ * `onLoadedMetadata` 落地。乐观更新 `currentMs` 保留：时间轴高亮要立刻响应，
+ * 那里也不依赖音频真的已经开始播。
+ */
+function seekTo(ms: number) {
+  const el = audioRef.value
+  if (!el) return
+  const target = clampToDuration(ms, el, totalMs.value)
+  currentMs.value = target
+  // 正在逼时长时写 currentTime 会被修复用的 1e101 覆盖，先存下来等落地
+  if (resolvingDuration || !mediaReady(el)) {
+    pendingSeekMs = target
+    return
+  }
+  pendingSeekMs = null
+  el.currentTime = target / 1000
+}
+
+/**
+ * 元素是否已经能接受 seek：只看 `readyState >= HAVE_METADATA`。
+ *
+ * 不能把 `Number.isFinite(duration)` 算进就绪条件：麦克风录音拼接出的裸 webm
+ * 在这里报 `duration === Infinity`，真实总长要等到流末尾才由浏览器算出。按有限
+ * 时长判定会让 `mediaReady` 永远为 false——`seekTo` 把目标塞进 pending 后没人
+ * 落地，`onTimeUpdate` 永远早退，时间轴高亮与时钟就冻在乐观值上。
+ */
+function mediaReady(el: HTMLAudioElement): boolean {
+  return el.readyState >= HTMLMediaElement.HAVE_METADATA
+}
+
+/** 元素是否已经报出可用总长（Infinity / NaN 都不算）。 */
+function hasFiniteDuration(el: HTMLAudioElement): boolean {
+  return Number.isFinite(el.duration) && el.duration > 0
+}
+
+/** 把目标位置夹进 0..时长；时长未知时只保证非负，绝不夹到 Infinity。 */
+function clampToDuration(ms: number, el: HTMLAudioElement, durationMs: number): number {
+  const known = durationMs > 0 ? durationMs : hasFiniteDuration(el) ? el.duration * 1000 : 0
+  const safe = Math.max(0, Number.isFinite(ms) ? ms : 0)
+  return known > 0 ? Math.min(safe, known) : safe
+}
+
+/**
+ * 重试。
+ *
+ * `target` 由模板上的按钮给出（`slice` / `summary` / `whole`），不再靠读当前
+ * 状态猜：summary_failed 时状态是 ready/partial，同样的状态下 partial 也可能
+ * 同时在缺片，靠猜很容易把「只重跑摘要」点成「重跑某一片」。
+ */
+async function retry(target: 'slice' | 'summary' | 'whole') {
+  const rec = record.value
+  if (!rec || retrying.value) return
+  // 抢占代次：在途的轮询 / 首次加载拿到的是更小的 token，结果会被丢弃，
+  // 不会把重试后的新状态覆盖回旧的；卸载或换记录后 loadToken 又加一，
+  // 本请求晚到也会被同一道检查拦下（包括不再重启轮询）。
+  const token = ++loadToken
+  const sliceIndex = target === 'slice' ? nextFailedSlice.value : null
+  const scope: 'summary' | `slice:${number}` | undefined =
+    target === 'summary'
+      ? 'summary'
+      : target === 'slice' && sliceIndex !== null
+        ? (`slice:${sliceIndex}` as const)
+        : undefined
+  retrying.value = true
+  try {
+    const next = await retryMeetingRecording(rec.id, scope)
+    if (disposed || token !== loadToken) return
+    // 片号只在请求成功后才记账：失败时下次仍从这一片开始，不至于白白跳过
+    if (sliceIndex !== null) {
+      attemptedSlices.value = new Set(attemptedSlices.value).add(sliceIndex)
+    }
+    record.value = next
+    // 服务端已回到非终态：立刻恢复轮询，用户不必手动刷新
+    syncPolling()
+    MessagePlugin.success(
+      t(
+        target === 'summary'
+          ? 'workbench.meeting.detail.statebar.retrySummaryQueued'
+          : 'workbench.meeting.detail.statebar.retryQueued',
+      ),
+    )
+  } catch {
+    if (!disposed && token === loadToken) {
+      MessagePlugin.error(t('workbench.meeting.detail.statebar.retryFailed'))
+    }
+  } finally {
+    // 不看 token：重试按钮的 loading 属于当前实例，任何路径都必须落回可点状态，
+    // 否则一次被打断的重试会让按钮永远转圈
+    retrying.value = false
+  }
+}
+
+/**
+ * 换 recordingId：清掉上一条的全部本地状态（包括音频 blob 与轮询），
+ * 再重新拉。`WorkbenchLayout` 的 RouterView 不带 key，进出详情可能复用实例。
+ *
+ * 音频在记录到达之后再拉：超时预算要按 `audio_bytes` 算，先发请求只能拿到 0
+ * 字节、退化成 60 秒下限，大录音反而更容易被误判超时。
+ */
+watch(
+  () => props.recordingId,
+  (id) => {
+    if (disposed) return
+    loadToken += 1
+    stopPolling()
+    releaseAudio()
+    record.value = null
+    loading.value = false
+    // 「本次会话试过哪些片」属于上一条记录，换 id 后必须清空
+    attemptedSlices.value = new Set()
+    // 关联文档标题同理：上一条的标题不能留在这一条的侧栏里
+    linkedLoaded = false
+    linkedDocTitle.value = ''
+    exportOpen.value = false
+    if (!id) return
+    void (async () => {
+      await load()
+      if (disposed || props.recordingId !== id) return
+      void loadAudio()
+    })()
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  disposed = true
+  loadToken += 1
+  stopPolling()
+  releaseAudio()
+})
+
+/** 供 Task 16b 的纪要/事项 Tab 跳播；暴露当前播放位置给需要联动的地方。 */
+defineExpose({
+  seekTo,
+  currentMs,
+})
+</script>
+
+<style lang="less" scoped>
+.mdt {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* 详情直接挂在 workbench-main 下（没有列表页的 .wb-page 包裹），内边距自己补 */
+  padding: var(--app-space-5) var(--app-space-6) 0;
+  overflow: hidden;
+}
+
+.mdt-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--app-space-2);
+  padding: 0 0 var(--app-space-3);
+}
+
+.mdt-title {
+  min-width: 0;
+  flex: 1;
+
+  h2 {
+    margin: 0;
+    font-size: var(--app-text-3xl);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--td-text-color-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.mdt-meta {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+}
+
+.mdt-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.mdt-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--app-radius-pill);
+  font-size: var(--app-text-2xs);
+  font-weight: 500;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+
+  &.is-green {
+    background: var(--td-success-color-1);
+    color: var(--td-success-color-7);
+  }
+
+  &.is-blue {
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color-7);
+  }
+
+  &.is-amber {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color-7);
+  }
+
+  &.is-red {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color-7);
+  }
+}
+
+.mdt-loading,
+.mdt-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-2);
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+}
+
+.mdt-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding-bottom: var(--app-space-6);
+}
+
+/* 原型 .statebar */
+.mdt-statebar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: var(--app-space-3);
+  padding: 10px 12px;
+  border-radius: var(--app-radius-md);
+  font-size: var(--app-text-sm);
+  line-height: 1.7;
+  border: 1px solid transparent;
+
+  &.is-inflight {
+    background: var(--td-brand-color-1);
+    border-color: var(--td-brand-color-3);
+    color: var(--td-brand-color-7);
+  }
+
+  &.is-warn {
+    background: var(--td-warning-color-1);
+    border-color: var(--td-warning-color-3);
+    color: var(--td-warning-color-7);
+  }
+
+  &.is-err {
+    background: var(--td-error-color-1);
+    border-color: var(--td-error-color-3);
+    color: var(--td-error-color-7);
+  }
+}
+
+.mdt-state-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.mdt-state-sub {
+  margin-top: 3px;
+  opacity: 0.8;
+  font-size: var(--app-text-xs);
+}
+
+.mdt-state-right {
+  flex: none;
+}
+
+/* 状态条右侧可能同时出现「重试片段」与「重跑摘要」：并排而不是叠成一列 */
+.mdt-state-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.mdt-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.mdt-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+
+  &.is-done {
+    color: var(--td-brand-color-7);
+  }
+
+  &.is-now {
+    color: var(--td-text-color-primary);
+    font-weight: 500;
+  }
+}
+
+.mdt-step-n {
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--td-component-stroke);
+  font-size: 9px;
+}
+
+.mdt-step.is-done .mdt-step-n {
+  background: var(--td-brand-color);
+  border-color: var(--td-brand-color);
+  color: #fff;
+}
+
+.mdt-step.is-now .mdt-step-n {
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color-7);
+}
+
+/* 原型 .player */
+.mdt-player {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-4);
+  padding: 10px 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-lg);
+  background: var(--td-bg-color-secondarycontainer);
+}
+
+.mdt-play {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--td-brand-color);
+  color: #fff;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.mdt-track {
+  flex: 1;
+  min-width: 0;
+}
+
+.mdt-bar {
+  position: relative;
+  height: 6px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-container);
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--td-brand-color-4);
+    outline-offset: 3px;
+  }
+}
+
+.mdt-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-brand-color);
+}
+
+.mdt-bar-knob {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--td-bg-color-container);
+  border: 2px solid var(--td-brand-color-7);
+  transform: translate(-50%, -50%);
+}
+
+.mdt-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+}
+
+.mdt-player-note {
+  margin-top: 3px;
+  font-size: var(--app-text-2xs);
+  color: var(--td-warning-color-7);
+}
+
+.mdt-rates {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.mdt-rate {
+  min-width: 32px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-container);
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-secondary);
+
+  &.is-on {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color-7);
+    font-weight: 600;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.mdt-tabs {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * 主区 + 右栏（原型 .detail-body 的 1fr / 320px）。
+ *
+ * 用 grid 而不是 flex：右栏宽度固定，主区拿走剩下的全部；窄屏（<1100px）
+ * 收起成单列并把右栏落到下方——两列挤在手机上会让时间轴的说话人列被压没。
+ */
+.mdt-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--app-space-5);
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .mdt-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 导出 / 同步按钮：头部右侧，与标题同一行 */
+.mdt-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding-top: 2px;
+}
+
+.mdt-audio {
+  display: none;
+}
+</style>

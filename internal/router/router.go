@@ -115,6 +115,8 @@ type RouterParams struct {
 	WorkbenchAssetHandler *handler.WorkbenchAssetHandler
 	// WorkbenchInsightHandler 工作台洞察（主题/运行/报告/自我洞悉）；未注入时不注册。
 	WorkbenchInsightHandler *handler.WorkbenchInsightHandler
+	// WorkbenchMeetingHandler 会议记录（录音转写 + 纪要）；未注入或不开关时不注册。
+	WorkbenchMeetingHandler *handler.WorkbenchMeetingHandler
 	HostSandbox             service.HostSandboxManager
 	// PMHandler PM 工作站端点聚合（项目/规划/需求/版本/功能清单/任务）
 	PMHandler *handler.PMHandler
@@ -136,6 +138,7 @@ func workbenchFlags(cfg *config.Config) WorkbenchFeatureFlags {
 		Templates: cfg.Workbench.TemplatesEnabled,
 		Journals:  cfg.Workbench.JournalsEnabled,
 		AI:        cfg.Workbench.AIEnabled,
+		Meetings:  cfg.Workbench.MeetingsEnabled,
 	}
 }
 
@@ -388,7 +391,7 @@ func NewRouter(params RouterParams) *gin.Engine {
 			params.WorkbenchNoticeHandler, params.WorkbenchAIHandler,
 			params.WorkbenchTemplateHandler, params.WorkbenchAssetHandler,
 			params.WorkbenchInsightHandler,
-			workbenchFlags(params.Config), rbacGuards)
+			workbenchFlags(params.Config), rbacGuards, params.WorkbenchMeetingHandler)
 		// 用户级通知同样受总开关控制：关闭后前端不再有工作台入口，
 		// 保留通知端点只会让“入口不存在但接口还在”的门禁语义自相矛盾。
 		if workbenchFlags(params.Config).Enabled {

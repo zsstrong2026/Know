@@ -1182,6 +1182,7 @@ export default {
       "beta": "BETA",
       "recent": "最近",
       "insights": "洞察",
+      "meetings": "回声",
       "databases": "事项",
       "favorites": "收藏",
       "templates": "模板",
@@ -1328,6 +1329,238 @@ export default {
       "restoreFailed": "恢复失败",
       "favoriteFailed": "更新收藏失败",
       "more": "更多操作"
+    },
+    "meeting": {
+      "title": "回声记录",
+      "subtitle": "录音自动转写，AI 生成纪要与待办",
+      "new": "新建",
+      "total": "共 {count} 条记录",
+      "loadFailed": "回声记录加载失败，请刷新重试",
+      "backToList": "返回列表",
+      "partialNote": "缺失第 {slices} 片",
+      "failedNote": "转写失败",
+      "source": {
+        "mic": "麦克风录音",
+        "upload": "上传文件"
+      },
+      "filter": {
+        "all": "全部",
+        "active": "进行中",
+        "ready": "已就绪"
+      },
+      "filterEmpty": {
+        "title": "该筛选下没有记录",
+        "hint": "换一个筛选条件，或新建一条回声记录。"
+      },
+      "empty": {
+        "title": "还没有回声记录",
+        "hint": "上传一段会议录音，或直接用麦克风记录现场讨论；转写与纪要在后台完成。",
+        "action": "新建回声记录"
+      },
+      "tab": {
+        "upload": "上传音视频",
+        "uploadHint": "会议软件导出的录音、录屏文件",
+        "mic": "麦克风录音",
+        "micHint": "现场会议、当面沟通"
+      },
+      "field": {
+        "title": "回声标题",
+        "titlePlaceholder": "例如：Q4 产品规划周会",
+        "file": "音视频文件",
+        "language": "识别语言",
+        "hotwords": "热词（可选）",
+        "hotwordsPlaceholder": "参会人名、项目代号，逗号分隔",
+        "hotwordsHint": "填入人名可降低专有名词错误，并影响纪要里的负责人识别。"
+      },
+      "language": {
+        "zh": "中文",
+        "en": "英语",
+        "auto": "自动检测"
+      },
+      "upload": {
+        "pick": "点击选择文件",
+        "pickHint": "支持 m4a / mp3 / wav / mp4 / mov，视频会自动抽取音轨",
+        "formats": "单文件默认上限 500MB",
+        "remove": "移除文件",
+        "submitted": "已提交，正在预处理音频…",
+        "failed": "上传失败，请检查文件格式与大小"
+      },
+      "rec": {
+        "ready": "准备录音",
+        "readyHint": "点击下方「开始录音」，浏览器会请求麦克风权限；每 30 秒自动上传一片。",
+        "note": "边录边传：中途关闭页面已录内容不会丢；结束后自动拼装并开始转写。",
+        "counts": "已上传 {uploaded} 片 · 待上传 {pending} 片",
+        "stopFirst": "录音进行中，请先结束录音",
+        "state": {
+          "preparing": "正在打开麦克风",
+          "recording": "录音中",
+          "uploading": "正在收尾"
+        }
+      },
+      "drawer": {
+        "title": "新建回声记录",
+        "cancel": "取消",
+        "submitUpload": "开始转写",
+        "startMic": "开始录音",
+        "stopMic": "结束并转写"
+      },
+      "micFailed": "录音启动失败，请检查麦克风权限",
+      "failReason": {
+        "unsupported": "当前浏览器不支持麦克风录音，请改用上传文件。",
+        "permission": "麦克风权限被拒绝或设备不可用。",
+        "no-recording": "录音记录尚未创建，请重新开始。",
+        "network": "部分分片上传失败，已录内容仍保留在服务器。",
+        "backpressure": "网络跟不上录制速度，已停止录音以避免丢失更多内容。",
+        "finalize": "收尾请求失败，已上传的分片仍在，可在详情页重试。"
+      },
+      "status": {
+        "uploading": "上传中",
+        "queued": "排队中",
+        "preprocessing": "预处理中",
+        "transcribing": "转写中",
+        "summarizing": "生成纪要",
+        "ready": "已就绪",
+        "partial": "部分完成",
+        "failed": "失败",
+        "cancelled": "已取消"
+      },
+      "staleUploading": "上传中断（可能已关闭页面）",
+      "delete": {
+        "action": "删除这条记录",
+        "title": "删除回声记录",
+        "body": "将删除「{title}」及其原始音频。音频无法恢复（纪要可以重新生成，录音不能）。",
+        "confirm": "删除",
+        "cancel": "取消",
+        "done": "已删除",
+        "failed": "删除失败，请重试"
+      },
+      "summary": {
+        "aiNote": "AI 生成，可编辑",
+        "actionCount": "{count} 条事项",
+        "lead": "本次会议主题：{title}",
+        "points": "要点",
+        "decisions": "决定",
+        "questions": "待确认",
+        "blockers": "阻塞",
+        "actions": "事项",
+        "viewAll": "全部",
+        "empty": "这条记录还没有生成纪要内容"
+      },
+      "detail": {
+        "back": "返回会议列表",
+        "loading": "正在加载回声记录…",
+        "loadFailed": "回声记录加载失败，请稍后重试",
+        "notFound": "回声记录不存在或已被删除",
+        "speakers": "{count} 位说话人",
+        "statebar": {
+          "transcribing": "正在转写",
+          "stages": {
+            "upload": "上传",
+            "preprocess": "预处理",
+            "transcribe": "转写",
+            "summarize": "生成纪要"
+          },
+          "partial": "第 {slices} 片转写失败（{ranges}），其余片段可用；缺失区间已在时间轴中以占位标出。",
+          "retrySlice": "重试片段",
+          "failedHint": "转写服务未启动，音频已保存，可重试。",
+          "error": {
+            "unsupportedFormat": "不支持的音频格式",
+            "audioTooLarge": "文件超过大小上限",
+            "summaryFailed": "转写已完成，纪要生成失败，可只重跑摘要",
+            "localFileUnreadable": "本地音频文件不可读",
+            "uploadInterrupted": "录音中断：客户端在结束前停止上传分片，这段录音不完整，请重新录音"
+          },
+          "retry": "重试",
+          "retrySummary": "重跑摘要",
+          "retryQueued": "已重新入队，进度会自动刷新",
+          "retrySummaryQueued": "已重新生成纪要，进度会自动刷新",
+          "retryFailed": "重试失败，请稍后重试",
+          "cancelled": "这条录音已取消，无法继续转写。"
+        },
+        "expiry": {
+          "soon": "原始音频将于 {date} 到期自动删除；到期后纪要、时间轴与事项仍然保留，但无法回听原声。"
+        },
+        "player": {
+          "play": "播放",
+          "pause": "暂停",
+          "seek": "拖动调整播放位置",
+          "loading": "正在加载音频…",
+          "unavailable": "音频不可用（可能已过期或被清理）"
+        },
+        "tabs": {
+          "summary": "纪要",
+          "timeline": "时间轴",
+          "actions": "事项"
+        },
+        "timeline": {
+          "searchPlaceholder": "在转写里搜索（支持人名、关键词）",
+          "copyAll": "复制全文",
+          "copyDone": "已复制全文",
+          "copyFailed": "复制失败，请手动选择文本",
+          "empty": "还没有可显示的转写",
+          "noMatch": "没有匹配的句子",
+          "speakerUnknown": "未知说话人",
+          "sliceGap": "第 {index} 片（{range}）转写失败"
+        },
+        "side": {
+          "speakers": "说话人",
+          "speakersHint": "改名后可重算纪要",
+          "renameLabel": "重命名说话人 {label}",
+          "sentenceCount": "{count} 句",
+          "jumpToFirst": "跳转到首次出现 {time}",
+          "longMeetingHint": "长会议按片段转写，超过 40 分钟可能出现同一人被拆成两个编号，请核对后再改负责人。",
+          "recompute": "按新名字重算纪要",
+          "recomputeQueued": "已重新生成纪要，进度会自动刷新",
+          "recomputeFailed": "重算纪要失败，请稍后重试",
+          "renameFailed": "说话人改名失败，请稍后重试",
+          "source": "来源信息",
+          "mode": "采集方式",
+          "duration": "时长",
+          "asrModel": "转写模型",
+          "asrDefault": "默认模型",
+          "audioRetention": "音频保留",
+          "audioUntil": "{date} 到期删除",
+          "audioKeptForever": "长期保留",
+          "audioUnknown": "—"
+        },
+        "actions": {
+          "found": "已识别 {count} 条事项",
+          "selectHint": "勾选后点右上「同步事项」写入事项库",
+          "sync": "同步事项",
+          "empty": "没有识别到可执行事项",
+          "ownerMissing": "负责人待补",
+          "due": "截止 {date}",
+          "targets": "写入目标",
+          "targetLibrary": "事项库 · 默认视图",
+          "targetLinkedDocNote": "回声记录目前挂在会议容器上；需要写进文档时用「导出为文档」生成后再同步。",
+          "syncTitle": "同步 {count} 条事项",
+          "syncLead": "确认后写入事项库。负责人来自说话人名，未识别的留空由你补充。",
+          "syncEmpty": "还没有勾选任何事项",
+          "syncConfirm": "确认同步",
+          "syncFailed": "同步失败，请稍后重试",
+          "cancel": "取消"
+        },
+        "export": {
+          "entry": "导出为文档",
+          "title": "导出为文档",
+          "titleSuffix": "会议纪要",
+          "attendees": "{count} 位参会人",
+          "transcriptHeading": "转写全文",
+          "lead": "将在墨匣新建一篇文档，包含纪要正文与带时间点的完整转写。原始音频不复制。",
+          "docTitle": "文档标题",
+          "folder": "归属文件夹",
+          "includeSummary": "包含结构化纪要（要点 / 决定 / 待确认 / 阻塞）",
+          "includeTranscript": "包含完整时间轴转写",
+          "includeActions": "包含事项清单（同时写入事项库）",
+          "actionsNote": "勾选后会在文档生成完成时继续打开「同步事项」确认。",
+          "confirm": "生成文档",
+          "cancel": "取消",
+          "done": "已生成文档「{title}」",
+          "failed": "生成文档失败，请稍后重试",
+          "empty": "这条记录还没有可导出的内容",
+          "moveFailed": "文档已生成，但移动到所选文件夹失败"
+        }
+      }
     },
     "noteDetail": {
       "title": "文档详情",
@@ -3149,7 +3382,6 @@ export default {
     "placeholder": "该视图正在建设中"
   },
   "meeting": {
-    "listTitle": "会议记录",
     "create": "创建会议",
     "title": "会议标题",
     "topic": "讨论主题",
