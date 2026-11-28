@@ -228,6 +228,14 @@ type meetingFixture struct {
 // newMeetingFixture 起一个只挂了会议录音端点的 gin 引擎，ctx 固定为 user-a。
 func newMeetingFixture(t *testing.T) *meetingFixture {
 	t.Helper()
+	return newMeetingFixtureWithLimit(t, 500)
+}
+
+// newMeetingFixtureWithLimit 同上，但把单条音频上限换成 maxMB。
+//
+// 抽这一层只为让「超过上限」的用例不必真的造 500MB 请求体。
+func newMeetingFixtureWithLimit(t *testing.T, maxMB int) *meetingFixture {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	repo := newFakeMeetingRepo()
@@ -236,7 +244,7 @@ func newMeetingFixture(t *testing.T) *meetingFixture {
 	guard := &fakeItemGuard{owned: map[string]string{"item-a": "user-a"}}
 
 	svc := meetingrecording.NewService(repo, files, queue, (*asrclient.Client)(nil),
-		config.MeetingRecordingConfig{AudioMaxMB: 500, RetentionDays: 30}).
+		config.MeetingRecordingConfig{AudioMaxMB: maxMB, RetentionDays: 30}).
 		WithItemGuard(guard)
 	h := NewWorkbenchMeetingHandler(svc)
 
@@ -314,7 +322,10 @@ func TestMeetingUploadWithoutFileReturns400(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
 }
 
-// 上传成功：201，记录归属当前用户，并入了 finalize 任务。
+// 上传成功：201，记录归属当前用户，状态直接是 queued 并入了转写任务。
+//
+// 旧契约（status=uploading + 入队 finalize）是死的：finalize 只服务麦克风
+// 分片，对上传记录是一次空转，行会永远停在 uploading。
 func TestMeetingUploadCreatesRecording(t *testing.T) {
 	f := newMeetingFixture(t)
 	req := multipartUpload(t, http.MethodPost, "/api/v1/workbench/meeting-recordings",
@@ -330,8 +341,29 @@ func TestMeetingUploadCreatesRecording(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
 	require.Equal(t, "user-a", payload.Data.OwnerID)
 	require.Equal(t, "item-a", payload.Data.ItemID)
-	require.Equal(t, types.MeetingStatusUploading, payload.Data.Status)
-	require.Equal(t, []string{types.TypeMeetingChunkFinalize}, f.queue.types)
+	require.Equal(t, types.MeetingStatusQueued, payload.Data.Status,
+		"上传后必须直接进 queued，而不是永远停在 uploading")
+	require.Equal(t, []string{types.TypeMeetingTranscribe}, f.queue.types,
+		"上传路径只能入队转写任务；finalize 是麦克风专属")
+}
+
+// 超过上限的请求体必须 413，且不落记录、不写存储。
+//
+// 这道闸在 http.MaxBytesReader 上：构造一个「1MB 上限 + 2MB 真实内容」的
+// multipart，处理器读完才发现越界，响应必须是 413 而不是 400。
+func TestMeetingUploadOverCapReturns413(t *testing.T) {
+	f := newMeetingFixtureWithLimit(t, 1)
+	blob := strings.Repeat("A", 2<<20)
+	req := multipartUpload(t, http.MethodPost, "/api/v1/workbench/meeting-recordings",
+		"meeting.wav", blob, map[string]string{"item_id": "item-a"})
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, "body=%s", rec.Body.String())
+	require.Empty(t, f.repo.rows, "超限请求不应创建记录")
+	require.Empty(t, f.files.objects, "超限请求不应写入音频")
+	require.Empty(t, f.queue.types, "超限请求不应入队")
 }
 
 // 读别人的录音必须 404（与「不存在」同一个响应，不泄漏存在性）。

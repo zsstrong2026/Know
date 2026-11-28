@@ -25,15 +25,22 @@
 
 ## 开启方式 {#enable}
 
-会议记录依赖一个独立的 ASR 转写服务（`asr-sidecar` 容器）。三个开关都要打开：
+会议记录依赖一个独立的 ASR 转写服务（`asr-sidecar` 容器）。它带几 GB 的模型镜像，所以放在 compose 的 `meetings` profile 里，默认的 `docker compose up` 不会拉起它。
 
 ```bash
-# 工作台总开关
+# 1) 工作台总开关
 WEKNORA_WORKBENCH_ENABLED=true
-# 会议记录功能开关（关闭时侧栏不出现入口，服务端也不注册相关端点）
+# 2) 会议记录功能开关（关闭时侧栏不出现入口，服务端也不注册相关端点）
 WEKNORA_WORKBENCH_MEETINGS_ENABLED=true
-# 转写客户端开关；关闭后会议记录整体不可用
+# 3) 转写客户端开关：只影响「能不能调 sidecar」。
+#    置 false 时功能仍然可见，只是每次转写立刻以 engine_unavailable 失败；
+#    要隐藏整个功能请关第 2 步的开关。
 ASR_SIDECAR_ENABLED=true
+```
+
+```bash
+# 4) 连同 sidecar 一起启动（profile 不打开时 app 照常运行，只是转写不可用）
+docker compose --profile meetings up -d
 ```
 
 其余参数：

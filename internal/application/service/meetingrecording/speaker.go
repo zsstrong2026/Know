@@ -63,12 +63,37 @@ func (s *Service) RenameSpeakers(
 	if rec.Source == "" || rec.Status == types.MeetingStatusCancelled {
 		return rec, nil
 	}
-	if err := s.enqueueTranscribe(ctx, rec, RetryScope{Summary: true, SliceIndex: -1}); err != nil {
-		// 入队失败不回滚改名；前端可以点「按新名字重算」再试。
-		logger.Warnf(ctx, "meeting: enqueue summary recompute for %s failed: %v", rec.ID, err)
+	// 先把行从终态挪回 summarizing，再入队：worker 里所有进度回写都走 patch
+	// 的终态守卫，行若还是 ready/partial，那次重算的第一笔写入就会被拒绝，
+	// 用户看到「已提交」却永远等不到新纪要。先改状态 + 后入队也顺带堵住了
+	// 「任务已经跑完、状态才被改回 summarizing」的时序窗口。
+	//
+	// 这里是少数几个「允许离开终态」的入口（与 Retry 同类），所以直接写仓储
+	// 而不经过 patch —— 守卫的语义正是要挡住这种写入，只有用户动作能破例。
+	previous := rec.Status
+	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, map[string]any{
+		"status":        types.MeetingStatusSummarizing,
+		"error_code":    "",
+		"error_message": "",
+	}); err != nil {
+		// 状态没挪动就不入队：入队了也只会被守卫挡回来，白跑一次模型。
+		logger.Warnf(ctx, "meeting: mark %s summarizing after rename failed: %v", rec.ID, err)
 		return rec, nil
 	}
 	rec.Status = types.MeetingStatusSummarizing
+	rec.ErrorCode, rec.ErrorMessage = "", ""
+	if err := s.enqueueTranscribe(ctx, rec, RetryScope{Summary: true, SliceIndex: -1}); err != nil {
+		// 入队失败不回滚改名，但要回滚状态：留着 summarizing 会让前端永远
+		// 等一个不存在的任务，比停在原来的 ready 更糟。
+		logger.Warnf(ctx, "meeting: enqueue summary recompute for %s failed: %v", rec.ID, err)
+		if rollbackErr := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, map[string]any{
+			"status": previous,
+		}); rollbackErr != nil {
+			logger.Warnf(ctx, "meeting: rollback status of %s failed: %v", rec.ID, rollbackErr)
+		} else {
+			rec.Status = previous
+		}
+	}
 	return rec, nil
 }
 

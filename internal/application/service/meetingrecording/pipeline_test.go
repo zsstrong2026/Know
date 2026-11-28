@@ -271,6 +271,13 @@ func TestMeetingErrorCodeMapping(t *testing.T) {
 			want: types.MeetingErrEngineUnavailable,
 		},
 		{
+			// sidecar 的 ASR_MAX_AUDIO_SECONDS 安全阀用的是 audio_too_long；
+			// Go 侧不另立一个码，直接落成 audio_too_large（前端只有这一条提示）。
+			name: "音频超过 sidecar 上限",
+			err:  &asrclient.RejectedError{Code: "audio_too_long", Message: "too long"},
+			want: types.MeetingErrAudioTooLarge,
+		},
+		{
 			name: "sidecar 不可达",
 			err:  fmt.Errorf("health: %w", asrclient.ErrUnavailable),
 			want: types.MeetingErrEngineUnavailable,
@@ -350,9 +357,12 @@ func TestReplaceSliceSegmentsKeepsOtherSlices(t *testing.T) {
 func TestWriteTranscriptEmptySegmentsMarshalAsArray(t *testing.T) {
 	require.Nil(t, MergeSegments(nil), "前提：MergeSegments 对空输入返回 nil")
 
-	repo := &chunkRepo{}
+	// patch 会先重读一次行判定终态守卫，所以假仓储里必须真有这一行。
+	rec := &types.MeetingRecording{
+		ID: "r1", TenantID: 1, OwnerID: "u1", Status: types.MeetingStatusTranscribing,
+	}
+	repo := &chunkRepo{rec: rec}
 	svc := NewService(repo, nil, nil, nil, config.MeetingRecordingConfig{})
-	rec := &types.MeetingRecording{ID: "r1", TenantID: 1, OwnerID: "u1"}
 
 	err := svc.writeTranscript(context.Background(), rec, nil, types.SliceState{Total: 1, Done: 1})
 	require.NoError(t, err)

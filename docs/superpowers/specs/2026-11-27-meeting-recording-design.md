@@ -503,9 +503,8 @@ asr-sidecar/                                     新容器
 |---|---|---|---|
 | `engine_unavailable` | sidecar 不可达 | 转写服务未启动，音频已保存 | 是（重试） |
 | `unsupported_format` | 格式无法解码 | 不支持的格式 | 否 |
-| `audio_too_large` | 超过大小上限 | 文件过大 | 否 |
+| `audio_too_large` | 超过大小上限（含 sidecar 的 `audio_too_long` 时长安全阀） | 文件过大 | 否 |
 | `summary_failed` | 纪要生成失败 | 转写已完成，纪要失败 | 是（只重跑摘要） |
-| `quota_exceeded` | 存储配额 | 空间不足 | 否 |
 
 片段缺失不占 `error_code`，而是 `status=partial` + `slice_state.failed` 数组，界面据此展示具体缺失区间。
 

@@ -348,6 +348,15 @@ func (s *Service) concatChunks(
 }
 
 // Cancel 取消一条录音：置 cancelled 并清理分片。
+//
+// 为什么靠「终态守卫」而不是「打断任务」：asynq 里已经派发出去的转写任务
+// 无法从 HTTP 侧叫停（它可能正在 ffmpeg 或 sidecar 里跑几十分钟），所以这里
+// 只把行落成 cancelled。等到那个孤儿 worker 跑完想回写 ready/partial 时，
+// patch 的终态守卫（见 pipeline.go 的 patch/patchForce）会拒绝这次写入——
+// 那条守卫才是这条取消真正生效的地方，改它之前请先想清楚这个依赖。
+//
+// 麦克风录音的音频指针也要清掉：取消之后它没有任何意义，留着只会让保留期
+// 任务去删一个已经没人引用的对象。上传录音同理（取消前音频已存在）。
 func (s *Service) Cancel(ctx context.Context, id string) (*types.MeetingRecording, error) {
 	tenantID, ownerID, err := callerScope(ctx)
 	if err != nil {
@@ -361,9 +370,18 @@ func (s *Service) Cancel(ctx context.Context, id string) (*types.MeetingRecordin
 		return nil, apperrors.NewConflictError("recording is already finished").
 			WithDetails(map[string]any{"status": rec.Status})
 	}
-	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, map[string]any{
-		"status": types.MeetingStatusCancelled,
-	}); err != nil {
+	fields := map[string]any{"status": types.MeetingStatusCancelled}
+	// 先把路径抄下来：UpdateFields 之后 rec.AudioPath 可能已经被清掉（同一个
+	// 指针），那时再读就只能拿到空串，对象会漏在存储里永远删不掉。
+	micAudioPath := ""
+	if rec.AudioPath != "" && rec.Source == types.MeetingSourceMic {
+		// 只有麦克风录音在这里确定「没有别的引用者」：分片马上就要删掉，
+		// 拼装出的整段音频也只有这一行指向它。上传录音的指针保留给保留期任务
+		// 统一回收，避免与「取消后还想听一遍刚才那段」的使用习惯打架。
+		micAudioPath = rec.AudioPath
+		fields["audio_path"] = ""
+	}
+	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, fields); err != nil {
 		return nil, translateErr(err, "meeting recording not found")
 	}
 	chunks, err := s.repo.ListChunks(ctx, rec.ID)
@@ -375,6 +393,11 @@ func (s *Service) Cancel(ctx context.Context, id string) (*types.MeetingRecordin
 	}
 	if err := s.repo.DeleteChunks(ctx, rec.ID); err != nil {
 		logger.Warnf(ctx, "meeting: delete chunks of %s failed: %v", rec.ID, err)
+	}
+	// 指针清空之后那个对象就没人引用了，顺手删掉（删不掉只留垃圾）。
+	if micAudioPath != "" {
+		s.deleteAudio(ctx, micAudioPath)
+		rec.AudioPath = ""
 	}
 	rec.Status = types.MeetingStatusCancelled
 	return rec, nil

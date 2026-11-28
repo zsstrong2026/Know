@@ -156,6 +156,12 @@ func (s *Service) maxAudioBytes() int64 {
 	return int64(limit) << 20
 }
 
+// MaxAudioBytes 暴露单条上传的体积上限给 HTTP 层。
+//
+// handler 必须用同一个数字包 http.MaxBytesReader：只看客户端声明的
+// header.Size 挡不住伪造的声明，body 仍会被一点点读进内存。
+func (s *Service) MaxAudioBytes() int64 { return s.maxAudioBytes() }
+
 // UploadInput 是上传一个整段音频的入参。
 type UploadInput struct {
 	ItemID   string
@@ -228,9 +234,26 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*types.MeetingRec
 		s.deleteAudio(ctx, path)
 		return nil, apperrors.NewInternalServerError("failed to create meeting recording").WithDetails(err.Error())
 	}
+	// 上传路径没有分片、也不需要拼装：音频已经在存储里，直接把状态推到 queued
+	// 并入队转写。这里绝不能入队 finalize —— 那个 handler 只服务麦克风分片，
+	// 对上传记录是一次空转，行会永远停在 uploading（C1 的原始症状）。
+	//
+	// 状态与错误列在同一次 UpdateFields 里落库：分两步写会出现「queued 但
+	// error_code 还留着上一次的值」的中间态。
+	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, map[string]any{
+		"status":        types.MeetingStatusQueued,
+		"error_code":    "",
+		"error_message": "",
+	}); err != nil {
+		// 行已经建好、音频也在：这里失败只意味着没法自动开跑，用户仍能在详情页重试。
+		logger.Warnf(ctx, "meeting: mark %s queued failed: %v", rec.ID, err)
+		return rec, nil
+	}
+	rec.Status = types.MeetingStatusQueued
+	rec.ErrorCode, rec.ErrorMessage = "", ""
 	// 入队失败不回滚：记录已在库里，用户可以在详情页重试。
-	if err := s.enqueueFinalize(ctx, rec); err != nil {
-		logger.Warnf(ctx, "meeting: enqueue finalize for %s failed: %v", rec.ID, err)
+	if err := s.enqueueTranscribe(ctx, rec, RetryScope{SliceIndex: -1}); err != nil {
+		logger.Warnf(ctx, "meeting: enqueue transcribe for %s failed: %v", rec.ID, err)
 	}
 	return rec, nil
 }
@@ -496,6 +519,27 @@ func ParseRetryScope(raw string) (RetryScope, error) {
 	}
 }
 
+// retryGuard 判定某个状态下能否重试。
+//
+// 只有终态（ready / partial / failed）可以重跑：中间态（uploading … summarizing）
+// 说明已经有一个 worker 在写这一行，再入队一次会让两个 worker 同时写同一条记录，
+// 后完成的那份覆盖先完成的那份，用户看到的可能是半成品纪要。
+// cancelled 单独拒绝：它是用户的显式决定，恢复的方式是重新上传而不是重试。
+//
+// scope=summary 没有额外放宽——它同样要求终态，唯一多出来的前置条件是
+// 「必须已有转写」（由调用方检查）。
+func retryGuard(status string) error {
+	if status == types.MeetingStatusCancelled {
+		return apperrors.NewConflictError("cancelled recording cannot be retried").
+			WithDetails(map[string]any{"status": status})
+	}
+	if !(&types.MeetingRecording{Status: status}).IsTerminal() {
+		return apperrors.NewConflictError("recording is still in progress").
+			WithDetails(map[string]any{"status": status})
+	}
+	return nil
+}
+
 // Retry 按范围重跑转写或摘要。
 func (s *Service) Retry(ctx context.Context, id, rawScope string) (*types.MeetingRecording, error) {
 	tenantID, ownerID, err := callerScope(ctx)
@@ -514,8 +558,8 @@ func (s *Service) Retry(ctx context.Context, id, rawScope string) (*types.Meetin
 		return nil, apperrors.NewValidationError("recording has no transcript to summarize").
 			WithDetails(map[string]any{"recording_id": rec.ID})
 	}
-	if rec.Status == types.MeetingStatusCancelled {
-		return nil, apperrors.NewConflictError("cancelled recording cannot be retried")
+	if err := retryGuard(rec.Status); err != nil {
+		return nil, err
 	}
 
 	next := types.MeetingStatusQueued
@@ -539,6 +583,9 @@ func (s *Service) Retry(ctx context.Context, id, rawScope string) (*types.Meetin
 }
 
 // enqueueTranscribe 入队转写任务。
+//
+// 超时按音频时长算（meetingTaskTimeout）：asynq 默认 30 分钟，两小时的会议
+// 切片后只要 6 片、并发 2，也早已越过这条线，任务会被无条件杀在中间。
 func (s *Service) enqueueTranscribe(ctx context.Context, rec *types.MeetingRecording, scope RetryScope) error {
 	if s.queue == nil {
 		return errors.New("task queue is not configured")
@@ -559,11 +606,18 @@ func (s *Service) enqueueTranscribe(ctx context.Context, rec *types.MeetingRecor
 		return fmt.Errorf("marshal transcribe payload: %w", err)
 	}
 	_, err = s.queue.Enqueue(asynqTask(types.TypeMeetingTranscribe, body),
-		s.meetingQueueOption())
+		meetingTaskOptions(meetingTaskTimeout(rec.DurationMs))...)
 	return err
 }
 
-// enqueueFinalize 入队拼装任务。
+// enqueueFinalize 入队拼装兜底任务（仅麦克风录音）。
+//
+// 上传路径刻意不调它：那条记录没有分片，音频已经在存储里，入队 finalize 只会
+// 让 handler 空转一次（C1 的原始 bug 就是这样把行留在 uploading 的）。
+//
+// 保留这个入口是给「安全网」用的：客户端中途消失、没有发 finalize 请求时，
+// 运维/后续补偿逻辑可以据此重新驱动一次拼装。超时固定为 5 分钟（它不转写，
+// 只查记录与分片），与转写任务的时长派生超时区分开。
 func (s *Service) enqueueFinalize(ctx context.Context, rec *types.MeetingRecording) error {
 	if s.queue == nil {
 		return errors.New("task queue is not configured")
@@ -577,7 +631,7 @@ func (s *Service) enqueueFinalize(ctx context.Context, rec *types.MeetingRecordi
 		return fmt.Errorf("marshal finalize payload: %w", err)
 	}
 	_, err = s.queue.Enqueue(asynqTask(types.TypeMeetingChunkFinalize, body),
-		s.meetingQueueOption())
+		meetingTaskOptions(finalizeTaskTimeout)...)
 	return err
 }
 
@@ -589,6 +643,59 @@ func asynqTask(taskType string, payload []byte) *asynq.Task {
 
 // timeNow 是更新时间戳出口，抽出来便于将来注入时钟。
 func timeNow() time.Time { return time.Now().UTC() }
+
+// finalizeTaskTimeout 是拼装兜底任务的固定超时。
+//
+// 这条任务本身不发请求、不转写，只是「确认记录还在」的一瞥，5 分钟足够；
+// 真正的拼装在 HTTP 里同步做完，兜底不需要跟着音频变长。
+const finalizeTaskTimeout = 5 * time.Minute
+
+// meetingTaskTimeout 按音频时长给会议任务算超时。
+//
+// 下限 30 分钟（与 asynq 默认一致，短音频不至于被收紧）；在此之上每 20 分钟
+// 音频加一份切片预算（单片 20 分钟，但 CPU 上转写比实时慢，给 2 倍），
+// 上限 4 小时防止一条坏记录把 worker 永远占住。
+//
+// durationMs <= 0（时长未知，例如 mic 拼装刚完成还没探测）时按下限。
+func meetingTaskTimeout(durationMs int64) time.Duration {
+	const (
+		floor   = 30 * time.Minute
+		ceiling = 4 * time.Hour
+		// sliceBudget 是「每 20 分钟音频」的预算；2 倍实时是 CPU 上 Paraformer
+		// 的保守上界，并发 2 时整体约等于实时量级。
+		sliceBudget = 40 * time.Minute
+		sliceMs     = int64(SliceLengthMs)
+	)
+	if durationMs <= 0 {
+		return floor
+	}
+	budget := floor + time.Duration(durationMs/sliceMs)*sliceBudget
+	if budget > ceiling {
+		return ceiling
+	}
+	if budget < floor {
+		return floor
+	}
+	return budget
+}
+
+// meetingTaskOptions 把会议任务固定投到 QueueMeeting，并钉死重试与超时。
+//
+// MaxRetry(0) 是刻意的：转写与拼装都在内部做了「单次失败即降级」的判断
+// （见 pipeline.go），重试是用户点按钮的显式动作。留 asynq 默认的 25 次，
+// 一条注定失败的记录会以串行方式把队列堵上几个小时，还把失败藏起来。
+//
+// 超时也必须显式给：只设 queue 一项时 asynq 会套用 30 分钟默认值，长会议
+// 的任务会被静默杀掉，行永远停在中间态。
+func meetingTaskOptions(timeout time.Duration) []asynq.Option {
+	return []asynq.Option{
+		asynq.Queue(types.QueueMeeting),
+		// 队列层不重试：重试是用户的显式动作（Retry），静默重跑 25 次
+		// 会让一条坏记录把整个 meeting 队列串行占住。
+		asynq.MaxRetry(0),
+		asynq.Timeout(timeout),
+	}
+}
 
 // filepathFromLocal 从 local://<rel> 形式的存储路径还原出可读的本地绝对路径。
 //
@@ -631,12 +738,4 @@ func writeStream(dst string, reader io.Reader) error {
 		return copyErr
 	}
 	return file.Close()
-}
-
-// meetingQueueOption 把会议任务固定投到 QueueMeeting。
-//
-// 不设 max retry：拼装与转写都在内部做了「单次失败即降级」的判断
-// （见 pipeline.go），重试由用户显式触发，队列层再自动重试一小时音频没有意义。
-func (s *Service) meetingQueueOption() asynq.Option {
-	return asynq.Queue(types.QueueMeeting)
 }

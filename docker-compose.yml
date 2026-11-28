@@ -597,6 +597,11 @@ services:
 
   asr-sidecar:
     image: wechatopenai/weknora-asr:${WEKNORA_VERSION:-latest}
+    # 默认不参与 `docker compose up`：权重 + torch 的镜像有好几 GB，而会议记录
+    # 默认关闭。要用会议记录时显式开这个 profile：
+    #   docker compose --profile meetings up -d
+    profiles:
+      - meetings
     build:
       context: ./asr-sidecar
       args:

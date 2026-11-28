@@ -33,11 +33,31 @@ func NewWorkbenchMeetingHandler(service *meetingrecording.Service) *WorkbenchMee
 // Upload POST /api/v1/workbench/meeting-recordings
 //
 // multipart：file（必填）、item_id（必填）、title、language、hotwords。
-// 大小先看 header.Size 再读内容：2GB 的请求不该被 io.ReadAll 拉进内存才拒。
+//
+// 体积上限分两道：先用 http.MaxBytesReader 包住 body（超限时读取直接失败，
+// 不会把任意大的请求一点点读进内存），再看 header.Size 提前拒（省掉一次
+// 无谓的读与一次落盘）。header.Size 是客户端声明的，可伪造，不能只信它。
 func (h *WorkbenchMeetingHandler) Upload(c *gin.Context) {
+	limit := h.service.MaxAudioBytes()
+	// 留 1MB 余量：multipart 边界与其他表单字段也要占字节，用正好等于上限的
+	// 数字会把「音频刚好 500MB」的合法请求误杀。
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit+uploadFormSlack)
 	header, err := c.FormFile("file")
 	if err != nil {
+		// MaxBytesReader 在读到上限时让 multipart 解析直接失败，错误链里带
+		// *http.MaxBytesError。这时是 413 而不是 400：不是「少了 file 字段」，
+		// 而是请求体太大 —— 前端据此提示「换个小点的文件」，不必重选。
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			h.fail(c, apperrors.NewWorkbenchTooLarge(limit, tooLarge.Limit))
+			return
+		}
 		c.Error(apperrors.NewValidationError("file is required").WithDetails(err.Error()))
+		return
+	}
+	if header.Size > limit {
+		// 声明的大小已经越界：不必真的把内容读出来。
+		h.fail(c, apperrors.NewWorkbenchTooLarge(limit, header.Size))
 		return
 	}
 	itemID := strings.TrimSpace(c.PostForm("item_id"))
@@ -58,7 +78,9 @@ func (h *WorkbenchMeetingHandler) Upload(c *gin.Context) {
 				return nil, openErr
 			}
 			defer func() { _ = file.Close() }()
-			return io.ReadAll(file)
+			// 再包一层 LimitReader：MaxBytesReader 只会让超限读失败，这里保证
+			// 内存占用有一个硬上界（与服务层的二次长度校验互为兜底）。
+			return io.ReadAll(io.LimitReader(file, limit+1))
 		},
 	})
 	if err != nil {
@@ -67,6 +89,9 @@ func (h *WorkbenchMeetingHandler) Upload(c *gin.Context) {
 	}
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": rec})
 }
+
+// uploadFormSlack 是 multipart 包装的余量（边界、其他表单字段）。
+const uploadFormSlack = 1 << 20
 
 // StartMic POST /api/v1/workbench/meeting-recordings/mic
 //

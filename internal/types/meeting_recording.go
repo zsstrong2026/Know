@@ -41,9 +41,12 @@ const (
 	// 音频对象已经不在存储上（被保留期清掉、被别的操作删了），重试与等都不会好，
 	// 用户需要重新上传。前端据此给「重新上传」而不是「稍后重试」。
 	MeetingErrLocalFileUnreadable = "local_file_unreadable"
-	MeetingErrAudioTooLarge       = "audio_too_large"
-	MeetingErrSummaryFailed       = "summary_failed"
-	MeetingErrQuotaExceeded       = "quota_exceeded"
+	// MeetingErrAudioTooLarge 同时覆盖两种「音频太长/太大」：上传体积超过
+	// MEETING_AUDIO_MAX_MB（HTTP 层就拒了），以及 sidecar 的 ASR_MAX_AUDIO_SECONDS
+	// 安全阀（audio_too_long）。前端对这两种情况给的是同一条提示（换小/换短的文件），
+	// 所以落库只用一个码，不制造前端认不出的第二种。
+	MeetingErrAudioTooLarge = "audio_too_large"
+	MeetingErrSummaryFailed = "summary_failed"
 )
 
 var (

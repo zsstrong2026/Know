@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 
@@ -21,8 +22,29 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+// 三个 ffmpeg 调用的间接层：pipeline 的端到端测试需要在不装 ffmpeg 的机器上
+// 跑完「上传 → 转写 → ready」整条链路，因此把探测/规范化/切片做成包级变量，
+// 测试可以临时替换成假实现。生产路径永远指向真实函数（默认值就是它们）。
+var (
+	probeDurationFn = ProbeDuration
+	normalizeFn     = Normalize
+	cutSliceFn      = CutSlice
+)
+
 // errSidecarDisabled 表示服务端没配置 sidecar：转写注定失败，且不是用户能修的。
 var errSidecarDisabled = errors.New("asr sidecar is not configured")
+
+// errFinalizeNotReady 表示拼装兜底任务来早了（客户端可能还在传最后几片）。
+//
+// 单独成一个哨兵而不是裸 errors.New：调用方（测试与将来的重试策略）需要
+// 「这是可重试的暂态」与「这是不可恢复的坏记录」之间的区分。
+var errFinalizeNotReady = errors.New("recording is not ready to finalize")
+
+// sidecarCodeAudioTooLong 是 sidecar 自己的时长安全阀错误码。
+//
+// 它在 asr-sidecar 的处理器里拼定（不是 Go 侧常量），所以在这里复制一份字面量；
+// 落库前会被 meetingErrorCode 折成 types.MeetingErrAudioTooLarge。
+const sidecarCodeAudioTooLong = "audio_too_long"
 
 // runSlices 逐片调用 sidecar，返回合并后的分段、切片状态与错误（R3）。
 //
@@ -285,6 +307,12 @@ func meetingErrorCode(err error) string {
 			return types.MeetingErrUnsupportedFormat
 		case types.MeetingErrLocalFileUnreadable:
 			return types.MeetingErrLocalFileUnreadable
+		case types.MeetingErrAudioTooLarge, sidecarCodeAudioTooLong:
+			// sidecar 的 audio_too_long 是它的安全阀（ASR_MAX_AUDIO_SECONDS）：
+			// 说明这一片仍然超过 sidecar 能吃的长度。Go 侧没有第二个码表达
+			// 「音频太长」，前端也只有 audio_too_large 这一条提示（换小文件 /
+			// 换短录音），所以两个名字合成一个落库值，避免出现前端认不出的码。
+			return types.MeetingErrAudioTooLarge
 		default:
 			// engine_not_loaded / engine_failed / bad_request / empty_file ...
 			// 都不值得用户单独处理，归成一档。
@@ -297,11 +325,18 @@ func meetingErrorCode(err error) string {
 	return types.MeetingErrEngineUnavailable
 }
 
-// ProcessChunkFinalize 是拼装任务的兜底入口。
+// ProcessChunkFinalize 是麦克风拼装任务的兜底入口。
 //
-// 分片拼装在 HTTP 的 finalize 里同步完成（用户点了结束就该立刻看到结果），
-// 这个 handler 只负责「确认记录还在、且确实已经进了流水线」：任务被消费掉
-// 而不是因为没注册 handler 被 asynq 归档，队列里的残留也就不会堆积。
+// 正常情况下麦克风的拼装根本不到这里：HTTP 的 finalize 已经同步拼完、置 queued
+// 并入队转写（用户点了结束就该立刻看到结果）。这个 handler 只是安全网 ——
+// 万一 finalize 请求丢失、服务在拼装中途重启，队列里残留的这条任务要能被消费掉，
+// 而不是因为「没注册 handler」被 asynq 归档堆积。
+//
+// 分两种情况：
+//   - 还在 uploading 且一片都没有：客户端可能刚开录音，什么都不用做，消费掉即可；
+//   - 还在 uploading 但已有分片：说明客户端确实传过片，只是没走到 finalize。
+//     这里不能静默丢（那会让记录永远停在 uploading），返回 error 让 asynq
+//     稍后重试 —— 客户端可能正在上传最后几片。
 func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error {
 	payload, ok := decodeFinalize(t)
 	if !ok {
@@ -313,11 +348,23 @@ func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error
 		logger.Warnf(ctx, "meeting: finalize task cannot load recording %s: %v", payload.Recording, err)
 		return nil
 	}
-	if rec.Status == types.MeetingStatusUploading {
-		// 还没拼装完就来消费了：留给用户重试 finalize，而不是在这里猜分片是否齐了。
-		logger.Warnf(ctx, "meeting: recording %s is still uploading, skip finalize", rec.ID)
+	if rec.Status != types.MeetingStatusUploading {
+		// 已经进入流水线（或已终态）：兜底无事可做。
+		return nil
 	}
-	return nil
+	chunks, err := s.repo.ListChunks(ctx, rec.ID)
+	if err != nil {
+		logger.Warnf(ctx, "meeting: finalize task cannot list chunks of %s: %v", rec.ID, err)
+		return err
+	}
+	if len(chunks) == 0 {
+		logger.Warnf(ctx, "meeting: recording %s is still uploading with no chunks, skip finalize", rec.ID)
+		return nil
+	}
+	logger.Warnf(ctx, "meeting: recording %s still uploading with %d chunks, defer finalize",
+		rec.ID, len(chunks))
+	return fmt.Errorf("%w: recording %s still uploading with %d chunks",
+		errFinalizeNotReady, rec.ID, len(chunks))
 }
 
 // ProcessTranscribe 是转写 + 纪要任务。
@@ -408,13 +455,13 @@ func (s *Service) runFullPipeline(ctx context.Context, rec *types.MeetingRecordi
 		return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, err.Error())
 	}
 
-	durationMs, err := ProbeDuration(ctx, src)
+	durationMs, err := probeDurationFn(ctx, src)
 	if err != nil {
 		// ffprobe 失败 = 解码不了，属于格式问题，重试无用。
 		return s.failRecording(ctx, rec, types.MeetingErrUnsupportedFormat, err.Error())
 	}
 
-	norm, err := Normalize(ctx, src, dir)
+	norm, err := normalizeFn(ctx, src, dir)
 	if err != nil {
 		return s.failRecording(ctx, rec, types.MeetingErrUnsupportedFormat, err.Error())
 	}
@@ -458,7 +505,7 @@ func (s *Service) cutSlices(
 	}
 	starts := make([]int64, 0, len(plan))
 	for _, item := range plan {
-		if _, err := CutSlice(ctx, norm, dir, item); err != nil {
+		if _, err := cutSliceFn(ctx, norm, dir, item); err != nil {
 			return nil, err
 		}
 		starts = append(starts, item.StartMs)
@@ -613,18 +660,88 @@ func (s *Service) resolveChatModelID(
 	return "", errors.New("no default chat model for meeting summary")
 }
 
+// errRecordingTerminal 表示目标行已经是终态，本次写入被守卫拒绝。
+//
+// 单独成哨兵便于调用方区分「写不进去」的原因：这不是 DB 故障，而是一次
+// 本该被丢弃的写入（典型场景是取消之后才跑完的孤儿 worker）。
+var errRecordingTerminal = errors.New("meeting recording is already finished")
+
+// patchMode 决定「持久化行已是终态」时还能不能写。
+type patchMode int
+
+const (
+	// patchIfInFlight 是默认模式：终态行（ready / partial / failed / cancelled）
+	// 不再接受进度回写。这是取消语义真正生效的地方 —— asynq 里已经派发的任务
+	// 无法被中断，只能靠「它回写时不认」来保住用户的决定。
+	patchIfInFlight patchMode = iota
+	// patchForce 显式覆盖终态：只给「把失败如实落库」这类必须生效的写入用。
+	// 即便如此也仍然拒绝覆盖 cancelled —— 取消是用户的显式决定，任何自动
+	// 流程都不该把它改写成别的状态。
+	patchForce
+)
+
 // patch 写库并同步内存里的 rec；写失败（通常是被删/被转走）时返回错误，
 // 调用方应立即收手 —— 继续写只会不停报 NotFound。
 func (s *Service) patch(ctx context.Context, rec *types.MeetingRecording, fields map[string]any) error {
+	return s.patchMode(ctx, rec, fields, patchIfInFlight)
+}
+
+// patchForce 是 patch 的「允许覆盖终态」变体（见 patchMode）。
+func (s *Service) patchForce(ctx context.Context, rec *types.MeetingRecording, fields map[string]any) error {
+	return s.patchMode(ctx, rec, fields, patchForce)
+}
+
+// patchMode 是 patch 的唯一实现：先读一次当前状态判定守卫，再写。
+//
+// 为什么多读一次而不是把状态放进 UPDATE 的 WHERE：仓储的 UpdateFields 是
+// 「按列白名单局部更新」，没有 CAS 参数；在服务层读一次并判定，能把错误信息
+// 带上真实状态（日志与测试都要看到「为什么没写进去」）。真正的写竞争由
+// 单 worker 串行（同一录音只有一个在跑的任务）保证。
+func (s *Service) patchMode(
+	ctx context.Context, rec *types.MeetingRecording, fields map[string]any, mode patchMode,
+) error {
+	current, err := s.repo.GetRecording(ctx, rec.TenantID, rec.OwnerID, rec.ID)
+	if err != nil {
+		logger.Warnf(ctx, "meeting: cannot reload recording %s before patch: %v", rec.ID, err)
+		return err
+	}
+	// 守卫看着的是「库里的」状态，不是内存里的 rec：内存里的那份可能已经
+	// 落后于用户刚才点下的取消。
+	if current.Status == types.MeetingStatusCancelled ||
+		(mode == patchIfInFlight && current.IsTerminal()) {
+		logger.Warnf(ctx, "meeting: refuse to patch %s in status %s (fields=%v)",
+			rec.ID, current.Status, keysOf(fields))
+		return fmt.Errorf("%w: status=%s", errRecordingTerminal, current.Status)
+	}
 	if err := s.repo.UpdateFields(ctx, rec.TenantID, rec.OwnerID, rec.ID, fields); err != nil {
 		logger.Warnf(ctx, "meeting: update recording %s failed: %v", rec.ID, err)
 		return err
 	}
 	rec.UpdatedAt = timeNow()
+	if next, ok := fields["status"].(string); ok {
+		rec.Status = next
+	}
 	return nil
 }
 
+// keysOf 把字段名排成稳定顺序的切片，仅供日志使用。
+//
+// 排序是为了让同一次写入在两次日志里顺序一致：map 遍历顺序随机，
+// 不排序的话「同一行被改了哪些列」在日志里不可比。
+func keysOf(fields map[string]any) []string {
+	out := make([]string, 0, len(fields))
+	for key := range fields {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // failRecording 写 failed + error_code（终态）。
+//
+// 用 patchForce：这条写入必须生效 —— 一个已经在 summarizing 的失败（例如
+// 摘要重跑失败）也要如实落库，而不是因为「进度回写不能碰终态」被丢掉。
+// 它仍然跨不过 cancelled：用户取消之后跑完的孤儿 worker 不该把行改成 failed。
 //
 // 写库失败时把错误返回出去：那意味着「失败」这个事实本身没落库，记录会永远停在
 // 中间态；返回错误让 asynq 重试一次，比吞掉更有可能把状态补上。写成功则返回 nil ——
@@ -633,7 +750,7 @@ func (s *Service) failRecording(
 	ctx context.Context, rec *types.MeetingRecording, code, message string,
 ) error {
 	logger.Warnf(ctx, "meeting: recording %s failed (%s): %s", rec.ID, code, clip(message))
-	if err := s.patch(ctx, rec, map[string]any{
+	if err := s.patchForce(ctx, rec, map[string]any{
 		"status":        types.MeetingStatusFailed,
 		"error_code":    code,
 		"error_message": clip(message),
@@ -685,7 +802,7 @@ func (s *Service) runSingleSlice(ctx context.Context, rec *types.MeetingRecordin
 	if err != nil {
 		return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, err.Error())
 	}
-	norm, err := Normalize(ctx, src, dir)
+	norm, err := normalizeFn(ctx, src, dir)
 	if err != nil {
 		return s.failRecording(ctx, rec, types.MeetingErrUnsupportedFormat, err.Error())
 	}
@@ -703,7 +820,7 @@ func (s *Service) runSingleSlice(ctx context.Context, rec *types.MeetingRecordin
 			return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, "切片序号越界")
 		}
 		target = plan[index]
-		if _, err := CutSlice(ctx, norm, dir, target); err != nil {
+		if _, err := cutSliceFn(ctx, norm, dir, target); err != nil {
 			return s.failRecording(ctx, rec, types.MeetingErrUnsupportedFormat, err.Error())
 		}
 	}

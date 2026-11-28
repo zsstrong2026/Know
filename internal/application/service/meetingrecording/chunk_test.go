@@ -45,7 +45,20 @@ func (r *chunkRepo) ListByItem(
 	return nil, nil
 }
 
-func (r *chunkRepo) UpdateFields(context.Context, uint64, string, string, map[string]any) error {
+// UpdateFields 复刻真实仓储对这两列的写入：取消要清 audio_path，状态流转测试
+// 也要读回刚写入的状态。其余列不关心，直接丢弃。
+func (r *chunkRepo) UpdateFields(
+	_ context.Context, _ uint64, _ string, _ string, fields map[string]any,
+) error {
+	if r.rec == nil {
+		return errNotFoundRow
+	}
+	if next, ok := fields["status"].(string); ok {
+		r.rec.Status = next
+	}
+	if path, ok := fields["audio_path"].(string); ok {
+		r.rec.AudioPath = path
+	}
 	return nil
 }
 
@@ -80,7 +93,11 @@ func (r *chunkRepo) ListChunks(context.Context, string) ([]*types.MeetingRecordi
 	return out, nil
 }
 
-func (r *chunkRepo) DeleteChunks(context.Context, string) error { return nil }
+// DeleteChunks 真的清空分片：取消/删除之后「库里还有没有片」是要断言的。
+func (r *chunkRepo) DeleteChunks(context.Context, string) error {
+	r.chunks = nil
+	return nil
+}
 
 // countingFiles 记录 SaveBytes 的调用次数：判「重传是否真的多写了一个对象」。
 type countingFiles struct {
@@ -188,4 +205,37 @@ func TestPutChunkDifferentSeqWritesEach(t *testing.T) {
 
 	require.Equal(t, 2, files.saves)
 	require.Len(t, repo.chunks, 2)
+}
+
+// 断言：取消麦克风录音会把行置 cancelled、清空音频指针并删掉分片对象。
+//
+// 指针必须清掉的 Why：分片与拼装出的整段音频只有这一行指向它们，取消之后
+// 留着指针只会让保留期任务去删一个没人引用的对象，也会让详情页以为还能播。
+func TestCancelClearsMicAudioPointer(t *testing.T) {
+	svc, repo, files := micService(t)
+	repo.rec.Status = types.MeetingStatusQueued
+	repo.rec.AudioPath = "local://meeting/rec-1.webm"
+	files.objects[repo.rec.AudioPath] = []byte("RIFF")
+	repo.chunks = []*types.MeetingRecordingChunk{
+		{RecordingID: "rec-1", Seq: 0, StoragePath: "local://meeting/rec-1/chunk-0.webm"},
+	}
+	files.objects[repo.chunks[0].StoragePath] = []byte("RIFF")
+
+	rec, err := svc.Cancel(callerCtx(), "rec-1")
+	require.NoError(t, err)
+	require.Equal(t, types.MeetingStatusCancelled, rec.Status)
+	require.Empty(t, rec.AudioPath, "取消后不得再指向音频")
+	require.Empty(t, repo.rec.AudioPath, "指针必须真的落库")
+	require.Empty(t, files.objects, "分片与整段音频对象都要删掉")
+	require.Empty(t, repo.chunks)
+}
+
+// 断言：终态录音不可取消（重复点取消不该把一条 ready 的记录改成 cancelled）。
+func TestCancelRejectsTerminalRecording(t *testing.T) {
+	svc, repo, _ := micService(t)
+	repo.rec.Status = types.MeetingStatusReady
+
+	_, err := svc.Cancel(callerCtx(), "rec-1")
+	require.Error(t, err)
+	require.Equal(t, types.MeetingStatusReady, repo.rec.Status)
 }
