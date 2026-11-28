@@ -138,6 +138,10 @@ func (r *fakeMeetingRepo) ListExpiredAudio(
 
 func (r *fakeMeetingRepo) ClearAudio(context.Context, string, string) (bool, error) { return true, nil }
 
+// IsSoftDeleted 默认回答「不是软删」：接口新增这个方法只是为了让后台任务区分
+// 「用户删了」与「任务连错了库」，HTTP 层的用例不涉及这条分支。
+func (r *fakeMeetingRepo) IsSoftDeleted(context.Context, string) (bool, error) { return false, nil }
+
 func (r *fakeMeetingRepo) TouchAudioExpiry(context.Context, []string, time.Time) error { return nil }
 
 func (r *fakeMeetingRepo) UpsertChunk(_ context.Context, c *types.MeetingRecordingChunk) error {

@@ -92,6 +92,10 @@ func (r *chunkRepo) UpdateFieldsIfStatus(
 
 func (r *chunkRepo) SoftDelete(context.Context, uint64, string, string) error { return nil }
 
+// IsSoftDeleted 默认回答「不是软删」：多数用例只需要 GetRecording 的返回值，
+// 不需要这条额外查询；需要区分「被删」与「不存在」的用例会覆写它。
+func (r *chunkRepo) IsSoftDeleted(context.Context, string) (bool, error) { return false, nil }
+
 func (r *chunkRepo) ListExpiredAudio(
 	context.Context, time.Time, int,
 ) ([]*types.MeetingRecording, error) {

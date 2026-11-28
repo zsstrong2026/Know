@@ -84,6 +84,15 @@ var errFinalizeNotReady = errors.New("recording is not ready to finalize")
 // 让「错误 → 错误码」只有一张翻译表，前端的分支也就只有一处契约。
 var errUploadInterrupted = errors.New("client stopped sending chunks")
 
+// errRecordingNotFound 表示任务指向的录音在这台 worker 连的库里不存在（且不是软删）。
+//
+// 正常情况下用户删记录是软删，那种情况应当安静收尾；而「按 tenant+owner 查不到、
+// 按 id 也查不到任何行」只可能意味着任务与库对不上 —— 典型是多实例共用 Redis
+// 但指向不同数据库，任务被别的实例抢走。这种情况必须报错：静默 return nil 会让
+// 任务凭空消失、记录永远停在中间态，且队列里不留任何痕迹（真实事故见
+// missing_record_test.go 的注释）。
+var errRecordingNotFound = errors.New("meeting recording does not exist in this worker's database")
+
 // sidecarCodeAudioTooLong 是 sidecar 自己的时长安全阀错误码。
 //
 // 它在 asr-sidecar 的处理器里拼定（不是 Go 侧常量），所以在这里复制一份字面量；
@@ -409,8 +418,7 @@ func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error
 	ctx = withRecordingOwner(ctx, payload.TenantID, payload.OwnerID)
 	rec, err := s.repo.GetRecording(ctx, payload.TenantID, payload.OwnerID, payload.Recording)
 	if err != nil {
-		logger.Warnf(ctx, "meeting: finalize task cannot load recording %s: %v", payload.Recording, err)
-		return nil
+		return s.handleMissingRecording(ctx, payload.Recording, err, "finalize")
 	}
 	if rec.Status != types.MeetingStatusUploading {
 		// 已经进入流水线（或已终态）：兜底无事可做。
@@ -501,8 +509,7 @@ func (s *Service) ProcessTranscribe(ctx context.Context, t *asynq.Task) error {
 	ctx = withRecordingOwner(ctx, payload.TenantID, payload.OwnerID)
 	rec, err := s.repo.GetRecording(ctx, payload.TenantID, payload.OwnerID, payload.Recording)
 	if err != nil {
-		logger.Warnf(ctx, "meeting: transcribe task cannot load recording %s: %v", payload.Recording, err)
-		return nil
+		return s.handleMissingRecording(ctx, payload.Recording, err, "transcribe")
 	}
 	switch payload.Scope {
 	case "summary":
@@ -512,6 +519,39 @@ func (s *Service) ProcessTranscribe(ctx context.Context, t *asynq.Task) error {
 	default:
 		return s.runFullPipeline(ctx, rec)
 	}
+}
+
+// handleMissingRecording 处理「任务拿不到记录」这一分支，把两种原因分开：
+//
+//   - 用户软删了这条记录：正常收尾，返回 nil。用户删了还让队列堆一条失败，
+//     只会让运维去追一个不存在的问题。
+//   - 按 id 连软删的行都查不到：任务与这个 worker 连的库对不上（典型是多实例
+//     共用 Redis 但 DB_NAME 不同，任务被别的实例抢走）。必须返回错误 —— 静默
+//     return nil 会让任务凭空消失、记录永远停在中间态，队列里不留任何痕迹。
+//     真实事故：隔离测试实例连了主站的 Redis，把任务抢走后「成功」丢弃。
+//
+// stage 只用于日志，区分是拼装还是转写任务出的问题。
+func (s *Service) handleMissingRecording(
+	ctx context.Context, recordingID string, err error, stage string,
+) error {
+	deleted, probeErr := s.repo.IsSoftDeleted(ctx, recordingID)
+	if probeErr != nil {
+		// 判断不了就当「可能被删」：宁可静默一次，也不要因为一次探测失败
+		// 把正常收尾的任务记成失败。
+		logger.Warnf(ctx, "meeting: %s task cannot load recording %s and cannot tell why: %v",
+			stage, recordingID, probeErr)
+		return nil
+	}
+	if deleted {
+		logger.Infof(ctx, "meeting: %s task skipped, recording %s was deleted by its owner",
+			stage, recordingID)
+		return nil
+	}
+	logger.Errorf(ctx,
+		"meeting: %s task points at recording %s which does not exist in this database "+
+			"(another instance sharing the same Redis likely consumed it): %v",
+		stage, recordingID, err)
+	return fmt.Errorf("%w: %s (%s task)", errRecordingNotFound, recordingID, stage)
 }
 
 // withRecordingOwner 给 worker 上下文补身份。

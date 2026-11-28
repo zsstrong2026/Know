@@ -76,6 +76,23 @@ func (r *meetingRecordingRepository) GetRecording(
 	return &rec, nil
 }
 
+// IsSoftDeleted 判断某条录音是否被软删（不看 tenant/owner）。
+//
+// 必须 Unscoped：常规查询会把软删行过滤掉，那样「被删」与「不存在」就不可区分了，
+// 而后台任务恰恰要靠这个区别决定「安静收尾」还是「报错让部署事故可见」。
+func (r *meetingRecordingRepository) IsSoftDeleted(ctx context.Context, id string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Unscoped().
+		Model(&types.MeetingRecording{}).
+		Where("id = ? AND deleted_at IS NOT NULL", id).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 // ListRecordings 返回本人最近的录音，按创建时间倒序。
 func (r *meetingRecordingRepository) ListRecordings(
 	ctx context.Context, tenantID uint64, ownerID string, limit int,

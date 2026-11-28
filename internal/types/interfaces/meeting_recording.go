@@ -23,6 +23,16 @@ type MeetingRecordingRepository interface {
 	// GetRecording 读取单条（含转写与纪要原文），按 tenant_id + owner_id 过滤，软删视为不存在。
 	GetRecording(ctx context.Context, tenantID uint64, ownerID, id string) (*types.MeetingRecording, error)
 
+	// IsSoftDeleted 判断某条录音是否被软删（不看 tenant/owner）。
+	//
+	// 只服务一个场景：后台任务拿着 tenant+owner 查不到记录时，要区分「用户删了」
+	// 与「这条任务根本不属于我连的库」。后者是多实例共用 Redis 却指向不同数据库
+	// 的部署事故 —— 任务被抢走后静默成功，行永远停在中间态、队列里不留痕迹。
+	//
+	// 返回值 (false, nil) 表示「按这个 id 查不到任何行，包括软删的」，即任务与库
+	// 对不上；(true, nil) 表示行在但被删了，属于正常收尾。
+	IsSoftDeleted(ctx context.Context, id string) (bool, error)
+
 	// ListRecordings 返回本人的录音，按创建时间倒序；limit <= 0 时用默认值。
 	ListRecordings(ctx context.Context, tenantID uint64, ownerID string, limit int) ([]*types.MeetingRecording, error)
 
