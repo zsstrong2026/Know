@@ -27,6 +27,13 @@ const (
 	errTailLimit = 2048
 )
 
+// runToolFn 是「跑一个外部命令」的接缝，生产路径永远指向 runTool。
+//
+// 抽成变量只为一条用例：验证 ProbeDuration 的两段式回退（先问容器时长、
+// N/A 时扫包）需要精确控制两次 ffprobe 的返回，而装不装 ffprobe 不能成为
+// 测试能不能跑的前提。
+var runToolFn = runTool
+
 // NewWorkDir 在 parent 下建一个本次任务独占的临时目录，返回其路径。
 //
 // 为什么必须独占：Normalize / CutSlice 在目录里用的是 norm.wav、slice_<i>.wav
@@ -49,10 +56,16 @@ func NewWorkDir(parent string) (string, error) {
 
 // ProbeDuration 返回音频时长（毫秒）。
 //
-// 只问容器层的 format=duration，不扫流：会议录音就是单一音轨，逐包扫描
-// 在几百 MB 的文件上会慢一个数量级，而我们要的量级（毫秒）容器头足够。
+// 先问容器层的 format=duration：会议录音是单一音轨，容器头够用时逐包扫描
+// 在几百 MB 的文件上会慢一个数量级。
+//
+// 但浏览器 MediaRecorder 产出的 WebM 不写 Segment Info 的 Duration
+// （录制开始时不知道总时长、结束时也不回填），format 与 stream 两级都是 N/A。
+// 那份文件并没有坏，包时间戳是完整的 —— 所以拿到 N/A 时回退到逐包扫描，
+// 取「最后一个包的 pts + duration」。不这么兜的话，麦克风录音全部会以
+// 「文件损坏」失败，而这恰恰是主要采集路径。
 func ProbeDuration(ctx context.Context, path string) (int64, error) {
-	out, err := runTool(ctx, ffprobeBin, []string{
+	out, err := runToolFn(ctx, ffprobeBin, []string{
 		"-v", "error",
 		"-show_entries", "format=duration",
 		"-of", "default=nw=1:nk=1",
@@ -61,7 +74,60 @@ func ProbeDuration(ctx context.Context, path string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return parseProbeDuration(string(out))
+	duration, err := parseProbeDuration(string(out))
+	if err == nil {
+		return duration, nil
+	}
+
+	// 只有「时长字段缺失」才值得回退。ffprobe 整体失败（文件读不了、参数被拒）
+	// 已经在上面返回了；这里如果连包都扫不出来，就把两段原因一起报出来，
+	// 免得排障时以为是扫包那一步的问题。
+	packets, scanErr := runToolFn(ctx, ffprobeBin, []string{
+		"-v", "error",
+		"-select_streams", "a:0",
+		"-show_entries", "packet=pts_time,duration_time",
+		"-of", "csv=p=0",
+		path,
+	})
+	if scanErr != nil {
+		return 0, fmt.Errorf("%w（回退扫描音频包失败: %v）", err, scanErr)
+	}
+	return parsePacketDuration(string(packets))
+}
+
+// parsePacketDuration 从 ffprobe 的逐包输出算出总时长（毫秒）。
+//
+// 输出形如 "13.080000,0.060000"，每行一个包。取最大值而不是最后一行：
+// 容器里存在 B 帧重排时行的顺序不一定单调。
+func parsePacketDuration(out string) (int64, error) {
+	var maxEnd float64 = -1
+	valid := 0
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, ",")
+		if len(fields) < 2 {
+			continue
+		}
+		pts, err := strconv.ParseFloat(strings.TrimSpace(fields[0]), 64)
+		if err != nil {
+			continue
+		}
+		dur, err := strconv.ParseFloat(strings.TrimSpace(fields[1]), 64)
+		if err != nil {
+			continue
+		}
+		valid++
+		if end := pts + dur; end > maxEnd {
+			maxEnd = end
+		}
+	}
+	if valid == 0 || maxEnd <= 0 {
+		return 0, fmt.Errorf("ffprobe 没有可用时间戳的音频包（输出 %q）", clip(out))
+	}
+	return int64(math.Round(maxEnd * 1000)), nil
 }
 
 // parseProbeDuration 解析 ffprobe 的 format=duration 输出（秒，可能带换行）。
