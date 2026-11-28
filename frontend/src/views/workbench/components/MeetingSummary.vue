@@ -149,12 +149,12 @@ const leadText = computed(() => {
 </script>
 
 <style lang="less" scoped>
-/* 原型 .sum-head */
+/* 原型 .sum-head：浅绿渐变底 + 绿色描边 */
 .msum-head {
   padding: 12px 14px;
-  border: 1px solid var(--td-brand-color-3);
-  border-radius: var(--app-radius-lg);
-  background: var(--td-brand-color-1);
+  border: 1px solid var(--td-brand-color-2);
+  border-radius: var(--app-radius-xl);
+  background: linear-gradient(135deg, var(--td-brand-color-1), var(--td-bg-color-container));
 }
 
 .msum-title {

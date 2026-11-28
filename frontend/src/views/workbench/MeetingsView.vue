@@ -5,7 +5,10 @@
     详情页本体在 MeetingDetail；这里只把 recordingId 传下去并接住返回事件，
     列表侧的轮询与数据在这个分支下必须停掉（见下方 watch）。
   -->
-  <MeetingDetail v-if="recordingId" :recording-id="recordingId" @back="backToList" />
+  <!-- 详情页套一层白底卡片壳（原型 .surface）：圆角 + 描边 + 投影 -->
+  <section v-if="recordingId" class="wb-surface">
+    <MeetingDetail :recording-id="recordingId" @back="backToList" />
+  </section>
 
   <section v-else class="wb-page">
     <header class="page-head">
@@ -495,6 +498,20 @@ function formatDate(raw: string): string {
 </script>
 
 <style lang="less" scoped>
+/* 详情页外壳（原型 .surface）：白底圆角卡片，与列表页共用同一视觉层级 */
+.wb-surface {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: var(--app-space-2) var(--app-space-2) var(--app-space-3);
+  background: var(--td-bg-color-container);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-xl);
+  box-shadow: 0 12px 32px rgba(22, 32, 26, 0.1);
+  overflow: hidden;
+}
+
 .wb-page {
   flex: 1;
   min-height: 0;

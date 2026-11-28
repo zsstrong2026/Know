@@ -4,8 +4,15 @@
   -->
   <section class="mdt">
     <header class="mdt-head">
-      <t-button variant="text" shape="square" :aria-label="t('workbench.meeting.detail.back')" @click="emit('back')">
-        <template #icon><t-icon name="chevron-left" size="18px" /></template>
+      <t-button
+        class="mdt-back"
+        variant="outline"
+        shape="square"
+        size="small"
+        :aria-label="t('workbench.meeting.detail.back')"
+        @click="emit('back')"
+      >
+        <template #icon><t-icon name="chevron-left" size="16px" /></template>
       </t-button>
       <div class="mdt-title">
         <h2>{{ record?.title || t('workbench.item.untitled') }}</h2>
@@ -183,37 +190,41 @@
 
       <!-- 主区（Tab）与右栏（说话人 / 来源）两列；窄屏时右栏落到下方 -->
       <div class="mdt-grid">
-        <t-tabs v-model="activeTab" class="mdt-tabs">
-          <t-tab-panel value="summary" :label="t('workbench.meeting.detail.tabs.summary')">
-            <MeetingSummary :record="record" :summary="record.summary ?? null" @seek="seekTo" @show-actions="activeTab = 'actions'" />
-          </t-tab-panel>
-          <t-tab-panel value="timeline" :label="t('workbench.meeting.detail.tabs.timeline')">
-            <MeetingTimeline
-              :segments="record.segments"
-              :speaker-map="record.speaker_map"
-              :slice-state="record.slice_state"
-              :duration-ms="record.duration_ms"
-              :current-ms="currentMs"
-              @seek="seekTo"
-            />
-          </t-tab-panel>
-          <t-tab-panel value="actions" :label="t('workbench.meeting.detail.tabs.actions')">
-            <MeetingActions
-              ref="actionsRef"
-              :record="record"
-              :linked-doc-title="linkedDocTitle"
-              @seek="seekTo"
-              @synced="onActionsSynced"
-            />
-          </t-tab-panel>
-        </t-tabs>
+        <div class="mdt-main">
+          <t-tabs v-model="activeTab" class="mdt-tabs">
+            <t-tab-panel value="summary" :label="t('workbench.meeting.detail.tabs.summary')">
+              <MeetingSummary :record="record" :summary="record.summary ?? null" @seek="seekTo" @show-actions="activeTab = 'actions'" />
+            </t-tab-panel>
+            <t-tab-panel value="timeline" :label="t('workbench.meeting.detail.tabs.timeline')">
+              <MeetingTimeline
+                :segments="record.segments"
+                :speaker-map="record.speaker_map"
+                :slice-state="record.slice_state"
+                :duration-ms="record.duration_ms"
+                :current-ms="currentMs"
+                @seek="seekTo"
+              />
+            </t-tab-panel>
+            <t-tab-panel value="actions" :label="t('workbench.meeting.detail.tabs.actions')">
+              <MeetingActions
+                ref="actionsRef"
+                :record="record"
+                :linked-doc-title="linkedDocTitle"
+                @seek="seekTo"
+                @synced="onActionsSynced"
+              />
+            </t-tab-panel>
+          </t-tabs>
+        </div>
 
-        <MeetingSidePanel
-          :record="record"
-          @seek="seekTo"
-          @updated="onRecordUpdated"
-          @recompute-started="syncPolling"
-        />
+        <div class="mdt-side">
+          <MeetingSidePanel
+            :record="record"
+            @seek="seekTo"
+            @updated="onRecordUpdated"
+            @recompute-started="syncPolling"
+          />
+        </div>
       </div>
     </div>
 
@@ -970,21 +981,37 @@ defineExpose({
 </script>
 
 <style lang="less" scoped>
+/* 原型 .surface：白色卡片壳由父级 MeetingsView 提供，这里只负责撑满 */
 .mdt {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  /* 详情直接挂在 workbench-main 下（没有列表页的 .wb-page 包裹），内边距自己补 */
-  padding: var(--app-space-5) var(--app-space-6) 0;
   overflow: hidden;
 }
 
 .mdt-head {
   display: flex;
   align-items: flex-start;
-  gap: var(--app-space-2);
-  padding: 0 0 var(--app-space-3);
+  gap: var(--app-space-3);
+  flex: none;
+  padding: var(--app-space-4) var(--app-space-5) var(--app-space-3);
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+
+/* 原型 .detail-head .back：描边方形返回键 */
+.mdt-back {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  margin-top: 2px;
+  border-radius: var(--app-radius-md);
+  color: var(--td-text-color-secondary);
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color-7);
+  }
 }
 
 .mdt-title {
@@ -993,7 +1020,7 @@ defineExpose({
 
   h2 {
     margin: 0;
-    font-size: var(--app-text-3xl);
+    font-size: var(--app-text-xl);
     font-weight: 600;
     line-height: 1.3;
     color: var(--td-text-color-primary);
@@ -1070,8 +1097,8 @@ defineExpose({
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  padding-bottom: var(--app-space-6);
+  overflow: hidden;
+  padding: 0;
 }
 
 /* 原型 .statebar */
@@ -1079,7 +1106,8 @@ defineExpose({
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  margin-bottom: var(--app-space-3);
+  flex: none;
+  margin: var(--app-space-3) var(--app-space-5) 0;
   padding: 10px 12px;
   border-radius: var(--app-radius-md);
   font-size: var(--app-text-sm);
@@ -1180,22 +1208,24 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: var(--app-space-3);
-  margin-bottom: var(--app-space-4);
-  padding: 10px 12px;
+  flex: none;
+  margin: var(--app-space-3) var(--app-space-5) 0;
+  padding: 12px 14px;
   border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--app-radius-xl);
+  background: var(--td-bg-color-sidebar);
 }
 
 .mdt-play {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   flex: none;
   display: grid;
   place-items: center;
   border-radius: 50%;
   background: var(--td-brand-color);
   color: #fff;
+  box-shadow: 0 6px 14px rgba(7, 192, 95, 0.3);
 
   &:hover:not(:disabled) {
     filter: brightness(1.05);
@@ -1299,17 +1329,52 @@ defineExpose({
  *
  * 用 grid 而不是 flex：右栏宽度固定，主区拿走剩下的全部；窄屏（<1100px）
  * 收起成单列并把右栏落到下方——两列挤在手机上会让时间轴的说话人列被压没。
+ * grid-template-rows 用 minmax(0, 1fr)：默认 auto 行会按内容撑高，
+ * 把滚动交给外层后两栏就都滚不动了。
  */
 .mdt-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: var(--app-space-5);
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  margin: var(--app-space-3) 0 0;
+}
+
+/* 原型 .detail-main：主区独立滚动 */
+.mdt-main {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--app-space-5) var(--app-space-6);
+}
+
+/* 原型 .detail-side：右栏浅灰底 + 左侧分割线，独立滚动 */
+.mdt-side {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--app-space-3) var(--app-space-4) var(--app-space-6);
+  border-left: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-sidebar);
 }
 
 @media (max-width: 1100px) {
   .mdt-grid {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    overflow-y: auto;
+  }
+
+  .mdt-main,
+  .mdt-side {
+    overflow: visible;
+  }
+
+  .mdt-side {
+    border-left: none;
+    border-top: 1px solid var(--td-component-stroke);
   }
 }
 
