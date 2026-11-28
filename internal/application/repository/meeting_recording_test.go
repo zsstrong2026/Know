@@ -216,3 +216,49 @@ func TestMeetingRecordingListRecordingsSkipsSoftDeletedAndOtherTenant(t *testing
 	require.NoError(t, err)
 	require.Len(t, missing, 0)
 }
+
+// 断言：TouchAudioExpiry 把卡住的队头推到未来，使下一轮 ListExpiredAudio 的窗口
+// 从后面的行开始 —— 毒行不能再永久占据队头（这是清理自愈的仓储侧保证）。
+func TestMeetingRecordingTouchAudioExpiryRotatesQueueHead(t *testing.T) {
+	db := newMeetingDB(t)
+	repo := NewMeetingRecordingRepository(db)
+	ctx := context.Background()
+
+	past := time.Now().Add(-time.Hour).UTC()
+	stuckIDs := []string{"stuck-1", "stuck-2", "stuck-3"}
+	for i, id := range stuckIDs {
+		row := newMeetingRow(id)
+		at := past.Add(time.Duration(i) * time.Minute)
+		row.AudioExpiresAt = &at
+		row.AudioPath = "meeting/" + id + "/audio.mp3"
+		require.NoError(t, repo.CreateRecording(ctx, row))
+	}
+	good := newMeetingRow("good")
+	goodAt := past.Add(10 * time.Minute)
+	good.AudioExpiresAt = &goodAt
+	good.AudioPath = "meeting/good/audio.mp3"
+	require.NoError(t, repo.CreateRecording(ctx, good))
+
+	rows, err := repo.ListExpiredAudio(ctx, time.Now(), 3)
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	require.Equal(t, "stuck-1", rows[0].ID, "毒行本来占据队头")
+
+	next := time.Now().Add(24 * time.Hour).UTC()
+	require.NoError(t, repo.TouchAudioExpiry(ctx, stuckIDs, next))
+
+	rows, err = repo.ListExpiredAudio(ctx, time.Now(), 3)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "退避之后只剩下正常行到期")
+	require.Equal(t, "good", rows[0].ID)
+
+	// 退避只改到期时间：对象指针必须原样保留，否则那份对象再也没人回收。
+	var touched types.MeetingRecording
+	require.NoError(t, db.Where("id = ?", "stuck-1").Take(&touched).Error)
+	require.Equal(t, "meeting/stuck-1/audio.mp3", touched.AudioPath)
+	require.NotNil(t, touched.AudioExpiresAt)
+	require.True(t, touched.AudioExpiresAt.After(time.Now()), "到期时间必须被推到未来")
+
+	// 空 ids 是 no-op（GORM 的 IN () 会生成非法 SQL）。
+	require.NoError(t, repo.TouchAudioExpiry(ctx, nil, next))
+}

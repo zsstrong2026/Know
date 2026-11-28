@@ -142,7 +142,9 @@ def test_transcribe_without_speaker_yields_empty_labels(fake_engine):
     assert body["speakers"] == [""]
 
 
-def test_transcribe_speaker_defaults_to_true(fake_engine):
+def test_transcribe_speaker_defaults_to_true(fake_engine, monkeypatch):
+    # 默认（未设置 ASR_ENABLE_SPEAKER）仍是开启分离：保持既有行为。
+    monkeypatch.delenv("ASR_ENABLE_SPEAKER", raising=False)
     with TestClient(app) as client:
         resp = client.post(
             "/transcribe",
@@ -150,6 +152,47 @@ def test_transcribe_speaker_defaults_to_true(fake_engine):
         )
     assert resp.status_code == 200
     assert fake_engine.speaker_arg is True, "缺省必须保持原来的 true"
+
+
+def test_transcribe_speaker_defaults_to_disabled_by_env(fake_engine, monkeypatch):
+    # ASR_ENABLE_SPEAKER=false 必须真的关掉分离：以前它只影响 /models，
+    # /transcribe 的 speaker 参数硬编码 True，等于这个开关从产品里不可达。
+    monkeypatch.setenv("ASR_ENABLE_SPEAKER", "false")
+    with TestClient(app) as client:
+        resp = client.post(
+            "/transcribe",
+            files={"file": ("a.wav", io.BytesIO(b"RIFF0000WAVE"), "audio/wav")},
+        )
+    assert resp.status_code == 200
+    assert fake_engine.speaker_arg is False, "环境变量关闭分离后引擎必须收到 False"
+    assert [s["speaker"] for s in resp.json()["segments"]] == ["", ""]
+
+
+def test_transcribe_explicit_speaker_overrides_env(fake_engine, monkeypatch):
+    # 显式传参优先于环境变量：Go 侧将来要按请求粒度覆盖时不必改配置。
+    monkeypatch.setenv("ASR_ENABLE_SPEAKER", "false")
+    with TestClient(app) as client:
+        resp = client.post(
+            "/transcribe",
+            files={"file": ("a.wav", io.BytesIO(b"RIFF0000WAVE"), "audio/wav")},
+            data={"speaker": "true"},
+        )
+    assert resp.status_code == 200
+    assert fake_engine.speaker_arg is True
+
+
+def test_transcribe_rejects_oversized_upload_before_read(fake_engine, monkeypatch):
+    # 体积硬闸必须在 read() 之前生效：否则 await file.read() 先把整个文件读进
+    # 内存，audio_too_long 那道时长检查根本来不及保护内存。
+    monkeypatch.setattr("app.main.MAX_AUDIO_BYTES", 8)
+    with TestClient(app) as client:
+        resp = client.post(
+            "/transcribe",
+            files={"file": ("a.wav", io.BytesIO(b"RIFF0000WAVE-too-big"), "audio/wav")},
+        )
+    assert resp.status_code == 413
+    assert resp.json()["error"]["code"] == "audio_too_large"
+    assert fake_engine.speaker_arg is None, "超体积的请求不该进入引擎"
 
 
 def test_models_lists_four_models():

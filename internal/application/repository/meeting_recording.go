@@ -238,6 +238,31 @@ func (r *meetingRecordingRepository) ClearAudio(
 	return res.RowsAffected > 0, nil
 }
 
+// TouchAudioExpiry 把一批记录的 audio_expires_at 推后到 next（整批卡住时的退避）。
+//
+// 只改到期时间，不动 audio_path / mime / bytes：这些行仍是回收对象，退避只是让它
+// 暂时让出 ListExpiredAudio 的队头（那里按 audio_expires_at 升序截窗口），从而保证
+// 下一轮扫描能越过它们、看到后面那些真正可清的行。若像 ClearAudio 那样清列，对象
+// 就再也没人认领了 — 那是泄漏，不是退避。
+//
+// 同时必须 Unscoped：软删记录的到期音频也在这条队列上。ids 为空是 no-op（GORM 的
+// IN () 会生成非法 SQL）。
+func (r *meetingRecordingRepository) TouchAudioExpiry(
+	ctx context.Context, ids []string, next time.Time,
+) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).
+		Unscoped().
+		Model(&types.MeetingRecording{}).
+		Where("id IN ?", ids).
+		Updates(map[string]any{
+			"audio_expires_at": next.UTC(),
+			"updated_at":       time.Now().UTC(),
+		}).Error
+}
+
 // UpsertChunk 幂等写入一片：唯一索引 (recording_id, seq) 冲突时覆盖
 // start_ms / bytes / storage_path，保留原行的 id 与 created_at。
 func (r *meetingRecordingRepository) UpsertChunk(

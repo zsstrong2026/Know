@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -294,13 +295,19 @@ func (s *Service) assertItem(ctx context.Context, tenantID uint64, ownerID, item
 }
 
 // deleteAudio 尽力删掉一个音频对象；失败只记日志（记录已经看不到它了）。
+//
+// 「对象本来就不存在」按成功处理：想要的结果（存储上没有这个对象）已经成立，
+// 重试它不会让任何事情变好。在本包的清理链路上，这种「删不掉的幽灵行」还会
+// 永久占住队列头部，把它后面的所有到期音频一起饿死（见 cleanup.go 的退避）。
 func (s *Service) deleteAudio(ctx context.Context, path string) {
 	if s.files == nil || path == "" {
 		return
 	}
-	if err := s.files.DeleteFile(ctx, path); err != nil {
-		logger.Warnf(ctx, "meeting: delete audio %s failed: %v", path, err)
+	err := s.files.DeleteFile(ctx, path)
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return
 	}
+	logger.Warnf(ctx, "meeting: delete audio %s failed: %v", path, err)
 }
 
 // marshalJSON 把任意值编成 types.JSON；nil 切片编成 null，读取方按空处理。
@@ -411,7 +418,9 @@ func (s *Service) AudioStream(ctx context.Context, id string) (io.ReadCloser, st
 //
 // 「兜一次」之所以成立：软删不动 audio_path / audio_expires_at，而
 // ListExpiredAudio 连已软删的行一起扫（不走 gorm 的软删条件），因此这份对象
-// 仍然会出现在下一轮清理里，被删掉后由 ClearAudio 清空列。
+// 仍然会出现在下一轮清理里。反过来，文件删成功之后必须立刻把 audio_path 清空
+// （CAS 到读到的旧路径）：留着指针会让这行永远是清理候选，而它指向的对象已经
+// 不存在了 —— 每轮都会拿到一次必然失败的删除，最终把队列头部堵死。
 func (s *Service) Delete(ctx context.Context, id string) error {
 	tenantID, ownerID, err := callerScope(ctx)
 	if err != nil {
@@ -426,6 +435,16 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 	if rec.AudioPath != "" {
 		s.deleteAudio(ctx, rec.AudioPath)
+		// 删完对象就把指针清掉：行已经软删，留着 audio_path 只会让它成为保留期
+		// 任务的候选 —— 而它指向的对象刚刚已经没了，下一轮清理会拿到一个必然
+		// 失败的删除（修复前就是这样把队列头部堵死的）。清列失败只记日志：
+		// 用户的删除请求已经生效，不能因为一行派生状态回写失败而报错。
+		if cleared, clearErr := s.repo.ClearAudio(ctx, rec.ID, rec.AudioPath); clearErr != nil {
+			logger.Warnf(ctx, "meeting: clear audio pointer of %s after delete failed: %v",
+				rec.ID, clearErr)
+		} else if !cleared {
+			logger.Infof(ctx, "meeting: audio pointer of %s already refreshed, keep it", rec.ID)
+		}
 	}
 	// 分片可能还没拼装完：清掉它们，避免留下无主的对象。
 	//

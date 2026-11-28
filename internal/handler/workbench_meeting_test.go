@@ -113,6 +113,8 @@ func (r *fakeMeetingRepo) ListExpiredAudio(
 
 func (r *fakeMeetingRepo) ClearAudio(context.Context, string, string) (bool, error) { return true, nil }
 
+func (r *fakeMeetingRepo) TouchAudioExpiry(context.Context, []string, time.Time) error { return nil }
+
 func (r *fakeMeetingRepo) UpsertChunk(_ context.Context, c *types.MeetingRecordingChunk) error {
 	r.chunks[c.RecordingID] = append(r.chunks[c.RecordingID], c)
 	return nil

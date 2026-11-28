@@ -604,6 +604,13 @@ function requestCreateFolder() {
 
 function open(item: WorkbenchItem) {
   if (props.scope === 'trash') return
+  // 会议条目是一个「录音容器」，正文界面在会议视图里，编辑器没有对应的 UI：
+  // 打开编辑页只会得到一篇空文档（用户还会以为自己的会议被清空了）。
+  // 所以会议条目一律路由到会议列表，由它按 item 过滤并自动打开唯一的录音。
+  if (item.kind === 'meeting') {
+    void router.push({ name: 'workbenchMeetings', query: { item: item.id } })
+    return
+  }
   void router.push({ name: 'workbenchItem', params: { itemId: item.id } })
 }
 

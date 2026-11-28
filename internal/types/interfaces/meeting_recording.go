@@ -58,6 +58,17 @@ type MeetingRecordingRepository interface {
 	// 只有数据库错误才返回非 nil error。
 	ClearAudio(ctx context.Context, id, expectedPath string) (cleared bool, err error)
 
+	// TouchAudioExpiry 把一批记录的 audio_expires_at 推后到 next，用于「整批都删不掉」
+	// 的退避。
+	//
+	// 为什么需要它：ListExpiredAudio 按 audio_expires_at 升序截取窗口，一条永远删不掉
+	// 的行（例如对象已经不存在、而存储侧把「不存在」报成错误）会永久占据每个窗口的
+	// 头部，把后面所有到期音频一起饿死。退避只改到期时间、保留 audio_path —— 行仍是
+	// 回收对象，时间一到照样会被重扫，不会像清列那样把对象变成无人认领的孤儿。
+	//
+	// 不清租户/属主条件，理由同 ClearAudio。ids 为空时是 no-op。
+	TouchAudioExpiry(ctx context.Context, ids []string, next time.Time) error
+
 	// UpsertChunk 幂等写入一片音频：(recording_id, seq) 冲突时覆盖 start_ms/bytes/storage_path，
 	// 保持原行 id 与 created_at 不变，因此重传同一片不会产生两行。
 	UpsertChunk(ctx context.Context, c *types.MeetingRecordingChunk) error

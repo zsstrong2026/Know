@@ -47,7 +47,7 @@
     <div v-else-if="visible.length === 0" class="wb-empty">
       <div class="empty-title">{{ $t('workbench.meeting.filterEmpty.title') }}</div>
       <div class="empty-sub">{{ $t('workbench.meeting.filterEmpty.hint') }}</div>
-      <t-button size="small" variant="outline" @click="filter = 'all'">
+      <t-button size="small" variant="outline" @click="resetFilters">
         {{ $t('workbench.meeting.filter.all') }}
       </t-button>
     </div>
@@ -115,7 +115,7 @@
  * 都在前端做，不再引入分页状态。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import MeetingNewDrawer from './components/MeetingNewDrawer.vue'
@@ -153,7 +153,17 @@ const TERMINAL: ReadonlySet<MeetingStatus> = new Set<MeetingStatus>([
 ])
 
 const router = useRouter()
+const route = useRoute()
 const { t, locale } = useI18n()
+
+/**
+ * 从工作台列表点进来的会议条目 id（`?item=`）。
+ *
+ * 会议条目本身是个容器，列表页的 open() 不会打开编辑器，而是带着这个 query
+ * 跳到这里：这里再按 item 过滤、并在只有一条录音时直接进详情。画布/数据库
+ * 条目不经过这条路径，行为不变。
+ */
+const itemFilter = computed(() => String(route.query.item ?? ''))
 
 const records = ref<MeetingRecording[]>([])
 const loading = ref(false)
@@ -221,11 +231,15 @@ function isAlive(row: MeetingRecording): boolean {
 }
 
 const visible = computed(() => {
+  // `?item=` 是「只看这个会议条目」的入口（工作台列表跳过来的），优先于状态过滤。
+  const rows = itemFilter.value
+    ? records.value.filter((row) => row.item_id === itemFilter.value)
+    : records.value
   // 「进行中」按状态过滤（含上传中断的那条，它确实还没就绪）；
   // 只有「是否还该轮询」才需要排除它，见 hasRunning。
-  if (filter.value === 'active') return records.value.filter((row) => !TERMINAL.has(row.status))
-  if (filter.value === 'ready') return records.value.filter((row) => row.status === 'ready')
-  return records.value
+  if (filter.value === 'active') return rows.filter((row) => !TERMINAL.has(row.status))
+  if (filter.value === 'ready') return rows.filter((row) => row.status === 'ready')
+  return rows
 })
 
 const hasRunning = computed(() => records.value.some(isAlive))
@@ -234,6 +248,15 @@ const hasRunning = computed(() => records.value.some(isAlive))
 watch(hasRunning, (running) => {
   if (running) startPolling()
   else stopPolling()
+})
+
+/**
+ * `?item=` 变化（从工作台列表点了另一个会议条目）：视图实例被复用、不会重新
+ * 挂载，数据也已经在手，直接据此挑一条打开即可。数据还没到时交给 load 的收尾。
+ */
+watch(itemFilter, () => {
+  if (disposed || records.value.length === 0) return
+  openSingleRecordingOfItem()
 })
 
 /**
@@ -284,6 +307,7 @@ async function load(silent = false) {
     // 先更新观测快照再替换 records：isAbandonedUploading 依赖快照判断「多久没变」
     syncUploadWatch(rows)
     records.value = rows
+    openSingleRecordingOfItem()
   } catch {
     // 轮询失败不打断界面：保留上一份数据，下一次 tick 再试
     if (!silent && token === loadToken && !disposed && !props.recordingId) {
@@ -292,6 +316,22 @@ async function load(silent = false) {
   } finally {
     if (!silent && token === loadToken && !disposed) loading.value = false
   }
+}
+
+/**
+ * `?item=` 入口的收尾：该会议条目下只有一条录音时直接进详情。
+ *
+ * 只有一条才自动打开是刻意的：多条录音说明用户在这个条目下录过多次，需要自己
+ * 挑一条；零条时留在列表（空态引导新建），绝不为了「看起来打开了」而造一条。
+ * `replace` 而不是 `push`：从会议列表跳详情不该在浏览器历史里留下中间态；
+ * 详情页的「返回」会回到不带 query 的列表。
+ */
+function openSingleRecordingOfItem() {
+  const item = itemFilter.value
+  if (!item || props.recordingId) return
+  const matched = records.value.filter((row) => row.item_id === item)
+  if (matched.length !== 1) return
+  void router.replace({ name: 'workbenchMeetingDetail', params: { recordingId: matched[0].id } })
 }
 
 onMounted(() => {
@@ -308,6 +348,19 @@ onBeforeUnmount(() => {
 
 function openDetail(id: string) {
   void router.push({ name: 'workbenchMeetingDetail', params: { recordingId: id } })
+}
+
+/**
+ * 空态里的「查看全部」：同时清掉状态过滤与 `?item=`（会议条目过滤）。
+ *
+ * 只清 filter 不够：从工作台列表带 `?item=` 进来、而该条目没有录音时，用户点
+ * 这个按钮会看到列表还是空的 —— 因为条目过滤仍在生效。
+ */
+function resetFilters() {
+  filter.value = 'all'
+  if (itemFilter.value) {
+    void router.replace({ name: 'workbenchMeetings' })
+  }
 }
 
 function backToList() {

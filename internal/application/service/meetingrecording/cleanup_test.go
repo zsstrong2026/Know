@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"sort"
 	"testing"
 	"time"
 
@@ -24,6 +26,8 @@ type cleanupRepo struct {
 	// listCalls / clearCalls 用来证明批量循环真的在推进，而不是空转。
 	listCalls  int
 	clearCalls int
+	// touchCalls 记 TouchAudioExpiry 被调用了几次（退避只在整批卡住时发生）。
+	touchCalls int
 	// failClear 里的 id 让 ClearAudio 返回错误（模拟行级失败）。
 	failClear map[string]bool
 	// onList 在每次 ListExpiredAudio 返回前调用，用来模拟「扫描之后、清理之前
@@ -41,19 +45,28 @@ func (r *cleanupRepo) ListExpiredAudio(
 	if limit <= 0 {
 		limit = defaultCleanupBatch
 	}
-	out := make([]*types.MeetingRecording, 0, limit)
+	// 复刻真实仓储的排序：按 audio_expires_at 升序。退避（TouchAudioExpiry）之所以
+	// 能让队头轮换，靠的就是这个顺序。
+	eligible := make([]*types.MeetingRecording, 0, len(r.rows))
 	for _, rec := range r.rows {
 		if rec.AudioPath == "" || rec.AudioExpiresAt == nil {
 			continue
 		}
 		if !rec.AudioExpiresAt.After(now) {
-			// 返回副本：真实仓储也从库里读出一份快照，之后库里被改写时
-			// 服务层手里的 audio_path 仍是旧值 —— CAS 正是靠这个差异生效。
-			snapshot := *rec
-			out = append(out, &snapshot)
-			if len(out) >= limit {
-				break
-			}
+			eligible = append(eligible, rec)
+		}
+	}
+	sort.SliceStable(eligible, func(i, j int) bool {
+		return eligible[i].AudioExpiresAt.Before(*eligible[j].AudioExpiresAt)
+	})
+	out := make([]*types.MeetingRecording, 0, limit)
+	for _, rec := range eligible {
+		// 返回副本：真实仓储也从库里读出一份快照，之后库里被改写时
+		// 服务层手里的 audio_path 仍是旧值 —— CAS 正是靠这个差异生效。
+		snapshot := *rec
+		out = append(out, &snapshot)
+		if len(out) >= limit {
+			break
 		}
 	}
 	// 交回结果之后再模拟「扫描完成后、清理之前」的并发刷新。
@@ -61,6 +74,22 @@ func (r *cleanupRepo) ListExpiredAudio(
 		r.onList(r.listCalls)
 	}
 	return out, nil
+}
+
+// TouchAudioExpiry 复刻仓储语义：只推到期时间，不动 audio_path。
+func (r *cleanupRepo) TouchAudioExpiry(
+	_ context.Context, ids []string, next time.Time,
+) error {
+	r.touchCalls++
+	for _, id := range ids {
+		for _, rec := range r.rows {
+			if rec.ID == id {
+				at := next
+				rec.AudioExpiresAt = &at
+			}
+		}
+	}
+	return nil
 }
 
 // ClearAudio 复刻仓储语义：CAS 命中才清四列。
@@ -125,6 +154,9 @@ type failingFiles struct {
 	*countingFiles
 	failOn   map[string]bool
 	failures int
+	// errOnMissing 为真时，删除一个「本来就不存在」的对象返回 fs.ErrNotExist，
+	// 复刻 localFileService.DeleteFile 对 os.Remove 错误用 %w 包装的行为。
+	errOnMissing bool
 }
 
 func newFailingFiles() *failingFiles {
@@ -135,6 +167,13 @@ func (f *failingFiles) DeleteFile(ctx context.Context, path string) error {
 	if f.failOn[path] {
 		f.failures++
 		return errors.New("storage unavailable")
+	}
+	if f.errOnMissing {
+		if _, ok := f.objects[path]; !ok {
+			f.failures++
+			// 与 localFileService.DeleteFile 同形：%w 包装，errors.Is 可穿透。
+			return fmt.Errorf("failed to delete file: %w", fs.ErrNotExist)
+		}
 	}
 	return f.countingFiles.DeleteFile(ctx, path)
 }
@@ -403,4 +442,104 @@ func TestCleanupSkipsNotYetExpired(t *testing.T) {
 	require.Zero(t, skipped)
 	require.False(t, files.deleted("meeting/r1/audio.mp3"))
 	require.Equal(t, "meeting/r1/audio.mp3", repo.rows[0].AudioPath)
+}
+
+// 断言：对象已经不存在（存储报 fs.ErrNotExist）按成功处理 —— 行被清空，
+// 而不是留在队列里变成永久失败。
+//
+// 用户手删会议时先软删再删文件，若文件其实早已不在（重试、外部清理），
+// 修复前这一行会带着 audio_path 永远站在 ListExpiredAudio 的队头。
+func TestCleanupTreatsMissingObjectAsCleared(t *testing.T) {
+	repo := &cleanupRepo{}
+	past := time.Now().Add(-time.Hour)
+	repo.rows = append(repo.rows, expiredRecording("r1", "meeting/r1/audio.mp3", past))
+	files := newFailingFiles()
+	// 存储里没有这个对象，且删除缺失对象会报 fs.ErrNotExist。
+	files.errOnMissing = true
+
+	svc := cleanupService(repo, files, 30)
+	cleared, skipped, err := svc.CleanupExpiredAudio(context.Background(), time.Now(), 10)
+
+	require.NoError(t, err)
+	require.Equal(t, 1, cleared, "对象已不存在 = 想要的结果已成立，算清空")
+	require.Zero(t, skipped)
+	require.Empty(t, repo.rows[0].AudioPath, "行必须被清空，不能再成为清理候选")
+	require.Nil(t, repo.rows[0].AudioExpiresAt)
+	require.Zero(t, repo.touchCalls, "正常推进时不该发生退避")
+}
+
+// 断言：整批都删不掉时，队头会通过 TouchAudioExpiry 退避让位，下一轮窗口
+// 从后面的行开始 —— 这正是「毒行不能堵死整条队列」的自愈机制。
+func TestCleanupBacksOffStuckBatchSoNextSweepAdvances(t *testing.T) {
+	repo := &cleanupRepo{}
+	now := time.Now()
+	// 三条更早到期的「毒行」+ 一条稍晚到期的正常行；batch=3 时第一窗口全是毒行。
+	repo.rows = append(repo.rows,
+		expiredRecording("poison-1", "meeting/p1/audio.mp3", now.Add(-3*time.Hour)),
+		expiredRecording("poison-2", "meeting/p2/audio.mp3", now.Add(-2*time.Hour)),
+		expiredRecording("poison-3", "meeting/p3/audio.mp3", now.Add(-time.Hour)),
+		expiredRecording("good", "meeting/good/audio.mp3", now.Add(-30*time.Minute)),
+	)
+	files := newFailingFiles()
+	for _, path := range []string{
+		"meeting/p1/audio.mp3", "meeting/p2/audio.mp3",
+		"meeting/p3/audio.mp3", "meeting/good/audio.mp3",
+	} {
+		files.objects[path] = []byte("audio")
+	}
+	files.failOn["meeting/p1/audio.mp3"] = true
+	files.failOn["meeting/p2/audio.mp3"] = true
+	files.failOn["meeting/p3/audio.mp3"] = true
+
+	svc := cleanupService(repo, files, 30)
+	cleared, skipped, err := svc.CleanupExpiredAudio(context.Background(), now, 3)
+
+	require.NoError(t, err)
+	require.Zero(t, cleared, "第一窗口全是毒行，一行都清不掉")
+	require.Equal(t, 3, skipped)
+	require.Equal(t, 1, repo.touchCalls, "整批卡住必须触发一次退避")
+
+	// 退避把三条毒行的到期时间推到未来，且保留 audio_path（仍是回收对象）。
+	for _, row := range repo.rows[:3] {
+		require.NotEmpty(t, row.AudioPath, "退避不能清掉指针，否则对象永久泄漏")
+		require.NotNil(t, row.AudioExpiresAt)
+		require.True(t, row.AudioExpiresAt.After(now), "毒行的到期时间必须被推后")
+	}
+
+	// 下一轮：毒行已不在窗口里，正常行被清掉。
+	cleared, skipped, err = svc.CleanupExpiredAudio(context.Background(), now.Add(time.Minute), 3)
+
+	require.NoError(t, err)
+	require.Equal(t, 1, cleared, "退避之后队列头轮换，后面的行必须被扫到")
+	require.False(t, files.deleted("meeting/p1/audio.mp3"), "毒行的对象仍在（存储一直失败）")
+	require.True(t, files.deleted("meeting/good/audio.mp3"), "正常行这一轮必须被清掉")
+}
+
+// 断言：Delete 删掉对象之后顺手把 audio_path 清空，让这行永远不会成为清理候选。
+//
+// 修复前 Delete 只软删 + 删文件，audio_path 仍留在行上：这份对象已经不存在，
+// 而清理任务每轮都会再拿它去删一次（必然失败），最终占据队列头部。
+func TestDeleteClearsAudioPointer(t *testing.T) {
+	rec := expiredRecording("r1", "meeting/r1/audio.mp3", time.Now().Add(-time.Hour))
+	// callerCtx 的属主是 user-a（expiredRecording 默认造的是 u1）。
+	rec.OwnerID = "user-a"
+	repo := &cleanupRepo{rows: []*types.MeetingRecording{rec}}
+	repo.rec = rec // chunkRepo.GetRecording 从 rec 取
+	files := newFailingFiles()
+	files.objects["meeting/r1/audio.mp3"] = []byte("audio")
+
+	svc := cleanupService(repo, files, 30)
+	require.NoError(t, svc.Delete(callerCtx(), "r1"))
+
+	require.True(t, files.deleted("meeting/r1/audio.mp3"), "对象必须被删掉")
+	require.Empty(t, rec.AudioPath, "删完之后必须清掉指针，否则这行会被清理任务反复扫到")
+	require.Zero(t, rec.AudioBytes)
+	require.Nil(t, rec.AudioExpiresAt)
+	require.Len(t, repo.rows, 1, "软删是唯一删除方式，行本身还在")
+
+	// 后续清理扫不到它了。
+	repo.listCalls = 0
+	cleared, _, err := svc.CleanupExpiredAudio(context.Background(), time.Now(), 10)
+	require.NoError(t, err)
+	require.Zero(t, cleared)
 }
