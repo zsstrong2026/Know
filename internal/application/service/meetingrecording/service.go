@@ -179,6 +179,18 @@ type UploadInput struct {
 //
 // 顺序是有意的：校验（扩展名 → 大小 → 条目归属）全部在写任何东西之前完成，
 // 避免为一个注定失败的请求先落一份音频到对象存储。
+//
+// 不在请求路径上探测音频时长：那样得把一个最大 500MB 的文件整个写到临时文件再
+// 交给 ffprobe，等于把 I/O 翻倍、把响应卡在探测上，还顺带把「建行 → 置 queued」
+// 之间的竞态窗口拉长（用户更容易在这段里点取消）。上传路径因此总是以
+// unknownDurationTimeout（4 小时）入队。
+//
+// 4 小时不是「预算」，是安全阀：一个 8 分钟的任务提前跑完完全不受它影响，而
+// 慷慨的上限唯一代价是「任务真的卡死时多占一个 worker 槽位」—— 这也不可能发生，
+// 因为每片调用自己带 900s 超时，队列层又是 MaxRetry(0)，不会有重试风暴。
+// 反过来，把预算算小才是灾难：超时杀掉的任务写不回终态（ctx 已死），
+// 行会永远停在中间态。已知时长的调用方（麦克风拼装、重试）仍然按秒算，见
+// meetingTaskTimeout。
 func (s *Service) Upload(ctx context.Context, in UploadInput) (*types.MeetingRecording, error) {
 	tenantID, ownerID, err := callerScope(ctx)
 	if err != nil {
@@ -234,40 +246,45 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*types.MeetingRec
 		s.deleteAudio(ctx, path)
 		return nil, apperrors.NewInternalServerError("failed to create meeting recording").WithDetails(err.Error())
 	}
-	// 入队之前先探一次时长：任务超时是按音频时长算的，而 0 会被当成「时长未知」
-	// 吃满上限预算（见 meetingTaskTimeout）。等流水线自己探测太晚 —— 那时任务
-	// 早就带着一份错误的预算在跑了，两小时的录音可能被提前杀掉。
+	// 上传路径没有分片、也不需要拼装：音频已经在存储里，直接把状态推到 queued
+	// 并入队转写。这里绝不能入队 finalize —— 那个 handler 只服务麦克风分片，
+	// 对上传记录是一次空转，行会永远停在 uploading（C1 的原始症状）。
 	//
-	// 探测放在落库之后：探不出来（ffmpeg 缺失、容器头损坏）也必须留下一条可重试
-	// 的记录，而不是让上传整个失败。失败时 duration_ms 保持 0，入队走
-	// unknownDurationTimeout 的宽预算。
+	// 状态与错误列在同一次写入里落库：分两步写会出现「queued 但
+	// error_code 还留着上一次的值」的中间态。
+	//
+	// 必须带状态谓词（uploading → queued），不能再走无条件的 UpdateFields：
+	// 建行（uploading）与这次写之间用户可能已经点了取消，无条件写会把 cancelled
+	// 覆盖成 queued，而 queued 是非终态 —— 并发 worker 的守卫于是全部放行，
+	// cancelled → ready 依旧可达。谓词与赋值在同一条 UPDATE 里，这个窗口才消失。
 	fields := map[string]any{
 		"status":        types.MeetingStatusQueued,
 		"error_code":    "",
 		"error_message": "",
 	}
-	if durationMs, probeErr := probeUploadedDuration(ctx, data, strings.ToLower(filepath.Ext(in.FileName))); probeErr != nil {
-		logger.Warnf(ctx, "meeting: probe duration of %s failed, enqueue with %v budget: %v",
-			rec.ID, unknownDurationTimeout, probeErr)
-	} else {
-		fields["duration_ms"] = durationMs
-		rec.DurationMs = durationMs
-	}
-
-	// 上传路径没有分片、也不需要拼装：音频已经在存储里，直接把状态推到 queued
-	// 并入队转写。这里绝不能入队 finalize —— 那个 handler 只服务麦克风分片，
-	// 对上传记录是一次空转，行会永远停在 uploading（C1 的原始症状）。
-	//
-	// 状态与错误列在同一次 UpdateFields 里落库：分两步写会出现「queued 但
-	// error_code 还留着上一次的值」的中间态。
-	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, fields); err != nil {
+	written, err := s.repo.UpdateFieldsIfStatus(ctx, tenantID, ownerID, rec.ID,
+		[]string{types.MeetingStatusUploading}, fields)
+	if err != nil {
 		// 行已经建好、音频也在：这里失败只意味着没法自动开跑，用户仍能在详情页重试。
 		logger.Warnf(ctx, "meeting: mark %s queued failed: %v", rec.ID, err)
+		return rec, nil
+	}
+	if !written {
+		// 行在建行之后被推走了（取消，或别的路径已经接手）。这里绝不能入队转写：
+		// 那会给一条 cancelled 的记录派一个注定要被守卫拒绝的 worker，白占槽位。
+		//
+		// 返回的 rec 是建行时的副本（状态仍是 uploading），调用方要拿真实状态必须
+		// 重新读一次 GetRecording —— 刻意不在这里再查一遍：这条分支是异常路径，
+		// HTTP 响应只需要「没成功」这个事实，详情页随后会自己轮询到真值。
+		logger.Infof(ctx, "meeting: recording %s left uploading before queueing, skip transcribe", rec.ID)
 		return rec, nil
 	}
 	rec.Status = types.MeetingStatusQueued
 	rec.ErrorCode, rec.ErrorMessage = "", ""
 	// 入队失败不回滚：记录已在库里，用户可以在详情页重试。
+	//
+	// 上传路径不再预探时长（见 Upload 顶部注释），因此这里必然走
+	// meetingTaskTimeout(0) = unknownDurationTimeout 的上限预算。
 	if err := s.enqueueTranscribe(ctx, rec, RetryScope{SliceIndex: -1}); err != nil {
 		logger.Warnf(ctx, "meeting: enqueue transcribe for %s failed: %v", rec.ID, err)
 	}
@@ -598,47 +615,11 @@ func (s *Service) Retry(ctx context.Context, id, rawScope string) (*types.Meetin
 	return rec, nil
 }
 
-// probeUploadedDuration 在入队前探一次上传音频的时长（毫秒）。
-//
-// 为什么必须在入队前探：meetingTaskTimeout 按时长算预算，而任务里的探测发生在
-// 任务已经带着预算跑起来之后 —— 那时预算已经定了。两小时的录音如果带着
-// 「时长未知」的预算入队，就会被提前杀掉，且 failRecording 也写不进去（ctx 已死），
-// 行从此永远停在中间态、retryGuard 还不放行。
-//
-// 代价控制：字节已经在内存里，落到一个独占临时目录再交给 ffprobe，用完立刻删。
-// 任何一步失败都只返回 error 让调用方退回宽预算，绝不让上传本身失败 ——
-// 「探不出时长」不是拒绝上传的理由。
-func probeUploadedDuration(ctx context.Context, data []byte, ext string) (int64, error) {
-	if len(data) == 0 {
-		return 0, errors.New("empty audio")
-	}
-	if ext == "" {
-		ext = ".audio"
-	}
-	dir, err := NewWorkDir("")
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	path := filepath.Join(dir, "probe"+ext)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return 0, fmt.Errorf("write probe file: %w", err)
-	}
-	durationMs, err := probeDurationFn(ctx, path)
-	if err != nil {
-		return 0, err
-	}
-	if durationMs <= 0 {
-		// 0 与「未知」同义，返回错误让调用方走宽预算，而不是写一个假的 0。
-		return 0, fmt.Errorf("ffprobe returned non-positive duration %d", durationMs)
-	}
-	return durationMs, nil
-}
-
 // enqueueTranscribe 入队转写任务。
 //
 // 超时按音频时长算（meetingTaskTimeout）：asynq 默认 30 分钟，两小时的会议
 // 切片后只要 6 片、并发 2，也早已越过这条线，任务会被无条件杀在中间。
+// 时长未知（0）的调用方拿到的是上限预算，见 unknownDurationTimeout。
 func (s *Service) enqueueTranscribe(ctx context.Context, rec *types.MeetingRecording, scope RetryScope) error {
 	if s.queue == nil {
 		return errors.New("task queue is not configured")
@@ -736,11 +717,27 @@ const finalizeSafetyDelay = 10 * time.Minute
 // 还在开的那场会的全部转写。
 const micLiveWindow = 2 * time.Minute
 
-// unknownDurationTimeout 是「时长探测失败」时的任务预算。
+// micWatchdogMaxLifetime 是麦克风看门狗愿意复查多久（从记录创建算起）。
 //
-// 取上限而不是 30 分钟下限：探测失败意味着我们不知道这份音频有多长，而被
-// 提前杀掉的长任务会留下一条永远停在中间态、且 retryGuard 也不放行的记录
-// （用户没有任何出路）。宁可多占一会儿 worker 槽位，也不要中途杀长文件。
+// 为什么是 6 小时：看门狗现在会自我续期（见 ProcessChunkFinalize），每次 10 分钟，
+// 没有上限的话一条孤儿行能永远在队列上打转 —— 每隔 10 分钟醒来一次、读几行、
+// 再排一份，谁都注意不到它，却一直占着队列与数据库。浏览器里录一场超过 6 小时的
+// 会议不是真实场景（MediaRecorder 的 webm 分片、标签页存活、用户注意力都会先崩），
+// 所以这条线之上一定是「客户端早就没了」，按放弃处理比继续等更诚实：
+// 用户至少能看到 failed + 重新录音，而不是一个永远转的圈。
+//
+// 为什么必须独立于心跳判定：孤儿行的 updated_at 也可能看起来新鲜（客户端崩溃前
+// 刚好传过一片），只看心跳就永远判不死它。
+const micWatchdogMaxLifetime = 6 * time.Hour
+
+// unknownDurationTimeout 是「时长未知」时的任务预算。
+//
+// 两个调用方共用它：时长探测失败（麦克风路径理论上不会，但保留兜底），以及
+// 上传路径 —— 后者刻意不探时长，永远从这里入队（理由见 Upload 的注释）。
+//
+// 取上限而不是 30 分钟下限：我们不知道这份音频有多长，而被提前杀掉的长任务会
+// 留下一条永远停在中间态、且 retryGuard 也不放行的记录（用户没有任何出路）。
+// 宁可多占一会儿 worker 槽位，也不要中途杀长文件。
 const unknownDurationTimeout = 4 * time.Hour
 
 // finalizeTaskOptions 是拼装兜底任务自己的选项。

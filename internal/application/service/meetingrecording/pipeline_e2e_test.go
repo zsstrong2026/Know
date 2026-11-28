@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
@@ -313,26 +314,39 @@ func TestProcessChunkFinalizeSemantics(t *testing.T) {
 		require.NoError(t, err)
 		return asynq.NewTask(types.TypeMeetingChunkFinalize, body)
 	}
+	// CreatedAt / UpdatedAt 必须显式给：真实行由 newRecording 写入 now，仓储再更新
+	// updated_at；留零值会被看门狗的寿命判定当成「1970 年的孤儿行」直接判死，
+	// 那样这里测的就不再是「还在录音」这一支。UpdatedAt 用 now 表示心跳凉了
+	// （这些用例只关心分片与状态，不关心心跳），CreatedAt 用 now 表示行很新。
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	freezeClock(t, now)
 	newMic := func(status string) *types.MeetingRecording {
 		return &types.MeetingRecording{
 			ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
 			Source: types.MeetingSourceMic, Status: status,
+			CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute),
 		}
 	}
 
 	t.Run("uploading 无分片", func(t *testing.T) {
+		// 客户端可能刚开录音，也可能刚开局就崩了。两种情况都只能续期一次再看看，
+		// 不能把行判死（没分片不等于没在录），也不能一眼之后彻底收手。
 		rec := newMic(types.MeetingStatusUploading)
-		svc, _, _ := newUploadFixture(t, rec)
+		svc, repo, queue := newUploadFixture(t, rec)
 		require.NoError(t, svc.ProcessChunkFinalize(context.Background(), taskFor(t, rec)))
+		require.Equal(t, types.MeetingStatusUploading, repo.row.Status)
+		require.Len(t, queue.tasks, 1, "零分片也要续期，否则这条行会永远停在 uploading")
+		require.Equal(t, finalizeSafetyDelay, optionValue(queue.tasks[0].Opts, asynq.ProcessInOpt))
 	})
 
 	t.Run("uploading 有分片", func(t *testing.T) {
 		rec := newMic(types.MeetingStatusUploading)
-		svc, repo, _ := newUploadFixture(t, rec)
+		svc, repo, queue := newUploadFixture(t, rec)
 		repo.chunks = []*types.MeetingRecordingChunk{{RecordingID: rec.ID, Seq: 0}}
 		err := svc.ProcessChunkFinalize(context.Background(), taskFor(t, rec))
 		require.Error(t, err, "有分片却还没拼装：必须返回错误让 asynq 稍后重试")
 		require.True(t, errors.Is(err, errFinalizeNotReady))
+		require.Empty(t, queue.tasks, "心跳凉了的行交给 asynq 自己的重试，不该再续期一份")
 	})
 
 	t.Run("已进流水线", func(t *testing.T) {
@@ -357,9 +371,14 @@ func retryCtx(t *testing.T, retried, maxRetry int) {
 // 断言：兜底任务在最后一次尝试时把有分片的 uploading 记录落成
 // failed/upload_interrupted —— 否则它会永远停在 uploading，重试按钮也不出现。
 func TestProcessChunkFinalizeFinalAttemptMarksInterrupted(t *testing.T) {
+	// 时间戳必须显式给：零值 CreatedAt 会被看门狗的 6 小时寿命判定当成孤儿行，
+	// 那支分支会先于心跳判定把行判死，这里要测的「心跳凉了」就走不到了。
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	freezeClock(t, now)
 	rec := &types.MeetingRecording{
 		ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
 		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+		CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute),
 	}
 	svc, repo, _ := newUploadFixture(t, rec)
 	repo.chunks = []*types.MeetingRecordingChunk{{RecordingID: rec.ID, Seq: 0}}
@@ -379,9 +398,14 @@ func TestProcessChunkFinalizeFinalAttemptMarksInterrupted(t *testing.T) {
 
 // 断言：还没到最后一次尝试时只返回错误（让 asynq 继续重试），不落终态。
 func TestProcessChunkFinalizeNonFinalAttemptDefers(t *testing.T) {
+	// 时间戳必须显式给：零值 CreatedAt 会被看门狗的 6 小时寿命判定当成孤儿行，
+	// 那支分支会先于心跳判定把行判死，这里要测的「心跳凉了」就走不到了。
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	freezeClock(t, now)
 	rec := &types.MeetingRecording{
 		ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
 		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+		CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute),
 	}
 	svc, repo, _ := newUploadFixture(t, rec)
 	repo.chunks = []*types.MeetingRecordingChunk{{RecordingID: rec.ID, Seq: 0}}
@@ -404,9 +428,14 @@ func TestProcessChunkFinalizeNonFinalAttemptDefers(t *testing.T) {
 // 那条路径不经过 asynq，asynq.GetRetryCount 永远拿不到值；只看 asynq 的话兜底
 // 任务在 Lite 部署下到死都不会落终态。
 func TestProcessChunkFinalizeUnderstandsLiteRetryMetadata(t *testing.T) {
+	// 时间戳必须显式给：零值 CreatedAt 会被看门狗的 6 小时寿命判定当成孤儿行，
+	// 那支分支会先于心跳判定把行判死，这里要测的「心跳凉了」就走不到了。
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	freezeClock(t, now)
 	rec := &types.MeetingRecording{
 		ID: "rec-mic", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
 		Source: types.MeetingSourceMic, Status: types.MeetingStatusUploading,
+		CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute),
 	}
 	svc, repo, _ := newUploadFixture(t, rec)
 	repo.chunks = []*types.MeetingRecordingChunk{{RecordingID: rec.ID, Seq: 0}}

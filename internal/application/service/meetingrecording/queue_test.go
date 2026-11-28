@@ -3,7 +3,6 @@ package meetingrecording
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -132,15 +131,19 @@ func TestMeetingTaskTimeoutBoundaries(t *testing.T) {
 	}
 }
 
-// 断言：上传会用探测出的时长入队，而不是让 2 小时的音频吃 30 分钟下限。
+// 断言：上传路径不探时长，一律用 unknownDurationTimeout（4 小时）入队。
 //
-// 这是 A 的回归：旧实现 duration_ms 恒为 0，任务带着「时长未知」的预算跑，
-// 长录音被提前杀掉后 failRecording 写不进去（ctx 已死），retryGuard 也不放行，
-// 用户看到的是一个永远在转的加载圈。
-func TestUploadProbesDurationBeforeEnqueue(t *testing.T) {
+// 这是本轮修复的回归测试。上一版在请求路径上把整段音频（上限 500MB）写到临时文件
+// 再 ffprobe，I/O 翻倍、响应被探测卡住，还把「建行 → 置 queued」的竞态窗口拉长。
+// 现在预算固定取上限：4 小时是安全阀而不是预算，8 分钟的任务提前跑完不受影响；
+// 真正的风险在反方向 —— 预算算小会让任务被超时杀掉，而杀掉的任务写不回终态
+// （ctx 已死），行永远停在中间态。
+func TestUploadEnqueuesWithCeilingBudget(t *testing.T) {
+	// 即便 ffprobe 桩可用，上传路径也不该调用它：把桩设成会 panic 的实现，
+	// 「谁在请求路径上探测」就变成一条硬断言，而不是靠 code review。
 	origProbe := probeDurationFn
 	probeDurationFn = func(context.Context, string) (int64, error) {
-		return 2 * 60 * 60 * 1000, nil
+		panic("upload path must not probe duration")
 	}
 	t.Cleanup(func() { probeDurationFn = origProbe })
 
@@ -154,35 +157,27 @@ func TestUploadProbesDurationBeforeEnqueue(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.EqualValues(t, 2*60*60*1000, repo.row.DurationMs, "探测结果必须落库")
-	require.EqualValues(t, 2*60*60*1000, rec.DurationMs, "内存里的记录也要同步")
-	require.Len(t, queue.tasks, 1)
-	timeout, ok := optionValue(queue.tasks[0].Opts, asynq.TimeoutOpt).(time.Duration)
-	require.True(t, ok)
-	require.GreaterOrEqual(t, timeout, 2*time.Hour,
-		"两小时的音频不能带着 30 分钟预算入队")
-}
-
-// 断言：探测失败不阻断上传 —— 行仍落库、仍入队，只是预算退回宽上限。
-func TestUploadProbeFailureStillEnqueuesWithCeiling(t *testing.T) {
-	origProbe := probeDurationFn
-	probeDurationFn = func(context.Context, string) (int64, error) {
-		return 0, errors.New("ffprobe missing")
-	}
-	t.Cleanup(func() { probeDurationFn = origProbe })
-
-	svc, repo, queue := newUploadFixture(t, nil)
-	rec, err := svc.Upload(callerCtx(), UploadInput{
-		ItemID:   "item-a",
-		Title:    "探不出来",
-		FileName: "weird.m4a",
-		Size:     4,
-		Open:     func() ([]byte, error) { return []byte("RIFF"), nil },
-	})
-	require.NoError(t, err, "探测失败不是拒绝上传的理由")
-	require.EqualValues(t, 0, repo.row.DurationMs, "探测失败时保持 0，而不是写一个假时长")
+	require.EqualValues(t, 0, repo.row.DurationMs, "上传路径不写时长，交给流水线自己探")
+	require.EqualValues(t, 0, rec.DurationMs)
 	require.Equal(t, types.MeetingStatusQueued, rec.Status)
 	require.Len(t, queue.tasks, 1)
 	require.Equal(t, unknownDurationTimeout, optionValue(queue.tasks[0].Opts, asynq.TimeoutOpt),
-		"未知时长要走 4 小时上限预算，而不是 30 分钟下限")
+		"上传路径固定用上限预算，而不是按（未知）时长算出来的下限")
+}
+
+// 断言：时长已知的调用方（麦克风拼装 / 重试）仍按时长算预算。
+//
+// 上限策略只属于「不知道时长」的上传路径：把已知时长的任务也推到 4 小时，
+// 会让一个 1 分钟的音频白占 worker 槽位。
+func TestEnqueueTranscribeUsesDurationWhenKnown(t *testing.T) {
+	svc, repo, queue := newUploadService(t)
+
+	require.NoError(t, svc.enqueueTranscribe(context.Background(), repo.rec, RetryScope{SliceIndex: -1}))
+	require.Len(t, queue.tasks, 1)
+	// 2 小时音频：30 分钟下限 + 6 份切片预算 = 270 分钟，被 4 小时上限夹住。
+	require.Equal(t, meetingTaskTimeout(repo.rec.DurationMs),
+		optionValue(queue.tasks[0].Opts, asynq.TimeoutOpt),
+		"已知时长必须按时长算，否则短任务也白占 4 小时槽位")
+	require.Equal(t, 4*time.Hour, optionValue(queue.tasks[0].Opts, asynq.TimeoutOpt),
+		"与 meetingTaskTimeout 的口径一致：这条音频恰好被上限夹住")
 }

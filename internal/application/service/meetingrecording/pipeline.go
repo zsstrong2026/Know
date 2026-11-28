@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hibiken/asynq"
 
@@ -374,24 +375,32 @@ func meetingErrorCode(err error) string {
 	return types.MeetingErrEngineUnavailable
 }
 
-// ProcessChunkFinalize 是麦克风拼装任务的兜底入口。
+// ProcessChunkFinalize 是麦克风拼装任务的兜底入口，同时也是麦克风录音的看门狗。
 //
 // 正常情况下麦克风的拼装根本不到这里：HTTP 的 finalize 已经同步拼完、置 queued
 // 并入队转写（用户点了结束就该立刻看到结果）。这个 handler 只是安全网 ——
 // StartMic 会为每条麦克风录音入队一份延迟任务（finalizeSafetyDelay），万一客户端
 // 中途消失、没有发 finalize 请求，这份任务负责把记录从 uploading 里救出来。
 //
-// 分四种情况：
+// 它是「复查式」的看门狗，不是一次性的检查：心跳还新鲜时不返回成功就收手，
+// 而是重新入队一份同样延迟的任务，10 分钟后再看一眼。只看一次的版本漏掉的正是
+// 最要紧的那一段 —— 一条在第 10 分钟还活着的长会议、第 12 分钟客户端崩掉，
+// 那时任务已经「成功」结束，而系统里没有第二个看门狗（也没有状态巡检器），
+// 行就永远停在 uploading。这恰好是本功能要扛住的「长会议崩溃」场景。
+//
+// 分五种情况：
 //   - 已经离开 uploading：无事可做（正常 finalize 抢先跑完了，或已终态）；
-//   - 还在 uploading 且一片都没有：客户端可能刚开录音，消费掉即可；
-//   - 还在 uploading、有分片、但心跳（updated_at）仍然新鲜：录音是活的。
-//     长会议在第 10 分钟时本来就还在 uploading（用户没按结束），这不是异常；
-//     此时必须直接返回 nil —— 对一条活着的录音重试是白跑，而把它判死会丢掉
-//     用户还在开的这场会的全部转写。客户端自己会发 finalize，兜底到此为止。
-//   - 还在 uploading、有分片、心跳已经凉了：客户端确实不再发片。
-//     非最后一次尝试时返回 error 让 asynq 稍后重试（可能只是抖了一下）；
-//     到了最后一次尝试还这样，说明客户端真的消失了 —— 必须把行落成
-//     failed/upload_interrupted，否则它会永远停在 uploading（重试按钮也就永远不可用）。
+//   - 还在 uploading 且一片都没有：客户端可能刚开录音，也可能刚开局就崩了。
+//     没分片不等于没在录，所以不判死；也不能一眼之后就不管，所以同样续期；
+//   - 行年龄超过 micWatchdogMaxLifetime：不论心跳一律按「已放弃」落终态，
+//     否则看门狗会为一条孤儿行无限续期（见那个常量的注释）；
+//   - 心跳（updated_at）仍然新鲜：录音是活的。长会议在第 10 分钟时本来就还在
+//     uploading（用户没按结束），这不是异常；把它判死会丢掉用户还在开的那场会的
+//     全部转写，所以这里只续期，不动行。
+//   - 心跳已经凉了：客户端确实不再发片。非最后一次尝试时返回 error 让 asynq
+//     稍后重试（可能只是抖了一下）；到了最后一次尝试还这样，说明客户端真的消失了
+//     —— 必须把行落成 failed/upload_interrupted，否则它会永远停在 uploading
+//     （重试按钮也就永远不可用）。有了续期，这一支现在只处理「两次复查之间死掉」。
 func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error {
 	payload, ok := decodeFinalize(t)
 	if !ok {
@@ -407,13 +416,29 @@ func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error
 		// 已经进入流水线（或已终态）：兜底无事可做。
 		return nil
 	}
+	// 寿命上限先于心跳判定：一条孤儿行的心跳也可能「看起来新鲜」（例如客户端
+	// 崩溃前刚好传过一片、或某次后台写入刷新了 updated_at），只看心跳会让看门狗
+	// 为它无限续期。超过上限就是「这场录音再也不可能正常结束」，按放弃处理。
+	if age := timeNow().Sub(rec.CreatedAt); age > micWatchdogMaxLifetime {
+		logger.Warnf(ctx,
+			"meeting: recording %s is %v old, exceeds watchdog lifetime %v, mark upload_interrupted",
+			rec.ID, age.Round(time.Minute), micWatchdogMaxLifetime)
+		// 与「心跳凉了且重试用尽」同一落点：错误码统一走 meetingErrorCode，
+		// 前端只需认一条「重新录音」。
+		return s.failRecording(ctx, rec, meetingErrorCode(errUploadInterrupted),
+			"录音长时间未完成，客户端可能已关闭页面，请重新录音或重试")
+	}
 	chunks, err := s.repo.ListChunks(ctx, rec.ID)
 	if err != nil {
 		logger.Warnf(ctx, "meeting: finalize task cannot list chunks of %s: %v", rec.ID, err)
 		return err
 	}
 	if len(chunks) == 0 {
-		logger.Warnf(ctx, "meeting: recording %s is still uploading with no chunks, skip finalize", rec.ID)
+		logger.Warnf(ctx, "meeting: recording %s is still uploading with no chunks, defer finalize", rec.ID)
+		// 零分片也要续期：客户端刚开局就崩掉的话，这条行同样会永远停在 uploading，
+		// 指望着「下一秒就来分片」而不复查等于把这条记录丢在库里。续期由
+		// micWatchdogMaxLifetime 封顶，不会无限跑。
+		s.rearmFinalizeWatchdog(ctx, rec)
 		return nil
 	}
 	// 心跳判定（见 micLiveWindow）：updated_at 是 PutChunk 每片的写入副作用，
@@ -424,10 +449,12 @@ func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error
 	// 记录永远停在 uploading。
 	if idle := timeNow().Sub(rec.UpdatedAt); idle < micLiveWindow {
 		logger.Infof(ctx,
-			"meeting: safety net sees live recording %s (last write %v ago, %d chunks), leave it to the client",
+			"meeting: safety net sees live recording %s (last write %v ago, %d chunks), check again later",
 			rec.ID, idle, len(chunks))
-		// 不返回 error：asynq 会把这条任务当成失败并继续重试，对一条活着的录音
-		// 反复跑同一个判定没有任何意义 —— 兜底任务在这一刻已经完成了它的职责。
+		// 这里绝不能只返回 nil：asynq 把 nil 当成「这条任务成功了」，安全网就此结束。
+		// 一条第 10 分钟还活着、第 12 分钟客户端崩掉的长会议会永远停在 uploading
+		// （系统里没有状态巡检器，清理任务只管音频过期）。所以续期一次，10 分钟后再看。
+		s.rearmFinalizeWatchdog(ctx, rec)
 		return nil
 	}
 	if isFinalAttempt(ctx) {
@@ -444,6 +471,25 @@ func (s *Service) ProcessChunkFinalize(ctx context.Context, t *asynq.Task) error
 		rec.ID, len(chunks))
 	return fmt.Errorf("%w: recording %s still uploading with %d chunks",
 		errFinalizeNotReady, rec.ID, len(chunks))
+}
+
+// rearmFinalizeWatchdog 续期一次麦克风看门狗：同一份 finalize 任务、同样的安全延迟。
+//
+// 续期出来的是一份**全新任务**（MaxRetry 重新从 finalizeMaxRetry 起算），而不是
+// 当前任务的又一次重试 —— 这是刻意的：看门狗的续期不是因为「失败了要再试」，
+// 而是因为「还没到能下结论的时候」。当前任务的心跳判定是成功的（活录音），
+// 让它带着自己的重试预算收工，下一轮由新任务重新持有完整的 3 次机会，
+// 否则一轮抖动的重试就能把一条正在录的长会议的重试预算吃空。
+//
+// 入队失败只记警告、仍然返回 nil：这里返回 error 会让 asynq 立刻把**当前**任务
+// 当成失败再跑一遍（对同一条活录音是白转），而且续期失败本来就已经是「这层保险
+// 弱了一档」，不该升级成任务失败。用户仍可正常录音，客户端自己会发 finalize。
+func (s *Service) rearmFinalizeWatchdog(ctx context.Context, rec *types.MeetingRecording) {
+	if err := s.enqueueFinalize(ctx, rec, finalizeSafetyDelay); err != nil {
+		logger.Warnf(ctx, "meeting: rearm finalize watchdog for %s failed: %v", rec.ID, err)
+		return
+	}
+	logger.Infof(ctx, "meeting: finalize watchdog for %s rearmed in %v", rec.ID, finalizeSafetyDelay)
 }
 
 // ProcessTranscribe 是转写 + 纪要任务。

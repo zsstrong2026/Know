@@ -259,6 +259,49 @@ func TestPatchRefusedWhenCancelLandsMidFlight(t *testing.T) {
 	require.NotEqual(t, types.MeetingStatusReady, rec.Status, "内存里的副本也不该被改成 ready")
 }
 
+// uploadRaceRepo 在「建行之后、置 queued 之前」插入一次并发取消。
+//
+// 复现的是上传路径上最后一条 cancelled → ready 的活路：CreateRecording 落成
+// uploading，用户在这之后立刻点取消（行变 cancelled），而 Upload 紧接着写
+// status=queued。无条件写会把 cancelled 覆盖成 queued，于是队列里那个 worker
+// 的守卫（只拒绝终态）全部放行，取消彻底失效。
+type uploadRaceRepo struct {
+	memRepo
+	cancelBeforeStatusWrite bool
+}
+
+func (r *uploadRaceRepo) UpdateFieldsIfStatus(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+	allowed []string, fields map[string]any,
+) (bool, error) {
+	if r.cancelBeforeStatusWrite {
+		r.row.Status = types.MeetingStatusCancelled
+	}
+	return r.memRepo.UpdateFieldsIfStatus(ctx, tenantID, ownerID, id, allowed, fields)
+}
+
+// 断言：上传路径的「置 queued」必须带状态谓词 —— 行在写之前被取消时不覆盖、不入队。
+func TestUploadRefusesToQueueAfterCancel(t *testing.T) {
+	repo := &uploadRaceRepo{cancelBeforeStatusWrite: true}
+	queue := &recordingQueue{}
+	svc := NewService(repo, newCountingFiles(), queue, nil, config.MeetingRecordingConfig{AudioMaxMB: 10}).
+		WithItemGuard(stubItemGuard{})
+
+	rec, err := svc.Upload(callerCtx(), UploadInput{
+		ItemID:   "item-a",
+		Title:    "刚建就取消",
+		FileName: "meeting.m4a",
+		Size:     4,
+		Open:     func() ([]byte, error) { return []byte("RIFF"), nil },
+	})
+	require.NoError(t, err, "取消是用户的选择，不是上传失败")
+	require.Equal(t, types.MeetingStatusCancelled, repo.row.Status,
+		"cancelled 不能被一次无条件的 queued 写入覆盖")
+	require.Empty(t, queue.tasks, "行已经不在 uploading，不能再派一个注定被守卫拒绝的 worker")
+	require.NotEqual(t, types.MeetingStatusQueued, rec.Status,
+		"返回的副本也不能声称自己已经排队")
+}
+
 // 断言：两种模式允许写入的状态集合就是状态机契约。
 func TestPatchableStatusesContract(t *testing.T) {
 	inFlight := []string{
