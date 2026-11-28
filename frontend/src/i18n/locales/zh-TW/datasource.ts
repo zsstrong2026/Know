@@ -238,7 +238,7 @@ export default {
         },
         manual: {
           title: '寫入 Markdown',
-          desc: '以 Markdown 形式建立或編輯知識條目，適合回聲記錄與結構化筆記。'
+          desc: '以 Markdown 形式建立或編輯知識條目，適合會議記錄與結構化筆記。'
         },
         url: {
           title: '匯入網頁',

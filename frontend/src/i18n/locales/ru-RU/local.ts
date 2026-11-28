@@ -266,7 +266,7 @@ export default {
     "exitSelect": "Выйти из выбора"
   },
   "menu": {
-    "meetings": "Эхо",
+    "meetings": "Комнаты встреч",
     "docAssistant": "Помощник по решениям",
     "pm": "Рабочее место PM",
     "sop": "SOP-воркбенч",

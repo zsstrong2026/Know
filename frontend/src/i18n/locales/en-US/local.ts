@@ -16,7 +16,7 @@ export default {
     "exitSelect": "Exit selection"
   },
   "menu": {
-    "meetings": "Echo",
+    "meetings": "Meeting Rooms",
     "docAssistant": "Solution Assistant",
     "pm": "PM Workstation",
     "sop": "SOP Workbench",

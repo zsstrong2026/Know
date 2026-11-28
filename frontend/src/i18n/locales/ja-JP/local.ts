@@ -16,7 +16,7 @@ export default {
     "exitSelect": "選択を終了"
   },
   "menu": {
-    "meetings": "エコー",
+    "meetings": "会議室",
     "docAssistant": "ソリューションアシスタント",
     "pm": "PMワークステーション",
     "sop": "SOPワークベンチ",

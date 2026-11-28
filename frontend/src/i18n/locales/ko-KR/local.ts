@@ -266,7 +266,7 @@ export default {
     "exitSelect": "선택 종료"
   },
   "menu": {
-    "meetings": "에코",
+    "meetings": "회의실",
     "docAssistant": "솔루션 도우미",
     "pm": "PM 워크스테이션",
     "sop": "SOP 워크벤치",
