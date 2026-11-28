@@ -763,10 +763,15 @@ func (s *Service) summarize(
 	return NewSummarizer(model).Summarize(ctx, transcript, speakerMap, durationMs)
 }
 
-// resolveChatModelID 取记录上钉住的模型；没钉时退回租户默认的 KnowledgeQA 模型。
+// resolveChatModelID 取记录上钉住的模型；没钉时退回租户的对话模型。
 //
 // 先看记录再查默认是刻意的：同一条录音的纪要应该用同一个模型出，
 // 否则改一次租户默认就会让历史录音的重算结果与当初不一致。
+//
+// 回退顺序与工作台 AI（workbench/ai.go 的 chatModelFor）和洞察（insight/run.go）
+// 保持一致：优先 is_default，一个都没有时用任意一个可用的 KnowledgeQA 模型。
+// 只认 is_default 会让「配了模型但没勾默认」的租户在会议纪要这里直接失败，
+// 而同一套模型在别处却正常工作 —— 这种口径分裂比选错模型更让人困惑。
 func (s *Service) resolveChatModelID(
 	ctx context.Context, rec *types.MeetingRecording,
 ) (string, error) {
@@ -777,12 +782,23 @@ func (s *Service) resolveChatModelID(
 	if err != nil {
 		return "", fmt.Errorf("list models: %w", err)
 	}
+	var fallback *types.Model
 	for _, model := range models {
-		if model.Type == types.ModelTypeKnowledgeQA && model.IsDefault {
+		if model.Type != types.ModelTypeKnowledgeQA {
+			continue
+		}
+		if model.IsDefault {
 			return model.ID, nil
 		}
+		if fallback == nil {
+			fallback = model
+		}
 	}
-	return "", errors.New("no default chat model for meeting summary")
+	if fallback != nil {
+		logger.Infof(ctx, "meeting: no default chat model, use %q for summary", fallback.Name)
+		return fallback.ID, nil
+	}
+	return "", errors.New("no chat model available for meeting summary")
 }
 
 // errRecordingTerminal 表示目标行已经是终态，本次写入被守卫拒绝。
