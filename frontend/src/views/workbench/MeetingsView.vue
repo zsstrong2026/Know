@@ -749,7 +749,7 @@ function formatDate(raw: string): string {
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--td-component-stroke);
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   background: var(--td-bg-color-container);
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-xs);
@@ -986,12 +986,13 @@ function formatDate(raw: string): string {
   height: 24px;
   margin-top: 2px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   background: transparent;
   color: var(--td-text-color-placeholder);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+  transition: opacity var(--app-motion-fast), background-color var(--app-motion-fast),
+    color var(--app-motion-fast);
 }
 
 .mcard:hover .mcard-del,

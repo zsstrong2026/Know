@@ -42,19 +42,24 @@ const RULES = [
     name: 'radius-literal',
     why: '圆角请用 var(--app-radius-xs|sm|md|lg|xl|pill)（4/6/8/10/12/999px）',
     pattern: /border(?:-[a-z]+)*-radius\s*:\s*\d+(?:\.\d+)?px/g,
-    baseline: 276,
+    // 278：回声/会议模块新增 6 处，其中 5 处已换成令牌（4px/6px/999px），
+    // 剩 TextType 光标 2 处 1px、DocumentProgress 指示条 1 处 2px —— 令牌最细是 4px，无对应值。
+    baseline: 278,
   },
   {
     name: 'font-size-literal',
     why: '字号请用 var(--app-text-2xs … 4xl)（10~24px），简写写成 font: var(--app-text-sm)/1.5 …；图标尺寸用 t-icon 的 size 属性',
     pattern: /\bfont(?:-size)?\s*:\s*\d+(?:\.\d+)?px/g,
-    baseline: 282,
+    // 284：新增 2 处（步骤指示圆点 9px、录音计时 34px），均超出令牌区间 10~24px。
+    baseline: 284,
   },
   {
     name: 'motion-literal',
     why: '过渡时长请用 var(--app-motion-instant|fast|base|slow)（120/150/200/300ms）',
     pattern: /transition[^;{]*?(?<![\d.])(?:0?\.\d+s|\d+ms)/g,
-    baseline: 78,
+    // 80：新增 3 处，0.15s 那处已换成 --app-motion-fast；
+    // 剩两处 0.4s（背景光淡入、进度条宽度）超出令牌最大 300ms。
+    baseline: 80,
   },
   {
     name: 'transition-all',
@@ -66,7 +71,10 @@ const RULES = [
     name: 'important',
     why: '!important 通常意味着在和 TDesign 或自己的样式打架；全局意图的覆盖放 tdesign-overrides.less',
     pattern: /!important/g,
-    baseline: 400,
+    // 402：DocumentProgress 表头底色去掉了多余的 !important（双类 + scoped 已足够）；
+    // auto-hide-scrollbar.less 的 2 处必须保留 —— theme.css 的深色滚动条规则带 !important，
+    // 隐藏态不跟 !important 就压不过它，静止时滚动条会重新显形。
+    baseline: 402,
   },
   {
     name: 'z-index-important',

@@ -65,9 +65,16 @@ affine-slash-menu {
    * 但它们同样来自未引入的 `@toeverything/theme`：值为空时 `border` 会回退成
    * `currentColor`，于是在深色文字单元格上画出一圈**黑色粗框**（截图现象）。
    * 这里映射到 TDesign 品牌色，选中态与全局主题一致。
+   *
+   * `-04` 必须带透明度：上游取值是 `rgba(30,150,235,.04)` 的极淡填充，被
+   * `data-view-table-selection` 的 `.database-selection`（绝对定位、z-index:2）
+   * 铺在单元格**之上**当作选中底。早期这里映射成 `--td-brand-color-light`
+   * （浅色主题是 #e9f8ec 的**不透明纯色**），这层就把选中单元格连同编辑态的
+   * 输入框整块盖住 —— 表现为「选中后看不到内容、编辑时打字也不显示」。
+   * 改为同色相的 8% 叠色，只做极淡选中底，下层文字始终可读。
    */
   --affine-primary-color: var(--td-brand-color);
-  --affine-primary-color-04: var(--td-brand-color-light);
+  --affine-primary-color-04: color-mix(in srgb, var(--td-brand-color) 8%, transparent);
 
   --affine-line-height: 22px;
   --affine-font-base: var(--app-text-base);

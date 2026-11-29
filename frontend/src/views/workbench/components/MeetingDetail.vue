@@ -1413,7 +1413,7 @@ defineExpose({
   border-radius: 50%;
   background: var(--td-brand-color);
   color: #fff;
-  box-shadow: 0 6px 14px rgba(7, 192, 95, 0.3);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--td-brand-color) 30%, transparent);
 
   &:hover:not(:disabled) {
     filter: brightness(1.05);

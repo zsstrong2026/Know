@@ -178,7 +178,7 @@ function payloadEntries(ev: MeetingEvent): Array<[string, string]> {
 
 .payload-chip {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-container-hover);
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);

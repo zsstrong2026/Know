@@ -975,7 +975,7 @@ watch(visible, (open) => {
 .mnd-parts-count {
   min-width: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   background: var(--td-bg-color-secondarycontainer);
   font-size: var(--app-text-2xs);
   line-height: 18px;
