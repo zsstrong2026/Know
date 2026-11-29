@@ -22,6 +22,13 @@ import {
   savePrefs as saveAIPrefs,
   type WorkbenchAIPrefs,
 } from '@/workbench/ai/prefs'
+import {
+  DEFAULT_ECHO_PREFS,
+  echoPrefsKey,
+  loadEchoPrefs,
+  saveEchoPrefs,
+  type EchoPrefs,
+} from '@/workbench/meeting-echo-prefs'
 
 /**
  * 当前登录主体；缺任一维时偏好不落盘（避免跨账号串用）。
@@ -56,6 +63,8 @@ function storageOrNull(): Storage | null {
 /** 模块级单例：整个应用共用一份，改一处处处生效。 */
 const editorPrefs = ref<EditorPrefs>({ ...DEFAULT_EDITOR_PREFS })
 const aiPrefs = ref<WorkbenchAIPrefs>({ ...DEFAULT_AI_PREFS })
+/** 回音壁默认配置（智能体 + 技能）：新建一条回声时套用 */
+const echoPrefs = ref<EchoPrefs>({ ...DEFAULT_ECHO_PREFS, skillNames: [] })
 /** 上次装载时的主体；登录 / 切换空间后要按新主体重读，否则会沿用上一个账号的偏好。 */
 let loadedScope = ''
 
@@ -71,6 +80,7 @@ function ensureLoaded() {
   const storage = storageOrNull()
   editorPrefs.value = loadEditorPrefs(storage, editorPrefsKey(tenantId, userId))
   aiPrefs.value = loadAIPrefs(storage, aiPrefsKey(tenantId, userId))
+  echoPrefs.value = loadEchoPrefs(storage, echoPrefsKey(tenantId, userId))
 }
 
 /** 编辑器偏好的 CSS 变量；挂在工作台根节点上，不遍历已有块。 */
@@ -101,14 +111,22 @@ export function useWorkbenchPrefs() {
     saveAIPrefs(storageOrNull(), aiPrefsKey(tenantId, userId), aiPrefs.value)
   }
 
+  /** 回音壁默认配置：整体替换（技能是数组，不做浅合并更直观）。 */
+  function setEchoPrefs(next: EchoPrefs) {
+    echoPrefs.value = { agentId: next.agentId ?? '', skillNames: [...(next.skillNames ?? [])] }
+    saveEchoPrefs(storageOrNull(), echoPrefsKey(tenantId, userId), echoPrefs.value)
+  }
+
   return {
     editorPrefs,
     aiPrefs,
+    echoPrefs,
     editorStyle,
     updateEditorPrefs,
     resetEditorPrefs,
     updateAIPrefs,
     resetAIPrefs,
+    setEchoPrefs,
   }
 }
 
@@ -123,6 +141,7 @@ export function __resetPrefsForTest(raw?: unknown) {
   loadedScope = ''
   editorPrefs.value = raw ? (raw as EditorPrefs) : { ...DEFAULT_EDITOR_PREFS }
   aiPrefs.value = { ...DEFAULT_AI_PREFS }
+  echoPrefs.value = { ...DEFAULT_ECHO_PREFS, skillNames: [] }
 }
 
 export { parseAIPrefs }

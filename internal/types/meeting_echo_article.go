@@ -3,14 +3,30 @@
 // 一条回声只保留最新一篇（recording_id 唯一），历史文章由保存后的墨匣文档承载。
 package types
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	EchoArticleStatusQueued  = "queued"
 	EchoArticleStatusRunning = "running"
 	EchoArticleStatusReady   = "ready"
 	EchoArticleStatusFailed  = "failed"
+
+	// MeetingEchoSessionMarker 回音壁后台会话的隐藏标记前缀（聊天侧栏过滤，
+	// 与 meeting_artifact / skill_maintenance 同一做法）。
+	//
+	// 回音壁必须有一条**真实存在**的会话行：AgentQA 解析沙箱时要按 session id
+	// 读会话（sandboxalloc 的 Place），临时造的 uuid 会让分配直接报
+	// 「session not found」。
+	MeetingEchoSessionMarker = "meeting_echo:"
 )
+
+// IsMeetingEchoSessionDescription 判断会话描述是否为回音壁后台会话标记。
+func IsMeetingEchoSessionDescription(desc string) bool {
+	return strings.HasPrefix(desc, MeetingEchoSessionMarker)
+}
 
 // MeetingEchoArticle 是回音壁的生成结果。
 type MeetingEchoArticle struct {
@@ -20,6 +36,9 @@ type MeetingEchoArticle struct {
 	OwnerID     string `json:"-" gorm:"type:varchar(64);index"`
 
 	Status string `json:"status" gorm:"type:varchar(16)"`
+	// SessionID 是回音壁执行 AgentQA 用的后台会话（真实会话行，描述带隐藏标记）。
+	// 重新生成时复用同一条，避免每次点一次就多留一条孤儿会话。
+	SessionID string `json:"-" gorm:"type:varchar(36);not null;default:''"`
 	// AgentID / AgentName 是本次使用的智能体快照：智能体之后改名或删除，
 	// 这篇已经生成的文章仍然能说明它从哪来。
 	AgentID   string `json:"agent_id" gorm:"type:varchar(36)"`

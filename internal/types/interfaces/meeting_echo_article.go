@@ -22,4 +22,6 @@ type MeetingEchoArticleRepository interface {
 	) (bool, error)
 	// MarkSaved 记录「已保存为墨匣文档」的回指信息。
 	MarkSaved(ctx context.Context, recordingID, itemID, title string) error
+	// SetSessionID 记录（或更新）回音壁后台会话 id，供重新生成时复用。
+	SetSessionID(ctx context.Context, articleID, sessionID string) error
 }

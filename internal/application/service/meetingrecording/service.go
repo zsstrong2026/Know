@@ -59,11 +59,11 @@ type Service struct {
 	itemAPI ItemGuard
 	sidecar SidecarStarter
 
-	// 回音壁：文章仓储 + 智能体读取 + AgentQA 通道。
+	// 回音壁：文章仓储 + 智能体读取 + 会话/AgentQA 通道。
 	// 三者都可能为 nil（未启用回音壁的环境），此时生成接口直接报不支持。
-	echoRepo   interfaces.MeetingEchoArticleRepository
+	echoRepo interfaces.MeetingEchoArticleRepository
 	echoAgents echoAgentProvider
-	echoQA     echoAgentQA
+	echoQA     echoSessionRunner
 }
 
 // NewService 构造服务。queue / client / models 都可以为 nil。
@@ -92,15 +92,15 @@ func (s *Service) WithChatModels(provider chatModelProvider) *Service {
 	return s
 }
 
-// WithEchoArticle 注入回音壁依赖：文章仓储、智能体读取、AgentQA 通道。
+// WithEchoArticle 注入回音壁依赖：文章仓储、智能体读取、会话 + AgentQA 通道。
 func (s *Service) WithEchoArticle(
 	repo interfaces.MeetingEchoArticleRepository,
 	agents echoAgentProvider,
-	qa echoAgentQA,
+	runner echoSessionRunner,
 ) *Service {
 	s.echoRepo = repo
 	s.echoAgents = agents
-	s.echoQA = qa
+	s.echoQA = runner
 	return s
 }
 

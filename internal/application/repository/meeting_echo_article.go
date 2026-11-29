@@ -42,7 +42,7 @@ func (r *meetingEchoArticleRepository) Upsert(
 		DoUpdates: clause.AssignmentColumns([]string{
 			"tenant_id", "owner_id", "status", "agent_id", "agent_name",
 			"skill_names", "markdown", "error_message",
-			"saved_item_id", "saved_title", "updated_at",
+			"saved_item_id", "saved_title", "session_id", "updated_at",
 		}),
 	}).Create(article).Error
 }
@@ -70,4 +70,13 @@ func (r *meetingEchoArticleRepository) MarkSaved(
 			"saved_item_id": itemID,
 			"saved_title":   title,
 		}).Error
+}
+
+func (r *meetingEchoArticleRepository) SetSessionID(
+	ctx context.Context, articleID, sessionID string,
+) error {
+	return r.db.WithContext(ctx).
+		Model(&types.MeetingEchoArticle{}).
+		Where("id = ?", articleID).
+		Update("session_id", sessionID).Error
 }

@@ -80,6 +80,20 @@
             <template #icon><t-icon name="file-copy" /></template>
             {{ t('workbench.meeting.detail.echo.openDoc') }}
           </t-button>
+          <!-- 把当前智能体 + 技能记为默认，之后新建的回声自动套用，不用每次重选 -->
+          <t-button
+            variant="text"
+            :disabled="generating || !agentId || isDefault"
+            :title="t('workbench.meeting.detail.echo.defaultHint')"
+            @click="saveAsDefault"
+          >
+            <template #icon>
+              <t-icon :name="isDefault ? 'check-circle' : 'bookmark-add'" />
+            </template>
+            {{ isDefault
+              ? t('workbench.meeting.detail.echo.defaultSaved')
+              : t('workbench.meeting.detail.echo.setDefault') }}
+          </t-button>
         </div>
       </section>
 
@@ -189,12 +203,16 @@ import { listAgents } from '@/api/agent'
 import { listSkills } from '@/api/skill'
 import { generateEchoArticle, getEchoArticle, markEchoArticleSaved } from '@/api/workbench'
 import { saveMarkdownAsWorkbenchDoc } from '@/workbench/insight-export'
+import { sameSkillSet } from '@/workbench/meeting-echo-prefs'
+import { useWorkbenchPrefs } from '@/workbench/use-workbench-prefs'
 import type { MeetingEchoArticle, MeetingRecording } from '@/types/workbench'
 import type { CustomAgent } from '@/api/agent'
 
 const props = defineProps<{ record: MeetingRecording }>()
 const { t } = useI18n()
 const router = useRouter()
+/** 回音壁的默认智能体与技能：新建回音时套用，避免每条重选 */
+const { echoPrefs, setEchoPrefs } = useWorkbenchPrefs()
 
 const article = ref<MeetingEchoArticle | null>(null)
 const loading = ref(false)
@@ -225,6 +243,21 @@ const canGenerate = computed(
 )
 
 const hasArticle = computed(() => article.value !== null)
+
+/** 当前选择是否正好就是默认配置（智能体 + 技能集合）。 */
+const isDefault = computed(
+  () =>
+    Boolean(agentId.value) &&
+    agentId.value === echoPrefs.value.agentId &&
+    sameSkillSet(echoPrefs.value.skillNames, selectedSkills.value),
+)
+
+/** 把当前智能体与技能记为默认：之后打开其他回声自动套用。 */
+function saveAsDefault() {
+  if (!agentId.value) return
+  setEchoPrefs({ agentId: agentId.value, skillNames: [...selectedSkills.value] })
+  MessagePlugin.success(t('workbench.meeting.detail.echo.setDefaultDone'))
+}
 
 const showProgress = computed(
   () => article.value?.status === 'queued' || article.value?.status === 'running',
@@ -272,14 +305,13 @@ async function loadArticle() {
     if (data) {
       markdown.value = data.markdown ?? ''
       if (!docTitle.value) docTitle.value = defaultTitle()
+      // 已有文章：按记录恢复技能（null 表示没有记录，保持不启用），
+      // 不再套用默认配置——默认只用于这条回声从没生成过的场景。
+      selectedSkills.value = Array.isArray(data.skill_names) ? [...data.skill_names] : []
+      skillsTouched.value = true
       if (data.agent_id && agentId.value !== data.agent_id) {
         restoringAgent.value = true
         agentId.value = data.agent_id
-      }
-      // 打开时按文章记录恢复技能勾选，避免重新生成时与原配置不一致。
-      if (data.skill_names) {
-        selectedSkills.value = [...data.skill_names]
-        skillsTouched.value = true
       }
     } else if (!docTitle.value) {
       docTitle.value = defaultTitle()
@@ -301,14 +333,19 @@ async function loadAgents() {
   try {
     const res = await listAgents()
     agents.value = res.data ?? []
-    // 已有历史文章时优先用文章里的智能体，别被「默认第一个」覆盖。
-    if (!agentId.value && !article.value?.agent_id) agentId.value = agents.value[0]?.id ?? ''
+    // 已有历史文章时优先用文章里的智能体，别被默认值覆盖。
+    if (!agentId.value && !article.value?.agent_id) {
+      // 优先套用「回音壁默认智能体」，失效或未设置时退回列表第一项。
+      const preferred = echoPrefs.value.agentId
+      const usable = preferred && agents.value.some((agent) => agent.id === preferred)
+      agentId.value = usable ? preferred : agents.value[0]?.id ?? ''
+    }
   } catch {
     agents.value = []
   }
 }
 
-/** 选中智能体变化：拉取其可用技能；默认不勾选任何技能，由用户按需开启。 */
+/** 选中智能体变化：拉取其可用技能；用户没指定时套用回音壁默认技能。 */
 async function loadSkillsForAgent() {
   const agent = agents.value.find((item) => item.id === agentId.value)
   const config = agent?.config
@@ -332,8 +369,14 @@ async function loadSkillsForAgent() {
       return
     }
     skills.value = (res.data ?? []).map((skill) => ({ label: skill.name, value: skill.name }))
-    // 未手动选择时保持为空：本次不启用任何技能，仅用智能体提示词生成。
-    if (!skillsTouched.value) selectedSkills.value = []
+    if (!skillsTouched.value) {
+      // 未手动改过：命中默认智能体时套用默认技能，并且只保留当前真正可用的那些。
+      const available = new Set(skills.value.map((skill) => skill.value))
+      selectedSkills.value =
+        agentId.value === echoPrefs.value.agentId
+          ? echoPrefs.value.skillNames.filter((name) => available.has(name))
+          : []
+    }
   } catch {
     skills.value = []
   } finally {

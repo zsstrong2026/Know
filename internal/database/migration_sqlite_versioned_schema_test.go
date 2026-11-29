@@ -81,6 +81,8 @@ var versionedSQLiteTables = []string{
 	"credential_vault_items",
 	"meeting_recordings",
 	"meeting_recording_chunks",
+	"meeting_recording_parts",
+	"meeting_echo_articles",
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -137,8 +139,10 @@ var versionedSQLiteColumns = map[string][]string{
 // 000075（T7 内置模板 seed，只插行不建表）把版本推到 75；
 // 000076（T59 项目黑板表 + parent 部分索引）推到 76；
 // 上游的 credential_vault / im_session_mode_indexes 冲突后顺延为 000077/000078；
-// 000079（会议记录 meeting_recordings / meeting_recording_chunks，对应 PG 000179）推到 79。
-const expectedSQLiteMigrationVersion = 79
+// 000079（会议记录 meeting_recordings / meeting_recording_chunks，对应 PG 000179）推到 79；
+// 000080/000081/000082（录音段、回音壁文章、历史占位标题清理，对应 PG 000180-000182）推到 82；
+// 000083（回音壁文章的后台会话 id，对应 PG 000183）推到 83。
+const expectedSQLiteMigrationVersion = 83
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

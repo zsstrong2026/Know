@@ -53,6 +53,12 @@ func TestSessionRequiresAdminConsoleRead(t *testing.T) {
 		t.Fatal("maintenance session should require admin")
 	}
 
+	// 回音壁成文后台会话：与会议产物会话同口径，普通用户不可从控制台打开
+	echo := &Session{Description: MeetingEchoSessionMarker + "rec-1"}
+	if !SessionRequiresAdminConsoleRead(echo, "") {
+		t.Fatal("echo wall session should require admin")
+	}
+
 	web := &Session{UserID: "alice", Title: "my chat"}
 	if SessionRequiresAdminConsoleRead(web, "") {
 		t.Fatal("personal web session should not require admin")
@@ -84,5 +90,17 @@ func TestSanitizeClientSessionDescription(t *testing.T) {
 	}
 	if got := SanitizeClientSessionDescription("unhide", artifactPlanted); got != artifactPlanted {
 		t.Fatalf("artifact row must keep its marker, got %q", got)
+	}
+
+	// 回音壁后台会话标记同样是保留前缀。
+	echoPlanted := MeetingEchoSessionMarker + "rec-1"
+	if got := SanitizeClientSessionDescription(echoPlanted, ""); got != "" {
+		t.Fatalf("planted echo marker on create = %q, want empty", got)
+	}
+	if got := SanitizeClientSessionDescription(echoPlanted, "ordinary"); got != "" {
+		t.Fatalf("planted echo marker on update = %q, want empty", got)
+	}
+	if got := SanitizeClientSessionDescription("unhide", echoPlanted); got != echoPlanted {
+		t.Fatalf("echo row must keep its marker, got %q", got)
 	}
 }

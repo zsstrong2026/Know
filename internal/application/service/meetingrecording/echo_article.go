@@ -27,12 +27,19 @@ type echoAgentProvider interface {
 	GetAgentByID(ctx context.Context, id string) (*types.CustomAgent, error)
 }
 
-// echoAgentQA 是带技能的执行通道（AgentQA）。
+// echoSessionRunner 是回音壁需要的会话能力：建一条真实的后台会话，并在其上执行 AgentQA。
 //
 // 不能用 /workbench/ai/*：那条链刻意不读技能与沙箱，回音壁的核心诉求正好是技能。
-type echoAgentQA interface {
+// 会话必须是库里真实存在的一行——AgentQA 解析沙箱时会按 session id 回读会话
+// （sandboxalloc.Place），临时拼一个 uuid 会直接失败在「session not found」。
+type echoSessionRunner interface {
+	CreateSession(ctx context.Context, session *types.Session) (*types.Session, error)
+	GetSessionByID(ctx context.Context, tenantID uint64, id string) (*types.Session, error)
 	AgentQA(ctx context.Context, req *types.QARequest, bus *event.EventBus) error
 }
+
+// echoSessionTitle 是回音壁后台会话的标题（会话本身被标记隐藏，用户看不到）。
+const echoSessionTitle = "回声成文"
 
 // EchoArticleRequest 是生成请求。
 type EchoArticleRequest struct {
@@ -104,6 +111,8 @@ func (s *Service) GenerateEchoArticle(
 	if existing != nil {
 		article.ID = existing.ID
 		article.CreatedAt = existing.CreatedAt
+		// 后台会话同样复用：每次重试都新建会话会在库里留下无主的隐藏行。
+		article.SessionID = existing.SessionID
 	}
 	if err := s.echoRepo.Upsert(ctx, article); err != nil {
 		return nil, apperrors.NewInternalServerError("failed to save echo article").
@@ -264,8 +273,12 @@ func (s *Service) runEchoAgent(
 		}
 		return nil
 	})
+	session, err := s.ensureEchoSession(ctx, rec, article)
+	if err != nil {
+		return "", err
+	}
 	req := &types.QARequest{
-		Session:            &types.Session{ID: uuid.NewString(), TenantID: rec.TenantID},
+		Session:            session,
 		Query:              buildEchoPrompt(rec),
 		AssistantMessageID: uuid.NewString(),
 		CustomAgent:        agentForRun,
@@ -281,6 +294,49 @@ func (s *Service) runEchoAgent(
 		return "", errors.New("echo agent produced no answer")
 	}
 	return stripMarkdownFence(text), nil
+}
+
+// ensureEchoSession 返回回音壁后台会话：已有则复用，没有就建一条并记到文章上。
+//
+// 会话必须是库里的真实行：AgentQA 解析沙箱要按 session id 回读会话
+// （sandboxalloc.Place → GetByID），临时造的 uuid 会以「session not found」失败。
+// 描述带隐藏标记，聊天侧栏与产物库都不会展示它。
+//
+// 复用的会话要回读一次而不是直接拼一个对象：文章里的 id 可能指向一条已被
+// 删除/回收的会话（用户清空会话、账号回收），那条 id 交给 AgentQA 依旧会
+// 以「session not found」失败，只能在确认存在后复用。
+func (s *Service) ensureEchoSession(
+	ctx context.Context, rec *types.MeetingRecording, article *types.MeetingEchoArticle,
+) (*types.Session, error) {
+	if id := strings.TrimSpace(article.SessionID); id != "" {
+		sess, err := s.echoQA.GetSessionByID(ctx, rec.TenantID, id)
+		if err == nil && sess != nil {
+			return sess, nil
+		}
+		// 会话被删掉了（用户清理会话、账号回收等）：退回新建，而不是让这次生成失败。
+		logger.Warnf(ctx, "meeting: echo session %s of article %s is gone, recreate: %v",
+			id, article.ID, err)
+		article.SessionID = ""
+	}
+	created, err := s.echoQA.CreateSession(ctx, &types.Session{
+		TenantID:    rec.TenantID,
+		UserID:      rec.OwnerID,
+		Title:       echoSessionTitle,
+		Description: types.MeetingEchoSessionMarker + rec.ID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create echo session: %w", err)
+	}
+	if created == nil || created.ID == "" {
+		return nil, errors.New("create echo session: session service returned no session")
+	}
+	article.SessionID = created.ID
+	// 回写失败不阻断本次生成：下次重新生成最多再建一条后台会话。
+	if err := s.echoRepo.SetSessionID(ctx, article.ID, created.ID); err != nil {
+		logger.Warnf(ctx, "meeting: record echo session %s on article %s failed: %v",
+			created.ID, article.ID, err)
+	}
+	return created, nil
 }
 
 // buildEchoPrompt 生成任务说明 + 不带时间戳的转写全文。
