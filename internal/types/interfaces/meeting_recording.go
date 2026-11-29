@@ -102,4 +102,18 @@ type MeetingRecordingRepository interface {
 	// 切片不带归属列，且这是破坏性操作：调用方必须先按 tenant_id + owner_id
 	// 用 GetRecording 校验录音归属，再把 recordingID 传进来。
 	DeleteChunks(ctx context.Context, recordingID string) error
+
+	// CreatePart 插入一段已收尾的录音。
+	CreatePart(ctx context.Context, p *types.MeetingRecordingPart) error
+
+	// ListParts 按 part_no 升序返回一条录音的全部段落（拼装顺序）。
+	// 段落不带归属列，越权保护同样由调用方先用 GetRecording 校验。
+	ListParts(ctx context.Context, recordingID string) ([]*types.MeetingRecordingPart, error)
+
+	// DeletePart 删除指定段（按 recording_id + part_no）。
+	// 调用方负责先校验归属，并自行删除该段的音频对象。
+	DeletePart(ctx context.Context, recordingID string, partNo int) error
+
+	// DeleteAllParts 删除一条录音的全部段落（取消、软删与转写完成后的清理）。
+	DeleteAllParts(ctx context.Context, recordingID string) error
 }

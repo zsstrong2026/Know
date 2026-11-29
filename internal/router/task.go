@@ -340,6 +340,8 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 	if params.MeetingRecordingService != nil {
 		mux.HandleFunc(types.TypeMeetingChunkFinalize, params.MeetingRecordingService.ProcessChunkFinalize)
 		mux.HandleFunc(types.TypeMeetingTranscribe, params.MeetingRecordingService.ProcessTranscribe)
+		// 回音壁：把转写交给智能体（可带技能）整理成文章。
+		mux.HandleFunc(types.TypeMeetingEchoArticle, params.MeetingRecordingService.ProcessEchoArticle)
 	}
 
 	// PM 工作站已并入 SOP 工作台（T58）：PM 只剩只读归档，不再产生新的生成任务。

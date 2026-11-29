@@ -73,7 +73,7 @@ type TaskBook struct {
 	ResumeSessionID string // CLI 续跑 / 平台续会话
 	Timeout         time.Duration
 	Env             map[string]string // 受控叠加环境变量
-	Script          string            // script 节点脚本正文（其余类型为空）
+	Script          string            // script 的正文 / preview 的构建命令（其余类型为空）
 	Model           string            // 空=默认
 	Credential      *types.SopCLICredential
 	Role            *types.CustomAgent // 解析后的角色（平台智能体执行器消费；可 nil）
@@ -170,6 +170,9 @@ func resolveKind(node *types.SopNode) (string, error) {
 	}
 	switch node.Type {
 	case types.SopNodeTypeScript:
+		return ProviderKindScript, nil
+	case types.SopNodeTypePreview:
+		// 预览构建就是一段确定性的构建命令，复用脚本执行器；入口页由引擎按产物登记。
 		return ProviderKindScript, nil
 	case types.SopNodeTypeSOP:
 		return "", fmt.Errorf("节点 %s 是子流程节点：由引擎内部编排，不走执行器注册表", node.ID)

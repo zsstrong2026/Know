@@ -34,7 +34,8 @@
       <template v-if="truncated"> · {{ $t('workbench.journals.truncated', { count: entries.length }) }}</template>
     </div>
 
-    <div class="jp-list">
+    <!-- 滚动时才显示滚动条，静止时完全隐去，避免右侧多出一条常驻灰条 -->
+    <div class="jp-list" :class="{ 'is-scrolling': scrolling }" @scroll.passive="onScroll">
       <div
         v-for="entry in dayEntries"
         :key="entry.id"
@@ -98,6 +99,7 @@
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAutoHideScroll } from '@/composables/useAutoHideScroll'
 import JournalMonthGrid from './JournalMonthGrid.vue'
 import JournalArchiveLegend from './JournalArchiveLegend.vue'
 import { groupByDate, monthSummary } from '@/workbench/journals/month-cells'
@@ -124,6 +126,8 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const today = todayISO()
 const draggingId = ref('')
+/** 列表滚动状态：驱动滚动条显隐 */
+const { scrolling, onScroll } = useAutoHideScroll()
 
 const monthLabel = computed(() => {
   void locale.value
@@ -165,6 +169,8 @@ function onDragEnd() {
 </script>
 
 <style lang="less" scoped>
+@import '@/components/css/auto-hide-scrollbar.less';
+
 .jp {
   /* 宽度由外层右侧栏控制（日历 / AI 共用同一栏宽） */
   width: 100%;
@@ -239,6 +245,8 @@ function onDragEnd() {
   min-height: 0;
   overflow-y: auto;
   padding: var(--app-space-1) var(--app-space-2) var(--app-space-2);
+  /* 滚动条静止时完全透明，滚动中才显形（见 auto-hide-scrollbar.less） */
+  .auto-hide-scrollbar();
 }
 
 .jp-row {

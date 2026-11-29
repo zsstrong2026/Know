@@ -38,6 +38,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
+	"github.com/Tencent/WeKnora/internal/adapters/asrsupervisor"
 	"github.com/Tencent/WeKnora/internal/agent/approval"
 	"github.com/Tencent/WeKnora/internal/agent/hitl"
 	"github.com/Tencent/WeKnora/internal/agent/operations"
@@ -278,16 +279,22 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewWorkbenchRepository))
 	// 会议录音仓储（Task 5）：录音元数据 + 边录边传分片，按 tenant+owner 隔离。
 	must(container.Provide(repository.NewMeetingRecordingRepository))
+	// 回音壁文章仓储：一条回声一行，重新生成覆盖。
+	must(container.Provide(repository.NewMeetingEchoArticleRepository))
 	// 会议录音服务：上传/列表/详情/删除 + asynq worker。
 	// ItemGuard 用窄适配器包住工作台仓储的 GetItemMeta，会议包因此不 import
-	// workbench 服务；chat 模型用 ModelService（纪要生成）。
+	// workbench 服务；chat 模型用 ModelService（纪要生成）；回音壁用智能体服务
+	// 读取配置、用 SessionService 的 AgentQA 通道执行（两者都已在容器内）。
 	must(container.Provide(func(
 		repo interfaces.MeetingRecordingRepository,
+		echoRepo interfaces.MeetingEchoArticleRepository,
 		files interfaces.FileService,
 		queue interfaces.TaskEnqueuer,
 		cfgp *config.Config,
 		itemRepo interfaces.WorkbenchRepository,
 		models interfaces.ModelService,
+		agents interfaces.CustomAgentService,
+		sessions interfaces.SessionService,
 	) *meetingrecordingsvc.Service {
 		mc := cfgp.MeetingRecording()
 		var client *asrclient.Client
@@ -298,7 +305,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			})
 		}
 		svc := meetingrecordingsvc.NewService(repo, files, queue, client, mc).
-			WithChatModels(models)
+			WithChatModels(models).
+			WithEchoArticle(echoRepo, agents, sessions)
+		// 一键启动 ASR sidecar：app 容器挂了 docker socket 才有这个能力；
+		// 没有 socket 的部署保持 nil，接口返回「不支持」，前端退回复制命令。
+		if supervisor, err := asrsupervisor.New(os.Getenv("ASR_SIDECAR_CONTAINER")); err == nil {
+			svc = svc.WithSidecar(supervisor)
+		}
 		if itemRepo != nil {
 			svc = svc.WithItemGuard(meetingItemGuard{inner: itemRepo})
 		}

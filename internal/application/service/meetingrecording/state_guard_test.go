@@ -20,6 +20,7 @@ import (
 // 直接用 chunkRepo 会让内存里的 rec 与「库里的行」是同一个指针，patch 的
 // 终态守卫就会看到自己刚写进去的值，测不出竞态。
 type snapshotRepo struct {
+	partRepoStub
 	chunkRepo
 	row *types.MeetingRecording
 	// updates 记录每一次成功写入（按调用顺序），用来断言「写没写」。
@@ -221,6 +222,7 @@ func TestCancelledWorkerCannotFlipRecordingBackToReady(t *testing.T) {
 // 写入就会覆盖掉 cancelled。新实现把状态放进 UPDATE 的谓词里，窗口不存在 ——
 // 这里把取消插在 UPDATE 之前，正是最接近真实竞态的那个瞬间。
 type raceRepo struct {
+	partRepoStub
 	snapshotRepo
 	// cancelBeforeWrite 为真时，写入执行前先把行改成 cancelled（模拟用户并发取消）。
 	cancelBeforeWrite bool
@@ -266,6 +268,7 @@ func TestPatchRefusedWhenCancelLandsMidFlight(t *testing.T) {
 // status=queued。无条件写会把 cancelled 覆盖成 queued，于是队列里那个 worker
 // 的守卫（只拒绝终态）全部放行，取消彻底失效。
 type uploadRaceRepo struct {
+	partRepoStub
 	memRepo
 	cancelBeforeStatusWrite bool
 }

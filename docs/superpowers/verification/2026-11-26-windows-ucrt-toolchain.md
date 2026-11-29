@@ -60,15 +60,22 @@ curl -L -o mingw-ucrt.7z \
 # 产物在 D:/toolchain/mingw-ucrt/mingw64/
 ```
 
-使用（只在当前 shell 生效，不污染既有 w64devkit）：
+使用（推荐固化到 Go 环境，避免每个 shell 都要 export）：
+
+```bash
+go env -w CC='D:\toolchain\mingw-ucrt\mingw64\bin\gcc.exe'
+go env -w CXX='D:\toolchain\mingw-ucrt\mingw64\bin\g++.exe'
+
+go build ./...                 # 应通过
+go test ./internal/application/service/...   # 现在能跑
+```
+
+临时验证也可以只对当前 shell 生效：
 
 ```bash
 export CC=/d/toolchain/mingw-ucrt/mingw64/bin/gcc.exe
 export CXX=/d/toolchain/mingw-ucrt/mingw64/bin/g++.exe
 export PATH=/d/toolchain/mingw-ucrt/mingw64/bin:$PATH
-
-go build ./internal/...                 # 应通过
-go test ./internal/application/service/...   # 现在能跑
 ```
 
 ## 装完怎么确认真的修好了

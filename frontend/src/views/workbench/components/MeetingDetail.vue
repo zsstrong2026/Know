@@ -15,7 +15,32 @@
         <template #icon><t-icon name="chevron-left" size="16px" /></template>
       </t-button>
       <div class="mdt-title">
-        <h2>{{ record?.title || t('workbench.item.untitled') }}</h2>
+        <!-- 标题即点即改：空标题显示「未命名回声」占位，点击或聚焦进入内联编辑 -->
+        <input
+          v-if="titleEditing"
+          ref="titleInputRef"
+          v-model="titleDraft"
+          class="mdt-title-input"
+          :placeholder="t('workbench.meeting.untitled')"
+          :aria-label="t('workbench.meeting.rename')"
+          :disabled="titleSaving"
+          maxlength="200"
+          @blur="commitTitle"
+          @keydown.enter.prevent="commitTitle"
+          @keydown.esc.prevent="cancelTitleEdit"
+        />
+        <h2 v-else>
+          <button
+            type="button"
+            class="mdt-title-btn"
+            :class="{ 'is-placeholder': !record?.title }"
+            :title="t('workbench.meeting.rename')"
+            :aria-label="t('workbench.meeting.rename')"
+            @click="startTitleEdit"
+          >
+            {{ record?.title || t('workbench.meeting.untitled') }}
+          </button>
+        </h2>
         <div class="mdt-meta">
           <span v-if="record" class="mdt-tag" :class="tagTone">
             {{ meetingStatusLabel(record.status, t) }}
@@ -224,6 +249,9 @@
                 @synced="onActionsSynced"
               />
             </t-tab-panel>
+            <t-tab-panel value="echo" :label="echoTabLabel">
+              <MeetingEchoWall :record="record" />
+            </t-tab-panel>
           </t-tabs>
         </div>
 
@@ -278,6 +306,7 @@ import { Icon, MessagePlugin } from 'tdesign-vue-next'
 import MeetingTimeline from './MeetingTimeline.vue'
 import MeetingSummary from './MeetingSummary.vue'
 import MeetingActions from './MeetingActions.vue'
+import MeetingEchoWall from './MeetingEchoWall.vue'
 import MeetingSidePanel from './MeetingSidePanel.vue'
 import MeetingExportDialog from './MeetingExportDialog.vue'
 import {
@@ -285,6 +314,7 @@ import {
   getMeetingRecording,
   getWorkbenchItem,
   meetingStatusLabel,
+  renameMeetingRecording,
   retryMeetingRecording,
 } from '@/api/workbench'
 import {
@@ -346,6 +376,17 @@ const exportOpen = ref(false)
 const linkedDocTitle = ref('')
 /** 「包含事项」导出完成后要接着打开同步确认，靠这个句柄拉起子组件的弹窗。 */
 const actionsRef = ref<{ openConfirm: () => void } | null>(null)
+
+/**
+ * 标题内联编辑。
+ *
+ * 空标题也允许保存（后端会存空串，界面回落到「未命名回声」）：这是用户
+ * 清空一条取错名字的记录的正当需求，不该被输入校验挡住。
+ */
+const titleEditing = ref(false)
+const titleDraft = ref('')
+const titleSaving = ref(false)
+const titleInputRef = ref<HTMLInputElement | null>(null)
 
 const audioRef = ref<HTMLAudioElement | null>(null)
 const barRef = ref<HTMLElement | null>(null)
@@ -582,6 +623,9 @@ const timelineTabLabel = computed(() =>
 const actionsTabLabel = computed(() =>
   tabLabel('task', t('workbench.meeting.detail.tabs.actions')),
 )
+const echoTabLabel = computed(() =>
+  tabLabel('chat', t('workbench.meeting.detail.tabs.echo')),
+)
 
 /**
  * 头部「同步事项」：先切到事项 Tab 再拉起确认弹窗。
@@ -600,6 +644,52 @@ function onRecordUpdated(next: MeetingRecording) {
   if (disposed) return
   record.value = next
   syncPolling()
+}
+
+/** 进入标题编辑：草稿取当前标题，随后聚焦并全选，方便直接输入新名字。 */
+function startTitleEdit() {
+  if (!record.value || titleSaving.value) return
+  titleDraft.value = record.value.title ?? ''
+  titleEditing.value = true
+  void nextTick(() => {
+    titleInputRef.value?.focus()
+    titleInputRef.value?.select()
+  })
+}
+
+function cancelTitleEdit() {
+  titleEditing.value = false
+  titleDraft.value = ''
+}
+
+/**
+ * 提交标题。
+ *
+ * 失焦与回车都会走到这里，所以必须自己判「无变化」早退：否则点开又点走也会
+ * 打一次写请求，列表里的 updated_at 跟着无谓地刷新。
+ * 失败只提示、不退出编辑态之外的其他状态：用户改的名字还在输入框里。
+ */
+async function commitTitle() {
+  if (!titleEditing.value || titleSaving.value) return
+  const id = record.value?.id
+  if (!id) return
+  const next = titleDraft.value.trim()
+  if (next === (record.value?.title ?? '')) {
+    cancelTitleEdit()
+    return
+  }
+  titleSaving.value = true
+  try {
+    const updated = await renameMeetingRecording(id, next)
+    if (disposed) return
+    record.value = updated
+    titleEditing.value = false
+    titleDraft.value = ''
+  } catch {
+    if (!disposed) MessagePlugin.error(t('workbench.meeting.renameFailed'))
+  } finally {
+    if (!disposed) titleSaving.value = false
+  }
 }
 
 /**
@@ -1004,6 +1094,10 @@ watch(
     linkedLoaded = false
     linkedDocTitle.value = ''
     exportOpen.value = false
+    // 标题编辑态属于上一条记录：草稿留在输入框里会写错对象
+    titleEditing.value = false
+    titleDraft.value = ''
+    titleSaving.value = false
     if (!id) return
     void (async () => {
       await load()
@@ -1075,6 +1169,52 @@ defineExpose({
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+}
+
+/* 标题即点即改：外观与 h2 一致，只在悬停时露出「可编辑」的底色 */
+.mdt-title-btn {
+  display: block;
+  max-width: 100%;
+  padding: 1px 6px;
+  margin: -1px -6px;
+  border: none;
+  border-radius: var(--app-radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+
+  &:hover {
+    background: var(--td-bg-color-container-hover);
+  }
+
+  &.is-placeholder {
+    color: var(--td-text-color-placeholder);
+  }
+}
+
+.mdt-title-input {
+  display: block;
+  width: 100%;
+  padding: 1px 6px;
+  margin: -1px -6px;
+  border: 1px solid var(--td-brand-color);
+  border-radius: var(--app-radius-xs);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-xl);
+  font-weight: 600;
+  line-height: 1.3;
+  font-family: inherit;
+  outline: none;
+
+  &::placeholder {
+    color: var(--td-text-color-placeholder);
   }
 }
 

@@ -2,7 +2,7 @@
   <!-- 纪要 Tab（对齐原型 .sum-head / .sum-sec / .sum-item） -->
   <div class="msum">
     <div class="msum-head">
-      <div class="msum-title">{{ summary?.title || record.title || t('workbench.item.untitled') }}</div>
+      <div class="msum-title">{{ summary?.title || record.title || t('workbench.meeting.untitled') }}</div>
       <div class="msum-facts">
         <span class="mono">{{ formatMeetingTimestamp(record.duration_ms) }}</span>
         <span>{{ t('workbench.meeting.detail.speakers', { count: attendeeCount }) }}</span>

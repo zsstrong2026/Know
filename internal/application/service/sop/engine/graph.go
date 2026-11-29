@@ -327,10 +327,10 @@ func ValidateDefinitionWithSelf(def *types.SopDefinition, selfTemplateID string,
 		n := &def.Nodes[i]
 		name := displayName(n)
 
-		// 节点类型：只认四种。未知类型跑到执行器才炸，用户看到的是内部错误，
+		// 节点类型：只认五种。未知类型跑到执行器才炸，用户看到的是内部错误，
 		// 且已经烧掉一轮 token，所以在发布/发起运行的口径上就拒绝。
 		if !knownSopNodeType(n.Type) {
-			errs = append(errs, fmt.Sprintf("步骤「%s」的类型「%s」不认识，请重新选择（agent / script / approval / sop）", name, n.Type))
+			errs = append(errs, fmt.Sprintf("步骤「%s」的类型「%s」不认识，请重新选择（agent / script / approval / sop / preview）", name, n.Type))
 		}
 
 		// 失败策略：选了打回必须选上游，且目标必须真是上游。
@@ -391,17 +391,30 @@ func ValidateDefinitionWithSelf(def *types.SopDefinition, selfTemplateID string,
 				errs = append(errs, fmt.Sprintf("步骤「%s」的子流程不能递归引用自身，请换一个模板", name))
 			}
 		}
+
+		// 预览构建：必须给构建命令，入口页必须是工作区内的相对路径。
+		if n.Type == types.SopNodeTypePreview {
+			if strings.TrimSpace(n.Script) == "" {
+				errs = append(errs, fmt.Sprintf("步骤「%s」是预览构建但没写构建命令", name))
+			}
+			entry := strings.TrimSpace(n.PreviewEntry)
+			if entry == "" {
+				errs = append(errs, fmt.Sprintf("步骤「%s」是预览构建但没填预览入口页", name))
+			} else if escapesWorkspace(entry) {
+				errs = append(errs, fmt.Sprintf("步骤「%s」的预览入口页不能越出工作区，请改用工作区内的相对路径", name))
+			}
+		}
 	}
 
 	return errs
 }
 
-// knownSopNodeType 判断节点类型是否为定义的四种之一（精确匹配，不做大小写归一；
+// knownSopNodeType 判断节点类型是否为定义的五种之一（精确匹配，不做大小写归一；
 // 空串视为未填，由 Normalize 补默认 agent，故放行）。
 func knownSopNodeType(t string) bool {
 	switch t {
 	case "", types.SopNodeTypeAgent, types.SopNodeTypeScript,
-		types.SopNodeTypeApproval, types.SopNodeTypeSOP:
+		types.SopNodeTypeApproval, types.SopNodeTypeSOP, types.SopNodeTypePreview:
 		return true
 	}
 	return false

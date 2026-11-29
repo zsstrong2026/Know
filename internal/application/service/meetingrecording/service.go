@@ -57,6 +57,13 @@ type Service struct {
 	models  chatModelProvider
 	cfg     config.MeetingRecordingConfig
 	itemAPI ItemGuard
+	sidecar SidecarStarter
+
+	// 回音壁：文章仓储 + 智能体读取 + AgentQA 通道。
+	// 三者都可能为 nil（未启用回音壁的环境），此时生成接口直接报不支持。
+	echoRepo   interfaces.MeetingEchoArticleRepository
+	echoAgents echoAgentProvider
+	echoQA     echoAgentQA
 }
 
 // NewService 构造服务。queue / client / models 都可以为 nil。
@@ -82,6 +89,18 @@ func (s *Service) WithItemGuard(guard ItemGuard) *Service {
 // WithChatModels 注入模型提供者（纪要生成用）。
 func (s *Service) WithChatModels(provider chatModelProvider) *Service {
 	s.models = provider
+	return s
+}
+
+// WithEchoArticle 注入回音壁依赖：文章仓储、智能体读取、AgentQA 通道。
+func (s *Service) WithEchoArticle(
+	repo interfaces.MeetingEchoArticleRepository,
+	agents echoAgentProvider,
+	qa echoAgentQA,
+) *Service {
+	s.echoRepo = repo
+	s.echoAgents = agents
+	s.echoQA = qa
 	return s
 }
 
@@ -292,14 +311,14 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*types.MeetingRec
 }
 
 // newRecording 组装一条新记录。
+//
+// 空标题就存空串，不写死任何语言的占位名：占位名（「未命名回声」）由前端按
+// 当前界面语言渲染，库里写死中文会在英文界面下露出来。
 func (s *Service) newRecording(
 	tenantID uint64, ownerID, itemID, title, source string,
 ) *types.MeetingRecording {
 	now := time.Now().UTC()
 	title = strings.TrimSpace(title)
-	if title == "" {
-		title = "未命名会议"
-	}
 	return &types.MeetingRecording{
 		ID:        uuid.NewString(),
 		TenantID:  tenantID,
@@ -411,6 +430,19 @@ func (s *Service) List(ctx context.Context, limit int) ([]*types.MeetingRecordin
 		return nil, apperrors.NewInternalServerError("failed to list meeting recordings").
 			WithDetails(err.Error())
 	}
+	// 草稿卡片要显示段数与累计时长；终态记录的段早已合并删除，不必查。
+	for _, rec := range rows {
+		if rec.Status != types.MeetingStatusDraft {
+			continue
+		}
+		parts, listErr := s.repo.ListParts(ctx, rec.ID)
+		if listErr != nil {
+			logger.Warnf(ctx, "meeting: list parts of %s failed: %v", rec.ID, listErr)
+			continue
+		}
+		fillPartStarts(parts)
+		rec.Parts = parts
+	}
 	return rows, nil
 }
 
@@ -424,6 +456,55 @@ func (s *Service) Get(ctx context.Context, id string) (*types.MeetingRecording, 
 	if err != nil {
 		return nil, translateErr(err, "meeting recording not found")
 	}
+	// 草稿详情要带上段列表：抽屉据此渲染录音段、试听与删除。
+	if rec.Status == types.MeetingStatusDraft {
+		parts, listErr := s.repo.ListParts(ctx, rec.ID)
+		if listErr != nil {
+			logger.Warnf(ctx, "meeting: list parts of %s failed: %v", rec.ID, listErr)
+		} else {
+			fillPartStarts(parts)
+			rec.Parts = parts
+		}
+	}
+	return rec, nil
+}
+
+// maxTitleLen 是回声标题的长度上限（字符数）。
+//
+// 标题在列表卡片与详情页头部都是单行显示，过长会被截断成「看不出是哪一场」，
+// 因此在服务端收紧成 200 字符；与说话人名字上限同一口径（校验在写库之前）。
+const maxTitleLen = 200
+
+// Rename 修改一条回声的标题。
+//
+// 只改 `title` 一列，不碰状态机：改名是纯展示属性，转写中的记录也应该允许改
+// （用户往往在排队时就发现标题取错了）。空标题合法：前端会渲染成「未命名回声」，
+// 与新建时不填标题的行为一致。
+func (s *Service) Rename(ctx context.Context, id, title string) (*types.MeetingRecording, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	clean := strings.TrimSpace(title)
+	if len([]rune(clean)) > maxTitleLen {
+		return nil, apperrors.NewValidationError("title is too long").
+			WithDetails(map[string]any{"limit": maxTitleLen})
+	}
+	rec, err := s.repo.GetRecording(ctx, tenantID, ownerID, strings.TrimSpace(id))
+	if err != nil {
+		return nil, translateErr(err, "meeting recording not found")
+	}
+	// 值没变就不写库：UpdateFields 会刷新 updated_at，列表里这条记录的排序
+	// 与「最近改动」都会跟着动一次，而用户其实什么都没改。
+	if rec.Title == clean {
+		return rec, nil
+	}
+	if err := s.repo.UpdateFields(ctx, tenantID, ownerID, rec.ID, map[string]any{
+		"title": clean,
+	}); err != nil {
+		return nil, translateErr(err, "meeting recording not found")
+	}
+	rec.Title = clean
 	return rec, nil
 }
 
@@ -516,6 +597,17 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 	if err := s.repo.DeleteChunks(ctx, rec.ID); err != nil {
 		logger.Warnf(ctx, "meeting: delete chunks of %s failed: %v", rec.ID, err)
+	}
+	// 草稿的段对象同样要回收：它们只被段行引用，保留期任务只扫 audio_path。
+	parts, partsErr := s.repo.ListParts(ctx, rec.ID)
+	if partsErr != nil {
+		logger.Warnf(ctx, "meeting: list parts of %s failed: %v", rec.ID, partsErr)
+	}
+	for _, part := range parts {
+		s.deleteAudio(ctx, part.StoragePath)
+	}
+	if err := s.repo.DeleteAllParts(ctx, rec.ID); err != nil {
+		logger.Warnf(ctx, "meeting: delete parts of %s failed: %v", rec.ID, err)
 	}
 	return nil
 }

@@ -124,9 +124,10 @@
           ref="hostRef"
           class="j-mount"
           :class="[
-            { 'is-hidden': !ready },
+            { 'is-hidden': !ready, 'is-scrolling': editorScrolling },
             mode === 'page' ? 'affine-page-viewport' : 'affine-edgeless-viewport',
           ]"
+          @scroll.passive="onEditorScroll"
         />
         <div v-if="!ready" class="j-loading">{{ $t('workbench.editor.loading') }}</div>
 
@@ -356,6 +357,7 @@ import { useWorkbenchStore } from '@/stores/workbench'
 import { applyDocFormat, collectAiSegmentTargets, readDocFormatState, revertDocFormat, type DocFormatState } from '@/workbench/editor/doc-format'
 import { requestAISegments } from '@/workbench/ai/format-doc-ai'
 import { useEditorSession } from '@/workbench/editor/use-editor-session'
+import { useAutoHideScroll } from '@/composables/useAutoHideScroll'
 import { WB_NOTE_DETAIL_EVENT, noteCardTitle } from '@/workbench/editor/note-events'
 import { createPageAIAdapter, type PageAIAdapterOptions } from '@/workbench/ai/editor-adapter'
 import { useWorkbenchPrefs } from '@/workbench/use-workbench-prefs'
@@ -382,6 +384,8 @@ const currentEntry = ref<WorkbenchItem | null>(null)
 const mode = ref<EditorMode>('page')
 const loadError = ref(false)
 const hostRef = ref<HTMLElement | null>(null)
+/** 正文滚动状态：驱动编辑区滚动条自动显隐 */
+const { scrolling: editorScrolling, onScroll: onEditorScroll } = useAutoHideScroll()
 
 const session = useEditorSession({
   itemId: currentItemId,
@@ -1312,6 +1316,8 @@ void (async () => {
 </script>
 
 <style lang="less" scoped>
+@import '@/components/css/auto-hide-scrollbar.less';
+
 .journals {
   flex: 1;
   min-height: 0;
@@ -1448,6 +1454,8 @@ void (async () => {
 .j-mount.affine-page-viewport {
   overflow-x: hidden;
   overflow-y: auto;
+  /* 滚动条静止时完全透明，滚动中才显形（见 auto-hide-scrollbar.less） */
+  .auto-hide-scrollbar();
 }
 
 /* 顶栏「日历 / AI」开关：默认选中（浅绿底 + 品牌色），取消选中恢复普通文字按钮 */

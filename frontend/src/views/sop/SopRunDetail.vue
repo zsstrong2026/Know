@@ -139,6 +139,11 @@
           <div v-else class="sop-node-body">
             <!-- 节点级操作：按状态显示 -->
             <template v-if="selected.nr?.status === 'waiting_approval'">
+              <!-- 把模板里配置的「需要确认什么」带到决策现场 -->
+              <div v-if="approvalHint" class="sop-approval-hint">
+                <b>{{ $t('sop.runDetailPage.approvalHint') }}</b>
+                <p>{{ approvalHint }}</p>
+              </div>
               <label class="sop-field">
                 <span>{{ $t('sop.runDetailPage.comment') }}</span>
                 <textarea v-model="comment" class="sop-textarea" rows="2" />
@@ -366,6 +371,18 @@ const selected = computed(() => {
   if (!node) return null;
   return { node, nr: findNodeRun(node.id) };
 });
+
+/** 人工关口在模板里配置的「需要确认什么」，决策时展示。 */
+const approvalHint = computed(() => (selected.value?.node?.approver_hint || '').trim());
+
+// 打开待确认节点时预填模板里的默认打回目标，确认人可再改。
+watch(
+  () => selected.value?.node?.id,
+  () => {
+    comment.value = '';
+    rejectTo.value = selected.value?.node?.reject_to || '';
+  },
+);
 
 const selectedLines = computed(() =>
   streamLines.value.filter((line) => !line.node || line.node === selectedNodeId.value),

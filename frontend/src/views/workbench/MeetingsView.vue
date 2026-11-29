@@ -17,7 +17,18 @@
         <div class="page-sub">{{ $t('workbench.meeting.subtitle') }}</div>
       </div>
       <span class="spacer" />
-      <t-button theme="primary" @click="drawerOpen = true">
+      <!-- 语音转写状态：默认不启动 ASR sidecar，未就绪时点这里看启动指引 -->
+      <button
+        type="button"
+        class="asr-chip"
+        :class="asrChipClass"
+        :title="asrLabel"
+        @click="openAsrHelp"
+      >
+        <i class="asr-dot" />
+        <span>{{ asrLabel }}</span>
+      </button>
+      <t-button theme="primary" @click="openCreate">
         <template #icon><t-icon name="add" /></template>
         {{ $t('workbench.meeting.new') }}
       </t-button>
@@ -42,7 +53,7 @@
       <div class="empty-glyph"><t-icon name="microphone" size="26px" /></div>
       <div class="empty-title">{{ $t('workbench.meeting.empty.title') }}</div>
       <div class="empty-sub">{{ $t('workbench.meeting.empty.hint') }}</div>
-      <t-button size="small" theme="primary" @click="drawerOpen = true">
+      <t-button size="small" theme="primary" @click="openCreate">
         {{ $t('workbench.meeting.empty.action') }}
       </t-button>
     </div>
@@ -62,16 +73,16 @@
         class="mcard"
         role="button"
         tabindex="0"
-        @click="openDetail(row.id)"
-        @keydown.enter.prevent="openDetail(row.id)"
-        @keydown.space.prevent="openDetail(row.id)"
+        @click="openRecord(row)"
+        @keydown.enter.prevent="openRecord(row)"
+        @keydown.space.prevent="openRecord(row)"
       >
         <div class="mcard-glyph" :class="glyphTone(row)">
           <t-icon :name="glyphIcon(row)" size="20px" />
         </div>
 
         <div class="mcard-main">
-          <div class="mcard-title">{{ row.title || $t('workbench.item.untitled') }}</div>
+          <div class="mcard-title">{{ row.title || $t('workbench.meeting.untitled') }}</div>
           <div class="mcard-meta">
             <span class="mcard-src">
               <t-icon :name="row.source === 'mic' ? 'microphone' : 'upload'" size="12px" />
@@ -80,6 +91,13 @@
             <template v-if="failureNote(row)">
               <span class="sep" />
               <span class="mcard-note">{{ failureNote(row) }}</span>
+            </template>
+            <!-- 草稿补一段「已有几段」：用户靠它判断上次录到哪了 -->
+            <template v-else-if="row.status === 'draft'">
+              <span class="sep" />
+              <span class="mcard-note">
+                {{ $t('workbench.meeting.draft.partCount', { count: row.parts?.length ?? 0 }) }}
+              </span>
             </template>
           </div>
         </div>
@@ -108,7 +126,41 @@
       </article>
     </div>
 
-    <MeetingNewDrawer v-model:visible="drawerOpen" @created="onCreated" />
+    <MeetingNewDrawer v-model:visible="drawerOpen" :draft="draftForDrawer" @created="onCreated" />
+
+    <!-- 语音转写未启动时的指引：只提示命令，不在前端控制容器 -->
+    <t-dialog
+      v-model:visible="asrDialogOpen"
+      :header="t('workbench.meeting.asr.dialogTitle')"
+      :footer="false"
+      width="520px"
+    >
+      <p class="asr-dialog-body">{{ t('workbench.meeting.asr.dialogBody') }}</p>
+      <div class="asr-command">
+        <code>{{ ASR_START_COMMAND }}</code>
+        <t-button size="small" variant="outline" @click="copyAsrCommand">
+          {{ t('workbench.meeting.asr.copy') }}
+        </t-button>
+      </div>
+      <p class="asr-dialog-note">{{ asrDialogNote }}</p>
+      <div class="asr-dialog-actions">
+        <t-button
+          v-if="!asrReady"
+          theme="primary"
+          :loading="asrStarting"
+          :disabled="asrChecking || asrStatus?.enabled === false"
+          @click="startASR"
+        >
+          {{ asrStarting ? t('workbench.meeting.asr.starting') : t('workbench.meeting.asr.start') }}
+        </t-button>
+        <t-button variant="outline" :loading="asrChecking" :disabled="asrStarting" @click="recheckASR">
+          {{ t('workbench.meeting.asr.recheck') }}
+        </t-button>
+        <t-button variant="text" :disabled="asrStarting" @click="asrDialogOpen = false">
+          {{ t('workbench.meeting.asr.close') }}
+        </t-button>
+      </div>
+    </t-dialog>
   </section>
 </template>
 
@@ -133,7 +185,8 @@ import { useI18n } from 'vue-i18n'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import MeetingNewDrawer from './components/MeetingNewDrawer.vue'
 import MeetingDetail from './components/MeetingDetail.vue'
-import { deleteMeetingRecording, listMeetingRecordings, meetingStatusLabel } from '@/api/workbench'
+import { deleteMeetingRecording, getMeetingASRStatus, listMeetingRecordings, meetingStatusLabel, startMeetingASRSidecar } from '@/api/workbench'
+import type { MeetingASRStatus } from '@/api/workbench'
 import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
 
 const props = defineProps<{
@@ -182,6 +235,118 @@ const records = ref<MeetingRecording[]>([])
 const loading = ref(false)
 const filter = ref<'all' | 'active' | 'ready'>('all')
 const drawerOpen = ref(false)
+/** 抽屉的续录对象：为空是新建模式，非空是打开这条草稿继续录。 */
+const draftForDrawer = ref<MeetingRecording | null>(null)
+
+/** 启动命令与服务地址无关：容器只在本地 compose 里，展示给用户复制执行。 */
+const ASR_START_COMMAND = 'docker compose --profile meetings up -d asr-sidecar'
+
+/** 语音转写状态：null 表示还没探测过（显示「检测中」）。 */
+const asrStatus = ref<MeetingASRStatus | null>(null)
+const asrChecking = ref(false)
+const asrStarting = ref(false)
+const asrDialogOpen = ref(false)
+
+const asrReady = computed(() => asrStatus.value?.available === true)
+
+const asrChipClass = computed(() => {
+  const status = asrStatus.value
+  if (!status || asrChecking.value) return 'is-checking'
+  if (!status.enabled) return 'is-disabled'
+  return status.available ? 'is-ready' : 'is-stopped'
+})
+
+const asrLabel = computed(() => {
+  const status = asrStatus.value
+  if (!status || (asrChecking.value && !status.available)) {
+    return t('workbench.meeting.asr.checking')
+  }
+  if (!status.enabled) return t('workbench.meeting.asr.disabled')
+  return status.available
+    ? t('workbench.meeting.asr.ready')
+    : t('workbench.meeting.asr.stopped')
+})
+
+/** 部署已关闭 ASR 时，提示里要说明「光启动容器还不够」。 */
+const asrDialogNote = computed(() =>
+  asrStatus.value && !asrStatus.value.enabled
+    ? t('workbench.meeting.asr.disabledNote')
+    : t('workbench.meeting.asr.dialogNote'),
+)
+
+/** 重新探测；探测失败按「未启动」处理，宁可提示启动也不放行到必然失败的转写。 */
+async function refreshASR(): Promise<boolean> {
+  asrChecking.value = true
+  try {
+    asrStatus.value = await getMeetingASRStatus()
+  } catch {
+    asrStatus.value = { enabled: true, available: false }
+  } finally {
+    asrChecking.value = false
+  }
+  return asrStatus.value?.available === true
+}
+
+/** 用到转写时才检查：没就绪就弹启动指引，返回是否放行。 */
+async function ensureASR(): Promise<boolean> {
+  if (asrStatus.value?.available === true) return true
+  if (await refreshASR()) return true
+  asrDialogOpen.value = true
+  return false
+}
+
+function openAsrHelp() {
+  asrDialogOpen.value = true
+  if (!asrStatus.value) void refreshASR()
+}
+
+async function copyAsrCommand() {
+  try {
+    await navigator.clipboard.writeText(ASR_START_COMMAND)
+    MessagePlugin.success(t('workbench.meeting.asr.copied'))
+  } catch {
+    // 非安全上下文没有剪切板权限：退化成把命令显示出来让用户手抄
+    MessagePlugin.warning(ASR_START_COMMAND)
+  }
+}
+
+async function recheckASR() {
+  if (await refreshASR()) {
+    asrDialogOpen.value = false
+    MessagePlugin.success(t('workbench.meeting.asr.recheckOk'))
+    return
+  }
+  MessagePlugin.warning(t('workbench.meeting.asr.recheckStill'))
+}
+
+/**
+ * 一键启动：请后端拉起容器，之后每 3 秒探测一次，直到健康或超时。
+ *
+ * 首次启动要加载模型（1–3 分钟），所以轮询上限 3 分钟；超时不算失败，
+ * 保留「重新检测」让用户稍后再点。
+ */
+async function startASR() {
+  asrStarting.value = true
+  try {
+    await startMeetingASRSidecar()
+    const deadline = Date.now() + 180_000
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      if (await refreshASR()) {
+        asrDialogOpen.value = false
+        MessagePlugin.success(t('workbench.meeting.asr.recheckOk'))
+        return
+      }
+    }
+    MessagePlugin.warning(t('workbench.meeting.asr.startTimeout'))
+  } catch (err) {
+    // 501（部署不支持）或容器尚未创建：把后端原因直接展示，命令仍在弹窗里可复制
+    const detail = (err as { message?: string })?.message
+    MessagePlugin.error(detail || t('workbench.meeting.asr.startFailed'))
+  } finally {
+    asrStarting.value = false
+  }
+}
 
 let timer: ReturnType<typeof setInterval> | null = null
 /** 组件是否已销毁：迟到的异步结果不得再写状态、重启轮询。 */
@@ -238,8 +403,11 @@ function isAbandonedUploading(row: MeetingRecording): boolean {
   return Date.now() - watch.firstSeen > STALE_UPLOADING_MS
 }
 
-/** 还会自己变化的记录：非终态且不是被遗弃的 uploading。 */
+/** 还会自己变化的记录：非终态且不是被遗弃的 uploading，且不是草稿。 */
 function isAlive(row: MeetingRecording): boolean {
+  // 草稿不会自己变化：它只在用户操作时前进。把它算进轮询会让列表在草稿存在
+  // 期间每 2 秒打一次接口，而草稿可能一放就是好几天。
+  if (row.status === 'draft') return false
   return !TERMINAL.has(row.status) && !isAbandonedUploading(row)
 }
 
@@ -342,14 +510,20 @@ async function load(silent = false) {
 function openSingleRecordingOfItem() {
   const item = itemFilter.value
   if (!item || props.recordingId) return
-  const matched = records.value.filter((row) => row.item_id === item)
+  // 草稿不算「可以自动进详情」的那一条：它还没有音频与转写，进详情只会看到
+  // 一个空壳；草稿应当在列表里被点开抽屉继续录。
+  const matched = records.value.filter((row) => row.item_id === item && row.status !== 'draft')
   if (matched.length !== 1) return
   void router.replace({ name: 'workbenchMeetingDetail', params: { recordingId: matched[0].id } })
 }
 
 onMounted(() => {
   // 详情路由直链进入时不要先为空列表打一次接口
-  if (!props.recordingId) void load()
+  if (!props.recordingId) {
+    void load()
+    // 语音转写默认不启动：进列表时探测一次，供状态条与新建闸门使用
+    void refreshASR()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -361,6 +535,26 @@ onBeforeUnmount(() => {
 
 function openDetail(id: string) {
   void router.push({ name: 'workbenchMeetingDetail', params: { recordingId: id } })
+}
+
+/** 新建：先清掉续录对象，否则抽屉会沿用上一次打开的草稿。 */
+async function openCreate() {
+  // 用到转写时才检查：没就绪先弹启动指引，不把用户送进必然失败的抽屉
+  if (!(await ensureASR())) return
+  draftForDrawer.value = null
+  drawerOpen.value = true
+}
+
+/** 卡片点击：草稿去抽屉续录，其余进详情。 */
+async function openRecord(row: MeetingRecording) {
+  if (row.status === 'draft') {
+    // 续录同样依赖转写服务，闸门与新建一致
+    if (!(await ensureASR())) return
+    draftForDrawer.value = row
+    drawerOpen.value = true
+    return
+  }
+  openDetail(row.id)
 }
 
 /**
@@ -376,7 +570,7 @@ function openDetail(id: string) {
 function confirmDelete(row: MeetingRecording) {
   const dialog = DialogPlugin.confirm({
     header: t('workbench.meeting.delete.title'),
-    body: t('workbench.meeting.delete.body', { title: row.title || t('workbench.item.untitled') }),
+    body: t('workbench.meeting.delete.body', { title: row.title || t('workbench.meeting.untitled') }),
     confirmBtn: t('workbench.meeting.delete.confirm'),
     cancelBtn: t('workbench.meeting.delete.cancel'),
     theme: 'danger',
@@ -440,6 +634,8 @@ function tagTone(row: MeetingRecording): string {
   if (status === 'partial') return 'is-amber'
   if (status === 'failed') return 'is-red'
   if (status === 'cancelled') return 'is-gray'
+  // 草稿是「待继续」，不是进行中的流水线，用中性灰避免看起来正在跑
+  if (status === 'draft') return 'is-gray'
   return 'is-blue'
 }
 
@@ -543,6 +739,70 @@ function formatDate(raw: string): string {
 
 .spacer {
   flex: 1;
+}
+
+/* 语音转写状态条：默认灰（未探测/未启动），就绪才绿 */
+.asr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 999px;
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+  cursor: pointer;
+
+  .asr-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--td-text-color-placeholder);
+  }
+
+  &.is-ready .asr-dot {
+    background: var(--td-success-color);
+  }
+
+  &.is-stopped .asr-dot,
+  &.is-disabled .asr-dot {
+    background: var(--td-warning-color);
+  }
+}
+
+.asr-dialog-body {
+  margin: 0 0 var(--app-space-3);
+}
+
+.asr-command {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: 10px 12px;
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--app-radius-md);
+
+  code {
+    flex: 1;
+    font-size: var(--app-text-sm);
+    word-break: break-all;
+  }
+}
+
+.asr-dialog-note {
+  margin: var(--app-space-3) 0 0;
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+  color: var(--td-text-color-placeholder);
+}
+
+.asr-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
+  margin-top: var(--app-space-4);
 }
 
 .list-toolbar {

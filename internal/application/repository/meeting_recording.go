@@ -372,6 +372,44 @@ func (r *meetingRecordingRepository) DeleteChunks(ctx context.Context, recording
 		Delete(&types.MeetingRecordingChunk{}).Error
 }
 
+// CreatePart 插入一段已收尾的录音。
+func (r *meetingRecordingRepository) CreatePart(
+	ctx context.Context, p *types.MeetingRecordingPart,
+) error {
+	return r.db.WithContext(ctx).Create(p).Error
+}
+
+// ListParts 按 part_no 升序返回全部段落。
+//
+// 删段不重排段号，因此 part_no 可能有空洞；拼装与展示都只看顺序，不看连续性。
+func (r *meetingRecordingRepository) ListParts(
+	ctx context.Context, recordingID string,
+) ([]*types.MeetingRecordingPart, error) {
+	rows := make([]*types.MeetingRecordingPart, 0)
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecordingPart{}).
+		Where("recording_id = ?", recordingID).
+		Order("part_no ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// DeletePart 按段号删除一段；段号不存在时视为成功（幂等）。
+func (r *meetingRecordingRepository) DeletePart(
+	ctx context.Context, recordingID string, partNo int,
+) error {
+	return r.db.WithContext(ctx).
+		Where("recording_id = ? AND part_no = ?", recordingID, partNo).
+		Delete(&types.MeetingRecordingPart{}).Error
+}
+
+// DeleteAllParts 删除一条录音的全部段落。
+func (r *meetingRecordingRepository) DeleteAllParts(ctx context.Context, recordingID string) error {
+	return r.db.WithContext(ctx).
+		Where("recording_id = ?", recordingID).
+		Delete(&types.MeetingRecordingPart{}).Error
+}
+
 // ensureRecordingExists 在「0 行受影响」后复核行是否存在，统一转换成
 // gorm.ErrRecordNotFound 供服务层映射成 not found。
 func (r *meetingRecordingRepository) ensureRecordingExists(

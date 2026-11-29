@@ -1,0 +1,34 @@
+// 滚动条自动显隐：配合 composables/useAutoHideScroll 使用。
+// 默认完全透明（不滚动时不显示），容器带上 .is-scrolling 时才显形。
+// 两套写法并存，各管一类浏览器，互不冲突：
+//   - scrollbar-width / scrollbar-color：Firefox 与 Chrome 121+（此时 Chrome 会忽略 webkit 伪元素）
+//   - ::-webkit-scrollbar-*：旧版 Chrome 与 Safari
+// theme.css 的深色规则用 !important 给 thumb 上色，这里同样 !important，
+// 并重复类名抬高特异性，保证隐藏态不会被深色规则盖回来。
+.auto-hide-scrollbar(@thumb: var(--td-scrollbar-color)) {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+
+    &::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+
+    &::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    &&:not(.is-scrolling)::-webkit-scrollbar-thumb {
+        border-radius: var(--app-radius-pill);
+        background-color: transparent !important;
+    }
+
+    &&.is-scrolling {
+        scrollbar-color: @thumb transparent;
+    }
+
+    &&.is-scrolling::-webkit-scrollbar-thumb {
+        border-radius: var(--app-radius-pill);
+        background-color: @thumb !important;
+    }
+}

@@ -5,6 +5,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -208,6 +209,34 @@ func (h *WorkbenchMeetingHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"recordings": rows}})
 }
 
+// ASRStatus GET /api/v1/workbench/meeting-recordings/asr-status
+//
+// 只读探测语音转写 sidecar 是否可用，供前端在「回声」里提示启动。
+// 健康检查单独限时 3 秒：sidecar 端口通但模型没加载完时要尽快返回，
+// 不能沿用单次转写那 900 秒超时，否则前端状态条会一直转圈。
+func (h *WorkbenchMeetingHandler) ASRStatus(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+	defer cancel()
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": h.service.ASRStatus(ctx)})
+}
+
+// StartASRSidecar POST /api/v1/workbench/meeting-recordings/asr-sidecar/start
+//
+// 一键拉起本机 ASR 容器；部署没有容器控制能力时返回 501，前端退回手动命令。
+func (h *WorkbenchMeetingHandler) StartASRSidecar(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+	if err := h.service.StartASRSidecar(ctx); err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, meetingrecording.ErrASRSidecarUnsupported) {
+			status = http.StatusNotImplemented
+		}
+		c.JSON(status, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
 // Get GET /api/v1/workbench/meeting-recordings/:id
 func (h *WorkbenchMeetingHandler) Get(c *gin.Context) {
 	rec, err := h.service.Get(c.Request.Context(), c.Param("id"))
@@ -231,6 +260,14 @@ func (h *WorkbenchMeetingHandler) GetAudio(c *gin.Context) {
 		h.fail(c, err)
 		return
 	}
+	writeAudioResponse(c, reader, contentType, size)
+}
+
+// writeAudioResponse 把已打开、已鉴权的音频流写回响应（含 Range 支持）。
+//
+// 整段音频与单段试听共用这一份：Range/206、nosniff、缓存策略都是一样的口径，
+// 复制两遍迟早会漏掉其中一条。
+func writeAudioResponse(c *gin.Context, reader io.ReadCloser, contentType string, size int64) {
 	defer func() {
 		if closeErr := reader.Close(); closeErr != nil {
 			logger.Warnf(c.Request.Context(), "meeting: close audio stream failed: %v", closeErr)
@@ -267,6 +304,112 @@ func (h *WorkbenchMeetingHandler) GetAudio(c *gin.Context) {
 	c.DataFromReader(http.StatusOK, length, contentType, reader, nil)
 }
 
+// ClosePart POST /api/v1/workbench/meeting-recordings/:id/parts/close
+//
+// 收尾当前未归档的分片，落成一段。幂等：没有待归档分片时直接返回现有段。
+func (h *WorkbenchMeetingHandler) ClosePart(c *gin.Context) {
+	rec, err := h.service.ClosePart(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": rec})
+}
+
+// DeletePart DELETE /api/v1/workbench/meeting-recordings/:id/parts/:part
+func (h *WorkbenchMeetingHandler) DeletePart(c *gin.Context) {
+	partNo, err := strconv.Atoi(c.Param("part"))
+	if err != nil || partNo <= 0 {
+		c.Error(apperrors.NewValidationError("part must be a positive integer"))
+		return
+	}
+	rec, err := h.service.DeletePart(c.Request.Context(), c.Param("id"), partNo)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": rec})
+}
+
+// GetPartAudio GET /api/v1/workbench/meeting-recordings/:id/parts/:part/audio
+func (h *WorkbenchMeetingHandler) GetPartAudio(c *gin.Context) {
+	partNo, err := strconv.Atoi(c.Param("part"))
+	if err != nil || partNo <= 0 {
+		c.Error(apperrors.NewValidationError("part must be a positive integer"))
+		return
+	}
+	reader, contentType, size, err := h.service.PartAudio(c.Request.Context(), c.Param("id"), partNo)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	writeAudioResponse(c, reader, contentType, size)
+}
+
+// echoArticleBody 是回音壁生成请求。
+//
+// SkillNames 用指针是为了区分三种语义：不传/null = 跟随智能体配置；
+// [] = 本次显式禁用技能；["a"] = 只启用这些技能。
+type echoArticleBody struct {
+	AgentID    string    `json:"agent_id"`
+	SkillNames *[]string `json:"skill_names"`
+}
+
+// GenerateEchoArticle POST /api/v1/workbench/meeting-recordings/:id/echo
+func (h *WorkbenchMeetingHandler) GenerateEchoArticle(c *gin.Context) {
+	var body echoArticleBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.Error(apperrors.NewValidationError("invalid echo article request").WithDetails(err.Error()))
+		return
+	}
+	req := meetingrecording.EchoArticleRequest{
+		AgentID:   body.AgentID,
+		SkillsSet: body.SkillNames != nil,
+	}
+	if body.SkillNames != nil {
+		req.SkillNames = *body.SkillNames
+	}
+	article, err := h.service.GenerateEchoArticle(c.Request.Context(), c.Param("id"), req)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	// 202：任务已入队，前端随后轮询 GET。
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": article})
+}
+
+// GetEchoArticle GET /api/v1/workbench/meeting-recordings/:id/echo
+//
+// 没有生成过时 data 为 null（而不是 404）：前端据此显示初始态。
+func (h *WorkbenchMeetingHandler) GetEchoArticle(c *gin.Context) {
+	article, err := h.service.GetEchoArticle(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": article})
+}
+
+// MarkEchoArticleSaved PUT /api/v1/workbench/meeting-recordings/:id/echo/saved
+func (h *WorkbenchMeetingHandler) MarkEchoArticleSaved(c *gin.Context) {
+	var body struct {
+		ItemID string `json:"item_id"`
+		Title  string `json:"title"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.Error(apperrors.NewValidationError("invalid echo article saved request").
+			WithDetails(err.Error()))
+		return
+	}
+	article, err := h.service.MarkEchoArticleSaved(
+		c.Request.Context(), c.Param("id"), body.ItemID, body.Title)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": article})
+}
+
 // Retry POST /api/v1/workbench/meeting-recordings/:id/retry?scope=summary|slice:N
 func (h *WorkbenchMeetingHandler) Retry(c *gin.Context) {
 	rec, err := h.service.Retry(c.Request.Context(), c.Param("id"), c.Query("scope"))
@@ -275,6 +418,26 @@ func (h *WorkbenchMeetingHandler) Retry(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": rec})
+}
+
+// Rename PATCH /api/v1/workbench/meeting-recordings/:id
+//
+// body: {"title": "..."}。只改展示标题，不改状态机，因此转写中的记录也能改；
+// 空标题合法（前端渲染成「未命名回声」）。
+func (h *WorkbenchMeetingHandler) Rename(c *gin.Context) {
+	var body struct {
+		Title string `json:"title"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.Error(apperrors.NewValidationError("invalid rename request").WithDetails(err.Error()))
+		return
+	}
+	rec, err := h.service.Rename(c.Request.Context(), c.Param("id"), body.Title)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": rec})
 }
 
 // RenameSpeakers PUT /api/v1/workbench/meeting-recordings/:id/speakers?recompute=1

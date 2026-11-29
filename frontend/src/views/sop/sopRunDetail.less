@@ -278,6 +278,30 @@
   }
 }
 
+/* 人工确认现场展示的「需要确认什么」 */
+.sop-approval-hint {
+  margin-bottom: var(--app-space-3);
+  padding: var(--app-space-2) var(--app-space-3);
+  border: 1px solid var(--td-component-stroke);
+  border-left: 3px solid var(--td-brand-color);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-container);
+
+  > b {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--td-text-color-primary);
+    font-size: var(--app-text-sm);
+  }
+
+  > p {
+    margin: 0;
+    color: var(--td-text-color-secondary);
+    font-size: var(--app-text-sm);
+    white-space: pre-wrap;
+  }
+}
+
 .sop-textarea {
   width: 100%;
   padding: 6px 10px;

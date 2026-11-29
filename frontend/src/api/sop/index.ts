@@ -58,7 +58,7 @@ export const CLI_KINDS: CliKind[] = [
 ];
 
 export type TemplateStatus = 'draft' | 'published' | 'archived';
-export type NodeType = 'agent' | 'script' | 'approval' | 'sop';
+export type NodeType = 'agent' | 'script' | 'approval' | 'sop' | 'preview';
 export type ExecutorKind = 'platform_agent' | 'cli';
 export type OnFailure = 'loop' | 'reject' | 'fail' | 'human';
 export type ArtifactCheckType = 'exists' | 'contains' | 'command';
@@ -347,6 +347,8 @@ export interface SopNode {
   approval_timeout_action?: string;
   auto_ingest?: boolean;
   child_template_id?: string;
+  /** 预览构建节点的入口页（工作区相对路径，如 out/index.html）。 */
+  preview_entry?: string;
 }
 
 export interface SopEdge {

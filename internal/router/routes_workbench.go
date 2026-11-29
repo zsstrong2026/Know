@@ -189,14 +189,29 @@ func RegisterWorkbenchRoutes(
 		group.GET("/meeting-recordings", g.Viewer(), meetingHandler.List)
 		group.POST("/meeting-recordings", g.Viewer(), meetingHandler.Upload)
 		group.POST("/meeting-recordings/mic", g.Viewer(), meetingHandler.StartMic)
+		// 转写服务可用性探测：静态路径，必须排在 /:id 之前。
+		group.GET("/meeting-recordings/asr-status", g.Viewer(), meetingHandler.ASRStatus)
+		// 一键启动 ASR sidecar：只作用于 compose 里固定的 WeKnora-asr 容器。
+		group.POST("/meeting-recordings/asr-sidecar/start", g.Viewer(), meetingHandler.StartASRSidecar)
 		// :seq 是分片序号（0 起），幂等重传；必须在 /:id 之前注册以免被吞。
 		group.PUT("/meeting-recordings/:id/chunks/:seq", g.Viewer(), meetingHandler.PutChunk)
+		// 草稿的录音段：close-part 用静态路径而不是 /parts/close，避免与
+		// /parts/:part 在同一层级形成 gin 不允许的 static+param 冲突。
+		group.POST("/meeting-recordings/:id/close-part", g.Viewer(), meetingHandler.ClosePart)
+		group.DELETE("/meeting-recordings/:id/parts/:part", g.Viewer(), meetingHandler.DeletePart)
+		group.GET("/meeting-recordings/:id/parts/:part/audio", g.Viewer(), meetingHandler.GetPartAudio)
+		// 回音壁：生成（202 入队）、查询当前文章、标记已保存为墨匣文档。
+		group.POST("/meeting-recordings/:id/echo", g.Viewer(), meetingHandler.GenerateEchoArticle)
+		group.GET("/meeting-recordings/:id/echo", g.Viewer(), meetingHandler.GetEchoArticle)
+		group.PUT("/meeting-recordings/:id/echo/saved", g.Viewer(), meetingHandler.MarkEchoArticleSaved)
 		// 音频流（支持 Range）：静态尾段 /audio 不会被 /:id 吞掉（gin 优先匹配
 		// 更长的静态路径），但这里仍排在 /:id 之前，读起来与上面的顺序规则一致。
 		group.GET("/meeting-recordings/:id/audio", g.Viewer(), meetingHandler.GetAudio)
 		group.POST("/meeting-recordings/:id/finalize", g.Viewer(), meetingHandler.Finalize)
 		group.POST("/meeting-recordings/:id/cancel", g.Viewer(), meetingHandler.Cancel)
 		group.GET("/meeting-recordings/:id", g.Viewer(), meetingHandler.Get)
+		// 改回声标题：纯展示属性，任何状态都可改（含转写中与草稿）。
+		group.PATCH("/meeting-recordings/:id", g.Viewer(), meetingHandler.Rename)
 		group.POST("/meeting-recordings/:id/retry", g.Viewer(), meetingHandler.Retry)
 		group.PUT("/meeting-recordings/:id/speakers", g.Viewer(), meetingHandler.RenameSpeakers)
 		group.DELETE("/meeting-recordings/:id", g.Viewer(), meetingHandler.Delete)

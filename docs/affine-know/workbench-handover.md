@@ -362,13 +362,13 @@ npm run build:spike                # 需要 editor-spike.html 时才跑（两次
 
 ### 6.3 后端命令
 
-宿主机可以跑 `internal/application/{service,repository}`、`handler`、`router`、`types`、`config` 的测试；**完整 `cmd/server` 编译必须走 Docker**（duckdb-go-bindings 的 windows 静态库是 MSVC 产物，MinGW 链接失败）。
+宿主机可以跑 `internal/application/{service,repository}`、`handler`、`router`、`types`、`config` 的测试；**`cmd/server` 也可在宿主机编译**——前提是 cgo 用 UCRT 版 MinGW（`D:\toolchain\mingw-ucrt`，已通过 `go env -w CC/CXX` 固化），默认的 w64devkit 是 MSVCRT 工具链，链接 duckdb 静态库会报 `__stdio_common_*` / `fpos<_Mbstatet>` 未定义。详见 `docs/superpowers/verification/2026-11-26-windows-ucrt-toolchain.md`。
 
 ```powershell
 # 环境前缀（本机已验证可用）
-$env:PATH="D:\toolchain\w64devkit\bin;C:\Users\zs\go-portable\go\bin;$env:PATH"
-$env:CGO_ENABLED="1"; $env:CC="D:\toolchain\w64devkit\bin\gcc.exe"
-$env:CXX="D:\toolchain\w64devkit\bin\g++.exe"
+$env:PATH="D:\toolchain\mingw-ucrt\mingw64\bin;D:\toolchain\w64devkit\bin;C:\Users\zs\go-portable\go\bin;$env:PATH"
+$env:CGO_ENABLED="1"; $env:CC="D:\toolchain\mingw-ucrt\mingw64\bin\gcc.exe"
+$env:CXX="D:\toolchain\mingw-ucrt\mingw64\bin\g++.exe"
 $env:CGO_CFLAGS="-ID:/toolchain/include"; $env:CGO_CXXFLAGS="-ID:/toolchain/include"
 $env:GOTMPDIR="D:\gotmp"; $env:TMP="D:\gotmp"; $env:TEMP="D:\gotmp"
 

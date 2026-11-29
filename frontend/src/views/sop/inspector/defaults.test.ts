@@ -12,9 +12,33 @@ test('新节点默认值与 spec §16.15 一致', () => {
   assert.equal(n.on_failure, 'loop');
   assert.equal(n.executor.kind, 'platform_agent');
   assert.equal(inspectorDefaults('script').executor.kind, 'script');
-  assert.equal(inspectorDefaults('approval').executor.kind, 'platform_agent');
   assert.equal(inspectorDefaults('agent').artifact_outputs.length, 0);
   assert.equal(inspectorDefaults('agent').timeout_minutes, 60);
+});
+
+test('节点类型定义决定默认配置面', () => {
+  // 人工关口不挂执行器、不设置失败策略（通过/打回/终止由确认人当场决定）
+  const approval = inspectorDefaults('approval');
+  assert.equal(approval.executor.kind, '');
+  assert.equal(approval.on_failure, '');
+  assert.deepEqual(approval.mcp, []);
+
+  // 子流程由引擎编排，同样不挂执行器
+  const sop = inspectorDefaults('sop');
+  assert.equal(sop.executor.kind, '');
+  assert.deepEqual(sop.mcp, []);
+
+  // 脚本不需要知识库 MCP
+  assert.deepEqual(inspectorDefaults('script').mcp, []);
+
+  // 预览构建：走脚本执行器，默认声明入口页为必需产物
+  const preview = inspectorDefaults('preview');
+  assert.equal(preview.executor.kind, 'script');
+  assert.deepEqual(preview.mcp, []);
+  assert.equal(preview.preview_entry, 'out/index.html');
+  assert.equal(preview.artifact_outputs.length, 1);
+  assert.equal(preview.artifact_outputs[0].path, 'out/index.html');
+  assert.equal(preview.artifact_outputs[0].required, true);
 });
 
 test('打回候选=上游祖先且文案随策略切换', () => {

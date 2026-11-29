@@ -12,113 +12,73 @@
       <t-input :model-value="node.name" @update:model-value="update('name', $event)" />
     </label>
 
-    <!-- ① 由谁执行 -->
-    <section class="sop-step">
+    <!-- ① 由谁执行（仅智能体节点） -->
+    <section v-if="sectionEnabled(node.type, 'executor')" class="sop-step">
       <header class="sop-step-head">
-        <i class="sop-step-no">1</i>
+        <i class="sop-step-no">{{ stepNo('executor') }}</i>
         <b>{{ $t('sop.insp.step1') }}</b>
       </header>
 
-      <template v-if="node.type === 'agent'">
-        <t-radio-group class="sop-choice" :model-value="node.executor.kind" variant="default-filled" :disabled="readonly" @update:model-value="onExecutorChange">
-          <t-radio-button value="platform_agent">{{ $t('sop.insp.execAgent') }}</t-radio-button>
-          <t-radio-button value="cli">{{ $t('sop.insp.execCli') }}</t-radio-button>
-        </t-radio-group>
+      <t-radio-group class="sop-choice" :model-value="node.executor.kind" variant="default-filled" :disabled="readonly" @update:model-value="onExecutorChange">
+        <t-radio-button value="platform_agent">{{ $t('sop.insp.execAgent') }}</t-radio-button>
+        <t-radio-button value="cli">{{ $t('sop.insp.execCli') }}</t-radio-button>
+      </t-radio-group>
 
-        <template v-if="node.executor.kind === 'cli'">
-          <div class="sop-cols2">
-            <label class="sop-field">
-              <span>{{ $t('sop.insp.cliKind') }}</span>
-              <t-select :model-value="node.executor.cli_kind || ''" :options="cliOptions" :disabled="readonly"
-                @update:model-value="updateExecutor('cli_kind', $event)" />
-            </label>
-            <label class="sop-field">
-              <span>
-                {{ $t('sop.insp.model') }}
-                <SopHelpTip :text="$t('sop.insp.modelTip')" />
-              </span>
-              <t-select :model-value="node.executor.model || ''" :options="modelOptions" :disabled="readonly"
-                @update:model-value="updateExecutor('model', $event)" />
-            </label>
-          </div>
-          <label class="sop-field">
-            <span>{{ $t('sop.insp.roleOptional') }}</span>
-            <t-select :model-value="node.executor.role_id || ''" :options="roleOptions" clearable :disabled="readonly"
-              @update:model-value="updateExecutor('role_id', $event)" />
-          </label>
-          <div class="sop-cols2">
-            <label class="sop-field">
-              <span>
-                {{ $t('sop.insp.kbScope') }}
-                <SopHelpTip :text="$t('sop.insp.kbScopeTip')" />
-              </span>
-              <t-select :model-value="node.executor.kb_scope || 'project'" :options="kbScopeOptions" :disabled="readonly"
-                @update:model-value="updateExecutor('kb_scope', $event)" />
-            </label>
-            <label v-if="node.executor.kb_scope === 'custom'" class="sop-field">
-              <span>{{ $t('sop.insp.kbPick') }}</span>
-              <t-select v-model="customKbIds" multiple :options="kbOptions" :disabled="readonly"
-                @update:model-value="updateExecutor('kb_ids', $event)" />
-            </label>
-          </div>
-          <small class="sop-hint">{{ $t('sop.insp.privateHome') }}</small>
-        </template>
-
-        <template v-else>
-          <label class="sop-field">
-            <span>{{ $t('sop.insp.role') }}</span>
-            <t-select :model-value="node.executor.agent_id || ''" :options="roleOptions" :disabled="readonly"
-              @update:model-value="updateExecutor('agent_id', $event)" />
-          </label>
-          <div v-if="!node.executor.agent_id" class="sop-hint">
-            {{ $t('sop.insp.noRoleSkills') }}
-          </div>
-        </template>
-      </template>
-
-      <template v-else-if="node.type === 'script'">
-        <t-collapse :default-value="[]" class="sop-collapse">
-          <t-collapse-panel :header="$t('sop.insp.scriptBody')">
-            <textarea
-              class="sop-textarea mono"
-              rows="6"
-              :value="node.script || ''"
-              :readonly="readonly"
-              @input="update('script', ($event.target as HTMLTextAreaElement).value)"
-            />
-          </t-collapse-panel>
-        </t-collapse>
-      </template>
-
-      <template v-else-if="node.type === 'approval'">
-        <p class="sop-hint">{{ $t('sop.insp.approvalHint') }}</p>
+      <template v-if="node.executor.kind === 'cli'">
         <div class="sop-cols2">
           <label class="sop-field">
-            <span>{{ $t('sop.insp.approvalTimeout') }}</span>
-            <t-input-number :value="node.approval_timeout_hours || 0" :min="0" :disabled="readonly"
-              @update:model-value="update('approval_timeout_hours', Number($event) || 0)" />
+            <span>{{ $t('sop.insp.cliKind') }}</span>
+            <t-select :model-value="node.executor.cli_kind || ''" :options="cliOptions" :disabled="readonly"
+              @update:model-value="updateExecutor('cli_kind', $event)" />
           </label>
           <label class="sop-field">
-            <span>{{ $t('sop.insp.approvalAction') }}</span>
-            <t-select :model-value="node.approval_timeout_action || 'notify'" :options="approvalActionOptions"
-              :disabled="readonly" @update:model-value="update('approval_timeout_action', $event)" />
+            <span>
+              {{ $t('sop.insp.model') }}
+              <SopHelpTip :text="$t('sop.insp.modelTip')" />
+            </span>
+            <t-select :model-value="node.executor.model || ''" :options="modelOptions" :disabled="readonly"
+              @update:model-value="updateExecutor('model', $event)" />
           </label>
         </div>
+        <label class="sop-field">
+          <span>{{ $t('sop.insp.roleOptional') }}</span>
+          <t-select :model-value="node.executor.role_id || ''" :options="roleOptions" clearable :disabled="readonly"
+            @update:model-value="updateExecutor('role_id', $event)" />
+        </label>
+        <div class="sop-cols2">
+          <label class="sop-field">
+            <span>
+              {{ $t('sop.insp.kbScope') }}
+              <SopHelpTip :text="$t('sop.insp.kbScopeTip')" />
+            </span>
+            <t-select :model-value="node.executor.kb_scope || 'project'" :options="kbScopeOptions" :disabled="readonly"
+              @update:model-value="updateExecutor('kb_scope', $event)" />
+          </label>
+          <label v-if="node.executor.kb_scope === 'custom'" class="sop-field">
+            <span>{{ $t('sop.insp.kbPick') }}</span>
+            <t-select v-model="customKbIds" multiple :options="kbOptions" :disabled="readonly"
+              @update:model-value="updateExecutor('kb_ids', $event)" />
+          </label>
+        </div>
+        <small class="sop-hint">{{ $t('sop.insp.privateHome') }}</small>
       </template>
 
       <template v-else>
         <label class="sop-field">
-          <span>{{ $t('sop.insp.childTemplate') }}</span>
-          <t-select :model-value="node.child_template_id || ''" :options="templateOptions" clearable :disabled="readonly"
-            @update:model-value="update('child_template_id', $event)" />
+          <span>{{ $t('sop.insp.role') }}</span>
+          <t-select :model-value="node.executor.agent_id || ''" :options="roleOptions" :disabled="readonly"
+            @update:model-value="updateExecutor('agent_id', $event)" />
         </label>
+        <div v-if="!node.executor.agent_id" class="sop-hint">
+          {{ $t('sop.insp.noRoleSkills') }}
+        </div>
       </template>
     </section>
 
-    <!-- ② 做什么 -->
-    <section class="sop-step">
+    <!-- ② 做什么（仅智能体节点） -->
+    <section v-if="sectionEnabled(node.type, 'task')" class="sop-step">
       <header class="sop-step-head">
-        <i class="sop-step-no">2</i>
+        <i class="sop-step-no">{{ stepNo('task') }}</i>
         <b>{{ $t('sop.insp.step2') }}</b>
         <SopHelpTip :text="$t('sop.insp.step2Tip')" />
       </header>
@@ -128,7 +88,7 @@
         :value="node.task_prompt"
         :readonly="readonly"
         :placeholder="$t('sop.insp.taskPromptPlaceholder')"
-        @input="update('task_prompt', ($event.target as HTMLTextAreaElement).value)"
+        @input="update('task_prompt', textValue($event))"
       />
       <label class="sop-field">
         <span>{{ $t('sop.insp.taskRefs') }}</span>
@@ -142,10 +102,10 @@
       </label>
     </section>
 
-    <!-- ③ 遵循什么规则 · 用哪些能力 -->
-    <section class="sop-step">
+    <!-- ③ 规则与能力（仅智能体节点） -->
+    <section v-if="sectionEnabled(node.type, 'capabilities')" class="sop-step">
       <header class="sop-step-head">
-        <i class="sop-step-no">3</i>
+        <i class="sop-step-no">{{ stepNo('capabilities') }}</i>
         <b>{{ $t('sop.insp.step3') }}</b>
         <SopHelpTip :text="$t('sop.insp.step3Tip')" />
       </header>
@@ -158,7 +118,7 @@
         :value="node.extra_rules"
         :readonly="readonly"
         :placeholder="$t('sop.insp.extraRulesPlaceholder')"
-        @input="update('extra_rules', ($event.target as HTMLTextAreaElement).value)"
+        @input="update('extra_rules', textValue($event))"
       />
       <label class="sop-field">
         <span>{{ $t('sop.insp.skills') }}</span>
@@ -183,15 +143,128 @@
       </label>
     </section>
 
-    <!-- ④ 产出什么 · 怎么校验 -->
-    <section class="sop-step">
+    <!-- 脚本节点：只配置脚本本身 -->
+    <section v-if="sectionEnabled(node.type, 'script')" class="sop-step">
       <header class="sop-step-head">
-        <i class="sop-step-no">4</i>
-        <b>{{ $t('sop.insp.step4') }}</b>
-        <SopHelpTip :text="$t('sop.insp.step4Tip')" />
+        <i class="sop-step-no">{{ stepNo('script') }}</i>
+        <b>{{ $t('sop.insp.scriptTitle') }}</b>
+      </header>
+      <div class="sop-cols2">
+        <label class="sop-field">
+          <span>{{ $t('sop.insp.scriptLanguage') }}</span>
+          <t-select :model-value="'shell'" :options="scriptLanguageOptions" disabled />
+        </label>
+        <label class="sop-field">
+          <span>{{ $t('sop.insp.scriptScope') }}</span>
+          <t-select :model-value="'run'" :options="scriptScopeOptions" disabled />
+        </label>
+      </div>
+      <textarea
+        class="sop-textarea mono"
+        rows="8"
+        :value="node.script || ''"
+        :readonly="readonly"
+        placeholder="printf 'passed\n'"
+        @input="update('script', textValue($event))"
+      />
+      <small class="sop-hint">{{ $t('sop.insp.scriptRunHint') }}</small>
+    </section>
+
+    <!-- 预览构建：构建命令 + 入口页 -->
+    <section v-if="sectionEnabled(node.type, 'previewBuild')" class="sop-step">
+      <header class="sop-step-head">
+        <i class="sop-step-no">{{ stepNo('previewBuild') }}</i>
+        <b>{{ $t('sop.insp.previewBuildTitle') }}</b>
+      </header>
+      <label class="sop-field">
+        <span>{{ $t('sop.insp.previewEntry') }}</span>
+        <t-input :model-value="node.preview_entry || ''" :disabled="readonly"
+          :placeholder="$t('sop.insp.previewEntryPlaceholder')"
+          @update:model-value="updatePreviewEntry($event)" />
+      </label>
+      <label class="sop-field">
+        <span>{{ $t('sop.insp.previewBuildCommand') }}</span>
+        <textarea
+          class="sop-textarea mono"
+          rows="5"
+          :value="node.script || ''"
+          :readonly="readonly"
+          placeholder="npm ci && npm run build"
+          @input="update('script', textValue($event))"
+        />
+      </label>
+      <small class="sop-hint">{{ $t('sop.insp.previewBuildHint') }}</small>
+    </section>
+
+    <!-- 人工关口：需要确认什么 -->
+    <section v-if="sectionEnabled(node.type, 'confirm')" class="sop-step">
+      <header class="sop-step-head">
+        <i class="sop-step-no">{{ stepNo('confirm') }}</i>
+        <b>{{ $t('sop.insp.confirmTitle') }}</b>
+      </header>
+      <label class="sop-field">
+        <span>{{ $t('sop.insp.confirmWhat') }}</span>
+        <textarea
+          class="sop-textarea"
+          rows="5"
+          :value="node.approver_hint || ''"
+          :readonly="readonly"
+          :placeholder="$t('sop.insp.confirmWhatPlaceholder')"
+          @input="update('approver_hint', textValue($event))"
+        />
+      </label>
+      <small class="sop-hint">{{ $t('sop.insp.approvalHint') }}</small>
+    </section>
+
+    <!-- 人工关口：默认打回与超时 -->
+    <section v-if="sectionEnabled(node.type, 'approvalPolicy')" class="sop-step">
+      <header class="sop-step-head">
+        <i class="sop-step-no">{{ stepNo('approvalPolicy') }}</i>
+        <b>{{ $t('sop.insp.approvalPolicy') }}</b>
+      </header>
+      <label class="sop-field">
+        <span>{{ $t('sop.insp.defaultRejectTo') }}</span>
+        <t-select :model-value="node.reject_to || ''" :options="rejectTargetOptions" clearable :disabled="readonly"
+          @update:model-value="update('reject_to', $event || '')" />
+      </label>
+      <small class="sop-hint">{{ $t('sop.insp.defaultRejectToHint') }}</small>
+      <div class="sop-cols2">
+        <label class="sop-field">
+          <span>{{ $t('sop.insp.approvalTimeout') }}</span>
+          <t-input-number :value="node.approval_timeout_hours || 0" :min="0" :disabled="readonly"
+            @update:model-value="update('approval_timeout_hours', Number($event) || 0)" />
+        </label>
+        <label class="sop-field">
+          <span>{{ $t('sop.insp.approvalAction') }}</span>
+          <t-select :model-value="node.approval_timeout_action || 'notify'" :options="approvalActionOptions"
+            :disabled="readonly" @update:model-value="update('approval_timeout_action', $event)" />
+        </label>
+      </div>
+    </section>
+
+    <!-- 子流程：要跑的 SOP -->
+    <section v-if="sectionEnabled(node.type, 'childSop')" class="sop-step">
+      <header class="sop-step-head">
+        <i class="sop-step-no">{{ stepNo('childSop') }}</i>
+        <b>{{ $t('sop.insp.childSopTitle') }}</b>
+      </header>
+      <label class="sop-field">
+        <span>{{ $t('sop.insp.childTemplate') }}</span>
+        <t-select :model-value="node.child_template_id || ''" :options="templateOptions" clearable :disabled="readonly"
+          @update:model-value="update('child_template_id', $event)" />
+      </label>
+      <small class="sop-hint">{{ $t('sop.insp.childSopHint') }}</small>
+    </section>
+
+    <!-- 产物：智能体/脚本是「产出」，子流程是「交给下一步」；人工关口不渲染 -->
+    <section v-if="sectionEnabled(node.type, 'artifacts')" class="sop-step">
+      <header class="sop-step-head">
+        <i class="sop-step-no">{{ stepNo('artifacts') }}</i>
+        <b>{{ artifactsTitle }}</b>
+        <SopHelpTip :text="isHandoff ? $t('sop.insp.handoffArtifactsHint') : $t('sop.insp.step4Tip')" />
       </header>
 
-      <div class="sop-card">
+      <div v-if="node.type === 'agent'" class="sop-card">
         <div class="sop-card-title">{{ $t('sop.insp.reportStatus') }}</div>
         <div class="sop-report">
           <span v-for="state in reportStates" :key="state" class="sop-tag">{{ state }}</span>
@@ -208,45 +281,61 @@
             @update:model-value="updateArtifact(index, 'name', $event)" />
           <t-input :model-value="artifact.path" :disabled="readonly" :placeholder="$t('sop.insp.artifactPath')"
             @update:model-value="updateArtifact(index, 'path', $event)" />
-          <t-select :model-value="artifact.check?.type || 'exists'" :options="checkTypeOptions" :disabled="readonly"
-            @update:model-value="updateCheck(index, 'type', $event)" />
-          <t-input v-if="artifact.check?.type === 'contains'" :model-value="artifact.check?.keyword || ''"
-            :disabled="readonly" :placeholder="$t('sop.insp.checkKeyword')"
-            @update:model-value="updateCheck(index, 'keyword', $event)" />
-          <t-input v-if="artifact.check?.type === 'command'" :model-value="artifact.check?.command || ''"
-            :disabled="readonly" placeholder="make test"
-            @update:model-value="updateCheck(index, 'command', $event)" />
-          <small class="sop-hint">{{ gateCheckSummary(artifact.check) }}</small>
+          <!-- 子流程交给下一步：只关心格式与是否必需，不做门禁校验 -->
+          <template v-if="isHandoff">
+            <t-select :model-value="artifact.media_type || 'text/markdown'" :options="mediaTypeOptions" :disabled="readonly"
+              @update:model-value="updateArtifact(index, 'media_type', $event)" />
+            <label class="sop-inline-check">
+              <t-checkbox :checked="artifact.required !== false" :disabled="readonly"
+                @change="updateArtifactRequired(index, $event)" />
+              <span>{{ $t('sop.insp.artifactRequired') }}</span>
+            </label>
+          </template>
+          <template v-else>
+            <t-select :model-value="artifact.check?.type || 'exists'" :options="checkTypeOptions" :disabled="readonly"
+              @update:model-value="updateCheck(index, 'type', $event)" />
+            <t-input v-if="artifact.check?.type === 'contains'" :model-value="artifact.check?.keyword || ''"
+              :disabled="readonly" :placeholder="$t('sop.insp.checkKeyword')"
+              @update:model-value="updateCheck(index, 'keyword', $event)" />
+            <t-input v-if="artifact.check?.type === 'command'" :model-value="artifact.check?.command || ''"
+              :disabled="readonly" placeholder="make test"
+              @update:model-value="updateCheck(index, 'command', $event)" />
+            <small class="sop-hint">{{ gateCheckSummary(artifact.check) }}</small>
+          </template>
           <t-button size="small" variant="text" theme="danger" :disabled="readonly" @click="removeArtifact(index)">
             {{ $t('common.remove') }}
           </t-button>
         </div>
-        <div v-if="!(node.artifact_outputs || []).length" class="sop-hint">{{ $t('sop.insp.noArtifacts') }}</div>
+        <div v-if="!(node.artifact_outputs || []).length" class="sop-hint">
+          {{ isHandoff ? $t('sop.insp.handoffArtifactsHint') : $t('sop.insp.noArtifacts') }}
+        </div>
       </div>
 
-      <t-collapse :default-value="[]">
-        <t-collapse-panel :header="$t('sop.insp.extraCheck')">
-          <textarea
-            class="sop-textarea mono"
-            rows="3"
-            :value="node.gate_extra"
-            :readonly="readonly"
-            placeholder="&&"
-            @input="update('gate_extra', ($event.target as HTMLTextAreaElement).value)"
-          />
-        </t-collapse-panel>
-      </t-collapse>
+      <template v-if="!isHandoff">
+        <t-collapse :default-value="[]">
+          <t-collapse-panel :header="$t('sop.insp.extraCheck')">
+            <textarea
+              class="sop-textarea mono"
+              rows="3"
+              :value="node.gate_extra"
+              :readonly="readonly"
+              placeholder="&&"
+              @input="update('gate_extra', textValue($event))"
+            />
+          </t-collapse-panel>
+        </t-collapse>
 
-      <div class="sop-switchrow">
-        <t-switch :value="!!node.auto_ingest" :disabled="readonly" @update:model-value="update('auto_ingest', $event)" />
-        <span>{{ $t('sop.insp.autoIngest') }}</span>
-      </div>
+        <div class="sop-switchrow">
+          <t-switch :value="!!node.auto_ingest" :disabled="readonly" @update:model-value="update('auto_ingest', $event)" />
+          <span>{{ $t('sop.insp.autoIngest') }}</span>
+        </div>
+      </template>
     </section>
 
-    <!-- ⑤ 失败了怎么办 -->
-    <section class="sop-step">
+    <!-- 失败后：人工关口不适用（由确认人当场决定） -->
+    <section v-if="sectionEnabled(node.type, 'failure')" class="sop-step">
       <header class="sop-step-head">
-        <i class="sop-step-no">5</i>
+        <i class="sop-step-no">{{ stepNo('failure') }}</i>
         <b>{{ $t('sop.insp.step5') }}</b>
         <SopHelpTip :text="failureHelpText(node.on_failure)" />
       </header>
@@ -265,7 +354,7 @@
         </button>
       </div>
 
-      <div v-if="node.on_failure === 'loop'" class="sop-cols2">
+      <div v-if="node.on_failure === 'loop' && node.type !== 'sop'" class="sop-cols2">
         <label class="sop-field">
           <span>{{ $t('sop.insp.maxAttempts') }}</span>
           <t-input-number :value="node.max_attempts" :min="1" :max="10" :disabled="readonly"
@@ -285,14 +374,14 @@
           <t-input-number :value="node.max_reworks" :min="0" :max="10" :disabled="readonly"
             @update:model-value="update('max_reworks', Number($event) || 0)" />
         </label>
-        <label class="sop-field">
+        <label v-if="node.type !== 'sop'" class="sop-field">
           <span>{{ $t('sop.insp.timeout') }}</span>
           <t-input-number :value="node.timeout_minutes" :min="1" :max="1440" :disabled="readonly"
             @update:model-value="update('timeout_minutes', Number($event) || 60)" />
         </label>
       </div>
 
-      <div class="sop-switchrow">
+      <div v-if="node.type === 'agent'" class="sop-switchrow">
         <t-switch :value="!!node.carry_over" :disabled="readonly" @update:model-value="update('carry_over', $event)" />
         <span>{{ $t('sop.insp.carryOver') }}</span>
       </div>
@@ -301,15 +390,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import type { SopArtifactOutput, SopDefinition, SopNode } from '@/api/sop';
-import { ITEM_STATUS_LABELS, gateCheckSummary } from '@/api/sop/helpers';
+import { gateCheckSummary } from '@/api/sop/helpers';
 import { useSopStore } from '@/stores/sop';
 import SopHelpTip from './SopHelpTip.vue';
 import SopMultiSelect from './SopMultiSelect.vue';
 import { failureHelpText, rejectCandidates } from '../inspector/defaults';
+import {
+  nodeTypeSpec,
+  sectionEnabled,
+  type FailureOption,
+  type NodeSectionId,
+} from '../inspector/nodeTypes';
 
 const props = defineProps<{
   node: SopNode;
@@ -333,18 +428,31 @@ const store = useSopStore();
 const { templates } = storeToRefs(store);
 const customKbIds = ref<string[]>(props.node.executor?.kb_ids || []);
 
-const typeLabel = computed(() => {
-  switch (props.node.type) {
-    case 'script':
-      return t('sop.designer.typeScript');
-    case 'approval':
-      return t('sop.designer.typeApproval');
-    case 'sop':
-      return t('sop.designer.typeSop');
-    case 'agent':
-    default:
-      return t('sop.designer.typeAgent');
-  }
+// 子流程下拉需要模板清单：直接打开设计器时列表页可能还没拉过。
+onMounted(() => {
+  if (!templates.value.length) void store.loadTemplates();
+});
+
+/** 当前节点类型定义：决定渲染哪些配置分区。 */
+const spec = computed(() => nodeTypeSpec(props.node.type));
+const isHandoff = computed(() => spec.value.artifactMode === 'handoff');
+
+/** 可见分区（按类型定义顺序），用于计算步骤序号。 */
+const visibleSections = computed<NodeSectionId[]>(() =>
+  spec.value.sections.filter((section) => sectionEnabled(props.node.type, section)),
+);
+
+function stepNo(section: NodeSectionId): number {
+  const index = visibleSections.value.indexOf(section);
+  return index < 0 ? 0 : index + 1;
+}
+
+const typeLabel = computed(() => t(spec.value.labelKey));
+
+const artifactsTitle = computed(() => {
+  if (isHandoff.value) return t('sop.insp.handoffArtifacts');
+  if (props.node.type === 'script') return t('sop.insp.optionalArtifacts');
+  return t('sop.insp.step4');
 });
 
 const cliOptions = computed(() => [
@@ -356,10 +464,24 @@ const modelOptions = computed(() => [
   ...(props.inventory?.models || []),
 ]);
 
-const roleOptions = computed(() => [
-  { value: '', label: t('sop.insp.roleNone') },
-  ...(props.inventory?.roles || []),
-]);
+/** 当前执行器已选的角色（CLI 用 role_id，平台智能体用 agent_id）。 */
+const currentRoleId = computed(() =>
+  props.node.executor?.kind === 'cli'
+    ? props.node.executor?.role_id || ''
+    : props.node.executor?.agent_id || '',
+);
+
+const roleOptions = computed(() => {
+  const options = [
+    { value: '', label: t('sop.insp.roleNone') },
+    ...(props.inventory?.roles || []),
+  ];
+  // 已保存的角色可能被删除或属于内置智能体，保留回显避免下拉显示空白
+  if (currentRoleId.value && !options.some((option) => option.value === currentRoleId.value)) {
+    options.push({ value: currentRoleId.value, label: currentRoleId.value });
+  }
+  return options;
+});
 
 const kbScopeOptions = computed(() => [
   { value: 'project', label: t('sop.insp.kbProject') },
@@ -385,6 +507,16 @@ const templateOptions = computed(() =>
     .map((tpl) => ({ value: tpl.id, label: tpl.name })),
 );
 
+/** 脚本语言/执行范围是固定口径，用只读下拉展示，避免落一批无意义字段。 */
+const scriptLanguageOptions = computed(() => [{ value: 'shell', label: 'Shell' }]);
+const scriptScopeOptions = computed(() => [{ value: 'run', label: t('sop.insp.scriptScopeRun') }]);
+
+const mediaTypeOptions = computed(() => [
+  { value: 'text/markdown', label: t('sop.insp.mediaMarkdown') },
+  { value: 'text/plain', label: t('sop.insp.mediaText') },
+  { value: 'application/json', label: t('sop.insp.mediaJson') },
+]);
+
 const reportStates = computed(() => [
   t('sop.insp.reportPass'),
   t('sop.insp.reportRework'),
@@ -403,20 +535,51 @@ const approvalActionOptions = computed(() => [
   { value: 'fail', label: t('sop.insp.approvalFail') },
 ]);
 
-const failureOptions = computed(() => [
+const baseFailureOptions = computed(() => [
   { value: 'loop', icon: '⟳', label: t('sop.designer.failLoop'), hint: t('sop.insp.failLoopHint') },
   { value: 'reject', icon: '↩', label: t('sop.designer.failReject'), hint: t('sop.insp.failRejectHint') },
   { value: 'human', icon: '⏸', label: t('sop.designer.failHuman'), hint: t('sop.insp.failHumanHint') },
   { value: 'fail', icon: '✕', label: t('sop.designer.failFail'), hint: t('sop.insp.failFailHint') },
 ]);
 
+/** 失败策略只展示当前类型支持的选项（人工关口为空，整段不渲染）。 */
+const failureOptions = computed(() =>
+  baseFailureOptions.value.filter((option) =>
+    spec.value.failureOptions.includes(option.value as FailureOption),
+  ),
+);
+
 const candidates = computed(() =>
   rejectCandidates(props.def, props.node.id).map((node) => ({ value: node.id, label: node.name })),
 );
 
+/** 人工关口默认打回目标：额外给一个「不指定」，确认时再由确认人选择。 */
+const rejectTargetOptions = computed(() => [
+  { value: '', label: t('sop.insp.defaultRejectToNone') },
+  ...candidates.value,
+]);
+
 function update<K extends keyof SopNode>(key: K, value: SopNode[K]) {
   if (props.readonly) return;
   emit('change', { [key]: value } as Partial<SopNode>);
+}
+
+/** 模板里统一从 textarea 取值，避免在模板表达式中写类型断言。 */
+function textValue(event: Event): string {
+  return (event.target as HTMLTextAreaElement).value;
+}
+
+/**
+ * 入口页与产物声明联动：改入口页时把「预览入口」这条产物的路径一起改掉，
+ * 否则门禁会按旧路径校验，构建成功也判失败。
+ */
+function updatePreviewEntry(value: string) {
+  if (props.readonly) return;
+  const previous = props.node.preview_entry || '';
+  const outputs = (props.node.artifact_outputs || []).map((item) => (
+    item.name === '预览入口' || item.path === previous ? { ...item, path: value, media_type: 'text/html' } : item
+  ));
+  emit('change', { preview_entry: value, artifact_outputs: outputs });
 }
 
 function updateExecutor(key: string, value: unknown) {
@@ -438,9 +601,16 @@ function addArtifact() {
   update('artifact_outputs', outputs);
 }
 
-function updateArtifact(index: number, key: 'name' | 'path', value: string) {
+function updateArtifact(index: number, key: 'name' | 'path' | 'media_type', value: string) {
   const outputs = (props.node.artifact_outputs || []).map((item, i) =>
     i === index ? { ...item, [key]: value } : item,
+  );
+  update('artifact_outputs', outputs);
+}
+
+function updateArtifactRequired(index: number, value: boolean) {
+  const outputs = (props.node.artifact_outputs || []).map((item, i) =>
+    i === index ? { ...item, required: !!value } : item,
   );
   update('artifact_outputs', outputs);
 }

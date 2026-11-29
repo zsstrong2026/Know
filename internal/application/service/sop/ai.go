@@ -430,12 +430,21 @@ func indexNode(def *types.SopDefinition, id string) int {
 func applyNodeFields(
 	node *types.SopNode, fields map[string]json.RawMessage, def *types.SopDefinition, inv Inventory,
 ) string {
+	// 先落 type：后续字段是否适用取决于节点类型（map 遍历无序，不能放到循环里）。
+	if raw, ok := fields["type"]; ok {
+		_ = json.Unmarshal(raw, &node.Type)
+	}
 	for key, raw := range fields {
+		if key == "type" {
+			continue
+		}
+		// 按类型裁剪字段：人工关口不接收任务书/交付物，脚本不接收智能体字段。
+		if !fieldAllowedForNodeType(node.Type, key) {
+			continue
+		}
 		switch key {
 		case "name":
 			_ = json.Unmarshal(raw, &node.Name)
-		case "type":
-			_ = json.Unmarshal(raw, &node.Type)
 		case "task_prompt":
 			_ = json.Unmarshal(raw, &node.TaskPrompt)
 		case "extra_rules":
@@ -462,17 +471,71 @@ func applyNodeFields(
 			}
 		case "artifact_outputs":
 			_ = json.Unmarshal(raw, &node.ArtifactOutputs)
+		case "script":
+			_ = json.Unmarshal(raw, &node.Script)
+		case "approver_hint":
+			_ = json.Unmarshal(raw, &node.ApproverHint)
+		case "child_template_id":
+			_ = json.Unmarshal(raw, &node.ChildTemplateID)
+		case "preview_entry":
+			_ = json.Unmarshal(raw, &node.PreviewEntry)
+		case "approval_timeout_hours":
+			_ = json.Unmarshal(raw, &node.ApprovalTimeoutHours)
+		case "approval_timeout_action":
+			_ = json.Unmarshal(raw, &node.ApprovalTimeoutAction)
 		default:
 			// gate_commands 等派生字段与未知字段一律忽略（由 RefreshDerived 重算）。
 		}
 	}
 	// 打回目标必须是上游（或自身）：模型常随手填一个邻居。
-	if node.RejectTo != "" && node.OnFailure == types.SopOnFailureReject {
-		if node.RejectTo != node.ID && !engine.Ancestors(def, node.ID)[node.RejectTo] {
+	// 人工关口没有 on_failure，但其默认打回目标同样必须是上游。
+	if node.RejectTo != "" {
+		ancestors := engine.Ancestors(def, node.ID)
+		if node.OnFailure == types.SopOnFailureReject && node.RejectTo != node.ID && !ancestors[node.RejectTo] {
+			return "打回目标必须是上游步骤：" + node.RejectTo
+		}
+		if node.Type == types.SopNodeTypeApproval && !ancestors[node.RejectTo] {
 			return "打回目标必须是上游步骤：" + node.RejectTo
 		}
 	}
 	return ""
+}
+
+// fieldAllowedForNodeType 判断某字段是否适用于该节点类型。
+//
+// 这是「节点类型明确定义」在 AI 应用侧的落点：approval 只允许确认说明与打回/超时，
+// script 只允许脚本正文与产物，sop 只允许子模板与产物，agent 才允许任务书/技能/MCP/执行器。
+func fieldAllowedForNodeType(nodeType, field string) bool {
+	switch nodeType {
+	case types.SopNodeTypeScript:
+		switch field {
+		case "name", "on_failure", "reject_to", "max_attempts", "max_reworks", "timeout_minutes", "script", "artifact_outputs":
+			return true
+		}
+	case types.SopNodeTypeApproval:
+		switch field {
+		case "name", "approver_hint", "reject_to", "approval_timeout_hours", "approval_timeout_action":
+			return true
+		}
+	case types.SopNodeTypeSOP:
+		switch field {
+		case "name", "on_failure", "reject_to", "max_reworks", "child_template_id", "artifact_outputs":
+			return true
+		}
+	case types.SopNodeTypePreview:
+		switch field {
+		case "name", "on_failure", "reject_to", "max_attempts", "max_reworks", "timeout_minutes",
+			"script", "preview_entry", "artifact_outputs":
+			return true
+		}
+	default: // agent（含历史数据缺省 type）
+		switch field {
+		case "name", "task_prompt", "extra_rules", "on_failure", "reject_to", "carry_over",
+			"skills", "mcp", "max_attempts", "max_reworks", "timeout_minutes", "executor", "artifact_outputs":
+			return true
+		}
+	}
+	return false
 }
 
 // applyExecutor 校验并应用执行器配置（清单白名单）。
@@ -545,11 +608,23 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 	switch mode {
 	case OrchestrateModeFlow:
 		return "你是 SOP 流程编排助手。只输出一份定义 JSON：{\"nodes\":[...],\"edges\":[...]}。" +
+			"节点类型只有五种，配置面必须按类型收敛：" +
+			"agent（智能体执行）写 executor、task_prompt、skills、mcp、artifact_outputs；" +
+			"script（确定性脚本）只写 script（Shell 正文），不要写 task_prompt/skills/mcp；" +
+			"approval（人工关口）只写 approver_hint（需要确认什么）和 reject_to（确认不通过默认打回），" +
+			"不要写 task_prompt/artifact_outputs/executor/on_failure；" +
+			"sop（子流程）写 child_template_id，artifact_outputs 表示交给下一步的产物；" +
+			"preview（预览构建）写 script（构建命令）与 preview_entry（入口页相对路径，如 out/index.html）。" +
 			"规则：gate_commands 是派生字段不要输出；carry_over 默认 true；" +
-			"节点 on_failure 只能取 loop|reject|fail|human，取 reject 时必须同时给 reject_to（上游节点 id）；" +
-			"每步都要写清 task_prompt（做什么、产出什么）。", nil
+			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human，取 reject 时必须同时给 reject_to（上游节点 id）。", nil
 	case OrchestrateModeNode:
 		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...]}，op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
+			"改字段前先看节点 type，只改该类型适用的字段：" +
+			"agent→executor/task_prompt/extra_rules/skills/mcp/artifact_outputs；" +
+			"script→script/artifact_outputs；" +
+			"approval→approver_hint/reject_to/approval_timeout_hours/approval_timeout_action；" +
+			"sop→child_template_id/artifact_outputs；" +
+			"preview→script/preview_entry/artifact_outputs。" +
 			"executor.agent_id / cli_kind / model / skills / mcp 必须来自给定清单，不要编造。", nil
 	default:
 		return "", ErrSopAIModeInvalid

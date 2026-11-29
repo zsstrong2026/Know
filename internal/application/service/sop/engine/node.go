@@ -325,6 +325,30 @@ func nodeScoped(def *types.SopNode) *types.SopNode {
 	out := *def
 	out.ArtifactOutputs = make([]types.SopArtifactOutput, len(def.ArtifactOutputs))
 	copy(out.ArtifactOutputs, def.ArtifactOutputs)
+	// 预览构建：入口页本身就是这一类型的交付物，未显式声明产物时补一条，
+	// 这样「构建成功但没生成页面」会被门禁拦下，评审也能直接从产物列表打开。
+	if out.Type == types.SopNodeTypePreview {
+		entry := strings.TrimSpace(out.PreviewEntry)
+		if entry == "" {
+			entry = types.SopDefaultPreviewEntry
+		}
+		declared := false
+		for _, a := range out.ArtifactOutputs {
+			if filepath.ToSlash(strings.TrimSpace(a.Path)) == filepath.ToSlash(entry) {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			out.ArtifactOutputs = append(out.ArtifactOutputs, types.SopArtifactOutput{
+				Name:      "预览入口",
+				Path:      entry,
+				MediaType: "text/html",
+				Required:  true,
+				Check:     types.SopArtifactCheck{Type: types.SopArtifactCheckExists},
+			})
+		}
+	}
 	for i := range out.ArtifactOutputs {
 		out.ArtifactOutputs[i].Path = scopeOutPath(def.ID, out.ArtifactOutputs[i].Path)
 		if out.ArtifactOutputs[i].Check.Type == types.SopArtifactCheckCommand {
@@ -760,6 +784,13 @@ func (e *Engine) applyGateOutcome(
 	ctx context.Context, run *types.SopRun, node *types.SopNode, nr *types.SopNodeRun, res executor.ExecResult, ws *Workspace,
 ) error {
 	ev := GateEvidence{Reported: res.GateResult, Reason: res.GateReason}
+	// 预览构建的契约就是「入口页可打开」：脚本退出码 0 但没生成页面时不能按通过放行，
+	// 否则评审节点会打开一个不存在的页面。
+	if ev.Reported == types.SopGatePass || ev.Reported == "" {
+		if msg := previewEntryGap(ws, node); msg != "" {
+			ev.Reported, ev.Reason = types.SopGateRework, msg
+		}
+	}
 	if !gateVerdictKnown(res.GateResult) {
 		for _, a := range node.ArtifactOutputs {
 			if !a.Required {
@@ -936,6 +967,28 @@ func (e *Engine) handleFailure(
 }
 
 // ---- 辅助 ----
+
+// previewEntryGap 检查预览构建节点的入口页是否真的生成（非 preview 节点恒返回空）。
+//
+// 路径口径与产物一致：nodeScoped 已把 out/ 改写到 out/<node>/，这里同样走改写，
+// 避免「声明 out/index.html、实际写 out/<node>/index.html」被判成缺产物。
+func previewEntryGap(ws *Workspace, node *types.SopNode) string {
+	if ws == nil || node == nil || node.Type != types.SopNodeTypePreview {
+		return ""
+	}
+	entry := strings.TrimSpace(node.PreviewEntry)
+	if entry == "" {
+		entry = types.SopDefaultPreviewEntry
+	}
+	full, err := SafeWorkspacePath(ws, scopeOutPath(node.ID, entry))
+	if err != nil {
+		return "预览入口页路径不合法：" + entry
+	}
+	if st, err := os.Stat(full); err != nil || st.Size() == 0 {
+		return "构建完成但没有生成预览入口页：" + entry
+	}
+	return ""
+}
 
 // gateVerdictKnown 判断执行器上报的门禁结论是否是四值之一（空=缺失，交裁定）。
 func gateVerdictKnown(v string) bool {

@@ -37,3 +37,7 @@ services:
 
 volumes:
   weknora-dockersock:
+  # 复用本机已下载的 ASR 权重卷（wk-asr-models），避免 compose 默认卷名
+  # know_asr-models 为空时重新下载数 GB 模型权重。
+  asr-models:
+    name: wk-asr-models

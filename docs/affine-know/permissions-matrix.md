@@ -50,9 +50,9 @@
 ## 4. 自动化证据
 
 ```powershell
-$env:PATH="D:\toolchain\w64devkit\bin;C:\Users\zs\go-portable\go\bin;$env:PATH"
-$env:CGO_ENABLED="1"; $env:CC="D:\toolchain\w64devkit\bin\gcc.exe"
-$env:CXX="D:\toolchain\w64devkit\bin\g++.exe"
+$env:PATH="D:\toolchain\mingw-ucrt\mingw64\bin;D:\toolchain\w64devkit\bin;C:\Users\zs\go-portable\go\bin;$env:PATH"
+$env:CGO_ENABLED="1"; $env:CC="D:\toolchain\mingw-ucrt\mingw64\bin\gcc.exe"
+$env:CXX="D:\toolchain\mingw-ucrt\mingw64\bin\g++.exe"
 $env:CGO_CFLAGS="-ID:/toolchain/include"; $env:CGO_CXXFLAGS="-ID:/toolchain/include"
 $env:GOTMPDIR="D:\gotmp"; $env:TMP="D:\gotmp"; $env:TEMP="D:\gotmp"
 

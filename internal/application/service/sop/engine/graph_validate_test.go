@@ -51,10 +51,35 @@ func TestValidateDefinitionAcceptsKnownTypes(t *testing.T) {
 		{ID: "n2", Name: "脚本", Type: types.SopNodeTypeScript, Script: "echo hi",
 			ArtifactOutputs: []types.SopArtifactOutput{{Name: "d", Path: "out/d.txt"}}},
 		{ID: "n3", Name: "验收", Type: types.SopNodeTypeApproval},
+		{ID: "n4", Name: "预览", Type: types.SopNodeTypePreview,
+			Script: "echo build", PreviewEntry: "out/index.html"},
 	}, Edges: []types.SopEdge{
 		{ID: "e1", Source: "n1", Target: "n2"}, {ID: "e2", Source: "n2", Target: "n3"},
+		{ID: "e3", Source: "n3", Target: "n4"},
 	}}
 	require.Empty(t, ValidateDefinitionWithSelf(&def, "", true))
+}
+
+// 预览构建必须给构建命令，入口页不得越出工作区（否则构建脚本写不到、评审也打不开）。
+func TestValidateDefinitionRequiresPreviewEntry(t *testing.T) {
+	cases := []struct {
+		name string
+		node types.SopNode
+		want string
+	}{
+		{"no_script", types.SopNode{ID: "n1", Name: "预览", Type: types.SopNodeTypePreview,
+			PreviewEntry: "out/index.html"}, "构建命令"},
+		{"escape_entry", types.SopNode{ID: "n1", Name: "预览", Type: types.SopNodeTypePreview,
+			Script: "echo build", PreviewEntry: "C:/tmp/index.html"}, "越出工作区"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			def := types.SopDefinition{Nodes: []types.SopNode{tc.node}}
+			errs := ValidateDefinitionWithSelf(&def, "", true)
+			require.NotEmpty(t, errs)
+			require.True(t, containsSubstr(errs, tc.want), "错误要指出 %s：%v", tc.want, errs)
+		})
+	}
 }
 
 // 大小写/空白不放过：落库口径是精确值，'Agent' 与 ' agent ' 都要被拒。

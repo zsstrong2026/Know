@@ -14,6 +14,16 @@
     box-shadow: 0 0 0 2px var(--td-brand-color-1);
   }
 
+  /* 选中节点：加粗品牌色描边 + 外发光，和「待连线」状态区分开 */
+  &.is-selected {
+    border-color: var(--td-brand-color);
+    box-shadow: 0 0 0 3px var(--td-brand-color-1), var(--td-shadow-2);
+
+    .sop-node-name {
+      color: var(--td-brand-color);
+    }
+  }
+
   &.readonly {
     width: 200px;
   }
@@ -54,6 +64,11 @@
   &.is-sop {
     background: var(--td-brand-color-1);
     color: var(--td-brand-color);
+  }
+
+  &.is-preview {
+    background: var(--td-success-color-1);
+    color: var(--td-success-color);
   }
 }
 

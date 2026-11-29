@@ -181,6 +181,47 @@ func CutSlice(ctx context.Context, wav, workDir string, s Slice) (string, error)
 	return out, nil
 }
 
+// concatWavFn 是「拼接多段 wav」的接缝，生产路径永远指向 ConcatWav。
+//
+// 抽成变量与 normalizeFn / probeDurationFn 同一理由：CI 机器上不一定装了
+// ffmpeg，段合并的用例需要一个不依赖外部二进制的替身。
+var concatWavFn = ConcatWav
+
+// ConcatWav 把多份已规范化的 wav 按顺序拼成一份，用于多段录音合并。
+//
+// 前提与 CutSlice 相同：输入必须是 Normalize 产出的同格式裸 PCM，才能用
+// -c copy 零转码拼接。段与段来自不同的 MediaRecorder，各自有独立的容器头，
+// 只有先解码成 wav 才可能拼出合法音频（直接拼 webm 字节会得到坏文件）。
+func ConcatWav(ctx context.Context, wavs []string, workDir string) (string, error) {
+	if len(wavs) == 0 {
+		return "", errors.New("no wav to concat")
+	}
+	if len(wavs) == 1 {
+		return wavs[0], nil
+	}
+	list := filepath.Join(workDir, "concat.txt")
+	var buf strings.Builder
+	for _, wav := range wavs {
+		// concat demuxer 的 file 指令用单引号包裹；路径内的单引号按官方约定转义。
+		buf.WriteString("file '")
+		buf.WriteString(strings.ReplaceAll(wav, "'", `'\''`))
+		buf.WriteString("'\n")
+	}
+	if err := os.WriteFile(list, []byte(buf.String()), 0o600); err != nil {
+		return "", err
+	}
+	out := filepath.Join(workDir, "merged.wav")
+	args := []string{
+		"-y", "-nostdin", "-loglevel", "error",
+		"-f", "concat", "-safe", "0", "-i", list,
+		"-c", "copy", out,
+	}
+	if _, err := runTool(ctx, ffmpegBin, args); err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
 // normalizeArgs 拼 Normalize 的参数。
 //
 // -nostdin 断掉 ffmpeg 对终端的读取：服务端跑时 stdin 没有交互者，残留的

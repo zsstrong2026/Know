@@ -451,28 +451,20 @@ func TestProcessChunkFinalizeUnderstandsLiteRetryMetadata(t *testing.T) {
 	require.Equal(t, types.MeetingErrUploadInterrupted, repo.row.ErrorCode)
 }
 
-// 断言：StartMic 会入队一条**延迟**的 finalize 兜底任务。
+// 断言：StartMic 创建的是草稿，且不入队 finalize 兜底任务。
 //
-// 这是 C 的回归：enqueueFinalize 从前没有生产调用方，客户端消失后录音永远停在
-// uploading。延迟是必须的 —— 立即入队会与客户端自己的同步 finalize 抢同一行。
-func TestStartMicEnqueuesDelayedFinalize(t *testing.T) {
+// 语义已从「开一条边录边传的 uploading 记录」改成「开一份可续录的草稿」：
+// 看门狗会把超过 6 小时仍停在 uploading 的记录判成录音中断，而草稿允许用户
+// 隔天继续录，因此草稿必须落在 draft 上，也不能被看门狗盯上。
+func TestStartMicCreatesDraftWithoutWatchdog(t *testing.T) {
 	svc, _, queue := newUploadFixture(t, nil)
 
 	result, err := svc.StartMic(callerCtx(), "item-a", "现场会")
 	require.NoError(t, err)
 	require.NotNil(t, result.Recording)
-
-	require.Len(t, queue.tasks, 1, "StartMic 必须为学生成一条兜底任务")
-	task := queue.tasks[0]
-	require.Equal(t, types.TypeMeetingChunkFinalize, task.Type)
-	require.Equal(t, finalizeSafetyDelay, optionValue(task.Opts, asynq.ProcessInOpt),
-		"兜底任务必须延迟：立即执行会与客户端的 finalize 抢同一行")
-	require.Equal(t, finalizeMaxRetry, optionValue(task.Opts, asynq.MaxRetryOpt),
-		"兜底任务需要重试，不能复用转写任务的 MaxRetry(0)")
-
-	var payload types.MeetingChunkFinalizePayload
-	require.NoError(t, json.Unmarshal(task.Payload, &payload))
-	require.Equal(t, result.Recording.ID, payload.Recording)
+	require.Equal(t, types.MeetingStatusDraft, result.Recording.Status,
+		"新建的麦克风记录必须是草稿")
+	require.Empty(t, queue.tasks, "草稿不应创建看门狗任务")
 }
 
 // 断言：改说话人只重跑摘要——不重新转写，模型只被调一次，segments 一字不动。

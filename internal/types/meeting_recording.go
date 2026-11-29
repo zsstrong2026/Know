@@ -20,6 +20,11 @@ const (
 // partial 是终态而不是错误码：转写已产出可用内容，但有片段缺失。
 // 这样前端只读一个字段就能决定展示方式，不用同时看 status 与 error_code。
 const (
+	// MeetingStatusDraft 是草稿：一次回声记录可挂多段麦克风录音，尚未结束转写。
+	//
+	// 与 uploading 分开是必要的：uploading 会被 6 小时看门狗判成「录音中断」，
+	// 而草稿允许用户隔天继续录。草稿只接收分片与段落收尾，不进入转写流水线。
+	MeetingStatusDraft         = "draft"
 	MeetingStatusUploading     = "uploading"
 	MeetingStatusQueued        = "queued"
 	MeetingStatusPreprocessing = "preprocessing"
@@ -138,6 +143,10 @@ type MeetingRecording struct {
 	ErrorCode    string `json:"error_code" gorm:"type:varchar(32)"`
 	ErrorMessage string `json:"error_message" gorm:"type:text"`
 
+	// Parts 是草稿下的录音段列表（独立表，按需装载）。
+	// gorm:"-" 让它不参与 AutoMigrate 与查询，由服务层显式填充。
+	Parts []*MeetingRecordingPart `json:"parts,omitempty" gorm:"-"`
+
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
@@ -157,7 +166,7 @@ func (r *MeetingRecording) Validate() error {
 		return fmt.Errorf("%w: %q", ErrMeetingUnknownSource, r.Source)
 	}
 	switch r.Status {
-	case MeetingStatusUploading, MeetingStatusQueued, MeetingStatusPreprocessing,
+	case MeetingStatusDraft, MeetingStatusUploading, MeetingStatusQueued, MeetingStatusPreprocessing,
 		MeetingStatusTranscribing, MeetingStatusSummarizing, MeetingStatusReady,
 		MeetingStatusPartial, MeetingStatusFailed, MeetingStatusCancelled:
 	default:
@@ -191,6 +200,22 @@ func (r *MeetingRecording) HasTranscript() bool {
 		return false
 	}
 	return len(segments) > 0
+}
+
+// MeetingRecordingPart 是草稿下的一段录音。
+//
+// 每段独立成一个音频对象（同一路 MediaRecorder 的分片拼出来后仍是完整 webm），
+// 结束录音时（Finalize）才把全部段用 ffmpeg 拼成一条完整音频。
+// PartNo 从 1 递增；删除中间段时不重排，拼装时按 PartNo 排序并重算 StartMs。
+type MeetingRecordingPart struct {
+	ID          string    `json:"id" gorm:"type:varchar(36);primaryKey"`
+	RecordingID string    `json:"recording_id" gorm:"type:varchar(36);index"`
+	PartNo      int       `json:"part_no"`
+	StartMs     int64     `json:"start_ms"`
+	DurationMs  int64     `json:"duration_ms"`
+	Bytes       int64     `json:"bytes"`
+	StoragePath string    `json:"-" gorm:"column:storage_path;type:text"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // MeetingRecordingChunk 是边录边传的一片。

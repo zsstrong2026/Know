@@ -1,28 +1,34 @@
 // 检查器的默认值与派生逻辑（纯函数，供组件与测试共用）。
 import type { SopDefinition, SopNode } from '@/api/sop';
+import { defaultExecutor, nodeTypeSpec, type InspectorNodeType } from './nodeTypes';
 
-export type InspectorNodeType = 'agent' | 'script' | 'approval' | 'sop';
+export type { InspectorNodeType } from './nodeTypes';
 
-/** 新节点默认值：与后端 NormalizeSopDefinition 的补默认口径一致。 */
+/**
+ * 新节点默认值：字段口径由 nodeTypes 的类型定义决定。
+ *
+ * 与后端 NormalizeSopDefinition 的补默认口径一致；approval/sop 不挂执行器，
+ * 人工关口也不设置失败策略（由确认人当场选择通过/打回/终止）。
+ * 预览构建默认产出 out/index.html 作为入口页，与后端默认入口页一致。
+ */
 export function inspectorDefaults(type: InspectorNodeType): SopNode {
-  return {
+  const spec = nodeTypeSpec(type);
+  const node: SopNode = {
     id: '',
     name: '',
     type,
-    executor:
-      type === 'script'
-        ? { kind: 'script' }
-        : { kind: 'platform_agent', kb_scope: 'project' },
+    executor: defaultExecutor(type),
     task_prompt: '',
     task_refs: [],
     extra_rules: '',
     // 技能默认一个都不勾：null 在后端表示「角色全部技能」，新节点应显式从空集开始
     skills: [],
-    mcp: ['know-kb'],
+    // 只有智能体节点默认挂 Know 知识库 MCP；脚本/人工关口/子流程/预览构建不需要
+    mcp: type === 'agent' ? ['know-kb'] : [],
     artifact_outputs: [],
     gate_commands: [],
     gate_extra: '',
-    on_failure: 'loop',
+    on_failure: spec.defaultOnFailure,
     reject_to: '',
     max_attempts: 3,
     max_reworks: 2,
@@ -32,6 +38,17 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
     timeout_minutes: 60,
     position: { x: 0, y: 0 },
   };
+  if (type === 'preview') {
+    node.preview_entry = 'out/index.html';
+    node.artifact_outputs = [{
+      name: '预览入口',
+      path: 'out/index.html',
+      media_type: 'text/html',
+      required: true,
+      check: { type: 'exists' },
+    }];
+  }
+  return node;
 }
 
 function edgesOf(def: Pick<SopDefinition, 'edges'>): { from: string; to: string }[] {

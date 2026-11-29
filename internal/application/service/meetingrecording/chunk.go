@@ -63,17 +63,14 @@ func (s *Service) StartMic(ctx context.Context, itemID, title string) (*StartMic
 		return nil, err
 	}
 	rec := s.newRecording(tenantID, ownerID, itemID, title, types.MeetingSourceMic)
+	// 新建的麦克风记录是草稿：允许分多次录音、隔天继续，不进入转写流水线。
+	// 这与 uploading 分开是必要的——uploading 会被 6 小时看门狗判成「录音中断」。
+	rec.Status = types.MeetingStatusDraft
 	// 麦克风音频是 webm/opus（浏览器 MediaRecorder 的默认容器）。
 	rec.AudioMime = "audio/webm"
 	if err := s.repo.CreateRecording(ctx, rec); err != nil {
 		return nil, apperrors.NewInternalServerError("failed to create meeting recording").
 			WithDetails(err.Error())
-	}
-	// 兜底任务必须延迟入队（见 finalizeSafetyDelay）：它在正常路径上什么都不做，
-	// 只负责把「客户端消失、从没发过 finalize」的记录从 uploading 里救出来。
-	// 入队失败不回滚记录 —— 用户仍可正常录音，只是失去这层保险。
-	if err := s.enqueueFinalize(ctx, rec, finalizeSafetyDelay); err != nil {
-		logger.Warnf(ctx, "meeting: enqueue finalize safety net for %s failed: %v", rec.ID, err)
 	}
 	return &StartMicResult{Recording: rec, ChunkMs: MicChunkMs}, nil
 }
@@ -106,8 +103,10 @@ func (s *Service) PutChunk(
 		return nil, apperrors.NewValidationError("only mic recordings accept chunks").
 			WithDetails(map[string]any{"source": rec.Source})
 	}
-	// 只有 uploading 允许继续传片：终态之后再传会让拼装出来的音频与状态自相矛盾。
-	if rec.Status != types.MeetingStatusUploading {
+	// 只有草稿或正在收片的记录允许继续传片：终态之后再传会让拼装出来的音频
+	// 与状态自相矛盾。draft 承担「可以分多次录音」的语义，uploading 保留给
+	// 旧路径与异常收尾。
+	if rec.Status != types.MeetingStatusUploading && rec.Status != types.MeetingStatusDraft {
 		return nil, apperrors.NewConflictError("recording is not accepting chunks").
 			WithDetails(map[string]any{"status": rec.Status})
 	}
@@ -249,6 +248,10 @@ func (s *Service) Finalize(ctx context.Context, id string) (*types.MeetingRecord
 			WithDetails(map[string]any{"source": rec.Source})
 	}
 	switch rec.Status {
+	case types.MeetingStatusDraft:
+		// 草稿：先收尾残留分片，再把多段合并成一条音频。旧的分片字节拼接
+		// 只适用于「同一路 MediaRecorder」的碎片，不能跨段直接拼接。
+		return s.finalizeDraft(ctx, rec)
 	case types.MeetingStatusUploading:
 		// 继续
 	case types.MeetingStatusCancelled:
@@ -402,6 +405,18 @@ func (s *Service) Cancel(ctx context.Context, id string) (*types.MeetingRecordin
 	}
 	if err := s.repo.DeleteChunks(ctx, rec.ID); err != nil {
 		logger.Warnf(ctx, "meeting: delete chunks of %s failed: %v", rec.ID, err)
+	}
+	// 草稿可能已经收过若干段：取消后同样要清掉段对象与段行，否则它们没有任何
+	// 记录再引用，保留期任务也扫不到。
+	parts, partsErr := s.repo.ListParts(ctx, rec.ID)
+	if partsErr != nil {
+		logger.Warnf(ctx, "meeting: list parts of %s failed: %v", rec.ID, partsErr)
+	}
+	for _, part := range parts {
+		s.deleteAudio(ctx, part.StoragePath)
+	}
+	if err := s.repo.DeleteAllParts(ctx, rec.ID); err != nil {
+		logger.Warnf(ctx, "meeting: delete parts of %s failed: %v", rec.ID, err)
 	}
 	// 指针清空之后那个对象就没人引用了，顺手删掉（删不掉只留垃圾）。
 	if micAudioPath != "" {

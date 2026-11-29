@@ -18,6 +18,7 @@ import {
 } from './workbench.meeting'
 import type {
   ArchiveSourceType,
+  MeetingEchoArticle,
   MeetingRecording,
   MeetingStartMicResult,
   SaveWorkbenchContentResult,
@@ -662,6 +663,35 @@ export function getMeetingRecording(id: string): Promise<MeetingRecording> {
     .then((r) => r.data)
 }
 
+/** 语音转写（ASR sidecar）可用状态：enabled=部署是否启用，available=此刻能否转写。 */
+export interface MeetingASRStatus {
+  enabled: boolean
+  available: boolean
+}
+
+/**
+ * 探测语音转写服务状态（后端 3 秒限时健康检查）。
+ *
+ * 前端只在「回声」里用它决定是否提示启动 sidecar：speech 服务默认不在
+ * compose 里启动（profiles: meetings），没有这个探测就只能等转写失败再报错。
+ */
+export function getMeetingASRStatus(): Promise<MeetingASRStatus> {
+  return get<{ success: boolean; data: MeetingASRStatus }>(
+    `${BASE}/meeting-recordings/asr-status`,
+  ).then((r) => r.data)
+}
+
+/**
+ * 一键启动 ASR sidecar（后端调用本机 Docker 拉起固定容器）。
+ *
+ * 部署没有容器控制能力时后端返回 501，调用方应退回到「复制命令」提示。
+ */
+export function startMeetingASRSidecar(): Promise<void> {
+  return post<{ success: boolean }>(
+    `${BASE}/meeting-recordings/asr-sidecar/start`,
+  ).then(() => undefined)
+}
+
 /**
  * 拉音频字节（带 Bearer 鉴权），交给调用方 createObjectURL 给 `<audio>`。
  *
@@ -718,6 +748,81 @@ export function finalizeMeetingRecording(id: string): Promise<MeetingRecording> 
     `${meetingRecordingPath(id)}/finalize`,
     {},
   ).then((r) => r.data)
+}
+
+/**
+ * 收尾当前段：把尚未归档的分片落成一段，返回最新记录（含 parts）。
+ *
+ * 幂等：没有待归档分片时直接返回现有段。抽屉打开时会先调一次，
+ * 用来把浏览器崩溃留下的半截录音自动收成一段。
+ */
+export function closeMeetingPart(id: string): Promise<MeetingRecording> {
+  return post<{ success: boolean; data: MeetingRecording }>(
+    `${meetingRecordingPath(id)}/close-part`,
+    {},
+  ).then((r) => r.data)
+}
+
+/** 删除草稿里的某一段（连带音频，不可恢复）。 */
+export function deleteMeetingPart(id: string, partNo: number): Promise<MeetingRecording> {
+  return del<{ success: boolean; data: MeetingRecording }>(
+    `${meetingRecordingPath(id)}/parts/${partNo}`,
+  ).then((r) => r.data)
+}
+
+/**
+ * 拉取单段音频字节（带 Bearer 鉴权），交给调用方 createObjectURL 试听。
+ * 与整段音频同理：`<audio src>` 发不出 Authorization，必须走 axios 拉 blob。
+ */
+export function fetchMeetingPartAudio(
+  id: string,
+  partNo: number,
+  expectedBytes = 0,
+): Promise<Blob> {
+  return getDown(`${meetingRecordingPath(id)}/parts/${partNo}/audio`, {
+    timeout: downloadTimeoutMs(expectedBytes),
+  })
+}
+
+/**
+ * 发起回音壁生成（异步任务）。
+ *
+ * skill_names 三态：不传/null = 跟随智能体绑定技能；[] = 本次不用技能；
+ * 数组 = 只启用这些技能。
+ */
+export function generateEchoArticle(
+  id: string,
+  body: { agent_id: string; skill_names?: string[] | null },
+): Promise<MeetingEchoArticle> {
+  return post<{ success: boolean; data: MeetingEchoArticle }>(
+    `${meetingRecordingPath(id)}/echo`,
+    body,
+  ).then((r) => r.data)
+}
+
+/** 查询当前回音壁文章；没生成过时返回 null。 */
+export function getEchoArticle(id: string): Promise<MeetingEchoArticle | null> {
+  return get<{ success: boolean; data: MeetingEchoArticle | null }>(
+    `${meetingRecordingPath(id)}/echo`,
+  ).then((r) => r.data)
+}
+
+/** 标记文章已保存为墨匣文档，记录回指信息。 */
+export function markEchoArticleSaved(
+  id: string,
+  body: { item_id: string; title: string },
+): Promise<MeetingEchoArticle> {
+  return put<{ success: boolean; data: MeetingEchoArticle }>(
+    `${meetingRecordingPath(id)}/echo/saved`,
+    body,
+  ).then((r) => r.data)
+}
+
+/** 改回声标题：纯展示属性，转写中与草稿都可改；空标题由前端渲染成「未命名回声」。 */
+export function renameMeetingRecording(id: string, title: string): Promise<MeetingRecording> {
+  return patch<{ success: boolean; data: MeetingRecording }>(meetingRecordingPath(id), {
+    title,
+  }).then((r) => r.data)
 }
 
 /** 取消录音：清理已上传分片。后端也返回记录，这里只关心是否成功。 */

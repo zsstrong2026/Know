@@ -35,6 +35,7 @@ export function meetingAudioUrl(id: string): string {
  * partial 是终态而非错误，与后端建模一致。
  */
 const STATUS_KEYS: Record<MeetingStatus, string> = {
+  draft: 'workbench.meeting.status.draft',
   uploading: 'workbench.meeting.status.uploading',
   queued: 'workbench.meeting.status.queued',
   preprocessing: 'workbench.meeting.status.preprocessing',

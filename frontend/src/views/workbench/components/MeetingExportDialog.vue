@@ -98,7 +98,7 @@ watch(
   () => props.visible,
   (open) => {
     if (!open) return
-    docTitle.value = `${props.record.title || t('workbench.item.untitled')} · ${t('workbench.meeting.detail.export.titleSuffix')}`
+    docTitle.value = `${props.record.title || t('workbench.meeting.untitled')} · ${t('workbench.meeting.detail.export.titleSuffix')}`
     folderId.value = ''
     includeSummary.value = true
     includeTranscript.value = true

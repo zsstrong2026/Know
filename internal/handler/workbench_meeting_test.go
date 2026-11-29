@@ -32,6 +32,39 @@ import (
 type fakeMeetingRepo struct {
 	rows   map[string]*types.MeetingRecording
 	chunks map[string][]*types.MeetingRecordingChunk
+	parts  map[string][]*types.MeetingRecordingPart
+}
+
+// 段落方法的空实现：handler 用例只关心 HTTP 层，不校验段落内容。
+func (r *fakeMeetingRepo) CreatePart(_ context.Context, p *types.MeetingRecordingPart) error {
+	if r.parts == nil {
+		r.parts = map[string][]*types.MeetingRecordingPart{}
+	}
+	r.parts[p.RecordingID] = append(r.parts[p.RecordingID], p)
+	return nil
+}
+
+func (r *fakeMeetingRepo) ListParts(
+	_ context.Context, recordingID string,
+) ([]*types.MeetingRecordingPart, error) {
+	return r.parts[recordingID], nil
+}
+
+func (r *fakeMeetingRepo) DeletePart(_ context.Context, recordingID string, partNo int) error {
+	rows := r.parts[recordingID]
+	out := rows[:0]
+	for _, row := range rows {
+		if row.PartNo != partNo {
+			out = append(out, row)
+		}
+	}
+	r.parts[recordingID] = out
+	return nil
+}
+
+func (r *fakeMeetingRepo) DeleteAllParts(_ context.Context, recordingID string) error {
+	delete(r.parts, recordingID)
+	return nil
 }
 
 func newFakeMeetingRepo() *fakeMeetingRepo {
@@ -89,6 +122,9 @@ func (r *fakeMeetingRepo) UpdateFields(
 	}
 	if v, ok := fields["status"].(string); ok {
 		rec.Status = v
+	}
+	if v, ok := fields["title"].(string); ok {
+		rec.Title = v
 	}
 	if v, ok := fields["speaker_map"].(types.JSON); ok {
 		rec.SpeakerMap = v
@@ -296,6 +332,7 @@ func newMeetingFixtureWithLimit(t *testing.T, maxMB int) *meetingFixture {
 	group.POST("/meeting-recordings/:id/finalize", h.Finalize)
 	group.POST("/meeting-recordings/:id/cancel", h.Cancel)
 	group.GET("/meeting-recordings/:id", h.Get)
+	group.PATCH("/meeting-recordings/:id", h.Rename)
 	group.POST("/meeting-recordings/:id/retry", h.Retry)
 	group.PUT("/meeting-recordings/:id/speakers", h.RenameSpeakers)
 	group.DELETE("/meeting-recordings/:id", h.Delete)
@@ -559,6 +596,63 @@ func TestMeetingRenameSpeakersPersists(t *testing.T) {
 	var stored map[string]string
 	require.NoError(t, json.Unmarshal(f.repo.rows["mine"].SpeakerMap, &stored))
 	require.Equal(t, "张三", stored["spk0"])
+}
+
+// 改标题只写 title 一列：转写中的记录也能改，空标题合法。
+func TestMeetingRenamePersists(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusTranscribing, Title: "旧标题",
+	}
+
+	req := httptest.NewRequest(http.MethodPatch,
+		"/api/v1/workbench/meeting-recordings/mine",
+		strings.NewReader(`{"title":"  新标题  "}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	require.Equal(t, "新标题", f.repo.rows["mine"].Title, "首尾空白要被去掉")
+	require.Equal(t, types.MeetingStatusTranscribing, f.repo.rows["mine"].Status,
+		"改名不得改动状态机")
+}
+
+// 空标题允许：前端渲染「未命名回声」，与新建时不填标题一致。
+func TestMeetingRenameAcceptsEmptyTitle(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["mine"] = &types.MeetingRecording{
+		ID: "mine", TenantID: 1, OwnerID: "user-a", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusDraft, Title: "草稿",
+	}
+
+	req := httptest.NewRequest(http.MethodPatch,
+		"/api/v1/workbench/meeting-recordings/mine", strings.NewReader(`{"title":""}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	require.Empty(t, f.repo.rows["mine"].Title)
+}
+
+// 别人的记录按不存在处理：不能靠改名探测记录是否存在。
+func TestMeetingRenameOthersRecordingReturns404(t *testing.T) {
+	f := newMeetingFixture(t)
+	f.repo.rows["theirs"] = &types.MeetingRecording{
+		ID: "theirs", TenantID: 1, OwnerID: "user-b", ItemID: "item-a",
+		Source: types.MeetingSourceMic, Status: types.MeetingStatusReady, Title: "别人的",
+	}
+
+	req := httptest.NewRequest(http.MethodPatch,
+		"/api/v1/workbench/meeting-recordings/theirs", strings.NewReader(`{"title":"改掉"}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	f.engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusNotFound, rec.Code, "body=%s", rec.Body.String())
+	require.Equal(t, "别人的", f.repo.rows["theirs"].Title)
 }
 
 // 分片超限必须 400，且不落任何对象：声明的 Content-Length 就够拒了，

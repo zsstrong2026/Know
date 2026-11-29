@@ -121,6 +121,36 @@ func TestApplyNodeOpsIgnoresGateCommands(t *testing.T) {
 	require.NotEmpty(t, res.Definition.Nodes[1].GateCommands, "派生命令按产物契约重算")
 }
 
+// 节点类型决定 AI 可写字段：人工关口拒收任务书/交付物，脚本拒收智能体字段。
+func TestApplyNodeOpsRespectsNodeType(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	def := types.SopDefinition{
+		Nodes: []types.SopNode{
+			{ID: "n0", Name: "实现", Type: types.SopNodeTypeAgent},
+			{ID: "n1", Name: "验收", Type: types.SopNodeTypeApproval},
+			{ID: "n2", Name: "预览", Type: types.SopNodeTypePreview},
+		},
+		Edges: []types.SopEdge{{ID: "e1", Source: "n0", Target: "n1"}, {ID: "e2", Source: "n1", Target: "n2"}},
+	}
+
+	ops := `{"ops":[
+		{"op":"set","node_id":"n1","fields":{"approver_hint":"确认可以交付","task_prompt":"做点什么","artifact_outputs":[{"name":"a","path":"out/a.md"}]}},
+		{"op":"set","node_id":"n2","fields":{"script":"npm run build","preview_entry":"out/index.html","executor":{"kind":"platform_agent"}}}
+	]}`
+	res, err := svc.ApplyNodeOps(context.Background(), def, ops, Inventory{})
+	require.NoError(t, err)
+
+	approval := res.Definition.Nodes[1]
+	require.Equal(t, "确认可以交付", approval.ApproverHint)
+	require.Empty(t, approval.TaskPrompt, "人工关口不接收任务书")
+	require.Empty(t, approval.ArtifactOutputs, "人工关口不产出交付物")
+
+	preview := res.Definition.Nodes[2]
+	require.Equal(t, "npm run build", preview.Script)
+	require.Equal(t, "out/index.html", preview.PreviewEntry)
+	require.Empty(t, preview.Executor.Kind, "预览构建不挂智能体执行器")
+}
+
 // 增删节点/连线。
 func TestApplyNodeOpsGraphEdits(t *testing.T) {
 	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})

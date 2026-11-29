@@ -1,6 +1,6 @@
 <template>
   <!-- 节点卡：标题 + 徽标 + 双出口（成功/失败打回）端口 -->
-  <div class="sop-node" :class="{ readonly, 'is-pending': !!pendingSource }">
+  <div class="sop-node" :class="{ readonly, 'is-pending': !!pendingSource, 'is-selected': selected }">
     <!-- 入端口 id 必须与边上的 targetHandle="in" 一致，否则 Vue Flow 找不到锚点、边不渲染 -->
     <Handle id="in" type="target" :position="Position.Left" class="sop-handle sop-handle--in" />
 
@@ -20,9 +20,9 @@
     </div>
 
     <div class="sop-node-badges">
-      <span class="sop-badge">{{ executorLabel }}</span>
+      <span class="sop-badge" :title="executorLabel">{{ executorLabel }}</span>
       <span v-if="artifactCount" class="sop-badge">{{ $t('sop.designer.artifacts', { n: artifactCount }) }}</span>
-      <span class="sop-badge" :class="`is-${node.on_failure}`">{{ failureLabel }}</span>
+      <span v-if="showFailure" class="sop-badge" :class="`is-${node.on_failure}`">{{ failureLabel }}</span>
     </div>
 
     <template v-if="!readonly">
@@ -54,11 +54,16 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Handle, Position } from '@vue-flow/core';
 import type { SopNode } from '@/api/sop';
+import { nodeTypeSpec } from '../inspector/nodeTypes';
 
 const props = defineProps<{
   node: SopNode;
   readonly: boolean;
   pendingSource: { nodeId: string; kind: string } | null;
+  /** 是否为当前选中节点（画布中高亮）。 */
+  selected?: boolean;
+  /** 平台智能体的显示名（由设计器用智能体清单解析后传入）。 */
+  agentName?: string;
   /** 打回目标节点的显示名（由设计器解析后传入，避免卡片自己查全图）。 */
   rejectTargetName?: string;
 }>();
@@ -70,24 +75,34 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const typeLabel = computed(() => {
-  switch (props.node.type) {
+const spec = computed(() => nodeTypeSpec(props.node.type));
+
+const typeLabel = computed(() => t(spec.value.labelKey));
+
+/**
+ * 徽标按节点类型说明「这一步是谁/以什么方式完成」：
+ * 智能体看执行器，脚本固定 Shell，人工关口是人工确认，子流程是子 SOP，预览构建是构建静态站。
+ */
+const executorLabel = computed(() => {
+  switch (spec.value.type) {
     case 'script':
-      return t('sop.designer.typeScript');
+      return t('sop.designer.badgeScript');
     case 'approval':
-      return t('sop.designer.typeApproval');
+      return t('sop.designer.badgeApproval');
     case 'sop':
       return t('sop.designer.typeSop');
-    case 'agent':
-    default:
-      return t('sop.designer.typeAgent');
+    case 'preview':
+      return t('sop.designer.badgePreview');
+    default: {
+      const executor = props.node.executor || { kind: 'platform_agent' };
+      if (executor.kind === 'cli') {
+        const cli = (executor.cli_kind || '').trim();
+        return cli ? `${t('sop.designer.execCli')} · ${cli}` : t('sop.designer.execCli');
+      }
+      const agent = (props.agentName || '').trim();
+      return agent ? `${t('sop.designer.execAgent')} · ${agent}` : t('sop.designer.execAgent');
+    }
   }
-});
-
-const executorLabel = computed(() => {
-  const executor = props.node.executor || { kind: 'platform_agent' };
-  if (executor.kind === 'cli') return t('sop.designer.execCli');
-  return t('sop.designer.execAgent');
 });
 
 const failureLabel = computed(() => {
@@ -104,7 +119,11 @@ const failureLabel = computed(() => {
   }
 });
 
-const artifactCount = computed(() => (props.node.artifact_outputs || []).length);
+/** 人工关口没有失败策略，产物徽标也只对会产出产物的类型有意义。 */
+const showFailure = computed(() => spec.value.failureOptions.length > 0);
+const artifactCount = computed(() =>
+  spec.value.artifactMode === 'none' ? 0 : (props.node.artifact_outputs || []).length,
+);
 </script>
 
 <style lang="less" scoped src="./sopNodeCard.less"></style>

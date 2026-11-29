@@ -1,6 +1,7 @@
 package types
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,12 +16,28 @@ const (
 )
 
 // ---- 常量：节点类型 ----
+//
+// 节点类型即「这一步由谁、以什么方式完成」，配置面按类型收敛（对齐 LoopForge 的五类节点）：
+//   - agent    智能体执行：Executor / TaskPrompt / TaskRefs / ExtraRules / Skills / MCP / ArtifactOutputs；
+//   - script   确定性脚本：Script（Shell 正文）与可选 ArtifactOutputs，不读任务书/技能/MCP；
+//   - approval 人工关口：ApproverHint（需要确认什么）、RejectTo（默认打回）与超时配置，
+//     不产出交付物，不设置 OnFailure（通过/打回/终止由确认人当场决定）；
+//   - sop      子流程：ChildTemplateID 与 ArtifactOutputs（交给下一步的产物），由引擎创建 child run；
+//   - preview  预览构建：Script（构建命令）+ PreviewEntry（入口页相对路径），构建完成后
+//     引擎把入口页登记为 text/html 产物，评审节点可直接在运行详情里打开预览。
+//
+// 前端检查器与 AI 编排都必须以这里为准，不要给 approval/script/sop/preview 套用智能体字段。
 const (
 	SopNodeTypeAgent    = "agent"
 	SopNodeTypeScript   = "script"
 	SopNodeTypeApproval = "approval"
 	SopNodeTypeSOP      = "sop"
+	SopNodeTypePreview  = "preview"
 )
+
+// SopDefaultPreviewEntry 是预览构建节点的默认入口页（相对运行工作区，out/ 会被改写到
+// out/<node>/，与其它产物路径口径一致）。
+const SopDefaultPreviewEntry = "out/index.html"
 
 // ---- 常量：节点执行器（平台智能体 / 本地 CLI）----
 const (
@@ -89,21 +106,26 @@ type SopArtifactOutput struct {
 }
 
 // SopNode 流程节点。
+//
+// 字段并非对所有类型都生效：Executor/TaskPrompt/TaskRefs/ExtraRules/Skills/MCP 只属于 agent；
+// Script 属于 script 与 preview 的构建命令；ApproverHint 只属于 approval；
+// ChildTemplateID 只属于 sop；PreviewEntry 只属于 preview；
+// ArtifactOutputs 属于 agent/script/preview（本节点产出）与 sop（交给下一步的产物），approval 不使用。
 type SopNode struct {
 	ID                string              `json:"id"`
 	Name              string              `json:"name"`
-	Type              string              `json:"type"` // agent | script | approval | sop
-	Executor          SopNodeExecutor     `json:"executor"`
-	TaskPrompt        string              `json:"task_prompt"`
-	TaskRefs          []string            `json:"task_refs"`
-	ExtraRules        string              `json:"extra_rules"`
-	Skills            []string            `json:"skills"` // nil=角色全部（JSON null）
-	MCP               []string            `json:"mcp"`
-	ArtifactOutputs   []SopArtifactOutput `json:"artifact_outputs"`
-	GateCommands      []string            `json:"gate_commands"` // 派生字段，AI/用户不直写
+	Type              string              `json:"type"`             // agent | script | approval | sop | preview
+	Executor          SopNodeExecutor     `json:"executor"`         // 仅 agent
+	TaskPrompt        string              `json:"task_prompt"`      // 仅 agent
+	TaskRefs          []string            `json:"task_refs"`        // 仅 agent
+	ExtraRules        string              `json:"extra_rules"`      // 仅 agent
+	Skills            []string            `json:"skills"`           // 仅 agent；nil=角色全部（JSON null）
+	MCP               []string            `json:"mcp"`              // 仅 agent
+	ArtifactOutputs   []SopArtifactOutput `json:"artifact_outputs"` // agent/script/preview 产出；sop 交给下一步；approval 不使用
+	GateCommands      []string            `json:"gate_commands"`    // 派生字段，AI/用户不直写
 	GateExtra         string              `json:"gate_extra"`
-	OnFailure         string              `json:"on_failure"` // loop | reject | fail | human
-	RejectTo          string              `json:"reject_to"`
+	OnFailure         string              `json:"on_failure"` // loop | reject | fail | human；approval 不设置
+	RejectTo          string              `json:"reject_to"`  // reject 打回目标；approval 为默认打回目标
 	MaxAttempts       int                 `json:"max_attempts"`
 	MaxReworks        int                 `json:"max_reworks"`
 	LoopMaxIterations int                 `json:"loop_max_iterations"`
@@ -111,9 +133,9 @@ type SopNode struct {
 	SerialGroup       string              `json:"serial_group"`
 	TimeoutMinutes    int                 `json:"timeout_minutes"`
 	Position          SopPosition         `json:"position"`
-	Script            string              `json:"script,omitempty"`
+	Script            string              `json:"script,omitempty"` // script 的正文 / preview 的构建命令
 	CredentialEnv     map[string]string   `json:"credential_env,omitempty"`
-	ApproverHint      string              `json:"approver_hint,omitempty"`
+	ApproverHint      string              `json:"approver_hint,omitempty"` // 仅 approval：需要确认什么
 	Notification      string              `json:"notification,omitempty"`
 	// ApprovalTimeoutHours 0=无限等待（spec §6 默认）。
 	ApprovalTimeoutHours int `json:"approval_timeout_hours,omitempty"`
@@ -121,8 +143,11 @@ type SopNode struct {
 	ApprovalTimeoutAction string `json:"approval_timeout_action,omitempty"`
 	// AutoIngest 门禁通过后产物自动入绑定 KB（T36）。
 	AutoIngest bool `json:"auto_ingest,omitempty"`
-	// ChildTemplateID sop 节点引用的子流程模板。
+	// ChildTemplateID 仅 sop：引用的子流程模板。
 	ChildTemplateID string `json:"child_template_id,omitempty"`
+	// PreviewEntry 仅 preview：构建完成后供评审打开的入口页（工作区相对路径）。
+	// 为空时由引擎按 SopDefaultPreviewEntry 补默认。
+	PreviewEntry string `json:"preview_entry,omitempty"`
 	// ProducesChildItems 门禁通过后读 out/child-items.json 自动建子事项（T63）。
 	ProducesChildItems bool `json:"produces_child_items,omitempty"`
 }
@@ -254,12 +279,29 @@ func NormalizeSopDefinition(def *SopDefinition) {
 		if n.TimeoutMinutes == 0 {
 			n.TimeoutMinutes = SopDefaultTimeoutMinutes
 		}
-		if n.OnFailure == "" {
+		// 人工关口不预置失败策略：通过/打回/终止由确认人当场决定。
+		if n.OnFailure == "" && n.Type != SopNodeTypeApproval {
 			n.OnFailure = SopOnFailureLoop
 		}
-		// MCP：nil=未设置→默认 know-kb；显式空数组=用户全取消，必须保留。
-		if n.MCP == nil {
+		// MCP：仅智能体默认挂 know-kb；nil=未设置→补默认，显式空数组=用户全取消，必须保留。
+		if n.MCP == nil && (n.Type == "" || n.Type == SopNodeTypeAgent) {
 			n.MCP = []string{SopDefaultMCPServer}
+		}
+		// 预览构建：入口页是这一类型的必填约定，未声明产物时按入口页补一条 exists 校验，
+		// 让「构建成功但没产出页面」在门禁上直接暴露。
+		if n.Type == SopNodeTypePreview {
+			if strings.TrimSpace(n.PreviewEntry) == "" {
+				n.PreviewEntry = SopDefaultPreviewEntry
+			}
+			if len(n.ArtifactOutputs) == 0 {
+				n.ArtifactOutputs = []SopArtifactOutput{{
+					Name:      "预览入口",
+					Path:      strings.TrimSpace(n.PreviewEntry),
+					MediaType: "text/html",
+					Required:  true,
+					Check:     SopArtifactCheck{Type: SopArtifactCheckExists},
+				}}
+			}
 		}
 		if n.Executor.KBScope == "" {
 			n.Executor.KBScope = SopDefaultKBScope

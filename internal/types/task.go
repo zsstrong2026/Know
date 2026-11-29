@@ -90,9 +90,9 @@ var queueDefinitions = []QueueDefinition{
 		TypeKnowledgeListDelete, TypeKnowledgeListReparse, TypeKnowledgeMove,
 	}},
 	{Name: QueueWiki, Pool: WorkerPoolWiki, Weight: 1, TaskTypes: []string{TypeWikiIngest, TypeWikiFinalize}},
-	// 会议录音：拼装分片 + 逐片转写。放 maintenance 池，没人等着看结果。
+	// 会议录音：拼装分片 + 逐片转写 + 回音壁文章生成。放 maintenance 池，没人等着看结果。
 	{Name: QueueMeeting, Pool: WorkerPoolMaintenance, Weight: 1, TaskTypes: []string{
-		TypeMeetingChunkFinalize, TypeMeetingTranscribe,
+		TypeMeetingChunkFinalize, TypeMeetingTranscribe, TypeMeetingEchoArticle,
 	}},
 }
 
@@ -274,6 +274,8 @@ const (
 	TypeMeetingChunkFinalize = "meeting:chunk-finalize"
 	// TypeMeetingTranscribe 逐片调 sidecar、合并时间轴、生成纪要。
 	TypeMeetingTranscribe = "meeting:transcribe"
+	// TypeMeetingEchoArticle 把一场回声的转写交给智能体（可带技能）整理成文章。
+	TypeMeetingEchoArticle = "meeting:echo-article"
 )
 
 // MeetingTranscribePayload 是转写任务的载荷。
@@ -294,6 +296,17 @@ type MeetingTranscribePayload struct {
 
 // MeetingChunkFinalizePayload 是拼装任务的载荷。
 type MeetingChunkFinalizePayload struct {
+	TracingContext
+	TenantID  uint64 `json:"tenant_id"`
+	OwnerID   string `json:"owner_id"`
+	Recording string `json:"recording_id"`
+}
+
+// MeetingEchoArticlePayload 是回音壁生成任务的载荷。
+//
+// 只带定位信息：智能体、技能与转写都在执行时从库里读，避免任务在队列里
+// 排队期间用户改了配置、载荷却已经过期。
+type MeetingEchoArticlePayload struct {
 	TracingContext
 	TenantID  uint64 `json:"tenant_id"`
 	OwnerID   string `json:"owner_id"`

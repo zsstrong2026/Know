@@ -59,6 +59,24 @@ func TestNormalizeArtifactCheckDefaultExists(t *testing.T) {
 	}
 }
 
+// 节点类型决定补默认的口径：人工关口不补失败策略，脚本/子流程不补知识库 MCP。
+func TestNormalizeRespectsNodeTypeDefaults(t *testing.T) {
+	def := &SopDefinition{Nodes: []SopNode{
+		{ID: "a", Type: SopNodeTypeApproval},
+		{ID: "s", Type: SopNodeTypeScript},
+		{ID: "p", Type: SopNodeTypeSOP},
+	}}
+	NormalizeSopDefinition(def)
+	if def.Nodes[0].OnFailure != "" {
+		t.Fatalf("approval on_failure = %q, want empty", def.Nodes[0].OnFailure)
+	}
+	for _, n := range def.Nodes {
+		if len(n.MCP) != 0 {
+			t.Fatalf("%s node mcp = %v, want empty", n.Type, n.MCP)
+		}
+	}
+}
+
 // definition 的 JSON 字段名是 engine/executor/handler/前端的共享契约，改名必须失败。
 func TestSopDefinitionJSONContract(t *testing.T) {
 	def := SopDefinition{

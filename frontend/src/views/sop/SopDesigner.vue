@@ -113,7 +113,9 @@
             <SopNodeCard
               :node="data.node"
               :readonly="readonly"
+              :selected="id === selectedNodeId"
               :pending-source="pendingSource"
+              :agent-name="data.agentName"
               :reject-target-name="data.rejectTargetName"
               @exit-click="onExitClick"
             />
@@ -184,7 +186,7 @@
         :node="selectedNode"
         :def="definition"
         :readonly="readonly"
-        :inventory="{ skills: skillInventory }"
+        :inventory="{ skills: skillInventory, roles: agentOptions }"
         @change="onInspectorChange"
         @ai-configure="onAiConfigure"
       />
@@ -226,6 +228,7 @@ import {
   type SopTemplate,
 } from '@/api/sop';
 import { installedSkillOptions } from '@/api/sop/helpers';
+import { listAgents, type CustomAgent } from '@/api/agent';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
@@ -235,6 +238,8 @@ import SopCanvasToolbar from './components/SopCanvasToolbar.vue';
 import StarBorderButton from './components/StarBorderButton.vue';
 import SopInspector from './components/SopInspector.vue';
 import SopAiPanel from './components/SopAiPanel.vue';
+import { inspectorDefaults } from './inspector/defaults';
+import { isInspectorNodeType } from './inspector/nodeTypes';
 import { SnapshotHistory } from './canvas/history';
 import { autoLayout } from './canvas/layout';
 import {
@@ -252,6 +257,21 @@ const editorResources = useEditorResourcesStore();
 
 /** 节点技能下拉的候选：只列真实安装到沙箱且已就绪的技能。 */
 const skillInventory = computed(() => installedSkillOptions(editorResources.skillCatalog));
+
+/** 用户创建的智能体：作为节点「平台智能体」的角色候选（内置智能体不参与选择）。 */
+const agents = ref<CustomAgent[]>([]);
+const agentOptions = computed(() => agents.value.map((agent) => ({ value: agent.id, label: agent.name })));
+const agentNames = computed(() => new Map(agents.value.map((agent) => [agent.id, agent.name])));
+
+async function loadAgents() {
+  try {
+    const res = await listAgents();
+    agents.value = (res?.data || []).filter((agent) => !agent.is_builtin);
+  } catch {
+    // 拉取失败时下拉为空，不影响画布编辑
+    agents.value = [];
+  }
+}
 
 const template = ref<SopTemplate | null>(null);
 const definition = shallowRef<SopDefinition>({ nodes: [], edges: [], input_schema: [], on_success_item_status: '' });
@@ -330,6 +350,7 @@ const paletteKinds = computed(() => [
   { type: 'script', label: t('sop.designer.typeScript'), hint: t('sop.designer.paletteScript') },
   { type: 'approval', label: t('sop.designer.typeApproval'), hint: t('sop.designer.paletteApproval') },
   { type: 'sop', label: t('sop.designer.typeSop'), hint: t('sop.designer.paletteSop') },
+  { type: 'preview', label: t('sop.designer.typePreview'), hint: t('sop.designer.palettePreview') },
 ]);
 
 /** 画布节点：位置来自 definition，业务字段挂在 data.node 上（拖拽位置由事件回写）。 */
@@ -340,6 +361,10 @@ const flowNodes = computed<Node[]>(() =>
     position: node.position || { x: 0, y: 0 },
     data: {
       node,
+      // 卡片展示「用的是哪个智能体」；取不到名字时回退 agent_id
+      agentName: node.executor?.agent_id
+        ? agentNames.value.get(node.executor.agent_id) || node.executor.agent_id
+        : '',
       rejectTargetName: node.reject_to
         ? (definition.value.nodes || []).find((n) => n.id === node.reject_to)?.name || node.reject_to
         : '',
@@ -501,29 +526,13 @@ function nodeName(id: string): string {
 }
 
 function makeNode(type: string, position: { x: number; y: number }): SopNode {
-  // 默认名在 designer.defaultName.* 下；缺键时回退到类型标签，避免露出原始 key
+  // 字段默认值统一来自 nodeTypes 的类型定义，避免画布与检查器两套口径
   return {
+    ...inspectorDefaults(isInspectorNodeType(type) ? type : 'agent'),
     id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    // 默认名在 designer.defaultName.* 下；缺键时回退到类型标签，避免露出原始 key
     name: t(`sop.designer.defaultName.${type}`, t(`sop.designer.type${type[0].toUpperCase()}${type.slice(1)}`)),
     type,
-    executor: { kind: 'platform_agent', kb_scope: 'project' },
-    task_prompt: '',
-    task_refs: [],
-    extra_rules: '',
-    // 与检查器默认值一致：新节点不预勾任何技能（null 会被后端解释为角色全部技能）
-    skills: [],
-    mcp: ['know-kb'],
-    artifact_outputs: [],
-    gate_commands: [],
-    gate_extra: '',
-    on_failure: 'loop',
-    reject_to: '',
-    max_attempts: 3,
-    max_reworks: 2,
-    loop_max_iterations: 3,
-    carry_over: true,
-    serial_group: '',
-    timeout_minutes: 60,
     position,
   };
 }
@@ -777,6 +786,7 @@ function backToList() {
 
 onMounted(() => {
   void load();
+  void loadAgents();
   // 技能目录拉取失败时下拉为空，不影响画布编辑
   void editorResources.ensureSkillCatalog();
 });

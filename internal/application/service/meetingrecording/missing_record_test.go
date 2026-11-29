@@ -55,6 +55,7 @@ func TestProcessTranscribeSilentOnSoftDeletedRecord(t *testing.T) {
 // 「不存在」都返回 ErrRecordNotFound，区别只能靠这一次额外查询来判定 ——
 // 处理器据此决定静默收尾还是报错。
 type missingRepo struct {
+	partRepoStub
 	chunkRepo
 	softDeleted bool
 }

@@ -134,5 +134,7 @@ workbench:
   journals_enabled: false
   ai_enabled: false
   dual_mode_enabled: false
-  # 会议记录开关（录音转写）；本机已部署 ASR sidecar，开启以供墨匣回声使用
+  # 会议记录开关（录音转写）：控制「墨匣 · 回声」入口是否注册。
+  # ASR sidecar 默认不启动（compose profile: meetings），需要时在回声页按提示执行
+  # docker compose --profile meetings up -d asr-sidecar；启动后会占约 4GB 内存。
   meetings_enabled: true

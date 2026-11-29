@@ -20,6 +20,7 @@ import (
 // 复用 chunkRepo 而不是另起一个完整仓储替身：接口方法一大堆，多一个实现就多
 // 一份会随接口演进而漂移的样板。嵌进去只需要覆盖「到期扫描」和「清音频列」。
 type cleanupRepo struct {
+	partRepoStub
 	chunkRepo
 	// rows 是全部录音；ListExpiredAudio 按 audio_expires_at 现场筛。
 	rows []*types.MeetingRecording
@@ -120,6 +121,7 @@ func (r *cleanupRepo) ClearAudio(_ context.Context, id, expectedPath string) (bo
 // 它存在的唯一目的：让清理循环永远有活干，用来验证 cleanupMaxBatches 这道硬闸
 // 真的会终止循环（否则测试会挂到超时）。
 type endlessExpiredRepo struct {
+	partRepoStub
 	chunkRepo
 	calls   int
 	cleared int

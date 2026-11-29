@@ -294,9 +294,9 @@ export interface WorkbenchNoticePage {
 // segments / speaker_map / summary / slice_state 是 JSONB 列，后端下发的是
 // 已解析对象而不是字符串，因此这里按结构化类型声明（不要 JSON.parse）。
 
-/** 状态机（spec §3.4）。partial 是终态：有可用转写但缺片，不是错误码。 */
+/** 状态机（spec §3.4）。draft 是草稿：可挂多段录音、尚未结束转写。 */
 export type MeetingStatus =
-  | 'uploading' | 'queued' | 'preprocessing' | 'transcribing'
+  | 'draft' | 'uploading' | 'queued' | 'preprocessing' | 'transcribing'
   | 'summarizing' | 'ready' | 'partial' | 'failed' | 'cancelled'
 
 export type MeetingSource = 'upload' | 'mic'
@@ -342,6 +342,38 @@ export interface MeetingSliceState {
   failed: number[]
 }
 
+/** 草稿下的一段录音；结束转写时后端会把全部段拼成一条完整音频。 */
+export interface MeetingRecordingPart {
+  id: string
+  recording_id: string
+  part_no: number
+  /** 该段在合并音频中的起点（毫秒） */
+  start_ms: number
+  duration_ms: number
+  bytes: number
+  created_at: string
+}
+
+/** 回音壁文章：一条回声只保留最新一篇，历史由保存后的墨匣文档承载。 */
+export type MeetingEchoArticleStatus = 'queued' | 'running' | 'ready' | 'failed'
+
+export interface MeetingEchoArticle {
+  id: string
+  recording_id: string
+  status: MeetingEchoArticleStatus
+  agent_id: string
+  agent_name: string
+  /** null 表示跟随智能体绑定技能；[] 表示本次显式禁用全部技能 */
+  skill_names?: string[] | null
+  markdown: string
+  error_message: string
+  /** 保存成墨匣文档后的回指；为空表示还没保存 */
+  saved_item_id: string
+  saved_title: string
+  created_at: string
+  updated_at: string
+}
+
 export interface MeetingRecording {
   id: string
   item_id: string
@@ -360,6 +392,8 @@ export interface MeetingRecording {
   speaker_map?: Record<string, string> | null
   summary?: MeetingSummary | null
   slice_state?: MeetingSliceState | null
+  /** 草稿的录音段；仅 draft 状态返回 */
+  parts?: MeetingRecordingPart[] | null
   /** 空串表示没有错误；partial 时这里也可能为空 */
   error_code: string
   error_message: string

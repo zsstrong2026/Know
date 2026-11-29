@@ -18,8 +18,56 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+// partRepoStub 给测试 fake 提供段落相关方法的默认实现。
+//
+// 接口新增了 CreatePart/ListParts/DeletePart/DeleteAllParts 四个方法，而大多数
+// 用例并不关心段落。把它嵌进各 fake，比在每个用例里重复写四个空方法划算；
+// 实现是内存版真行为，段落相关的用例也可以直接复用。
+type partRepoStub struct {
+	parts map[string][]*types.MeetingRecordingPart
+}
+
+func (s *partRepoStub) partStore() map[string][]*types.MeetingRecordingPart {
+	if s.parts == nil {
+		s.parts = map[string][]*types.MeetingRecordingPart{}
+	}
+	return s.parts
+}
+
+func (s *partRepoStub) CreatePart(_ context.Context, p *types.MeetingRecordingPart) error {
+	s.partStore()[p.RecordingID] = append(s.partStore()[p.RecordingID], p)
+	return nil
+}
+
+func (s *partRepoStub) ListParts(
+	_ context.Context, recordingID string,
+) ([]*types.MeetingRecordingPart, error) {
+	rows := s.partStore()[recordingID]
+	out := make([]*types.MeetingRecordingPart, len(rows))
+	copy(out, rows)
+	return out, nil
+}
+
+func (s *partRepoStub) DeletePart(_ context.Context, recordingID string, partNo int) error {
+	rows := s.partStore()[recordingID]
+	out := rows[:0]
+	for _, row := range rows {
+		if row.PartNo != partNo {
+			out = append(out, row)
+		}
+	}
+	s.partStore()[recordingID] = out
+	return nil
+}
+
+func (s *partRepoStub) DeleteAllParts(_ context.Context, recordingID string) error {
+	delete(s.partStore(), recordingID)
+	return nil
+}
+
 // chunkRepo 是只服务 PutChunk 的最小仓储：一条录音 + 若干片。
 type chunkRepo struct {
+	partRepoStub
 	rec    *types.MeetingRecording
 	chunks []*types.MeetingRecordingChunk
 }
