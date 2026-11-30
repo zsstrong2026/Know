@@ -87,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import {
@@ -96,7 +96,9 @@ import {
   type SopDefinition,
 } from '@/api/sop';
 import { diffDefinitions } from '@/api/sop/helpers';
+import { settleAiPositions } from '../canvas/layout';
 import type { DiffCard } from '@/api/sop';
+import { useSopAiStore, createSopAiSession, SOP_AI_NEW_KEY } from '@/stores/sopAi';
 import PmMarkdown from '@/views/pm/components/PmMarkdown.vue';
 
 const props = defineProps<{
@@ -112,13 +114,20 @@ const emit = defineEmits<{ 'apply-definition': [SopDefinition]; 'exit-node-mode'
 const { t } = useI18n();
 
 const instruction = ref('');
-const messages = ref<{ role: 'user' | 'assistant'; text: string }[]>([]);
 const streaming = ref(false);
-const scenario = ref('product');
-// node 模式的草稿：后端只回合并后的定义，差异按逐字段比对还原
-const pendingDefinition = ref<SopDefinition | null>(null);
-const skipped = ref<{ op: string; reason: string }[]>([]);
 const scrollEl = ref<HTMLElement | null>(null);
+
+// 会话按模板 id 存在 store 里：切到别的画布再切回来，聊天记录与待应用草稿都还在
+const aiStore = useSopAiStore();
+const sessionKey = computed(() => props.templateId || SOP_AI_NEW_KEY);
+const fallbackSession = createSopAiSession();
+// 在 watch 里建会话，避免在 computed 求值过程中改状态
+watch(sessionKey, (key) => aiStore.ensure(key), { immediate: true });
+const session = computed(() => aiStore.sessions[sessionKey.value] || fallbackSession);
+const messages = computed(() => session.value.messages);
+const pendingDefinition = computed(() => session.value.pendingDefinition);
+const skipped = computed(() => session.value.skipped);
+const scenario = computed(() => session.value.scenario);
 
 const nodeMode = computed(() => !!props.nodeId);
 
@@ -138,8 +147,11 @@ async function scrollToBottom() {
   if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight;
 }
 
+// 切回画布时恢复的历史记录直接滚到最新一条
+onMounted(scrollToBottom);
+
 function pickScenario(key: string) {
-  scenario.value = key;
+  session.value.scenario = key;
   instruction.value = t(`sop.ai.scenarioPrompt.${key}`);
 }
 
@@ -148,8 +160,11 @@ function pickScenario(key: string) {
  * 不自动保存、不自动发布。
  */
 function absorbResult(result: SopApplyOpsResult) {
-  skipped.value = result.skipped || [];
-  pendingDefinition.value = result.definition || null;
+  session.value.skipped = result.skipped || [];
+  // 新增节点同样要落位，否则会和已有卡片叠在一起
+  session.value.pendingDefinition = result.definition
+    ? settleAiPositions(result.definition, props.def)
+    : null;
 }
 
 /** 多行输入：Enter 发送，Shift+Enter 换行（输入法组合中不拦截）。
@@ -183,13 +198,17 @@ async function send() {
       absorbResult(result as SopApplyOpsResult);
       messages.value.push({ role: 'assistant', text: t('sop.ai.nodeReady') });
     } else {
-      // flow 模式：整份定义草稿（含 warnings）
-      const draft = result as { definition: SopDefinition; warnings: string[] };
-      if (draft.warnings?.length) {
-        skipped.value = draft.warnings.map((reason) => ({ op: 'flow', reason }));
-      }
-      emit('apply-definition', draft.definition);
-      messages.value.push({ role: 'assistant', text: t('sop.ai.flowApplied') });
+      // flow 模式：整份定义草稿（warnings=待修问题，notes=已代做的修正）；
+      // 模型不给坐标时在这里补齐排版，否则所有卡片会叠在原点
+      const draft = result as { definition: SopDefinition; warnings?: string[]; notes?: string[] };
+      session.value.skipped = (draft.warnings || []).map((reason) => ({ op: 'flow', reason }));
+      emit('apply-definition', settleAiPositions(draft.definition, props.def));
+      // 代做的修正（如自动串联连线）写进对话，让用户知道画布为什么变了
+      const notes = (draft.notes || []).map((note) => `· ${note}`).join('\n');
+      messages.value.push({
+        role: 'assistant',
+        text: notes ? `${t('sop.ai.flowApplied')}\n\n${notes}` : t('sop.ai.flowApplied'),
+      });
     }
   } catch (error: any) {
     messages.value.push({ role: 'assistant', text: error?.message || t('sop.ai.failed') });
@@ -227,7 +246,7 @@ function applyOne(card: DiffCard) {
   };
   emit('apply-definition', next);
   // 草稿里把这一项回填成目标值，差异卡随之消失；其余字段继续保留
-  pendingDefinition.value = {
+  session.value.pendingDefinition = {
     ...draft,
     nodes: (draft.nodes || []).map((node) =>
       node.id === card.nodeId && key ? { ...node, [key]: (next.nodes.find((item) => item.id === node.id) as any)?.[key] } : node,
@@ -241,13 +260,13 @@ function applyAll() {
     return;
   }
   if (pendingDefinition.value) emit('apply-definition', pendingDefinition.value);
-  pendingDefinition.value = null;
-  skipped.value = [];
+  session.value.pendingDefinition = null;
+  session.value.skipped = [];
 }
 
 function discardDraft() {
-  pendingDefinition.value = null;
-  skipped.value = [];
+  session.value.pendingDefinition = null;
+  session.value.skipped = [];
 }
 
 function exitNodeMode() {

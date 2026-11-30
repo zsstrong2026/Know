@@ -209,6 +209,46 @@ func TestApplyNodeOpsToleratesStringExecutor(t *testing.T) {
 	require.Empty(t, res.Definition.Nodes[0].Executor.Kind, "语义不明的字符串不清空/不猜配置")
 }
 
+// 模型只给节点不给连线：按顺序补主干并说明，避免画布上一盘散沙。
+func TestParseFlowDraftChainsMissingEdges(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	raw := `{"nodes":[
+		{"id":"n1","name":"分析","type":"agent"},
+		{"id":"n2","name":"实现","type":"agent"},
+		{"id":"n3","name":"验收","type":"approval"}
+	],"edges":[]}`
+	draft, err := svc.ParseFlowDraft(context.Background(), raw)
+	require.NoError(t, err)
+	require.Len(t, draft.Definition.Edges, 2, "三个节点应补两条主干连线")
+	require.Equal(t, "n1", draft.Definition.Edges[0].Source)
+	require.Equal(t, "n2", draft.Definition.Edges[0].Target)
+	require.Equal(t, "n3", draft.Definition.Edges[1].Target)
+	require.NotEmpty(t, draft.Notes)
+	require.Contains(t, draft.Notes[0], "自动串联")
+	require.Empty(t, draft.Warnings, "补连线是修正说明，不是待修问题")
+
+	// 模型给了连线时不改写
+	withEdges := `{"nodes":[{"id":"n1"},{"id":"n2"}],"edges":[{"source":"n1","target":"n2","when":"success"}]}`
+	draft, err = svc.ParseFlowDraft(context.Background(), withEdges)
+	require.NoError(t, err)
+	require.Len(t, draft.Definition.Edges, 1)
+	require.Empty(t, draft.Warnings)
+	require.Empty(t, draft.Notes)
+}
+
+// 连线写成 from/to（模型常见写法）按 source/target 归一，否则画布上会缺连线。
+func TestParseFlowDraftAcceptsFromToEdges(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	raw := `{"nodes":[{"id":"n1","type":"agent"},{"id":"n2","type":"agent"}],
+		"edges":[{"from":"n1","to":"n2"}]}`
+	draft, err := svc.ParseFlowDraft(context.Background(), raw)
+	require.NoError(t, err)
+	require.Len(t, draft.Definition.Edges, 1)
+	require.Equal(t, "n1", draft.Definition.Edges[0].Source)
+	require.Equal(t, "n2", draft.Definition.Edges[0].Target)
+	require.Equal(t, "n1->n2", draft.Definition.Edges[0].ID)
+}
+
 // 拆解：解析拆解卡（目标/子事项/验收），过滤空标题；模型只给数组时也兼容。
 func TestBreakdownParsesBreakdownCard(t *testing.T) {
 	runner := &stubRunner{texts: []string{
@@ -251,6 +291,20 @@ func TestGenerateClarificationsPersistsOpen(t *testing.T) {
 		require.Equal(t, types.SopClarificationStatusOpen, c.Status)
 		require.Equal(t, "ai", c.Source)
 	}
+}
+
+// 拆解：选中智能体时把 agent_id 透传到执行器（空=跟随工作区默认模型）。
+func TestBreakdownPassesSelectedAgent(t *testing.T) {
+	runner := &stubRunner{texts: []string{`{"goal":"g","sub_items":[{"title":"t"}]}`}}
+	svc := NewAIService(runner, stubItemAPI{}, &stubClarifications{})
+
+	_, err := svc.Breakdown(context.Background(), 1, "p1", ItemDraft{Title: "需求", AgentID: " a1 "})
+	require.NoError(t, err)
+	require.Equal(t, "a1", runner.calls[0].AgentID, "去掉首尾空白后透传")
+
+	_, err = svc.Breakdown(context.Background(), 1, "p1", ItemDraft{Title: "需求"})
+	require.NoError(t, err)
+	require.Empty(t, runner.calls[1].AgentID)
 }
 
 // 分析会话：返回会话 id；上下文包含事项字段与附件文本。

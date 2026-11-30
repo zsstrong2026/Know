@@ -191,6 +191,7 @@
         @ai-configure="onAiConfigure"
       />
 
+      <!-- 会话与草稿存在 sopAi store（按模板 id），面板卸载不丢记录 -->
       <SopAiPanel
         v-else-if="sidePanel === 'ai'"
         :template-id="String(route.params.id || '')"
@@ -724,7 +725,14 @@ function onAiConfigure(nodeId: string) {
 
 /** AI 产出草稿：只改未保存定义并入历史栈，不自动保存/发布。 */
 function onAiApply(next: SopDefinition) {
+  const before = new Set((definition.value.nodes || []).map((node) => node.id));
+  const changedShape = (next.nodes || []).some((node) => !before.has(node.id))
+    || before.size !== (next.nodes || []).length;
   commit(next);
+  // 草稿可能删掉了当前选中的节点，右侧检查器随之收起
+  if (!(next.nodes || []).some((node) => node.id === selectedNodeId.value)) selectedNodeId.value = '';
+  // 节点增删后整图可能被重排（如 AI 草稿补排版），把视角拉回全图；单字段改动不打扰当前视角
+  if (changedShape) void nextTick(() => fitView({ padding: 0.2 }));
 }
 
 function onNodeDragStop(event: { node: Node }) {

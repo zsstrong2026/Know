@@ -428,7 +428,16 @@ function onAgentChange(value: string | number | boolean) {
  * 与后端 allowsSkillStyle 同口径：总结/大纲/翻译/纠错的输出契约固定，
  * 混入文风说明会把结果带偏，因此不提供技能选择。
  */
-const SKILL_STYLE_ACTIONS = new Set(['edit.polish', 'edit.humanize', 'edit.expand', 'edit.shorten'])
+const SKILL_STYLE_ACTIONS = new Set(['edit.polish', 'edit.expand', 'edit.shorten'])
+
+/**
+ * 「去 AI 味」固定借用 humanizer 技能，不再弹技能面板让用户挑。
+ *
+ * 这个动作的唯一目的就是应用该技能的规则，多一步选择没有意义。
+ * 智能体没装同名技能时，后端会把名字解析成空（静默忽略），
+ * 仍按动作自带的内置指令改写，不会报错。
+ */
+const FIXED_SKILL_ACTIONS: Record<string, string> = { 'edit.humanize': 'humanizer' }
 
 const skillPickerOpen = ref(false)
 const skillsLoading = ref(false)
@@ -452,25 +461,36 @@ function agentSandboxConfigId(): string {
 
 /** 按沙箱配置缓存技能清单：同一智能体反复改写不必每次重拉。 */
 const skillCache = new Map<string, Array<{ name: string; description?: string }>>()
+/** 技能加载序号：只有最新一次请求能复位 loading，避免取消后重开时被旧请求清掉。 */
+let skillLoadSeq = 0
 
-/** 拉取当前智能体可执行的技能；失败按「不可用」处理，改写仍可继续。 */
+/**
+ * 拉取当前智能体可执行的技能；失败按「不可用」处理，改写仍可继续。
+ *
+ * 两条约束缺一不可：
+ *   - loading 由本函数统一置位、在 finally 复位。命中缓存、没有运行环境这类
+ *     提前返回的分支同样要复位，否则取消一次再打开会一直停在「正在读取技能」。
+ *   - 只有最新一次请求结束时才复位。取消后立刻重开时旧请求还在飞行中，
+ *     它的 finally 不能把新请求的 loading 提前清掉。
+ */
 async function loadSkillOptions() {
-  skillOptions.value = []
-  skillsUnavailable.value = false
-  // 智能体列表可能还没回来（首屏直接点改写），这里等一次再判断。
-  await loadAgents()
-  const configId = agentSandboxConfigId()
-  if (!configId) {
-    skillsUnavailable.value = true
-    return
-  }
-  const cached = skillCache.get(configId)
-  if (cached) {
-    skillOptions.value = cached
-    return
-  }
+  const seq = ++skillLoadSeq
   skillsLoading.value = true
   try {
+    skillOptions.value = []
+    skillsUnavailable.value = false
+    // 智能体列表可能还没回来（首屏直接点改写），这里等一次再判断。
+    await loadAgents()
+    const configId = agentSandboxConfigId()
+    if (!configId) {
+      skillsUnavailable.value = true
+      return
+    }
+    const cached = skillCache.get(configId)
+    if (cached) {
+      skillOptions.value = cached
+      return
+    }
     const res = await listSkills(configId)
     if (res.skills_available === false) {
       skillsUnavailable.value = true
@@ -480,11 +500,13 @@ async function loadSkillOptions() {
       name: skill.name,
       description: skill.description,
     }))
-    skillCache.set(configId, skillOptions.value)
+    // 只缓存非空结果：空列表多半是「还没装技能」，缓存住会让用户装完技能后
+    // 仍看到空面板，直到刷新页面。
+    if (skillOptions.value.length > 0) skillCache.set(configId, skillOptions.value)
   } catch {
     skillsUnavailable.value = true
   } finally {
-    skillsLoading.value = false
+    if (seq === skillLoadSeq) skillsLoading.value = false
   }
 }
 
@@ -517,6 +539,8 @@ async function openSkillPicker(pending: PendingRewrite) {
 function closeSkillPicker() {
   skillPickerToken += 1
   skillPickerOpen.value = false
+  // 取消时把 loading 一并复位：否则残留的「读取中」会带进下一次打开的面板。
+  skillsLoading.value = false
   pendingRewrite = null
 }
 
@@ -685,16 +709,21 @@ function quickTranslate() {
   quickAction('edit.translate', `edit.translate.${lastLang.value}`)
 }
 
-/** 菜单选中：改写类先选风格技能，其余直接编译成请求发起。 */
+/** 菜单选中：改写类先选风格技能，去 AI 味固定用 humanizer，其余直接发起。 */
 async function onMenuSelect(action: PageAIAction, submenuId?: string) {
   menuOpen.value = false
-  if (SKILL_STYLE_ACTIONS.has(action.id)) {
+  const fixedSkill = FIXED_SKILL_ACTIONS[action.id]
+  if (fixedSkill || SKILL_STYLE_ACTIONS.has(action.id)) {
     if (codeOnlyActive.value) {
       MessagePlugin.info(t('workbench.pageAi.state.codeBlockHint'))
       return
     }
     if (!props.adapter()?.getSelection()) {
       MessagePlugin.warning(t('workbench.pageAi.state.needSelection'))
+      return
+    }
+    if (fixedSkill) {
+      await startMenuAction(action, submenuId, [fixedSkill])
       return
     }
     openSkillPicker({ kind: 'menu', action, submenuId })

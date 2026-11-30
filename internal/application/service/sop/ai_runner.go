@@ -32,6 +32,10 @@ type QADeps struct {
 	}
 	// Role 提供技能/MCP 等基础配置（可 nil：用空配置，仅用提示词）。
 	Role *types.CustomAgent
+	// Agents 按 id + 租户取用户选中的智能体；未注入时忽略 AIRequest.AgentID。
+	Agents AgentProvider
+	// Prompts 解析智能体的 system_prompt_id 模板引用；可 nil。
+	Prompts PromptResolver
 	// Models 给没有配置模型的内置助手挑工作区默认聊天模型。
 	//
 	// 助手的角色对象是合成的，不带 model_id，也不属于 AgentQA 认可的内置角色，
@@ -39,6 +43,16 @@ type QADeps struct {
 	Models interface {
 		ListModels(ctx context.Context) ([]*types.Model, error)
 	}
+}
+
+// AgentProvider 按 id 取智能体（租户取自 ctx，内置智能体由实现自行回退）。
+type AgentProvider interface {
+	GetAgentByID(ctx context.Context, id string) (*types.CustomAgent, error)
+}
+
+// PromptResolver 解析智能体的系统提示（含 system_prompt_id 模板引用）。
+type PromptResolver interface {
+	ResolveCustomAgentPrompts(agent *types.CustomAgent) (system, context string)
 }
 
 // QARunner 基于 AgentQA 的 AI 助手执行器。
@@ -58,7 +72,10 @@ func (r *QARunner) Ask(ctx context.Context, req AIRequest) (string, string, erro
 	if strings.TrimSpace(req.Prompt) == "" {
 		return "", "", errors.New("AI 助手的输入为空")
 	}
-	agent := r.agent(ctx, req)
+	agent, err := r.agent(ctx, req)
+	if err != nil {
+		return "", "", err
+	}
 	// 没有可用聊天模型时直接给出可执行的提示，而不是让 AgentQA 抛内部错误、
 	// 前端只看到一句笼统的 500。
 	if strings.TrimSpace(agent.Config.ModelID) == "" {
@@ -159,7 +176,10 @@ func (r *QARunner) session(ctx context.Context, req AIRequest) (*types.Session, 
 	return created, nil
 }
 
-// aiAgent 组装一次问答用的角色配置：系统提示 = 助手约束 + 可选的用户追加约束。
+// aiAgent 组装一次问答用的角色配置。
+//
+// 提示词按「助手基线 → 智能体自身提示词 → 本次任务的输出契约」顺序拼接：
+// 越靠后越具体，模型才会按拆解卡的 JSON 契约输出，而不是照智能体的自由问答风格。
 //
 // 角色对象深拷贝后再改：同一角色可能被并行请求共用，就地改写会让约束串台。
 func aiAgent(system string, base *types.CustomAgent) *types.CustomAgent {
@@ -168,6 +188,9 @@ func aiAgent(system string, base *types.CustomAgent) *types.CustomAgent {
 		clone = *base
 	}
 	parts := []string{"你是 SOP 工作台的 AI 助手，回答简洁、对事不对人，直接给结论与要点。"}
+	if own := strings.TrimSpace(clone.Config.SystemPrompt); own != "" {
+		parts = append(parts, own)
+	}
 	if s := strings.TrimSpace(system); s != "" {
 		parts = append(parts, s)
 	}
@@ -177,10 +200,18 @@ func aiAgent(system string, base *types.CustomAgent) *types.CustomAgent {
 
 // agent 组装本次请求的角色：助手不检索、不挂工具，模型缺省时取工作区默认。
 //
+// 用户选了智能体时，只借用它的系统提示词、模型与生成参数（温度 / 上限 / 思考），
+// 知识库、MCP、技能、工具、沙箱一律不继承——后台助手不该因为选了某个智能体
+// 就突然具备改数据的能力。
+//
 // AgentQA 要求 CustomAgent.Config.ModelID 有值（只有两个内建角色能走工作区回退），
 // 而这里合成的是无角色来源的对象，所以模型必须由本函数显式补齐。
-func (r *QARunner) agent(ctx context.Context, req AIRequest) *types.CustomAgent {
-	role := aiAgent(req.System, r.deps.Role)
+func (r *QARunner) agent(ctx context.Context, req AIRequest) (*types.CustomAgent, error) {
+	base, err := r.pickBaseAgent(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	role := aiAgent(req.System, base)
 	if role.ID == "" {
 		role.ID = "sop-ai-assistant"
 	}
@@ -198,7 +229,32 @@ func (r *QARunner) agent(ctx context.Context, req AIRequest) *types.CustomAgent 
 	if strings.TrimSpace(role.Config.ModelID) == "" {
 		role.Config.ModelID = r.defaultChatModelID(ctx)
 	}
-	return role
+	return role, nil
+}
+
+// pickBaseAgent 选本次问答的角色来源：请求指定了智能体就先校验它可用，
+// 否则回落到容器注入的固定角色（通常为 nil = 只用助手提示词）。
+func (r *QARunner) pickBaseAgent(ctx context.Context, req AIRequest) (*types.CustomAgent, error) {
+	agentID := strings.TrimSpace(req.AgentID)
+	if agentID == "" {
+		return r.deps.Role, nil
+	}
+	if r.deps.Agents == nil {
+		return nil, ErrSopAIAgentUnavailable
+	}
+	agent, err := r.deps.Agents.GetAgentByID(ctx, agentID)
+	if err != nil || agent == nil {
+		// 已删除 / 跨租户 / 不存在：给一句能照做的提示，而不是内部错误。
+		return nil, ErrSopAIAgentUnavailable
+	}
+	// 深拷贝：解析提示词会就地改写 Config，不能污染被并行请求共用的事实对象。
+	clone := *agent
+	if r.deps.Prompts != nil {
+		if system, _ := r.deps.Prompts.ResolveCustomAgentPrompts(&clone); strings.TrimSpace(system) != "" {
+			clone.Config.SystemPrompt = system
+		}
+	}
+	return &clone, nil
 }
 
 // defaultChatModelID 挑工作区默认聊天模型；没有可用模型时返回空，

@@ -121,6 +121,22 @@ type SopArtifactCheck struct {
 	Command string `json:"command,omitempty"`
 }
 
+// UnmarshalJSON 容忍模型把校验方式写成字符串（"exists"）：形状不符不应让整份草稿失败。
+func (c *SopArtifactCheck) UnmarshalJSON(data []byte) error {
+	type plain SopArtifactCheck
+	var obj plain
+	if err := json.Unmarshal(data, &obj); err == nil {
+		*c = SopArtifactCheck(obj)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	*c = SopArtifactCheck{Type: strings.TrimSpace(s)}
+	return nil
+}
+
 // SopArtifactOutput 节点产物约定。
 type SopArtifactOutput struct {
 	Name      string           `json:"name"`
@@ -128,6 +144,30 @@ type SopArtifactOutput struct {
 	MediaType string           `json:"media_type"`
 	Required  bool             `json:"required"`
 	Check     SopArtifactCheck `json:"check"`
+}
+
+// UnmarshalJSON 容忍模型把产物写成字符串（"out/report.md"）：按路径归一，
+// 名称取文件名（去掉目录与扩展名），默认要求产出。
+func (a *SopArtifactOutput) UnmarshalJSON(data []byte) error {
+	type plain SopArtifactOutput
+	var obj plain
+	if err := json.Unmarshal(data, &obj); err == nil {
+		*a = SopArtifactOutput(obj)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	path := strings.TrimSpace(s)
+	*a = SopArtifactOutput{Path: path, Required: true}
+	if base := path[strings.LastIndexAny(path, `/\`)+1:]; base != "" {
+		if dot := strings.LastIndex(base, "."); dot > 0 {
+			base = base[:dot]
+		}
+		a.Name = base
+	}
+	return nil
 }
 
 // SopNode 流程节点。
@@ -183,6 +223,32 @@ type SopEdge struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
 	When   string `json:"when"` // success（依赖边）
+}
+
+// UnmarshalJSON 兼容模型用 from/to 写连线（前端 helpers 同样接受这两种写法）：
+// 只认 source/target 会让这类连线解析成空两端，画布上表现为「缺连线」。
+func (e *SopEdge) UnmarshalJSON(data []byte) error {
+	type plain SopEdge
+	var obj plain
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	var alias struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	_ = json.Unmarshal(data, &alias)
+	if obj.Source == "" {
+		obj.Source = strings.TrimSpace(alias.From)
+	}
+	if obj.Target == "" {
+		obj.Target = strings.TrimSpace(alias.To)
+	}
+	if obj.ID == "" && obj.Source != "" && obj.Target != "" {
+		obj.ID = obj.Source + "->" + obj.Target
+	}
+	*e = SopEdge(obj)
+	return nil
 }
 
 // SopDefinition 模板定义（发布即冻结；运行时引用 revision 的快照）。

@@ -25,7 +25,8 @@ func TestQARunnerAgentFillsModelAndDisablesTools(t *testing.T) {
 			{ID: "m-chat", Type: types.ModelTypeKnowledgeQA, Status: types.ModelStatusActive},
 		}},
 	})
-	agent := runner.agent(context.Background(), AIRequest{TenantID: 7, System: "只输出 JSON"})
+	agent, err := runner.agent(context.Background(), AIRequest{TenantID: 7, System: "只输出 JSON"})
+	require.NoError(t, err)
 
 	require.Equal(t, "m-chat", agent.Config.ModelID)
 	require.Equal(t, uint64(7), agent.TenantID)
@@ -42,13 +43,53 @@ func TestQARunnerAgentKeepsConfiguredModel(t *testing.T) {
 		Role:   &types.CustomAgent{Config: types.CustomAgentConfig{ModelID: "role-model"}},
 		Models: stubModels{models: []*types.Model{{ID: "m-chat", Type: types.ModelTypeKnowledgeQA}}},
 	})
-	agent := runner.agent(context.Background(), AIRequest{TenantID: 1})
+	agent, err := runner.agent(context.Background(), AIRequest{TenantID: 1})
+	require.NoError(t, err)
 	require.Equal(t, "role-model", agent.Config.ModelID)
 }
 
 // 工作区没有可用聊天模型时保持为空：让 AgentQA 自己报「模型未配置」。
 func TestQARunnerAgentLeavesModelEmptyWithoutCandidates(t *testing.T) {
 	runner := NewQARunner(QADeps{Models: stubModels{}})
-	agent := runner.agent(context.Background(), AIRequest{TenantID: 1})
+	agent, err := runner.agent(context.Background(), AIRequest{TenantID: 1})
+	require.NoError(t, err)
 	require.Empty(t, agent.Config.ModelID)
+}
+
+// stubAgents 按 id 返回预置智能体；未命中返回错误（模拟已删除/跨租户）。
+type stubAgents struct{ agents map[string]*types.CustomAgent }
+
+func (s stubAgents) GetAgentByID(_ context.Context, id string) (*types.CustomAgent, error) {
+	if agent, ok := s.agents[id]; ok {
+		return agent, nil
+	}
+	return nil, ErrSopAIAgentUnavailable
+}
+
+// 用户选了智能体时借用它的模型与提示词，但知识库/工具/技能一律不继承。
+func TestQARunnerAgentUsesSelectedAgentOnlyForPromptAndModel(t *testing.T) {
+	role := &types.CustomAgent{ID: "a1", Config: types.CustomAgentConfig{
+		ModelID:         "m-agent",
+		SystemPrompt:    "你是资深需求分析师",
+		KBSelectionMode: "all",
+		AllowedTools:    []string{"edit"},
+	}}
+	runner := NewQARunner(QADeps{
+		Agents: stubAgents{agents: map[string]*types.CustomAgent{"a1": role}},
+		Models: stubModels{models: []*types.Model{{ID: "m-chat", Type: types.ModelTypeKnowledgeQA}}},
+	})
+	agent, err := runner.agent(context.Background(), AIRequest{TenantID: 1, AgentID: "a1"})
+	require.NoError(t, err)
+	require.Equal(t, "m-agent", agent.Config.ModelID, "智能体自带模型优先")
+	require.Contains(t, agent.Config.SystemPrompt, "资深需求分析师")
+	require.Equal(t, "none", agent.Config.KBSelectionMode)
+	require.Empty(t, agent.Config.AllowedTools)
+	require.Equal(t, types.AssistantAccessReadOnly, agent.Config.AccessLevel)
+}
+
+// 智能体已删除时给出可照做的业务错误，而不是内部 500。
+func TestQARunnerAgentRejectsUnavailableAgent(t *testing.T) {
+	runner := NewQARunner(QADeps{Agents: stubAgents{agents: map[string]*types.CustomAgent{}}})
+	_, err := runner.agent(context.Background(), AIRequest{TenantID: 1, AgentID: "gone"})
+	require.ErrorIs(t, err, ErrSopAIAgentUnavailable)
 }

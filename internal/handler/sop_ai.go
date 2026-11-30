@@ -28,12 +28,15 @@ func (h *SOPHandler) BreakdownItems(c *gin.Context) {
 		Description string `json:"description"`
 		// Instruction 是用户的追问或「直接给结果」提示，拼在描述后面。
 		Instruction string `json:"instruction"`
+		// AgentID 拆解使用的智能体；空=跟随工作区默认模型。
+		AgentID string `json:"agent_id"`
 	}
 	if !sopBindJSON(c, &req) {
 		return
 	}
 	items, err := h.ai.Breakdown(c.Request.Context(), tenantID, req.ProjectID, sop.ItemDraft{
 		Title: req.Title, Description: req.Description, Instruction: req.Instruction,
+		AgentID: req.AgentID,
 	})
 	if err != nil {
 		sopAbort(c, err)

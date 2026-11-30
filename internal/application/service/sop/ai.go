@@ -33,6 +33,8 @@ var (
 	ErrSopAIOutputInvalid = errors.New("AI 返回的内容无法解析")
 	// ErrSopAINoModel 工作区没有任何可用聊天模型：提示去配置，而不是重试。
 	ErrSopAINoModel = errors.New("工作区还没有配置聊天模型：请先在「模型管理」里设置默认模型，再让助手拆解")
+	// ErrSopAIAgentUnavailable 选中的智能体已删除或不属于当前空间：让用户重选。
+	ErrSopAIAgentUnavailable = errors.New("所选智能体不可用（可能已被删除或不属于当前空间），请重新选择或改用默认智能体")
 )
 
 // Runner 是 AI 能力的执行依赖（真实实现 = AgentQA + 会话/消息服务，T26 接线）。
@@ -49,6 +51,8 @@ type AIRequest struct {
 	SessionID string // 复用会话（追问/多轮编排）
 	System    string // 额外的角色约束
 	Prompt    string
+	// AgentID 指定本次使用的智能体；空表示用工作区默认模型与助手基础提示词。
+	AgentID string
 }
 
 // AIService AI 助手能力集合。
@@ -80,6 +84,8 @@ type ItemDraft struct {
 	Description string
 	// Instruction 用户的追问或「直接给结果」提示；空=首次拆解。
 	Instruction string
+	// AgentID 拆解使用的智能体；空=跟随工作区默认模型。
+	AgentID string
 }
 
 // SubItem 拆解产出的一条建议子事项。
@@ -122,6 +128,7 @@ func (s *AIService) Breakdown(
 		TenantID: tenantID,
 		System:   breakdownSystemPrompt,
 		Prompt:   prompt,
+		AgentID:  strings.TrimSpace(draft.AgentID),
 	})
 	if err != nil {
 		return nil, err
@@ -259,7 +266,9 @@ func (s *AIService) GenerateClarifications(
 type FlowDraft struct {
 	Definition types.SopDefinition `json:"definition"`
 	Warnings   []string            `json:"warnings"`
-	Status     string              `json:"status"` // 恒为 draft
+	// Notes 是「已替你做的修正」说明（如自动串联连线），与 warnings 的问题清单区分开。
+	Notes  []string `json:"notes,omitempty"`
+	Status string   `json:"status"` // 恒为 draft
 }
 
 // ParseFlowDraft 解析整份定义 JSON 草稿：归一化 → 重算派生命令 → 校验（允许缺执行器）。
@@ -274,7 +283,29 @@ func (s *AIService) ParseFlowDraft(_ context.Context, raw string) (*FlowDraft, e
 	// 草稿允许缺执行器（用户还没选角色）；其余结构问题逐条作为 warnings 返回，
 	// 不阻塞——前端要在画布上标出问题，而不是让整份草稿「解析失败」。
 	warnings := engine.ValidateDefinition(&def, true)
-	return &FlowDraft{Definition: def, Warnings: warnings, Status: "draft"}, nil
+	notes := chainMissingEdges(&def)
+	return &FlowDraft{Definition: def, Warnings: warnings, Notes: notes, Status: "draft"}, nil
+}
+
+// chainMissingEdges 模型只给节点不给连线时，按节点顺序补一条主干，
+// 避免画布上是一盘散沙；补了什么作为 note 返回，让用户自己确认上下游。
+func chainMissingEdges(def *types.SopDefinition) []string {
+	if def == nil || len(def.Edges) > 0 || len(def.Nodes) < 2 {
+		return nil
+	}
+	for i := 0; i+1 < len(def.Nodes); i++ {
+		from, to := def.Nodes[i].ID, def.Nodes[i+1].ID
+		if from == "" || to == "" {
+			continue
+		}
+		def.Edges = append(def.Edges, types.SopEdge{
+			ID: from + "->" + to, Source: from, Target: to, When: "success",
+		})
+	}
+	if len(def.Edges) == 0 {
+		return nil
+	}
+	return []string{"AI 没有给出步骤之间的连线，已按步骤顺序自动串联，请在画布上确认上下游关系"}
 }
 
 // Inventory 影响编排可选的执行器/模型/技能/MCP 清单（来自当前租户配置）。
@@ -628,6 +659,8 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 			"sop（子流程）写 child_template_id，artifact_outputs 表示交给下一步的产物；" +
 			"preview（预览构建）写 script（构建命令）与 preview_entry（入口页相对路径，如 out/index.html）。" +
 			"规则：gate_commands 是派生字段不要输出；carry_over 默认 true；" +
+			"artifact_outputs 必须是数组，元素写成对象 {\"name\":\"报告\",\"path\":\"out/report.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}，" +
+			"不要写成字符串；executor 同样必须是对象；" +
 			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human，取 reject 时必须同时给 reject_to（上游节点 id）。", nil
 	case OrchestrateModeNode:
 		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...]}，op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
@@ -637,7 +670,8 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 			"approval→approver_hint/reject_to/approval_timeout_hours/approval_timeout_action；" +
 			"sop→child_template_id/artifact_outputs；" +
 			"preview→script/preview_entry/artifact_outputs。" +
-			"executor.agent_id / cli_kind / model / skills / mcp 必须来自给定清单，不要编造。", nil
+			"executor.agent_id / cli_kind / model / skills / mcp 必须来自给定清单，不要编造。" +
+			"artifact_outputs 的元素必须写成对象（{\"name\":...,\"path\":...}），不要写成字符串路径。", nil
 	default:
 		return "", ErrSopAIModeInvalid
 	}

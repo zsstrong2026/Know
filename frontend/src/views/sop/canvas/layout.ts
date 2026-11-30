@@ -139,3 +139,48 @@ export function autoLayout(def: SopDefinition): SopDefinition {
     input_schema: [...(def.input_schema || [])],
   };
 }
+
+const posKey = (p: { x: number; y: number }) => `${Math.round(p.x)},${Math.round(p.y)}`;
+
+/**
+ * AI 草稿的落位修正——模型不写坐标，原样上画布会让所有卡片叠在原点。
+ *
+ * 整份草稿（所有节点坐标相同，通常是全 0）直接自动排版；
+ * 增量草稿只给「新增且与已有卡片同位」的节点另找右侧空列，用户摆好的位置不动。
+ */
+export function settleAiPositions(next: SopDefinition, prev: SopDefinition | null): SopDefinition {
+  const nodes = (next.nodes || []) as SopNode[];
+  if (!nodes.length) return next;
+  const posOf = (node: SopNode) => node.position || { x: 0, y: 0 };
+  const first = posOf(nodes[0]);
+  const collapsed = nodes.every((node) => posKey(posOf(node)) === posKey(first));
+  if (collapsed) {
+    try {
+      return autoLayout(next);
+    } catch {
+      // 有环时不做整份排版，交给校验提示用户改
+      return next;
+    }
+  }
+
+  const prevNodes = (prev?.nodes || []) as SopNode[];
+  if (!prevNodes.length) return next;
+  const prevIds = new Set(prevNodes.map((node) => node.id));
+  const occupied = new Set(prevNodes.map((node) => posKey(posOf(node))));
+  let cursorX = Math.max(...prevNodes.map((node) => posOf(node).x)) + LAYER_GAP_X;
+  const placed = nodes.map((node) => {
+    if (prevIds.has(node.id)) return node;
+    const at = posOf(node);
+    // 新节点坐标是 (0,0)（模型没写）或与已有卡片重合时才挪开，其余坐标尊重原样
+    const needsMove = (at.x === 0 && at.y === 0) || occupied.has(posKey(at));
+    if (!needsMove) {
+      occupied.add(posKey(at));
+      return node;
+    }
+    const position = { x: cursorX, y: 0 };
+    cursorX += LAYER_GAP_X;
+    occupied.add(posKey(position));
+    return { ...node, position };
+  });
+  return { ...next, nodes: placed };
+}

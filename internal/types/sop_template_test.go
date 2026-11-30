@@ -103,6 +103,63 @@ func TestSopNodeExecutorToleratesString(t *testing.T) {
 	}
 }
 
+// 产物也常被模型简写成字符串（"out/report.md"）：按路径归一成结构体。
+func TestSopArtifactOutputToleratesString(t *testing.T) {
+	var def SopDefinition
+	raw := `{"nodes":[{"id":"n1","artifact_outputs":[
+		"out/report.md",
+		{"name":"预览","path":"out/index.html","media_type":"text/html","required":true,"check":{"type":"contains","keyword":"<html>"}},
+		{"name":"校验","path":"out/check.txt","check":"exists"}
+	]}]}`
+	if err := json.Unmarshal([]byte(raw), &def); err != nil {
+		t.Fatalf("string artifact 不应导致整份定义解析失败: %v", err)
+	}
+	outs := def.Nodes[0].ArtifactOutputs
+	if len(outs) != 3 {
+		t.Fatalf("产物条数 = %d, want 3", len(outs))
+	}
+	if outs[0].Path != "out/report.md" || outs[0].Name != "report" || !outs[0].Required {
+		t.Fatalf("字符串产物未按路径归一: %+v", outs[0])
+	}
+	if outs[1].Check.Keyword != "<html>" {
+		t.Fatalf("对象形状解析异常: %+v", outs[1])
+	}
+	if outs[2].Check.Type != "exists" {
+		t.Fatalf("check 字符串未归一: %+v", outs[2].Check)
+	}
+
+	// 归一后的空校验方式由 Normalize 补 exists，产物不会因缺 check 失效。
+	NormalizeSopDefinition(&def)
+	if def.Nodes[0].ArtifactOutputs[0].Check.Type != SopArtifactCheckExists {
+		t.Fatalf("check.type 默认值未补: %+v", def.Nodes[0].ArtifactOutputs[0])
+	}
+}
+
+// 连线写成 from/to 时按 source/target 归一（模型常见写法，前端 helpers 同口径）。
+func TestSopEdgeAcceptsFromTo(t *testing.T) {
+	var def SopDefinition
+	raw := `{"edges":[
+		{"from":"n1","to":"n2"},
+		{"source":"n2","target":"n3","when":"success"},
+		{"from":"n3","to":"n4","id":"e-custom"}
+	]}`
+	if err := json.Unmarshal([]byte(raw), &def); err != nil {
+		t.Fatalf("from/to 连线不应解析失败: %v", err)
+	}
+	if def.Edges[0].Source != "n1" || def.Edges[0].Target != "n2" {
+		t.Fatalf("from/to 未归一: %+v", def.Edges[0])
+	}
+	if def.Edges[0].ID != "n1->n2" {
+		t.Fatalf("缺省 id 未补: %+v", def.Edges[0])
+	}
+	if def.Edges[1].Source != "n2" || def.Edges[1].Target != "n3" {
+		t.Fatalf("source/target 形状解析异常: %+v", def.Edges[1])
+	}
+	if def.Edges[2].ID != "e-custom" {
+		t.Fatalf("显式 id 不应被覆盖: %+v", def.Edges[2])
+	}
+}
+
 // definition 的 JSON 字段名是 engine/executor/handler/前端的共享契约，改名必须失败。
 func TestSopDefinitionJSONContract(t *testing.T) {
 	def := SopDefinition{
