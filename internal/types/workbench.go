@@ -281,6 +281,9 @@ type WorkbenchItem struct {
 	// 只读展示字段：只在列表查询时批量填充，不落库；创建/更新/详情响应不返回（详情用 archives/state）。
 	ArchiveStatus   string `json:"archive_status,omitempty" gorm:"-"`
 	ArchivedVersion int    `json:"archived_version,omitempty" gorm:"-"`
+	// Tags 同样是列表投影（P4-2）：随列表一次批量填充，让卡片能直接展示标签，
+	// 不必为每张卡片单独请求一次。没有标签时为 nil，序列化后不出现该字段。
+	Tags []*WorkbenchItemTag `json:"tags,omitempty" gorm:"-"`
 }
 
 // IsCanvas 判断是否为画布条目。

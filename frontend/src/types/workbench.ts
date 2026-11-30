@@ -109,6 +109,19 @@ export interface WorkbenchItem {
   thumbnail_version: number
   archive_status?: ArchiveStatus
   archived_version?: number
+  /**
+   * 条目标签（P4-2）。列表接口批量填充，卡片直接展示；
+   * 创建/更新/详情响应不带该字段，没有标签时也为 undefined。
+   */
+  tags?: WorkbenchItemTag[]
+}
+
+/** 列表里展示的标签精简结构（只有 id/name/color，不含计数与时间）。 */
+export interface WorkbenchItemTag {
+  id: string
+  name: string
+  /** 白名单色名：gray / blue / green / yellow / red / purple */
+  color: string
 }
 
 /** 个人标签（P4-2）：tenant_id + owner_id 隔离，同 workspace 的其他人不可见。 */

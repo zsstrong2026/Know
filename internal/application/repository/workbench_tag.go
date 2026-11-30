@@ -139,6 +139,46 @@ func (r *workbenchRepository) ListTagsByItem(
 	return rows, err
 }
 
+// ListTagsByItems 批量取一页条目各自的标签，按 (item_id, name) 排序。
+//
+// 一次 JOIN 取回整页关联，避免卡片逐个请求造成 N+1；itemIDs 为空时直接返回空 map。
+// key 只包含确实有标签的条目，没有标签的条目不会出现在结果里。
+func (r *workbenchRepository) ListTagsByItems(
+	ctx context.Context, tenantID uint64, ownerID string, itemIDs []string,
+) (map[string][]*types.WorkbenchItemTag, error) {
+	out := make(map[string][]*types.WorkbenchItemTag, len(itemIDs))
+	if len(itemIDs) == 0 {
+		return out, nil
+	}
+	// 投影行：标签精简字段 + 它挂在哪个条目上
+	type tagRow struct {
+		ItemID string
+		ID     string
+		Name   string
+		Color  string
+	}
+	rows := make([]*tagRow, 0)
+	err := r.db.WithContext(ctx).
+		Table("workbench_tags AS t").
+		Select(`link.item_id AS item_id, t.id, t.name, t.color`).
+		Joins("JOIN workbench_item_tags AS link ON link.tag_id = t.id AND link.tenant_id = t.tenant_id AND link.owner_id = t.owner_id").
+		Where(`link.tenant_id = ? AND link.owner_id = ? AND link.item_id IN ? AND t.deleted_at IS NULL`,
+			tenantID, ownerID, itemIDs).
+		Order("link.item_id ASC, t.name ASC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ItemID] = append(out[row.ItemID], &types.WorkbenchItemTag{
+			ID:    row.ID,
+			Name:  row.Name,
+			Color: row.Color,
+		})
+	}
+	return out, nil
+}
+
 // ReplaceItemTags 覆盖式写入：先清空该条目的关联，再按 tagIDs 插入。
 //
 // 只接受属于同一 owner 的标签 id：越权的 id 会被静默丢弃，

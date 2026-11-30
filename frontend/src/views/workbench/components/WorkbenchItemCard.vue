@@ -71,7 +71,20 @@
       </div>
       <div class="card-desc">
         <t-icon :name="kindIcon" size="12px" />
-        <span :title="describe">{{ describe }}</span>
+        <span class="card-desc-text" :title="describe">{{ describe }}</span>
+        <!-- 标签放在类型/日期同一行的右侧：不额外占一行，也不挤占标题 -->
+        <span v-if="item.tags?.length" class="card-tags">
+          <span
+            v-for="tag in item.tags.slice(0, 2)"
+            :key="tag.id"
+            class="card-tag"
+            :class="`is-${tag.color}`"
+            :title="tag.name"
+          >{{ tag.name }}</span>
+          <span v-if="item.tags.length > 2" class="card-tag is-more" :title="hiddenTagNames">
+            +{{ item.tags.length - 2 }}
+          </span>
+        </span>
       </div>
 
       <div class="card-foot">
@@ -158,6 +171,8 @@ const kindIcon = computed(() => {
 const docLineWidths = [92, 84, 88, 56, 74]
 
 const describe = computed(() => itemCaption(props.item, t))
+/** 被 +N 折叠掉的标签名：悬停提示里补全，避免信息只能靠筛选页找 */
+const hiddenTagNames = computed(() => (props.item.tags ?? []).slice(2).map((tag) => tag.name).join('、'))
 const updatedLabel = computed(() => formatRelativeTime(props.item.updated_at))
 const menuOptions = computed(() => buildItemMenuOptions(props.item, props.trashed, t))
 
@@ -597,7 +612,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* 类型与日期合并成一行，图标帮助扫读，不再单独占一行 */
+/* 类型与日期合并成一行，图标帮助扫读，不再单独占一行；标签靠右对齐 */
 .card-desc {
   display: flex;
   align-items: center;
@@ -606,12 +621,50 @@ onBeforeUnmount(() => {
   font-size: var(--app-text-xs);
   line-height: 16px;
   color: var(--td-text-color-placeholder);
+}
 
-  span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+/* 只有类型/日期文案参与省略，标签胶囊保持完整可读 */
+.card-desc-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 标签区：靠右、不换行，超出的标签用 +N 收口 */
+.card-tags {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  max-width: 55%;
+  overflow: hidden;
+}
+
+.card-tag {
+  flex: none;
+  max-width: 76px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: var(--app-text-2xs);
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* 浅底 + 同色文字，保持与卡片底色协调；颜色只按白名单名字映射 */
+  color: #7b7b7b;
+  background: color-mix(in srgb, #7b7b7b 12%, transparent);
+
+  &.is-blue { color: #0052d9; background: color-mix(in srgb, #0052d9 12%, transparent); }
+  &.is-green { color: #0f8a5f; background: color-mix(in srgb, #0f8a5f 12%, transparent); }
+  &.is-yellow { color: #b8860b; background: color-mix(in srgb, #b8860b 14%, transparent); }
+  &.is-red { color: #c9353f; background: color-mix(in srgb, #c9353f 12%, transparent); }
+  &.is-purple { color: #7a3fd0; background: color-mix(in srgb, #7a3fd0 12%, transparent); }
+
+  &.is-more {
+    color: var(--td-text-color-placeholder);
+    background: var(--td-bg-color-secondarycontainer);
   }
 }
 

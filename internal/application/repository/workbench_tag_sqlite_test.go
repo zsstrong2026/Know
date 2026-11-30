@@ -166,3 +166,34 @@ func TestWorkbenchTag_ListItemsByTag(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, items)
 }
+
+// 卡片展示用：一页条目的标签一次取回，没标签的条目不出现在结果里。
+func TestWorkbenchTag_ListTagsByItemsBatchesPage(t *testing.T) {
+	db := setupWorkbenchTagDB(t)
+	repo := &workbenchRepository{db: db}
+	const tenant uint64 = 7
+
+	tagA := newTestTag(t, repo, tenant, "owner-a", "A")
+	tagB := newTestTag(t, repo, tenant, "owner-a", "B")
+	hit := newTestItem(t, db, tenant, "owner-a")
+	empty := newTestItem(t, db, tenant, "owner-a")
+	foreign := newTestItem(t, db, tenant, "owner-b")
+
+	require.NoError(t, repo.ReplaceItemTags(t.Context(), tenant, "owner-a", hit.ID, []string{tagB.ID, tagA.ID}))
+	// 别人的条目也打了标签：按 owner 过滤后不能出现在结果里
+	require.NoError(t, repo.ReplaceItemTags(t.Context(), tenant, "owner-b", foreign.ID, []string{tagA.ID}))
+
+	grouped, err := repo.ListTagsByItems(t.Context(), tenant, "owner-a", []string{hit.ID, empty.ID, foreign.ID})
+	require.NoError(t, err)
+
+	require.Len(t, grouped[hit.ID], 2, "一个条目的全部标签都要取到")
+	assert.Equal(t, "A", grouped[hit.ID][0].Name, "按名称排序，卡片展示顺序稳定")
+	assert.Equal(t, "B", grouped[hit.ID][1].Name)
+	assert.NotContains(t, grouped, empty.ID, "没有标签的条目不占 key")
+	assert.NotContains(t, grouped, foreign.ID, "越权条目的标签不可见")
+
+	// 空入参不发查询
+	grouped, err = repo.ListTagsByItems(t.Context(), tenant, "owner-a", nil)
+	require.NoError(t, err)
+	assert.Empty(t, grouped)
+}

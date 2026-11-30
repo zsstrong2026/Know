@@ -348,8 +348,14 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
   /** 本地增量更新，避免每次改标题都整表重拉。 */
   function upsertItem(item: WorkbenchItem) {
     const index = items.value.findIndex((row) => row.id === item.id)
-    if (index >= 0) items.value.splice(index, 1, item)
-    else items.value.unshift(item)
+    // 详情/更新响应不带 tags（只有列表接口批量填充），这里保留旧值，
+    // 否则改个收藏或标题就会让卡片上的标签整批消失。
+    if (index < 0) {
+      items.value.unshift(item)
+      return
+    }
+    const previous = items.value[index]
+    items.value.splice(index, 1, { ...item, tags: item.tags ?? previous.tags })
   }
 
   function removeItem(id: string) {

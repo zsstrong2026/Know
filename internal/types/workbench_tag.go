@@ -45,6 +45,16 @@ type WorkbenchTag struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// WorkbenchItemTag 是标签在条目列表里的精简投影。
+//
+// 卡片只需要 id/name/color 三个字段，不返回 item_count 与时间，
+// 免得一页几十条标签都带上无意义的零值时间戳。
+type WorkbenchItemTag struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
 // WorkbenchTagRequest 新建 / 改名标签。
 type WorkbenchTagRequest struct {
 	Name  string `json:"name"`

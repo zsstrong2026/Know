@@ -318,6 +318,10 @@ func (s *Service) ListItems(
 	if err := s.fillArchiveStatus(ctx, tenantID, ownerID, items); err != nil {
 		logger.Warnf(ctx, "workbench: failed to fill archive status: %v", err)
 	}
+	// 标签同理：卡片要在列表里直接展示标签，批量取一次，失败降级为无标签。
+	if err := s.fillTags(ctx, tenantID, ownerID, items); err != nil {
+		logger.Warnf(ctx, "workbench: failed to fill item tags: %v", err)
+	}
 
 	page := &types.WorkbenchItemPage{Items: items}
 	if page.Items == nil {
@@ -330,6 +334,31 @@ func (s *Service) ListItems(
 			last, types.NormalizeWorkbenchItemSort(filter.Sort))
 	}
 	return page, nil
+}
+
+// fillTags 给一页条目批量填 tags（P4-2），让列表卡片可以直接展示标签。
+//
+// 与归档状态同口径：只读聚合、失败降级为无标签，不影响列表本身。
+func (s *Service) fillTags(
+	ctx context.Context, tenantID uint64, ownerID string, items []*types.WorkbenchItem,
+) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
+	}
+	grouped, err := s.repo.ListTagsByItems(ctx, tenantID, ownerID, ids)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if tags := grouped[item.ID]; len(tags) > 0 {
+			item.Tags = tags
+		}
+	}
+	return nil
 }
 
 // fillArchiveStatus 给一页条目批量填 archive_status / archived_version。

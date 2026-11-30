@@ -22,6 +22,8 @@ type memWorkbenchRepo struct {
 	items   map[string]*types.WorkbenchItem
 	trashed map[string]*types.WorkbenchItem
 	folders map[string]*types.WorkbenchFolder
+	// tags 模拟条目与标签的关联，供列表批量填充标签的用例使用。
+	tags map[string][]*types.WorkbenchItemTag
 	// scope 记录最后一次调用的 (tenantID, ownerID)，用于断言服务层传对了归属。
 	lastTenant uint64
 	lastOwner  string
@@ -32,6 +34,7 @@ func newMemWorkbenchRepo() *memWorkbenchRepo {
 		items:   map[string]*types.WorkbenchItem{},
 		trashed: map[string]*types.WorkbenchItem{},
 		folders: map[string]*types.WorkbenchFolder{},
+		tags:    map[string][]*types.WorkbenchItemTag{},
 	}
 }
 
@@ -211,6 +214,19 @@ func (m *memWorkbenchRepo) ListLiveBySources(
 	context.Context, uint64, string, string, []string,
 ) (map[string][]*types.WorkbenchArchive, error) {
 	return map[string][]*types.WorkbenchArchive{}, nil
+}
+
+// ListTagsByItems 与列表批量填充标签同口径：内存仓储不维护标签关联，返回空 map。
+func (m *memWorkbenchRepo) ListTagsByItems(
+	_ context.Context, _ uint64, _ string, itemIDs []string,
+) (map[string][]*types.WorkbenchItemTag, error) {
+	out := make(map[string][]*types.WorkbenchItemTag, len(m.tags))
+	for _, id := range itemIDs {
+		if tags := m.tags[id]; len(tags) > 0 {
+			out[id] = tags
+		}
+	}
+	return out, nil
 }
 
 func (m *memWorkbenchRepo) PurgeTrashedBefore(context.Context, time.Time, int) (int64, error) {
@@ -600,6 +616,33 @@ func TestListItemsReturnsEmptySlice(t *testing.T) {
 	require.NotNil(t, page.Items)
 	assert.Empty(t, page.Items)
 	assert.Empty(t, page.NextCursor)
+}
+
+// 列表要带上标签，卡片才能直接展示；没有标签的条目保持空。
+func TestListItemsFillsTags(t *testing.T) {
+	svc, repo := newServiceWithRepo()
+	ctx := newTestContext()
+
+	withTag, err := svc.CreateItem(ctx, &types.CreateWorkbenchItemRequest{
+		Kind: types.WorkbenchKindCanvas, Title: "带标签",
+	})
+	require.NoError(t, err)
+	bare, err := svc.CreateItem(ctx, &types.CreateWorkbenchItemRequest{
+		Kind: types.WorkbenchKindCanvas, Title: "无标签",
+	})
+	require.NoError(t, err)
+	repo.tags[withTag.ID] = []*types.WorkbenchItemTag{{ID: "tag-1", Name: "本周", Color: "blue"}}
+
+	page, err := svc.ListItems(ctx, types.WorkbenchItemFilter{})
+	require.NoError(t, err)
+	byID := make(map[string]*types.WorkbenchItem, len(page.Items))
+	for _, item := range page.Items {
+		byID[item.ID] = item
+	}
+	require.Contains(t, byID, withTag.ID)
+	require.Len(t, byID[withTag.ID].Tags, 1)
+	assert.Equal(t, "本周", byID[withTag.ID].Tags[0].Name)
+	assert.Empty(t, byID[bare.ID].Tags, "没有标签的条目不应带上空切片")
 }
 
 // assertAppCode 断言错误是 AppError 且 code 匹配。

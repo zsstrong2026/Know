@@ -199,6 +199,10 @@ type WorkbenchTagRepository interface {
 	DeleteTag(ctx context.Context, tenantID uint64, ownerID, id string) error
 	// ListTagsByItem 返回某个条目上的标签，按名称排序。
 	ListTagsByItem(ctx context.Context, tenantID uint64, ownerID, itemID string) ([]*types.WorkbenchTag, error)
+	// ListTagsByItems 批量返回一页条目各自的标签，key 为 item_id；列表卡片展示用，避免 N+1。
+	ListTagsByItems(
+		ctx context.Context, tenantID uint64, ownerID string, itemIDs []string,
+	) (map[string][]*types.WorkbenchItemTag, error)
 	// ReplaceItemTags 覆盖式设置条目标签（事务内先删后插）。
 	ReplaceItemTags(ctx context.Context, tenantID uint64, ownerID, itemID string, tagIDs []string) error
 }
