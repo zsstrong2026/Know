@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -469,7 +470,13 @@ func TestConcurrentApproveSingleDecision(t *testing.T) {
 			okCount++
 			continue
 		}
-		require.Contains(t, err.Error(), "已被处理", "落败方必须是『已被处理』")
+		// 落败方有两条合法路径：若慢一步走到 CAS 才输，得到「已被处理」；
+		// 若在 loadApprovalTarget 阶段就撞上对方写好的终态，得到「不在等待审批」。
+		// 两者都说明 CAS 生效，断言不能只认其中一种文案。
+		msg := err.Error()
+		require.True(t,
+			strings.Contains(msg, "已被处理") || strings.Contains(msg, "不在等待审批"),
+			"落败方应提示已被处理或已不在等待审批，实际：%s", msg)
 	}
 	require.Equal(t, 1, okCount, "并发审批只能有一个成功")
 	require.Len(t, decisionFiles(t, run.WorkspaceDir), 1, "并发审批只落一份决定文件")
