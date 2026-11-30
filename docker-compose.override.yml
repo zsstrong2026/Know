@@ -14,6 +14,10 @@ services:
         - GOPROXY_ARG=${GOPROXY_ARG:-https://goproxy.cn,direct}
     volumes:
       - weknora-dockersock:/run/weknora-dockersock
+      # SOP 工作区落盘到宿主机：容器内统一以 /sop-workspaces 访问，
+      # 项目配置 → 工作区根目录 里选它即可在资源管理器中直接看到运行产物。
+      # 换盘符时改 SOP_WORKSPACES_HOST_DIR（如 E:/SOP），或直接在 compose 里写死。
+      - ${SOP_WORKSPACES_HOST_DIR:-D:/SOP}:/sop-workspaces
     environment:
       DOCKER_HOST: unix:///run/weknora-dockersock/docker.sock
     depends_on:

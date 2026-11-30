@@ -730,7 +730,6 @@ export default {
       "workspaceHint": "実行ごとに runs/<run_id>/ · git チェックポイントは既定で有効",
       "workspaceBrowse": "フォルダーを選択",
       "workspacePlaceholder": "「フォルダーを選択」または手入力でパスを指定",
-      "workspacePickFailed": "フォルダー選択を開けませんでした。パスを手入力してください",
       "notifyTitle": "通知",
       "notifySub": "人手ゲート到達時や実行失敗時に Know 通知センターへ書き込みます。",
       "notifyLabel": "失敗時・ゲート到達時に通知",
@@ -814,6 +813,17 @@ export default {
       "cliTitle": "実行者設定",
       "cliDesc": "ローカルCLIの認証情報、インストール状態、ワークスペース",
       "cliEmpty": "実行者設定は準備中です"
+    },
+    "dirPicker": {
+      "title": "フォルダーを選択",
+      "up": "上へ",
+      "go": "移動",
+      "use": "このフォルダーを選択",
+      "pathPlaceholder": "絶対パスを入力して Enter",
+      "empty": "このフォルダーにサブフォルダーはありません",
+      "truncated": "サブフォルダーが多いため先頭 500 件のみ表示します。パスを直接入力してください。",
+      "current": "現在のフォルダー：",
+      "loadFailed": "このフォルダーを読み取れません。パスまたは権限を確認してください"
     },
     "brief": {
       "panelTitle": "ボードとブリーフ",

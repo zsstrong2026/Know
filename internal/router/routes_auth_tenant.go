@@ -272,6 +272,9 @@ func RegisterSystemRoutes(
 	// JWT-only: this pops a native dialog on the Lite machine. API keys must
 	// not trigger it. Undeclared for the API-key gate, so keys are denied.
 	r.POST("/system/host-project-dir", g.Viewer(), handler.PickHostProjectDir)
+	// 服务端目录列举：浏览器版没有原生选择器，用它驱动「选择文件夹」弹窗。
+	// 只读且只返回目录名，权限与上面的原生选择器一致（Viewer+）。
+	r.GET("/system/host-dirs", g.Viewer(), handler.ListHostDirs)
 
 	systemRoutes := g.apiKeyGroup(r.Group("/system"), apiKeyManageVectorStores(apiKeyFullAccess()))
 	{

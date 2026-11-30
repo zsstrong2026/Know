@@ -980,7 +980,6 @@ export default {
       "workspaceHint": "每次运行独立子目录 runs/<run_id>/ · git 检查点默认开启",
       "workspaceBrowse": "选择文件夹",
       "workspacePlaceholder": "点击「选择文件夹」或手动输入路径",
-      "workspacePickFailed": "无法打开文件夹选择器，请手动输入路径",
       "notifyTitle": "通知",
       "notifySub": "到达人工关口或运行失败时写入 Know 通知中心。",
       "notifyLabel": "运行失败 / 到达关口时通知",
@@ -1064,6 +1063,17 @@ export default {
       "cliTitle": "执行器设置",
       "cliDesc": "本机 CLI 凭据、安装状态与工作区配置",
       "cliEmpty": "执行器设置正在完善中"
+    },
+    "dirPicker": {
+      "title": "选择文件夹",
+      "up": "上一级",
+      "go": "前往",
+      "use": "选择此目录",
+      "pathPlaceholder": "输入绝对路径后回车",
+      "empty": "此目录下没有子文件夹",
+      "truncated": "子文件夹过多，仅显示前 500 个；可手动输入路径继续。",
+      "current": "当前目录：",
+      "loadFailed": "无法读取该目录，请检查路径或权限"
     },
     "brief": {
       "panelTitle": "黑板与简报",

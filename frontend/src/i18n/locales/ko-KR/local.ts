@@ -980,7 +980,6 @@ export default {
       "workspaceHint": "실행마다 runs/<run_id>/ · git 체크포인트 기본 활성",
       "workspaceBrowse": "폴더 선택",
       "workspacePlaceholder": "「폴더 선택」을 누르거나 경로를 직접 입력",
-      "workspacePickFailed": "폴더 선택기를 열 수 없습니다. 경로를 직접 입력하세요",
       "notifyTitle": "알림",
       "notifySub": "수동 게이트 도달 또는 실행 실패 시 Know 알림 센터에 기록합니다.",
       "notifyLabel": "실패 또는 게이트 도달 시 알림",
@@ -1064,6 +1063,17 @@ export default {
       "cliTitle": "실행기 설정",
       "cliDesc": "로컬 CLI 자격 증명, 설치 상태 및 워크스페이스",
       "cliEmpty": "실행기 설정 준비 중입니다"
+    },
+    "dirPicker": {
+      "title": "폴더 선택",
+      "up": "상위로",
+      "go": "이동",
+      "use": "이 폴더 선택",
+      "pathPlaceholder": "절대 경로를 입력하고 Enter",
+      "empty": "이 폴더에 하위 폴더가 없습니다",
+      "truncated": "하위 폴더가 너무 많아 처음 500개만 표시합니다. 경로를 직접 입력하세요.",
+      "current": "현재 폴더:",
+      "loadFailed": "이 폴더를 읽을 수 없습니다. 경로나 권한을 확인하세요"
     },
     "brief": {
       "panelTitle": "보드와 브리프",

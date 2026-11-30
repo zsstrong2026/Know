@@ -63,6 +63,26 @@ export function getDeploymentCapabilities(): Promise<{ data: DeploymentCapabilit
   return get('/api/v1/system/capabilities')
 }
 
+/** 目录浏览器里的一个子目录。 */
+export interface HostDirEntry {
+  name: string
+  path: string
+}
+
+/** 服务端目录列举结果（浏览器版用它代替原生文件夹选择器）。 */
+export interface HostDirListing {
+  path: string
+  parent: string
+  dirs: HostDirEntry[]
+  truncated: boolean
+}
+
+/** 列出服务端可见的子目录；path 为空时由后端给出默认起点。 */
+export function listHostDirs(path?: string): Promise<{ data: HostDirListing }> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : ''
+  return get(`/api/v1/system/host-dirs${query}`)
+}
+
 export interface PlaceholderDefinition {
   name: string
   label: string

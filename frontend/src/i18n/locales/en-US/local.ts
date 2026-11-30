@@ -730,7 +730,6 @@ export default {
       "workspaceHint": "Each run gets runs/<run_id>/ · git checkpoints on by default",
       "workspaceBrowse": "Browse…",
       "workspacePlaceholder": "Choose a folder or type the path",
-      "workspacePickFailed": "Could not open the folder picker; type the path instead",
       "notifyTitle": "Notifications",
       "notifySub": "Writes to the Know notification center on human gates or failures.",
       "notifyLabel": "Notify on failure or when a gate is reached",
@@ -814,6 +813,17 @@ export default {
       "cliTitle": "Executor settings",
       "cliDesc": "Local CLI credentials, install status and workspace",
       "cliEmpty": "Executor settings are being finished"
+    },
+    "dirPicker": {
+      "title": "Choose a folder",
+      "up": "Up",
+      "go": "Go",
+      "use": "Use this folder",
+      "pathPlaceholder": "Type an absolute path and press Enter",
+      "empty": "No subfolders here",
+      "truncated": "Too many subfolders; showing the first 500. Type a path to go deeper.",
+      "current": "Current folder:",
+      "loadFailed": "Cannot read this folder; check the path or permissions"
     },
     "brief": {
       "panelTitle": "Board and brief",

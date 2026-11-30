@@ -980,7 +980,6 @@ export default {
       "workspaceHint": "每次執行獨立子目錄 runs/<run_id>/ · git 檢查點預設開啟",
       "workspaceBrowse": "選擇資料夾",
       "workspacePlaceholder": "點擊「選擇資料夾」或手動輸入路徑",
-      "workspacePickFailed": "無法開啟資料夾選擇器，請手動輸入路徑",
       "notifyTitle": "通知",
       "notifySub": "到達人工關口或執行失敗時寫入 Know 通知中心。",
       "notifyLabel": "執行失敗 / 到達關口時通知",
@@ -1064,6 +1063,17 @@ export default {
       "cliTitle": "執行器設定",
       "cliDesc": "本機 CLI 憑證、安裝狀態與工作區設定",
       "cliEmpty": "執行器設定正在完善中"
+    },
+    "dirPicker": {
+      "title": "選擇資料夾",
+      "up": "上一層",
+      "go": "前往",
+      "use": "選擇此目錄",
+      "pathPlaceholder": "輸入絕對路徑後按 Enter",
+      "empty": "此目錄下沒有子資料夾",
+      "truncated": "子資料夾過多，僅顯示前 500 個；可手動輸入路徑繼續。",
+      "current": "目前目錄：",
+      "loadFailed": "無法讀取該目錄，請檢查路徑或權限"
     },
     "brief": {
       "panelTitle": "黑板與簡報",
