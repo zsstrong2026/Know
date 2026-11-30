@@ -7,7 +7,9 @@ import {
   parsePrefs,
   prefsKey,
   resolveDefaultAgent,
+  rewriteSkillsFor,
   savePrefs,
+  withRewriteSkills,
 } from './prefs.ts'
 
 /** 内存版 Storage：只实现用到的三个方法。 */
@@ -31,6 +33,7 @@ test('默认四项开启且默认智能体为快速问答', () => {
     defaultAgentId: 'builtin-quick-answer',
     citations: true,
     confirmInsert: true,
+    rewriteSkillsByAgent: {},
   })
 })
 
@@ -82,4 +85,34 @@ test('未就绪的智能体不参与回退', () => {
     { id: 'own-1', ready: true },
   ]
   assert.equal(resolveDefaultAgent('builtin-quick-answer', agents), 'own-1')
+})
+
+test('按智能体记住改写技能：读写往返且互不干扰', () => {
+  const withA = withRewriteSkills(DEFAULT_AI_PREFS, 'a1', ['blog-style', 'brief'])
+  assert.deepEqual(rewriteSkillsFor(withA, 'a1'), ['blog-style', 'brief'])
+  assert.deepEqual(rewriteSkillsFor(withA, 'a2'), [], '没有记录的智能体返回空数组')
+
+  const withBoth = withRewriteSkills(withA, 'a2', ['poem'])
+  assert.deepEqual(rewriteSkillsFor(withBoth, 'a1'), ['blog-style', 'brief'], '写入 a2 不影响 a1')
+})
+
+test('取消全部技能时删键而不是存空数组', () => {
+  const withSkills = withRewriteSkills(DEFAULT_AI_PREFS, 'a1', ['x'])
+  const cleared = withRewriteSkills(withSkills, 'a1', [])
+  assert.equal(Object.prototype.hasOwnProperty.call(cleared.rewriteSkillsByAgent, 'a1'), false)
+  assert.deepEqual(rewriteSkillsFor(cleared, 'a1'), [])
+})
+
+test('技能记忆逐项校验：坏条目丢弃，字符串去空白去重', () => {
+  const prefs = parsePrefs({
+    rewriteSkillsByAgent: {
+      a1: [' x ', 'x', '', 'y'],
+      a2: 'not-an-array',
+      a3: [1, null, 'z'],
+    },
+  })
+  assert.deepEqual(prefs.rewriteSkillsByAgent, { a1: ['x', 'y'], a3: ['z'] })
+
+  assert.deepEqual(parsePrefs({ rewriteSkillsByAgent: [] }).rewriteSkillsByAgent, {})
+  assert.deepEqual(parsePrefs({ rewriteSkillsByAgent: null }).rewriteSkillsByAgent, {})
 })

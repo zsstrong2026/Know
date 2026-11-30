@@ -65,6 +65,78 @@ func TestBuildInlineMessages_AgentPromptDoesNotOverrideConstraints(t *testing.T)
 	assert.Less(t, agentIdx, actionIdx)
 }
 
+// 技能说明作为「文风参考」插在人格之后、动作约束之前：
+// 它能影响措辞，但不能排到动作约束后面去放宽契约。
+func TestBuildInlineMessages_SkillGuidesSitBetweenPersonaAndConstraints(t *testing.T) {
+	agent := &types.WorkbenchAgentConfig{
+		AgentID:      "a1",
+		SystemPrompt: "你是诗人",
+		SkillGuides: []types.WorkbenchAISkill{{
+			Name:         "brand-tone",
+			Description:  "品牌文风",
+			Instructions: "短句、克制、不使用夸张词。",
+		}},
+	}
+	system := buildInlineMessages(types.InlineAIRequest{Action: "polish", Text: "x"}, agent)[0].Content
+
+	personaIdx := strings.Index(system, "你是诗人")
+	skillIdx := strings.Index(system, "brand-tone")
+	actionIdx := strings.Index(system, workbenchAIActionPrompt["polish"])
+	require.NotEqual(t, -1, personaIdx)
+	require.NotEqual(t, -1, skillIdx)
+	require.NotEqual(t, -1, actionIdx)
+	assert.Less(t, personaIdx, skillIdx)
+	assert.Less(t, skillIdx, actionIdx)
+	assert.Contains(t, system, "短句、克制、不使用夸张词。")
+	assert.Contains(t, system, "不能放宽本次任务要求")
+}
+
+// 没有技能时不能凭空多出一段「写作风格参考」，否则每个动作的提示词都变长。
+func TestBuildInlineMessages_NoSkillBlockWithoutGuides(t *testing.T) {
+	agent := &types.WorkbenchAgentConfig{AgentID: "a1", SystemPrompt: "你是诗人"}
+	system := buildInlineMessages(types.InlineAIRequest{Action: "polish", Text: "x"}, agent)[0].Content
+	assert.NotContains(t, system, "写作风格参考")
+}
+
+// 技能名与说明过长时按字符截断，不能把正文挤出上下文。
+func TestSkillGuidesBlock_TruncatesLongInstructions(t *testing.T) {
+	long := strings.Repeat("风", types.WorkbenchAISkillInstructionMaxRunes+50)
+	block := skillGuidesBlock([]types.WorkbenchAISkill{{Name: "s", Instructions: long}})
+	assert.Contains(t, block, strings.Repeat("风", types.WorkbenchAISkillInstructionMaxRunes))
+	assert.NotContains(t, block, strings.Repeat("风", types.WorkbenchAISkillInstructionMaxRunes+1))
+}
+
+// 只接受改写类动作携带技能风格：其余动作读 skill_names 会把输出契约带偏。
+func TestAllowsSkillStyle_OnlyRewriteActions(t *testing.T) {
+	assert.True(t, allowsSkillStyle(types.WorkbenchAIActionPolish))
+	assert.True(t, allowsSkillStyle(types.WorkbenchAIActionCustom))
+	for _, action := range []string{
+		types.WorkbenchAIActionTranslate,
+		types.WorkbenchAIActionSummarize,
+		types.WorkbenchAIActionOutline,
+		types.WorkbenchAIActionProofread,
+		types.WorkbenchAIActionContinue,
+	} {
+		assert.False(t, allowsSkillStyle(action), action)
+	}
+}
+
+// 请求里的技能名去空白去重；超过上限直接拒绝，而不是静默截断。
+func TestInlineAIRequest_SkillNamesNormalizeAndLimit(t *testing.T) {
+	req := types.InlineAIRequest{Action: "polish", Text: "x", SkillNames: []string{" a ", "a", "", "b"}}
+	req.Normalize()
+	assert.Equal(t, []string{"a", "b"}, req.SkillNames)
+	assert.NoError(t, req.Validate())
+
+	tooMany := make([]string, types.WorkbenchAISkillMaxCount+1)
+	for i := range tooMany {
+		tooMany[i] = string(rune('a' + i))
+	}
+	req = types.InlineAIRequest{Action: "polish", Text: "x", SkillNames: tooMany}
+	req.Normalize()
+	assert.ErrorIs(t, req.Validate(), types.ErrWorkbenchAITooManySkills)
+}
+
 // 翻译动作必须把语言码翻成自然语言名；未知码原样当数据，不丢也不猜。
 func TestBuildInlineMessages_TranslateCarriesTargetLanguage(t *testing.T) {
 	messages := buildInlineMessages(types.InlineAIRequest{

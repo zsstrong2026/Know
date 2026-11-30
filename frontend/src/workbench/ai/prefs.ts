@@ -15,6 +15,13 @@ export interface WorkbenchAIPrefs {
   citations: boolean
   /** 写入前是否先预览确认；关闭后仍保留一次撤销 */
   confirmInsert: boolean
+  /**
+   * 「AI 改写」按智能体记住上次选用的技能名。
+   *
+   * 键是智能体 id（空串代表「跟随默认模型」），值是技能名数组。
+   * 只记名字不记说明：说明由服务端按当前可用技能重新解析。
+   */
+  rewriteSkillsByAgent: Record<string, string[]>
 }
 
 export const DEFAULT_AI_PREFS: WorkbenchAIPrefs = {
@@ -22,6 +29,7 @@ export const DEFAULT_AI_PREFS: WorkbenchAIPrefs = {
   defaultAgentId: 'builtin-quick-answer',
   citations: true,
   confirmInsert: true,
+  rewriteSkillsByAgent: {},
 }
 
 const PREFIX = 'know.workbench.ai-prefs.v1'
@@ -51,18 +59,68 @@ export function parsePrefs(raw: unknown): WorkbenchAIPrefs {
       typeof source.confirmInsert === 'boolean'
         ? source.confirmInsert
         : DEFAULT_AI_PREFS.confirmInsert,
+    rewriteSkillsByAgent: parseRewriteSkills(source.rewriteSkillsByAgent),
   }
+}
+
+/** 逐项校验「智能体 → 技能名列表」：坏条目丢弃，不影响其他智能体的记忆。 */
+function parseRewriteSkills(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, string[]> = {}
+  for (const [agentId, names] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof agentId !== 'string' || !Array.isArray(names)) continue
+    const cleaned = [
+      ...new Set(
+        names
+          .filter((name): name is string => typeof name === 'string')
+          .map((name) => name.trim())
+          .filter(Boolean),
+      ),
+    ]
+    if (cleaned.length > 0) out[agentId] = cleaned
+  }
+  return out
+}
+
+/** 取某个智能体上次选用的技能；没有记录时返回空数组（= 不用技能）。 */
+export function rewriteSkillsFor(
+  prefs: WorkbenchAIPrefs,
+  agentId: string,
+): string[] {
+  return prefs.rewriteSkillsByAgent[agentId] ?? []
+}
+
+/**
+ * 写回某个智能体的技能选择。
+ *
+ * 空数组表示「明确不用技能」，此时删掉该键而不是存 []：两者行为一致，
+ * 但只有前者能让偏好文件保持精简，失效智能体的残留也会随之清掉。
+ */
+export function withRewriteSkills(
+  prefs: WorkbenchAIPrefs,
+  agentId: string,
+  skillNames: readonly string[],
+): WorkbenchAIPrefs {
+  const next = { ...prefs.rewriteSkillsByAgent }
+  if (skillNames.length === 0) delete next[agentId]
+  else next[agentId] = [...skillNames]
+  return { ...prefs, rewriteSkillsByAgent: next }
+}
+
+/** 默认偏好的一份新副本：技能记忆是对象，浅拷贝会让多处共享同一份引用。 */
+export function freshPrefs(): WorkbenchAIPrefs {
+  return { ...DEFAULT_AI_PREFS, rewriteSkillsByAgent: {} }
 }
 
 /** 从 localStorage 读取；JSON 损坏或键为空时回默认。 */
 export function loadPrefs(storage: Storage | null, key: string): WorkbenchAIPrefs {
-  if (!storage || !key) return { ...DEFAULT_AI_PREFS }
+  if (!storage || !key) return freshPrefs()
   try {
     const raw = storage.getItem(key)
-    if (!raw) return { ...DEFAULT_AI_PREFS }
+    if (!raw) return freshPrefs()
     return parsePrefs(JSON.parse(raw))
   } catch {
-    return { ...DEFAULT_AI_PREFS }
+    return freshPrefs()
   }
 }
 

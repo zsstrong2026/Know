@@ -2150,6 +2150,14 @@ export default {
         "pageTooLong": "This page exceeds 8000 characters. Select the part you want to process.",
         "askFailed": "Question failed. Please try again later.",
         "empty": "Ask anything, or type / for commands"
+      },
+      "rewrite": {
+        "title": "Choose a rewrite style",
+        "hint": "Skills only supply tone and structure guidance; no scripts run. Leave all unchecked to keep the agent's own voice.",
+        "loading": "Loading skills…",
+        "none": "No skill",
+        "confirm": "Rewrite",
+        "cancel": "Cancel"
       }
     },
     "settings": {

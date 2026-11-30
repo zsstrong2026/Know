@@ -47,6 +47,15 @@ type aiWorkKBProvider interface {
 	EnsureWorkKnowledgeBase(ctx context.Context, tenantID uint64, userID string) (*types.KnowledgeBase, error)
 }
 
+// aiSkillProvider 取某个沙箱配置上「真正可执行」的技能行。
+//
+// 复用 @ 选择器与智能体编辑器读的同一份集合：改写只借用技能里的文风与
+// 结构约束，但名字仍必须落在智能体自己能跑的范围内，否则前端能借一次
+// 请求枚举到别的智能体的技能清单。
+type aiSkillProvider interface {
+	ListUsableSkills(ctx context.Context, tenantID uint64, configID string) []*types.TenantSkillEntity
+}
+
 // AIService 工作台内联 AI 服务。
 //
 // 依赖刻意用本包的窄接口：内联车道只用到「列模型 / 取聊天模型 / 取智能体 /
@@ -59,6 +68,9 @@ type AIService struct {
 	// 问答车道依赖；未注入时 /ai/ask 返回 503，内联车道不受影响。
 	retriever aiRetriever
 	workKB    aiWorkKBProvider
+	// skills 供「借技能当改写风格」用；未注入时请求里的 skill_names 一律忽略，
+	// 改写退化成只读智能体提示词，不影响原有行为。
+	skills aiSkillProvider
 }
 
 // NewAIService 构造内联 AI 服务。
@@ -75,6 +87,15 @@ func NewAIService(
 func (s *AIService) WithAskLane(retriever aiRetriever, workKB aiWorkKBProvider) *AIService {
 	s.retriever = retriever
 	s.workKB = workKB
+	return s
+}
+
+// WithSkills 注入技能清单来源，让改写可以借用智能体绑定的技能风格。
+//
+// 未注入时保持原行为：请求里的 skill_names 被静默忽略，而不是报错——
+// 前端拿到的是「技能不可用」的提示，不该因为部署形态差异让改写失败。
+func (s *AIService) WithSkills(skills aiSkillProvider) *AIService {
+	s.skills = skills
 	return s
 }
 
@@ -108,6 +129,12 @@ func (s *AIService) InlineStream(
 	if err != nil {
 		return nil, err
 	}
+	// 技能只在改写类动作上生效：总结/大纲/翻译的输出契约是固定的，
+	// 混进文风说明反而会让它们跑偏。解析后再赋给本次请求的智能体副本，
+	// 不污染智能体本身的配置。
+	if agentConfig != nil && allowsSkillStyle(req.Action) {
+		agentConfig.SkillGuides = s.resolveSkillGuides(ctx, tenantID, agentConfig, req.SkillNames)
+	}
 	chatModel, err := s.chatModelFor(ctx, agentConfig)
 	if err != nil {
 		return nil, err
@@ -136,6 +163,20 @@ func (s *AIService) InlineStream(
 		forwardInlineStream(ctx, upstream, out, chatModel.GetModelID(), req.AgentID)
 	}()
 	return out, nil
+}
+
+// allowsSkillStyle 判断该动作是否接受「技能即风格」的注入。
+//
+// 只有改写与自由指令类动作接受：它们本来就允许用户指定怎么写。翻译需要
+// 忠实原文、总结与大纲要遵守固定输出契约，纠错要求最小改动，给它们塞文风
+// 说明会把输出带偏，所以一律不读 skill_names。
+func allowsSkillStyle(action string) bool {
+	switch action {
+	case types.WorkbenchAIActionCustom, types.WorkbenchAIActionPolish:
+		return true
+	default:
+		return false
+	}
 }
 
 // forwardInlineStream 把上游 chunk 转成内联协议的帧。
@@ -249,14 +290,76 @@ func (s *AIService) resolveWorkbenchAgent(
 		}
 	}
 	return &types.WorkbenchAgentConfig{
-		AgentID:      agent.ID,
-		ModelID:      agent.Config.ModelID,
-		SystemPrompt: systemPrompt,
-		Temperature:  agent.Config.Temperature,
-		MaxTokens:    agent.Config.MaxCompletionTokens,
-		Thinking:     agent.Config.Thinking,
-		Reasoning:    agent.Config.ReasoningEffort,
+		AgentID:         agent.ID,
+		ModelID:         agent.Config.ModelID,
+		SystemPrompt:    systemPrompt,
+		Temperature:     agent.Config.Temperature,
+		MaxTokens:       agent.Config.MaxCompletionTokens,
+		Thinking:        agent.Config.Thinking,
+		Reasoning:       agent.Config.ReasoningEffort,
+		SandboxConfigID: agent.Config.SandboxConfigID,
 	}, nil
+}
+
+// resolveSkillGuides 把请求里的技能名解析成「改写风格」用的说明文本。
+//
+// 只认智能体自己沙箱配置上可执行的技能：请求里的名字是用户输入，不能凭它
+// 越权读到别人的技能清单。解析失败（无技能来源、配置为空、名字不在清单里）
+// 一律返回空切片——改写仍要继续，只是不带技能风格。
+func (s *AIService) resolveSkillGuides(
+	ctx context.Context, tenantID uint64, agent *types.WorkbenchAgentConfig, names []string,
+) []types.WorkbenchAISkill {
+	if s.skills == nil || agent == nil || len(names) == 0 {
+		return nil
+	}
+	configID := strings.TrimSpace(agent.SandboxConfigID)
+	if configID == "" || tenantID == 0 {
+		return nil
+	}
+	usable := s.skills.ListUsableSkills(ctx, tenantID, configID)
+	if len(usable) == 0 {
+		return nil
+	}
+	byName := make(map[string]*types.TenantSkillEntity, len(usable))
+	for _, row := range usable {
+		if row != nil {
+			byName[row.Name] = row
+		}
+	}
+	budget := types.WorkbenchAISkillGuideMaxRunes
+	guides := make([]types.WorkbenchAISkill, 0, len(names))
+	for _, name := range names {
+		row, ok := byName[name]
+		if !ok {
+			continue
+		}
+		instructions := clipRunes(strings.TrimSpace(row.Instructions), types.WorkbenchAISkillInstructionMaxRunes)
+		guide := types.WorkbenchAISkill{
+			Name:         row.Name,
+			Description:  clipRunes(strings.TrimSpace(row.Description), types.WorkbenchAISkillInstructionMaxRunes),
+			Instructions: instructions,
+		}
+		cost := len([]rune(guide.Name)) + len([]rune(guide.Description)) + len([]rune(guide.Instructions))
+		// 预算用完就停：技能说明只是风格参考，不能把待改写正文挤出上下文。
+		if cost > budget {
+			continue
+		}
+		budget -= cost
+		guides = append(guides, guide)
+	}
+	return guides
+}
+
+// clipRunes 按字符截断；上限只面向用户可见字符。
+func clipRunes(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
 }
 
 // chatModelFor 取聊天模型：智能体指定的优先，否则用租户默认 KnowledgeQA 模型。

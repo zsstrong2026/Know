@@ -2400,6 +2400,14 @@ export default {
         "pageTooLong": "当前页超过 8000 字，请先选中要处理的段落",
         "askFailed": "问答失败，请稍后重试",
         "empty": "问点什么，或输入 / 使用命令"
+      },
+      "rewrite": {
+        "title": "选择改写风格",
+        "hint": "技能只提供文风与结构参考，不会执行脚本；不选则沿用智能体本身风格。",
+        "loading": "正在读取技能…",
+        "none": "不用技能",
+        "confirm": "开始改写",
+        "cancel": "取消"
       }
     },
     "settings": {

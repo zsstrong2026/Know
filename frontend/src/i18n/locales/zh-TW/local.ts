@@ -2400,6 +2400,14 @@ export default {
         "pageTooLong": "目前頁面超過 8000 字，請先選取要處理的段落",
         "askFailed": "問答失敗，請稍後再試",
         "empty": "問點什麼，或輸入 / 使用指令"
+      },
+      "rewrite": {
+        "title": "選擇改寫風格",
+        "hint": "技能只提供文風與結構參考，不會執行腳本；不選則沿用智能體本身的風格。",
+        "loading": "正在讀取技能…",
+        "none": "不用技能",
+        "confirm": "開始改寫",
+        "cancel": "取消"
       }
     },
     "settings": {

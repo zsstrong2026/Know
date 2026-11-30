@@ -21,6 +21,8 @@ type fakeChat struct {
 	chunks  []string
 	errResp bool
 	failNow bool
+	// lastMessages 记录最近一次请求的消息，供断言系统提示内容。
+	lastMessages []chat.Message
 }
 
 func (f *fakeChat) Chat(_ context.Context, _ []chat.Message, _ *chat.ChatOptions) (*types.ChatResponse, error) {
@@ -28,11 +30,12 @@ func (f *fakeChat) Chat(_ context.Context, _ []chat.Message, _ *chat.ChatOptions
 }
 
 func (f *fakeChat) ChatStream(
-	_ context.Context, _ []chat.Message, _ *chat.ChatOptions,
+	_ context.Context, messages []chat.Message, _ *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
 	if f.failNow {
 		return nil, assert.AnError
 	}
+	f.lastMessages = append([]chat.Message(nil), messages...)
 	out := make(chan types.StreamResponse, len(f.chunks)+2)
 	go func() {
 		defer close(out)
@@ -297,4 +300,101 @@ func TestPrefixTrimmer_PassesThroughWhenNoMatch(t *testing.T) {
 	trimmer := &prefixTrimmer{}
 	got := trimmer.push("这是") + trimmer.push("一段正文") + trimmer.flush()
 	assert.Equal(t, "这是一段正文", got)
+}
+
+// ---- 技能当改写风格 ----
+
+// fakeSkills 返回预置的可用技能行；configID 不匹配时返回空，模拟「换了运行环境」。
+type fakeSkills struct {
+	rows     []*types.TenantSkillEntity
+	configID string
+	calls    int
+}
+
+func (f *fakeSkills) ListUsableSkills(
+	_ context.Context, _ uint64, configID string,
+) []*types.TenantSkillEntity {
+	f.calls++
+	if configID != f.configID {
+		return nil
+	}
+	return f.rows
+}
+
+func newSkillService(t *testing.T, action string, skillNames []string) (*AIService, *fakeChat, *fakeSkills) {
+	t.Helper()
+	model := &fakeChat{modelID: "m", chunks: []string{"结果"}}
+	models := &fakeModels{
+		model:  model,
+		models: []*types.Model{{ID: "m", Type: types.ModelTypeKnowledgeQA}},
+	}
+	agents := &fakeAgents{byID: map[string]*types.CustomAgent{
+		"a1": {
+			ID: "a1",
+			Config: types.CustomAgentConfig{
+				ModelID:         "m",
+				SystemPrompt:    "你是编辑",
+				SandboxConfigID: "cfg-1",
+			},
+		},
+	}}
+	skills := &fakeSkills{configID: "cfg-1", rows: []*types.TenantSkillEntity{
+		{Name: "brand-tone", Description: "品牌文风", Instructions: "短句、克制。", Status: types.SkillStatusReady, Enabled: true},
+		{Name: "other", Description: "别的", Instructions: "不要用。", Status: types.SkillStatusReady, Enabled: true},
+	}}
+	svc := newInlineService(models, agents, nil).WithSkills(skills)
+	stream, err := svc.InlineStream(inlineCtx(), types.InlineAIRequest{
+		Action: action, Text: "原文", AgentID: "a1", SkillNames: skillNames,
+	})
+	require.NoError(t, err)
+	_, _, _ = collectInline(t, stream)
+	return svc, model, skills
+}
+
+// 改写动作带技能时，系统提示里出现「只被选中的那一份」说明。
+func TestInlineStream_PolishInjectsSelectedSkillGuide(t *testing.T) {
+	_, model, skills := newSkillService(t, types.WorkbenchAIActionPolish, []string{"brand-tone"})
+	require.Greater(t, skills.calls, 0)
+	require.NotEmpty(t, model.lastMessages)
+	system := model.lastMessages[0].Content
+	assert.Contains(t, system, "brand-tone")
+	assert.Contains(t, system, "短句、克制。")
+	assert.NotContains(t, system, "不要用。", "没选的技能不能进提示词")
+}
+
+// 非改写动作即使带了技能名也不注入：总结/翻译/纠错的输出契约是固定的。
+func TestInlineStream_NonRewriteActionIgnoresSkills(t *testing.T) {
+	_, model, skills := newSkillService(t, types.WorkbenchAIActionSummarize, []string{"brand-tone"})
+	assert.Zero(t, skills.calls, "非改写动作不该去读技能清单")
+	system := model.lastMessages[0].Content
+	assert.NotContains(t, system, "brand-tone")
+}
+
+// 技能名不在可用集合里（拼错、被删、越权）时静默忽略，改写照常进行。
+func TestInlineStream_UnknownSkillIsIgnored(t *testing.T) {
+	_, model, _ := newSkillService(t, types.WorkbenchAIActionPolish, []string{"not-exist"})
+	system := model.lastMessages[0].Content
+	assert.NotContains(t, system, "not-exist")
+	assert.Contains(t, system, "你是编辑", "智能体人格仍然生效")
+}
+
+// 未注入技能来源时请求里的技能名被忽略，改写保持原行为。
+func TestInlineStream_NoSkillProviderKeepsRewriteWorking(t *testing.T) {
+	model := &fakeChat{modelID: "m", chunks: []string{"结果"}}
+	agents := &fakeAgents{byID: map[string]*types.CustomAgent{
+		"a1": {ID: "a1", Config: types.CustomAgentConfig{ModelID: "m", SandboxConfigID: "cfg-1"}},
+	}}
+	svc := newInlineService(&fakeModels{
+		model:  model,
+		models: []*types.Model{{ID: "m", Type: types.ModelTypeKnowledgeQA}},
+	}, agents, nil)
+
+	stream, err := svc.InlineStream(inlineCtx(), types.InlineAIRequest{
+		Action: "polish", Text: "原文", AgentID: "a1", SkillNames: []string{"brand-tone"},
+	})
+	require.NoError(t, err)
+	text, done, failed := collectInline(t, stream)
+	assert.Equal(t, "结果", text)
+	assert.True(t, done)
+	assert.False(t, failed)
 }

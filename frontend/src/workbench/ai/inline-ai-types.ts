@@ -41,6 +41,11 @@ export interface InlineAIRequest {
   context_text?: string
   item_id?: string
   agent_id?: string
+  /**
+   * 本次改写借用的技能名。仅改写类动作（polish / custom）生效：
+   * 服务端按智能体自己沙箱配置上的可用技能解析说明，拼进系统提示当文风参考。
+   */
+  skill_names?: string[]
   stream?: boolean
   /**
    * 前端专用：本次动作的写入方式。**不发给服务端**（后端只认 action 与 target_lang），

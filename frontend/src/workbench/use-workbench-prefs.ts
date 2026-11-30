@@ -15,7 +15,7 @@ import {
   type EditorPrefs,
 } from '@/workbench/editor/prefs'
 import {
-  DEFAULT_AI_PREFS,
+  freshPrefs as freshAIPrefs,
   loadPrefs as loadAIPrefs,
   parsePrefs as parseAIPrefs,
   prefsKey as aiPrefsKey,
@@ -62,7 +62,7 @@ function storageOrNull(): Storage | null {
 
 /** 模块级单例：整个应用共用一份，改一处处处生效。 */
 const editorPrefs = ref<EditorPrefs>({ ...DEFAULT_EDITOR_PREFS })
-const aiPrefs = ref<WorkbenchAIPrefs>({ ...DEFAULT_AI_PREFS })
+const aiPrefs = ref<WorkbenchAIPrefs>(freshAIPrefs())
 /** 回音壁默认配置（智能体 + 技能）：新建一条回声时套用 */
 const echoPrefs = ref<EchoPrefs>({ ...DEFAULT_ECHO_PREFS, skillNames: [] })
 /** 上次装载时的主体；登录 / 切换空间后要按新主体重读，否则会沿用上一个账号的偏好。 */
@@ -107,7 +107,7 @@ export function useWorkbenchPrefs() {
   }
 
   function resetAIPrefs() {
-    aiPrefs.value = { ...DEFAULT_AI_PREFS }
+    aiPrefs.value = freshAIPrefs()
     saveAIPrefs(storageOrNull(), aiPrefsKey(tenantId, userId), aiPrefs.value)
   }
 
@@ -140,7 +140,7 @@ export function currentEditorPrefs(): EditorPrefs {
 export function __resetPrefsForTest(raw?: unknown) {
   loadedScope = ''
   editorPrefs.value = raw ? (raw as EditorPrefs) : { ...DEFAULT_EDITOR_PREFS }
-  aiPrefs.value = { ...DEFAULT_AI_PREFS }
+  aiPrefs.value = freshAIPrefs()
   echoPrefs.value = { ...DEFAULT_ECHO_PREFS, skillNames: [] }
 }
 

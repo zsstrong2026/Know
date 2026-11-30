@@ -354,6 +354,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	}))
 	// 工作台内联 AI：只复用模型与智能体的提示词/生成参数，不接工具与检索（§11.2）。
 	// 问答车道额外注入会话检索与知识库服务，检索范围由服务层强制为工作 KB。
+	// 技能只作为「改写风格」的文本来源注入：不启动沙箱、不执行脚本。
 	must(container.Provide(func(
 		repo interfaces.WorkbenchRepository,
 		models interfaces.ModelService,
@@ -361,8 +362,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		cfg *config.Config,
 		sessions interfaces.SessionService,
 		kbService interfaces.KnowledgeBaseService,
+		skillSvc *service.TenantSkillService,
 	) *workbenchservice.AIService {
-		return workbenchservice.NewAIServiceWithDeps(repo, models, agents, cfg, sessions, kbService)
+		svc := workbenchservice.NewAIServiceWithDeps(repo, models, agents, cfg, sessions, kbService)
+		if skillSvc != nil {
+			svc = svc.WithSkills(skillSvc)
+		}
+		return svc
 	}))
 	// 洞察服务：工作 KB + 知识/分块仓储 + 模型服务，全部用窄接口使用。
 	must(container.Provide(func(

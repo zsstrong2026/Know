@@ -45,6 +45,16 @@
       @select="onMenuSelect"
       @close="menuOpen = false"
     />
+    <!-- 改写风格：选完技能再发起，面板消失后请求照常进行 -->
+    <RewriteSkillPicker
+      v-if="skillPickerOpen"
+      :skills="skillOptions"
+      :selected="pendingSkillNames"
+      :loading="skillsLoading"
+      class="pai-skill-host"
+      @confirm="onSkillConfirm"
+      @cancel="closeSkillPicker"
+    />
     <PageAIResult
       v-if="visible && !silentApply"
       :text="text"
@@ -229,6 +239,7 @@ import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import PageAIMenu from './PageAIMenu.vue'
 import PageAIResult from './PageAIResult.vue'
+import RewriteSkillPicker from './RewriteSkillPicker.vue'
 import AiMarkdown from './AiMarkdown.vue'
 import { usePageAI, type PageAIEditorAdapter } from '@/workbench/ai/use-page-ai'
 import { toPlainDocumentText } from '@/workbench/ai/text-diff'
@@ -240,8 +251,9 @@ import {
 } from '@/workbench/ai/use-inline-ai'
 import { WORKBENCH_ERROR } from '@/workbench/error-code'
 import { listAgents, type CustomAgent } from '@/api/agent'
+import { listSkills } from '@/api/skill'
 import { useWorkbenchPrefs } from '@/workbench/use-workbench-prefs'
-import { resolveDefaultAgent } from '@/workbench/ai/prefs'
+import { resolveDefaultAgent, rewriteSkillsFor, withRewriteSkills } from '@/workbench/ai/prefs'
 import { shouldChunk } from '@/workbench/ai/long-doc'
 import {
   INLINE_AI_TEXT_LIMIT,
@@ -382,23 +394,150 @@ const agentOptions = computed(() => [
   })),
 ])
 
+/** 正在进行的智能体请求；并发调用共用同一个 Promise，避免拿到空列表。 */
+let agentsRequest: Promise<void> | null = null
+
 async function loadAgents() {
-  if (agents.value.length > 0 || agentsLoading.value) return
+  if (agents.value.length > 0) return
+  if (agentsRequest) return agentsRequest
   agentsLoading.value = true
-  try {
-    const response = await listAgents()
-    agents.value = response?.data ?? []
-  } catch {
-    // 智能体列表失败只影响下拉，问答仍可走租户默认模型。
-    agents.value = []
-  } finally {
-    agentsLoading.value = false
-  }
+  agentsRequest = (async () => {
+    try {
+      const response = await listAgents()
+      agents.value = response?.data ?? []
+    } catch {
+      // 智能体列表失败只影响下拉，问答仍可走租户默认模型。
+      agents.value = []
+    } finally {
+      agentsLoading.value = false
+      agentsRequest = null
+    }
+  })()
+  return agentsRequest
 }
 
 /** 切换智能体：写入偏好，后续内联与问答都用它。 */
 function onAgentChange(value: string | number | boolean) {
   updateAIPrefs({ defaultAgentId: String(value ?? '') })
+}
+
+// ---- 改写风格：借用智能体绑定的技能 ----
+/**
+ * 只有改写类动作会先弹技能选择。
+ *
+ * 与后端 allowsSkillStyle 同口径：总结/大纲/翻译/纠错的输出契约固定，
+ * 混入文风说明会把结果带偏，因此不提供技能选择。
+ */
+const SKILL_STYLE_ACTIONS = new Set(['edit.polish', 'edit.humanize', 'edit.expand', 'edit.shorten'])
+
+const skillPickerOpen = ref(false)
+const skillsLoading = ref(false)
+const skillsUnavailable = ref(false)
+const skillOptions = ref<Array<{ name: string; description?: string }>>([])
+/** 面板里的默认勾选，取「这个智能体上次选的技能」。 */
+const pendingSkillNames = ref<string[]>([])
+/** 等技能确认后再发起的动作；面板关闭即作废。 */
+let pendingRewrite: PendingRewrite | null = null
+/** 面板请求序号：取消或重复打开时，旧的技能加载结果不再生效。 */
+let skillPickerToken = 0
+type PendingRewrite =
+  | { kind: 'menu'; action: PageAIAction; submenuId?: string }
+  | { kind: 'slash'; id: string }
+
+/** 当前智能体是否具备读取技能的条件（没有运行环境就谈不上技能）。 */
+function agentSandboxConfigId(): string {
+  const agent = agents.value.find((item) => item.id === activeAgentId.value)
+  return agent?.config?.sandbox_config_id ?? ''
+}
+
+/** 按沙箱配置缓存技能清单：同一智能体反复改写不必每次重拉。 */
+const skillCache = new Map<string, Array<{ name: string; description?: string }>>()
+
+/** 拉取当前智能体可执行的技能；失败按「不可用」处理，改写仍可继续。 */
+async function loadSkillOptions() {
+  skillOptions.value = []
+  skillsUnavailable.value = false
+  // 智能体列表可能还没回来（首屏直接点改写），这里等一次再判断。
+  await loadAgents()
+  const configId = agentSandboxConfigId()
+  if (!configId) {
+    skillsUnavailable.value = true
+    return
+  }
+  const cached = skillCache.get(configId)
+  if (cached) {
+    skillOptions.value = cached
+    return
+  }
+  skillsLoading.value = true
+  try {
+    const res = await listSkills(configId)
+    if (res.skills_available === false) {
+      skillsUnavailable.value = true
+      return
+    }
+    skillOptions.value = (res.data ?? []).map((skill) => ({
+      name: skill.name,
+      description: skill.description,
+    }))
+    skillCache.set(configId, skillOptions.value)
+  } catch {
+    skillsUnavailable.value = true
+  } finally {
+    skillsLoading.value = false
+  }
+}
+
+/**
+ * 打开技能面板。
+ *
+ * 面板先以「读取中」出现，拉完再决定：一个可选技能都没有（没有运行环境、
+ * 或者该智能体本来就没装技能）就直接收起并按原风格改写，不让用户为一个
+ * 空列表多点一次确认。
+ */
+async function openSkillPicker(pending: PendingRewrite) {
+  pendingRewrite = pending
+  pendingSkillNames.value = rewriteSkillsFor(aiPrefs.value, activeAgentId.value)
+  skillsLoading.value = true
+  skillPickerOpen.value = true
+  const token = ++skillPickerToken
+  await loadSkillOptions()
+  // 等待期间用户可能点了取消，或者又发起了另一个改写：旧结果一律作废。
+  if (token !== skillPickerToken || !pendingRewrite) return
+  const available = new Set(skillOptions.value.map((skill) => skill.name))
+  pendingSkillNames.value = pendingSkillNames.value.filter((name) => available.has(name))
+  if (skillsUnavailable.value || skillOptions.value.length === 0) {
+    const target = pendingRewrite
+    pendingRewrite = null
+    skillPickerOpen.value = false
+    await runPendingRewrite(target, [])
+  }
+}
+
+function closeSkillPicker() {
+  skillPickerToken += 1
+  skillPickerOpen.value = false
+  pendingRewrite = null
+}
+
+/** 确认技能：记住选择并立刻发起改写。 */
+async function onSkillConfirm(skillNames: string[]) {
+  const pending = pendingRewrite
+  skillPickerOpen.value = false
+  pendingRewrite = null
+  if (!pending) return
+  // 按智能体记住这次的选择：下次改写同一智能体时自动带出。
+  updateAIPrefs(withRewriteSkills(aiPrefs.value, activeAgentId.value, skillNames))
+  await runPendingRewrite(pending, skillNames)
+}
+
+/** 按动作来源分派：菜单项与斜杠命令各有自己的发起路径。 */
+async function runPendingRewrite(pending: PendingRewrite, skillNames: string[]) {
+  if (pending.kind === 'slash') {
+    await runSlash(pending.id, skillNames)
+    return
+  }
+  await startMenuAction(pending.action, pending.submenuId, skillNames)
 }
 
 const ai = usePageAI({
@@ -546,9 +685,30 @@ function quickTranslate() {
   quickAction('edit.translate', `edit.translate.${lastLang.value}`)
 }
 
-/** 菜单选中：编译成请求参数后立刻发起（子菜单项带 submenuId）。 */
+/** 菜单选中：改写类先选风格技能，其余直接编译成请求发起。 */
 async function onMenuSelect(action: PageAIAction, submenuId?: string) {
   menuOpen.value = false
+  if (SKILL_STYLE_ACTIONS.has(action.id)) {
+    if (codeOnlyActive.value) {
+      MessagePlugin.info(t('workbench.pageAi.state.codeBlockHint'))
+      return
+    }
+    if (!props.adapter()?.getSelection()) {
+      MessagePlugin.warning(t('workbench.pageAi.state.needSelection'))
+      return
+    }
+    openSkillPicker({ kind: 'menu', action, submenuId })
+    return
+  }
+  await startMenuAction(action, submenuId, [])
+}
+
+/** 真正发起一次菜单动作；skillNames 非空时作为改写风格随请求带走。 */
+async function startMenuAction(
+  action: PageAIAction,
+  submenuId: string | undefined,
+  skillNames: string[],
+) {
   const compiled = compilePageAIAction(action, submenuId)
   if (!compiled) return
   const snapshot = props.adapter()?.getSelection() ?? null
@@ -566,6 +726,7 @@ async function onMenuSelect(action: PageAIAction, submenuId?: string) {
     instruction: compiled.instruction,
     target_lang: compiled.targetLang,
     writeMode: compiled.write,
+    skill_names: skillNames.length > 0 ? skillNames : undefined,
   }
   await run(request, labelOf(compiled))
 }
@@ -624,11 +785,17 @@ function onInputKeydown(event: KeyboardEvent) {
  * 执行斜杠命令。
  *
  * 页面级命令把当前页纯文本作为 text（不是 context_text），仍受 8000 字上限。
+ * 改写类命令先弹技能面板，确认后由 onSkillConfirm 带着技能名回到这里；
+ * `skillNames` 为 undefined 表示「还没选」，空数组表示「明确不用技能」。
  */
-async function runSlash(id: string) {
+async function runSlash(id: string, skillNames?: string[]) {
   const cmd = SLASH_COMMANDS.find((item) => item.id === id)
   if (!cmd) return
   slashOpen.value = false
+  if (cmd.id === 'polish' && skillNames === undefined) {
+    void openSkillPicker({ kind: 'slash', id: cmd.id })
+    return
+  }
   draft.value = ''
 
   if (cmd.id === 'askKb') {
@@ -658,6 +825,7 @@ async function runSlash(id: string) {
     text,
     writeMode: cmd.id === 'explain' ? 'aside' : 'below',
     target_lang: cmd.id === 'translate' ? targetLang.value : undefined,
+    skill_names: skillNames?.length ? skillNames : undefined,
   }
   await run(request, t(cmd.labelKey))
 }
@@ -941,6 +1109,16 @@ defineExpose({
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
+}
+
+/* 技能选择面板与「更多」菜单同层，但更窄，便于贴着工具条下方居中显示 */
+.pai-skill-host {
+  position: absolute;
+  top: calc(var(--workbench-format-bar-height, 0px) + var(--app-space-3) + 112px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  width: 260px;
 }
 
 .pai-result-host {

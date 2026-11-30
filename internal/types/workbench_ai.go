@@ -143,6 +143,21 @@ const (
 	WorkbenchAIContextMaxRunes     = 4000
 )
 
+// 技能作为「改写风格」参与内联车道时的上限。
+//
+// 技能说明只拼进系统提示，不执行脚本、不调工具，因此这里的约束都是「别把
+// 要改写的正文挤掉」：单个智能体一次最多带 8 个技能，单条说明截到 2000 字，
+// 合计不超过 4000 字。
+const (
+	WorkbenchAISkillMaxCount            = 8
+	WorkbenchAISkillNameMaxRunes        = 128
+	WorkbenchAISkillInstructionMaxRunes = 2000
+	WorkbenchAISkillGuideMaxRunes       = 4000
+)
+
+// ErrWorkbenchAITooManySkills 表示一次带的技能超过上限（→ 400）。
+var ErrWorkbenchAITooManySkills = errors.New("workbench ai: too many skills")
+
 // InlineAIRequest 内联车道请求（§11.2）。
 //
 // 刻意不收 preset_id：菜单只是前端预设，服务端只认 action 与 target_lang；
@@ -156,14 +171,19 @@ type InlineAIRequest struct {
 	ItemID      string `json:"item_id"`
 	// AgentID 可选；空=租户默认模型 + 工作台基础提示词。
 	AgentID string `json:"agent_id"`
+	// SkillNames 是本次改写要借用的技能名（只取名字，说明由服务端解析）。
+	// 仅 custom / polish 这类改写动作生效：技能在这里只提供文风与结构约束，
+	// 不执行脚本、不调工具，因此不会让「只输出文字」的边界失效。
+	SkillNames []string `json:"skill_names,omitempty"`
 	// Stream 为 false 时走非流式分支，用于测试与不支持 SSE 的客户端。
 	Stream bool `json:"stream"`
 }
 
 // WorkbenchAgentConfig 是工作台从智能体读取的唯一白名单（§11.2）。
 //
-// 智能体的 KB 绑定、MCP、Skills、Sandbox、IM、分享、API Key 与 AllowedTools
-// 一律不读：工作台三条车道的工具集与检索范围由车道固定。
+// 智能体的 KB 绑定、MCP、Sandbox、IM、分享、API Key 与 AllowedTools 一律不读：
+// 工作台三条车道的工具集与检索范围由车道固定。技能只以文本形式读
+// （SkillGuides），且只用于改写动作的文风参考，全程不启动沙箱、不执行脚本。
 type WorkbenchAgentConfig struct {
 	AgentID      string
 	ModelID      string
@@ -172,6 +192,23 @@ type WorkbenchAgentConfig struct {
 	MaxTokens    int
 	Thinking     *bool
 	Reasoning    string
+	// SandboxConfigID 只用于定位智能体的技能清单（借文风用），不据此启动
+	// 沙箱、不执行任何脚本：内联车道始终是「文字进、文字出」。
+	SandboxConfigID string
+	// SkillGuides 是本次改写借用的技能说明（服务端按 agent + 请求里的
+	// skill_names 解析后填入，前端不能直接提供）。技能在这里只当文风与
+	// 结构约束用，不执行脚本、不调工具。
+	SkillGuides []WorkbenchAISkill
+}
+
+// WorkbenchAISkill 是一个技能在「改写风格」场景下的投影。
+//
+// 只保留能影响措辞与结构的文本：名字给模型指代，描述说明适用场景，
+// 说明正文是技能自己的写作规则。脚本、资源文件一律不进来。
+type WorkbenchAISkill struct {
+	Name         string
+	Description  string
+	Instructions string
 }
 
 // InlineAIResult 非流式分支的返回体（§11.3 stream=false）。
@@ -197,9 +234,9 @@ type AskAIRequest struct {
 // WorkbenchAIReference 问答命中来源的展示投影。
 // 只带定位所需字段，不回传 chunk 正文（内容已写进回答的提示词里）。
 type WorkbenchAIReference struct {
-	KnowledgeID    string `json:"knowledge_id"`
-	KnowledgeTitle string `json:"knowledge_title"`
-	ChunkIndex     int    `json:"chunk_index"`
+	KnowledgeID    string  `json:"knowledge_id"`
+	KnowledgeTitle string  `json:"knowledge_title"`
+	ChunkIndex     int     `json:"chunk_index"`
 	Score          float64 `json:"score"`
 }
 
@@ -242,6 +279,31 @@ func (r *InlineAIRequest) Normalize() {
 	r.ItemID = strings.TrimSpace(r.ItemID)
 	r.AgentID = strings.TrimSpace(r.AgentID)
 	r.TargetLang = strings.TrimSpace(r.TargetLang)
+	r.SkillNames = normalizeWorkbenchSkillNames(r.SkillNames)
+}
+
+// normalizeWorkbenchSkillNames 去空白、去重并保持顺序。
+func normalizeWorkbenchSkillNames(names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(names))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, exists := seen[name]; exists {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // Validate 校验长度与 action 白名单；返回带字段名的错误，供 handler 映射成 2402/400。
@@ -265,6 +327,16 @@ func (r *InlineAIRequest) Validate() error {
 	}
 	if runeLen(r.ContextText) > WorkbenchAIContextMaxRunes {
 		return &WorkbenchAILengthError{Field: "context_text", Limit: WorkbenchAIContextMaxRunes, Actual: runeLen(r.ContextText)}
+	}
+	if len(r.SkillNames) > WorkbenchAISkillMaxCount {
+		return ErrWorkbenchAITooManySkills
+	}
+	for _, name := range r.SkillNames {
+		if runeLen(name) > WorkbenchAISkillNameMaxRunes {
+			return &WorkbenchAILengthError{
+				Field: "skill_names", Limit: WorkbenchAISkillNameMaxRunes, Actual: runeLen(name),
+			}
+		}
 	}
 	return nil
 }
