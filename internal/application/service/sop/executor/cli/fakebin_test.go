@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Tencent/WeKnora/internal/application/service/sop/executor/proc"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -45,7 +46,8 @@ func writeFakeBinary(t *testing.T, dir, name string) {
 	body := "#!/usr/bin/env bash\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}'\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755))
 	if runtime.GOOS == "windows" {
-		wrapper := "@bash \"%~dp0" + name + "\" %*\r\n"
+		// 包装里写死解析到的 bash：PATH 里的 "bash" 可能是 WSL 启动器，它不执行脚本
+		wrapper := `"` + proc.ShellBinary() + `" "%~dp0` + name + `" %*` + "\r\n"
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".cmd"), []byte(wrapper), 0o644))
 	}
 }

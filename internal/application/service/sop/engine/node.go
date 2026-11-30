@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/service/sop/executor"
+	"github.com/Tencent/WeKnora/internal/application/service/sop/executor/proc"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -1017,7 +1018,9 @@ func runGateScript(ctx context.Context, ws *Workspace, script string) (string, b
 	}
 	ctx, cancel := context.WithTimeout(ctx, gateScriptTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-c", script)
+	// 与脚本执行器同一个解释器口径：Windows 上绕开 PATH 里的 WSL bash，
+	// 否则门禁脚本会被丢掉并恒返回 1（表现为「检查永远不通过」）。
+	cmd := exec.CommandContext(ctx, proc.ShellBinary(), "-c", script)
 	cmd.Dir = ws.Root
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))

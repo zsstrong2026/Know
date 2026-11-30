@@ -20,6 +20,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/service/sop/engine"
 	"github.com/Tencent/WeKnora/internal/application/service/sop/executor"
 	"github.com/Tencent/WeKnora/internal/application/service/sop/executor/cli"
+	"github.com/Tencent/WeKnora/internal/application/service/sop/executor/proc"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -411,7 +412,8 @@ func writeFakeZcode(t *testing.T, binDir string) {
 	}, "\n")
 	require.NoError(t, os.WriteFile(filepath.Join(binDir, "zcode"), []byte(script), 0o755))
 	if runtime.GOOS == "windows" {
-		wrapper := "@bash \"%~dp0zcode\" %*\r\n"
+		// 包装里写死解析到的 bash：PATH 里的 "bash" 可能是 WSL 启动器，它不执行脚本
+		wrapper := `"` + proc.ShellBinary() + `" "%~dp0zcode" %*` + "\r\n"
 		require.NoError(t, os.WriteFile(filepath.Join(binDir, "zcode.cmd"), []byte(wrapper), 0o644))
 	}
 }

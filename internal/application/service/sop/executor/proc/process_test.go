@@ -13,7 +13,7 @@ import (
 
 // TestKillTreeTerminatesChildren：bash 拉起一个孙进程（sleep），杀树必须连它一起走。
 func TestKillTreeTerminatesChildren(t *testing.T) {
-	p, err := Start(context.Background(), "bash", []string{"-c", "sleep 60 & wait"},
+	p, err := Start(context.Background(), ShellBinary(), []string{"-c", "sleep 60 & wait"},
 		os.Environ(), t.TempDir(), nil)
 	require.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
@@ -30,7 +30,7 @@ func TestKillTreeTerminatesChildren(t *testing.T) {
 
 // DrainThenKill：宽限期到点后仍在跑的进程被杀，调用在宽限附近返回。
 func TestDrainThenKillWithinGrace(t *testing.T) {
-	p, err := Start(context.Background(), "bash",
+	p, err := Start(context.Background(), ShellBinary(),
 		[]string{"-c", "echo done; sleep 60"}, os.Environ(), t.TempDir(), nil)
 	require.NoError(t, err)
 
@@ -44,7 +44,7 @@ func TestDrainThenKillWithinGrace(t *testing.T) {
 func TestStartTimeoutKilled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	p, err := Start(ctx, "bash", []string{"-c", "sleep 30"}, os.Environ(), t.TempDir(), nil)
+	p, err := Start(ctx, ShellBinary(), []string{"-c", "sleep 30"}, os.Environ(), t.TempDir(), nil)
 	require.NoError(t, err)
 
 	done := make(chan error, 1)
@@ -63,7 +63,7 @@ func TestStartWritesStdin(t *testing.T) {
 	out := filepath.Join(dir, "out.txt")
 	payload := strings.Repeat("字", 20000) // 约 60KB，大于任何管道缓冲的一半
 	// 用 byte count 校验完整送达（含多字节内容时按字符比较会误导）。
-	p, err := Start(context.Background(), "bash",
+	p, err := Start(context.Background(), ShellBinary(),
 		[]string{"-c", "wc -c > " + quoteShell(out)}, os.Environ(), dir,
 		strings.NewReader(payload))
 	require.NoError(t, err)
@@ -83,7 +83,8 @@ func quoteShell(p string) string {
 
 // 正常退出：退出码透传，KillTree 对已退出进程是 no-op。
 func TestStartExitCodeAndIdempotentKill(t *testing.T) {
-	p, err := Start(context.Background(), "bash", []string{"-c", "exit 3"}, os.Environ(), t.TempDir(), nil)
+	p, err := Start(context.Background(), ShellBinary(), []string{"-c", "exit 3"},
+		os.Environ(), t.TempDir(), nil)
 	require.NoError(t, err)
 	code, err := p.Wait()
 	require.Error(t, err, "非 0 退出必须报错（调用方据此判门禁）")

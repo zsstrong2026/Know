@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Tencent/WeKnora/internal/application/service/sop/executor"
+	"github.com/Tencent/WeKnora/internal/application/service/sop/executor/proc"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -112,12 +113,15 @@ func TestClaudeParseLineIgnoresGarbage(t *testing.T) {
 
 // fakeAdapter 是「用 bash 跑一段脚本」的假 CLI：跨平台可靠（Windows 上不能把
 // .sh 改名成 .exe 执行），同时沿用 ClaudeAdapter 的参数与解析语义。
+//
+// 解释器走 proc.ShellBinary：Windows 的 PATH 里常先命中 System32 的 WSL 启动器，
+// 直接写 "bash" 会让假 CLI 被静默丢弃（退出码恒为 1）。
 type fakeAdapter struct {
 	ClaudeAdapter
 	script string
 }
 
-func (f fakeAdapter) BinaryName() string { return "bash" }
+func (f fakeAdapter) BinaryName() string { return proc.ShellBinary() }
 
 func (f fakeAdapter) BuildArgs(tb executor.TaskBook, prompt, resumeID string) []string {
 	return append([]string{f.script}, f.ClaudeAdapter.BuildArgs(tb, prompt, resumeID)...)

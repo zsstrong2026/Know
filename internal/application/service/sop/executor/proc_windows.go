@@ -10,7 +10,9 @@ import (
 )
 
 // shellBinary 是脚本解释器：Windows 上用 Git Bash（仓库与文档都以它为准）。
-func shellBinary() string { return "bash" }
+// 不能直接返回 "bash"：PATH 里常常先命中 System32 的 WSL 启动器，
+// 它不执行脚本、只返回自己的错误码，见 proc.ShellBinary 的说明。
+func shellBinary() string { return proc.ShellBinary() }
 
 // shellArgs 以 `bash -c <script>` 方式执行一整段脚本。
 func shellArgs(script string) []string { return []string{"-c", script} }
