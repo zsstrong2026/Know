@@ -40,6 +40,7 @@
               @update:model-value="updateExecutor('model', $event)" />
           </label>
         </div>
+        <small v-if="cliUnavailable" class="sop-hint">{{ $t('sop.insp.cliEmpty') }}</small>
         <label class="sop-field">
           <span>{{ $t('sop.insp.roleOptional') }}</span>
           <t-select :model-value="node.executor.role_id || ''" :options="roleOptions" clearable :disabled="readonly"
@@ -398,7 +399,7 @@ import { gateCheckSummary } from '@/api/sop/helpers';
 import { useSopStore } from '@/stores/sop';
 import SopHelpTip from './SopHelpTip.vue';
 import SopMultiSelect from './SopMultiSelect.vue';
-import { failureHelpText, rejectCandidates } from '../inspector/defaults';
+import { defaultArtifactPath, failureHelpText, rejectCandidates } from '../inspector/defaults';
 import {
   nodeTypeSpec,
   sectionEnabled,
@@ -418,6 +419,8 @@ const props = defineProps<{
     models?: { value: string; label: string }[];
     kbs?: { value: string; label: string }[];
     templates?: { value: string; label: string }[];
+    /** 可执行的本地 CLI（已安装且已配置凭据）；undefined=未加载，退回全量清单。 */
+    clis?: { value: string; label: string }[];
   };
 }>();
 
@@ -455,9 +458,23 @@ const artifactsTitle = computed(() => {
   return t('sop.insp.step4');
 });
 
-const cliOptions = computed(() => [
-  'opencode', 'cursor-agent', 'agy', 'kimi', 'pi', 'dsh', 'zcode', 'claude', 'codebuddy', 'codex',
-].map((kind) => ({ value: kind, label: kind })));
+const cliOptions = computed(() => {
+  // 未拿到可用清单（未加载/探测失败）时保留全量候选，避免误清空用户配置
+  if (!props.inventory?.clis) {
+    return ['opencode', 'cursor-agent', 'agy', 'kimi', 'pi', 'dsh', 'zcode', 'claude', 'codebuddy', 'codex']
+      .map((kind) => ({ value: kind, label: kind }));
+  }
+  const options = props.inventory.clis.map((cli) => ({ value: cli.value, label: cli.label }));
+  // 已保存的 CLI 可能后来被卸载或删了凭据：保留回显，但标注不可用
+  const selected = (props.node.executor?.cli_kind || '').trim();
+  if (selected && !options.some((option) => option.value === selected)) {
+    options.unshift({ value: selected, label: t('sop.insp.cliUnavailable', { kind: selected }) });
+  }
+  return options;
+});
+
+/** 没有任何「已安装 + 已配置」的 CLI 时提示去设置页处理。 */
+const cliUnavailable = computed(() => !!props.inventory?.clis && props.inventory.clis.length === 0);
 
 const modelOptions = computed(() => [
   { value: '', label: t('sop.insp.modelDefault') },
@@ -594,17 +611,37 @@ function onExecutorChange(kind: string) {
 
 function addArtifact() {
   if (props.readonly) return;
+  const current = props.node.artifact_outputs || [];
+  // 新交付物默认给出名称与 out/<文件名> 路径，用户仍可逐项改
+  const name = t('sop.insp.artifactDefaultName', { n: current.length + 1 });
   const outputs: SopArtifactOutput[] = [
-    ...(props.node.artifact_outputs || []),
-    { name: '', path: '', media_type: 'text/markdown', required: true, check: { type: 'exists' } },
+    ...current,
+    {
+      name,
+      path: defaultArtifactPath(name, current.map((item) => item.path)),
+      media_type: 'text/markdown',
+      required: true,
+      check: { type: 'exists' },
+    },
   ];
   update('artifact_outputs', outputs);
 }
 
 function updateArtifact(index: number, key: 'name' | 'path' | 'media_type', value: string) {
-  const outputs = (props.node.artifact_outputs || []).map((item, i) =>
-    i === index ? { ...item, [key]: value } : item,
-  );
+  const current = props.node.artifact_outputs || [];
+  const outputs = current.map((item, i): SopArtifactOutput => {
+    if (i !== index) return item;
+    if (key === 'name') {
+      // 路径仍是上一次自动生成的值时跟随名称更新；用户手改过就保留原路径
+      const taken = current.filter((_, j) => j !== index).map((other) => other.path);
+      const path = item.path === defaultArtifactPath(item.name)
+        ? defaultArtifactPath(value, taken)
+        : item.path;
+      return { ...item, name: value, path };
+    }
+    if (key === 'path') return { ...item, path: value };
+    return { ...item, media_type: value };
+  });
   update('artifact_outputs', outputs);
 }
 

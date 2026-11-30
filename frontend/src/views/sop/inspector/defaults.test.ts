@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectorDefaults, rejectCandidates, failureHelpText } from './defaults';
+import { defaultArtifactPath, inspectorDefaults, rejectCandidates, failureHelpText } from './defaults';
 
 test('新节点默认值与 spec §16.15 一致', () => {
   const n = inspectorDefaults('agent');
@@ -39,6 +39,15 @@ test('节点类型定义决定默认配置面', () => {
   assert.equal(preview.artifact_outputs.length, 1);
   assert.equal(preview.artifact_outputs[0].path, 'out/index.html');
   assert.equal(preview.artifact_outputs[0].required, true);
+});
+
+test('交付物路径默认落在 out/ 下且重名自动加序号', () => {
+  assert.equal(defaultArtifactPath('分析报告'), 'out/分析报告.md');
+  assert.equal(defaultArtifactPath('分析报告', ['out/分析报告.md']), 'out/分析报告-2.md');
+  // 名称里的空白与路径分隔符会被安全化
+  assert.equal(defaultArtifactPath(' a/b '), 'out/a-b.md');
+  // 未填名称时回落到通用文件名
+  assert.equal(defaultArtifactPath(''), 'out/artifact.md');
 });
 
 test('打回候选=上游祖先且文案随策略切换', () => {

@@ -51,6 +51,26 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
   return node;
 }
 
+/**
+ * 交付物路径默认值：统一落在运行工作区的 out/ 子目录下，文件名由交付物名称
+ * 派生（空白与路径非法字符替换为 -）；与其他交付物重名时追加序号。
+ * 引擎会把 out/<file> 再改写到 out/<node>/，与既有产物口径一致。
+ */
+export function defaultArtifactPath(name: string, taken: string[] = []): string {
+  const stem = (name || '')
+    .trim()
+    .replace(/\.md$/i, '')
+    .replace(/[\\/:*?"<>|\s]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'artifact';
+  let candidate = `out/${stem}.md`;
+  let seq = 2;
+  while (taken.includes(candidate)) {
+    candidate = `out/${stem}-${seq}.md`;
+    seq += 1;
+  }
+  return candidate;
+}
+
 function edgesOf(def: Pick<SopDefinition, 'edges'>): { from: string; to: string }[] {
   return ((def.edges || []) as any[]).map((edge) => ({
     from: String(edge.source ?? edge.from ?? ''),

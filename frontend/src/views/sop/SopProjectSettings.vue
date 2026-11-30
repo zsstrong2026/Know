@@ -100,11 +100,26 @@
                 />
                 <small class="sop-hint">{{ $t('sop.settings.onSuccessHint') }}</small>
               </label>
-              <label class="sop-field">
+              <div class="sop-field">
                 <span>{{ $t('sop.settings.workspace') }}</span>
-                <t-input v-model="form.workspace_root" class="sop-mono" />
+                <div class="sop-path-row">
+                  <t-input
+                    v-model="form.workspace_root"
+                    class="sop-mono sop-grow"
+                    :placeholder="$t('sop.settings.workspacePlaceholder')"
+                  />
+                  <!-- 仅 Lite/桌面版提供系统文件夹选择器，其他部署保留手填 -->
+                  <t-button
+                    v-if="hostPickerAvailable"
+                    variant="outline"
+                    :loading="pickingWorkspace"
+                    @click="pickWorkspaceRoot"
+                  >
+                    {{ $t('sop.settings.workspaceBrowse') }}
+                  </t-button>
+                </div>
                 <small class="sop-hint">{{ $t('sop.settings.workspaceHint') }}</small>
-              </label>
+              </div>
             </div>
           </div>
 
@@ -352,6 +367,8 @@ import PmMarkdown from '@/views/pm/components/PmMarkdown.vue';
 import { listKnowledgeBases } from '@/api/knowledge-base';
 import { repoDisplayName, validateRepoURL, ITEM_STATUS_LABELS } from '@/api/sop/helpers';
 import { useSopStore } from '@/stores/sop';
+import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
+import { pickHostProjectDir } from '@/utils/desktopProjectDir';
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
 
 type SettingsTab = 'basic' | 'kb' | 'repos' | 'danger';
@@ -360,6 +377,7 @@ const router = useRouter();
 const { t } = useI18n();
 const confirmDanger = useConfirmDelete();
 const store = useSopStore();
+const deploymentCapabilities = useDeploymentCapabilitiesStore();
 const { currentProject, itemStats } = storeToRefs(store);
 
 const project = ref<SopProject | null>(null);
@@ -370,6 +388,7 @@ const runCount = ref(0);
 const activeRuns = ref(0);
 const rebindKbId = ref('');
 const saving = ref(false);
+const pickingWorkspace = ref(false);
 const rebindingKb = ref(false);
 const renderingBrief = ref(false);
 const briefPanelVisible = ref(false);
@@ -420,6 +439,25 @@ const onSuccessOptions = computed(() =>
 );
 
 const kbOptions = computed(() => kbList.value.map((kb) => ({ label: kb.name, value: kb.id })));
+
+/** 系统文件夹选择器只在 Lite/桌面版可用，探测失败按不支持处理（fail-closed）。 */
+const hostPickerAvailable = computed(() =>
+  deploymentCapabilities.isSupported('settings.sandbox.host'),
+);
+
+/** 打开系统文件夹选择器，选中后回填工作区根目录。 */
+async function pickWorkspaceRoot() {
+  if (pickingWorkspace.value) return;
+  pickingWorkspace.value = true;
+  try {
+    const picked = await pickHostProjectDir();
+    if (picked) form.workspace_root = picked;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.settings.workspacePickFailed'));
+  } finally {
+    pickingWorkspace.value = false;
+  }
+}
 
 /**
  * 下拉始终回显当前已绑定的库；选择新库只更新 rebindKbId 这个「待绑定草稿」，
@@ -758,6 +796,10 @@ function askUnbindKb() {
   });
 }
 
-onMounted(load);
+onMounted(() => {
+  // 路由未声明 requiredCapability，这里主动探测一次，决定是否展示文件夹选择器
+  void deploymentCapabilities.ensureLoaded();
+  void load();
+});
 </script>
 <style lang="less" scoped src="./sopProjectSettings.less"></style>
