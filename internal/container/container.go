@@ -149,6 +149,30 @@ func (g meetingItemGuard) AssertOwned(
 	return nil
 }
 
+// sopAgentProvider 把智能体服务收窄成 SOP AI 助手需要的「按 id 取智能体」。
+type sopAgentProvider struct {
+	inner interfaces.CustomAgentService
+}
+
+func (p sopAgentProvider) GetAgentByID(ctx context.Context, id string) (*types.CustomAgent, error) {
+	if p.inner == nil {
+		return nil, nil
+	}
+	return p.inner.GetAgentByID(ctx, id)
+}
+
+// sopPromptResolver 复用 config 的 system_prompt_id 模板解析。
+type sopPromptResolver struct {
+	inner *config.Config
+}
+
+func (p sopPromptResolver) ResolveCustomAgentPrompts(agent *types.CustomAgent) (string, string) {
+	if p.inner == nil {
+		return "", ""
+	}
+	return p.inner.ResolveCustomAgentPrompts(agent)
+}
+
 // BuildContainer constructs the dependency injection container
 // Registers all components, services, repositories and handlers needed by the application
 // Creates a fully configured application container with proper dependency resolution
@@ -1223,9 +1247,12 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(
 		sessions interfaces.SessionService, messages interfaces.MessageService,
 		models interfaces.ModelService,
+		agents interfaces.CustomAgentService, cfg *config.Config,
 	) sop.Runner {
 		return sop.NewQARunner(sop.QADeps{
 			Sessions: sessions, Messages: messages, QA: sessions, Models: models,
+			Agents:  sopAgentProvider{inner: agents},
+			Prompts: sopPromptResolver{inner: cfg},
 		})
 	}))
 	must(container.Provide(func(
@@ -1369,13 +1396,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		archive *sop.PMMigrationService, trigger *sop.TriggerService,
 		ingest *sop.ArchiveService, notes *sop.NotesService, brief *sop.BriefService,
 		kbSvc interfaces.KnowledgeBaseService, modelSvc interfaces.ModelService,
+		agentSvc interfaces.CustomAgentService,
 	) *handler.SOPHandler {
 		return handler.NewSOPHandler(handler.SOPHandlerDeps{
 			Projects: projects, Runs: runs, Items: items, Templates: templates,
 			RunSvc: runSvc, Engine: eng, Hub: hub, AIService: ai, AIRunner: aiRunner,
 			Approvals: approvals, Triggers: triggers, Creds: creds, CredSvc: credSvc,
 			Archive: archive, Trigger: trigger, Ingest: ingest,
-			Notes: notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc,
+			Notes: notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
 			CredDelete: func(ctx context.Context, tenantID uint64, id string) error {
 				return creds.Delete(ctx, tenantID, id)
 			},

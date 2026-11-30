@@ -91,6 +91,17 @@
                 <small class="sop-hint">{{ $t('sop.settings.defaultExecutorHint') }}</small>
               </label>
               <label class="sop-field">
+                <span>{{ $t('sop.settings.defaultAgent') }}</span>
+                <t-select
+                  v-model="form.default_agent_id"
+                  :options="agentOptions"
+                  :loading="agentsLoading"
+                  filterable
+                  :placeholder="$t('sop.settings.defaultAgentEmpty')"
+                />
+                <small class="sop-hint">{{ $t('sop.settings.defaultAgentHint') }}</small>
+              </label>
+              <label class="sop-field">
                 <span>{{ $t('sop.settings.onSuccess') }}</span>
                 <t-select
                   v-model="form.on_run_success_item_status"
@@ -364,6 +375,7 @@ import {
   type SopRepo,
 } from '@/api/sop';
 import { briefSeqStale } from '@/api/sop/helpers';
+import { listAgents, type CustomAgent } from '@/api/agent';
 import SopProjectBriefPanel from './components/SopProjectBriefPanel.vue';
 import PmMarkdown from '@/views/pm/components/PmMarkdown.vue';
 import { listKnowledgeBases } from '@/api/knowledge-base';
@@ -373,6 +385,9 @@ import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
 import SopDirPicker from './components/SopDirPicker.vue';
 
 type SettingsTab = 'basic' | 'kb' | 'repos' | 'danger';
+
+/** 「跟随空间默认对话模型」在下拉里的占位值：空串会被 TDesign 当作未选择而显示占位符。 */
+const FOLLOW_DEFAULT_AGENT = 'default';
 
 const router = useRouter();
 const { t } = useI18n();
@@ -384,6 +399,8 @@ const project = ref<SopProject | null>(null);
 const repos = ref<SopRepo[]>([]);
 const templates = ref<{ id: string; name: string; status: string }[]>([]);
 const kbList = ref<{ id: string; name: string }[]>([]);
+const agents = ref<CustomAgent[]>([]);
+const agentsLoading = ref(false);
 const runCount = ref(0);
 const activeRuns = ref(0);
 const rebindKbId = ref('');
@@ -402,6 +419,8 @@ const form = reactive({
   description: '',
   default_template_id: '',
   default_executor: 'platform_agent',
+  /** 新建事项时 AI 拆解的默认智能体；FOLLOW_DEFAULT_AGENT 表示跟随空间默认对话模型 */
+  default_agent_id: FOLLOW_DEFAULT_AGENT,
   on_run_success_item_status: '',
   workspace_root: '',
   notify_on_gate_or_fail: true,
@@ -430,6 +449,22 @@ const templateOptions = computed(() =>
 const executorOptions = computed(() => [
   { label: t('sop.settings.executorPlatform'), value: 'platform_agent' },
 ]);
+
+/** 默认拆解智能体：首项空值=跟随空间默认对话模型，其余按内置/我的分组。 */
+const agentOptions = computed(() => {
+  const toOption = (agent: CustomAgent) => ({ label: agent.name, value: agent.id });
+  const groups = [
+    {
+      group: t('sop.settings.agentGroupBuiltin'),
+      children: agents.value.filter((agent) => agent.is_builtin).map(toOption),
+    },
+    {
+      group: t('sop.settings.agentGroupMine'),
+      children: agents.value.filter((agent) => !agent.is_builtin).map(toOption),
+    },
+  ].filter((item) => item.children.length > 0);
+  return [{ label: t('sop.settings.defaultAgentEmpty'), value: FOLLOW_DEFAULT_AGENT }, ...groups];
+});
 
 const onSuccessOptions = computed(() =>
   ['todo', 'in_progress', 'in_review', 'done'].map((status) => ({
@@ -530,6 +565,7 @@ function syncForm(target: SopProject) {
   form.description = target.description;
   form.default_template_id = target.default_template_id;
   form.default_executor = target.default_executor || 'platform_agent';
+  form.default_agent_id = target.default_agent_id || FOLLOW_DEFAULT_AGENT;
   form.on_run_success_item_status = target.on_run_success_item_status;
   form.workspace_root = target.workspace_root;
   form.notify_on_gate_or_fail = target.notify_on_gate_or_fail;
@@ -583,8 +619,22 @@ async function load() {
   templates.value = tpls;
   const kbData = (kbs as { data?: { id: string; name: string }[] })?.data || [];
   kbList.value = kbData.map((kb) => ({ id: String(kb.id), name: kb.name }));
+  await loadAgentOptions();
   await store.loadStats().catch(() => undefined);
   await loadBriefStatus();
+}
+
+/** 默认智能体下拉的数据源：失败不影响配置页其他部分。 */
+async function loadAgentOptions() {
+  agentsLoading.value = true;
+  try {
+    const res = await listAgents();
+    agents.value = res.data ?? [];
+  } catch {
+    agents.value = [];
+  } finally {
+    agentsLoading.value = false;
+  }
 }
 
 /** 简报状态（正文 + 水位 + 绑库）：失败不阻塞配置页，只让卡片显示未渲染。 */
@@ -645,6 +695,9 @@ async function saveBasic() {
       kb_id: rebindKbId.value || undefined,
       default_template_id: form.default_template_id || undefined,
       default_executor: form.default_executor || undefined,
+      // 空串是有意义的（改回跟随空间默认模型），所以不能像其他字段一样省略
+      default_agent_id:
+        form.default_agent_id === FOLLOW_DEFAULT_AGENT ? '' : form.default_agent_id,
       on_run_success_item_status: form.on_run_success_item_status || undefined,
       workspace_root: form.workspace_root.trim() || undefined,
       notify_on_gate_or_fail: form.notify_on_gate_or_fail,

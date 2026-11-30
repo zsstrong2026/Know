@@ -152,6 +152,30 @@ func TestProjectCRUDAndCodeValidation(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, missing.Code)
 }
 
+func TestProjectDefaultAgentRoundTrip(t *testing.T) {
+	r, _ := newSOPTestRouter(t)
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/projects",
+		`{"name":"默认智能体项目","code":"DA","default_agent_id":"agent-1"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var created struct{ Data types.SopProject }
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	require.Equal(t, "agent-1", created.Data.DefaultAgentID)
+
+	// 只改名称时不应把默认智能体清空（字段没传 = 不修改）
+	w = sopDoJSON(t, r, "PUT", "/api/v1/sop/projects/"+created.Data.ID, `{"name":"改名"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var renamed struct{ Data types.SopProject }
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &renamed))
+	require.Equal(t, "agent-1", renamed.Data.DefaultAgentID)
+
+	// 显式传空串 = 改回「跟随空间默认对话模型」
+	w = sopDoJSON(t, r, "PUT", "/api/v1/sop/projects/"+created.Data.ID, `{"default_agent_id":""}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var cleared struct{ Data types.SopProject }
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &cleared))
+	require.Empty(t, cleared.Data.DefaultAgentID)
+}
+
 func TestProjectDeleteGuardActiveRuns(t *testing.T) {
 	r, db := newSOPTestRouter(t)
 	pid := createTestProject(t, r)

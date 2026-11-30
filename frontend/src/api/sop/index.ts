@@ -86,6 +86,8 @@ export interface SopProject {
   brief_rendered_seq: number;
   default_template_id: string;
   default_executor: string;
+  /** 新建事项时「AI 拆解」默认选中的智能体；空串=跟随空间默认对话模型。 */
+  default_agent_id: string;
   on_run_success_item_status: string;
   notify_on_gate_or_fail: boolean;
   workspace_root: string;
@@ -106,6 +108,8 @@ export interface SopProjectInput {
   kb_id?: string;
   default_template_id?: string;
   default_executor?: string;
+  /** 传空串表示显式改回「跟随空间默认对话模型」；不传则不修改。 */
+  default_agent_id?: string;
   on_run_success_item_status?: string;
   notify_on_gate_or_fail?: boolean;
   workspace_root?: string;
@@ -637,6 +641,8 @@ export interface SopBreakdownInput {
   description?: string;
   /** 追问或「直接给结果」提示；空=首次拆解。 */
   instruction?: string;
+  /** 拆解使用的智能体；不传=跟随空间默认对话模型。 */
+  agent_id?: string;
 }
 
 export interface SopFlowDraft {

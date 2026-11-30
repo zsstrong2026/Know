@@ -98,8 +98,16 @@
       <!-- 右：AI 拆解面板（与左栏等高，输入框固定在面板底部） -->
       <div class="sop-create-ai">
         <div class="sop-ai-head">
-          <t-select v-model="agentId" :options="agentOptions" size="small"
-            :placeholder="$t('sop.create.agentPlaceholder')" />
+          <t-select v-model="agentId" :options="agentOptions" size="small" filterable
+            :loading="agentsLoading" :placeholder="$t('sop.create.agentPlaceholder')" />
+          <t-button
+            size="small"
+            variant="text"
+            :disabled="agentsLoading || selectedAgentId === projectDefaultAgentId()"
+            @click="saveAgentAsDefault"
+          >
+            {{ $t('sop.create.setDefaultAgent') }}
+          </t-button>
         </div>
 
         <div ref="scrollEl" class="sop-ai-messages">
@@ -180,6 +188,7 @@ import {
   breakdownItems,
   createItem,
   splitItem,
+  updateProject,
   type ItemStatus,
   type SopBreakdownCard,
   type SopChildItemSpec,
@@ -190,6 +199,7 @@ import {
   SOURCE_LABELS,
   upsertBreakdownBlock,
 } from '@/api/sop/helpers';
+import { listAgents, type CustomAgent } from '@/api/agent';
 import { useSopStore } from '@/stores/sop';
 import PmMarkdown from '@/views/pm/components/PmMarkdown.vue';
 
@@ -222,7 +232,11 @@ const pickedSubs = ref(new Set<number>());
 const messages = ref<ChatMessage[]>([]);
 const card = ref<SopBreakdownCard | null>(null);
 const followUp = ref('');
-const agentId = ref('default');
+/** 「跟随空间默认模型」在下拉里的占位值：空串会让 TDesign 当成「未选择」显示占位符 */
+const FOLLOW_DEFAULT_AGENT = 'default';
+const agentId = ref(FOLLOW_DEFAULT_AGENT);
+const agents = ref<CustomAgent[]>([]);
+const agentsLoading = ref(false);
 const streaming = ref(false);
 const submitting = ref(false);
 const scrollEl = ref<HTMLElement | null>(null);
@@ -230,7 +244,6 @@ const scrollEl = ref<HTMLElement | null>(null);
 const sourceOptions = computed(() =>
   Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label })),
 );
-
 const kindOptions = computed(() =>
   Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label })),
 );
@@ -241,7 +254,24 @@ const templateOptions = computed(() =>
     .map((tpl) => ({ value: tpl.id, label: tpl.name })),
 );
 
-const agentOptions = computed(() => [{ value: 'default', label: t('sop.create.agentDefault') }]);
+/**
+ * 智能体下拉：首项「跟随空间默认模型」（空值），其余按「内置 / 我的」分组。
+ * 与拆解请求的 agent_id 一一对应——选首项即不传 agent_id。
+ */
+const agentOptions = computed(() => {
+  const toOption = (agent: CustomAgent) => ({ label: agent.name, value: agent.id });
+  const groups = [
+    {
+      group: t('sop.create.agentGroupBuiltin'),
+      children: agents.value.filter((agent) => agent.is_builtin).map(toOption),
+    },
+    {
+      group: t('sop.create.agentGroupMine'),
+      children: agents.value.filter((agent) => !agent.is_builtin).map(toOption),
+    },
+  ].filter((item) => item.children.length > 0);
+  return [{ label: t('sop.create.agentFollowDefault'), value: FOLLOW_DEFAULT_AGENT }, ...groups];
+});
 
 /** 归属大项下拉：只列大项（两级上限由后端兜底）。 */
 const bigParentOptions = computed(() =>
@@ -276,8 +306,36 @@ watch(
     followUp.value = '';
     streaming.value = false;
     submitting.value = false;
+    // 每次打开都重新套用项目默认智能体：配置页刚改过也能立刻生效
+    agentId.value = projectDefaultAgentId() || FOLLOW_DEFAULT_AGENT;
+    void loadAgents();
   },
 );
+
+/** 项目配置里的默认拆解智能体（按当前模态所属项目取，避免依赖「当前项目」状态）。 */
+function projectDefaultAgentId(): string {
+  return store.projects.find((p) => p.id === props.projectId)?.default_agent_id || '';
+}
+
+/**
+ * 加载可选智能体；项目默认智能体若已失效（被删/跨空间），
+ * 静默回落到「跟随空间默认模型」，避免下拉显示一个不存在的值。
+ */
+async function loadAgents() {
+  agentsLoading.value = true;
+  try {
+    const res = await listAgents();
+    agents.value = res.data ?? [];
+    const preferred = projectDefaultAgentId();
+    if (preferred && !agents.value.some((agent) => agent.id === preferred)) {
+      agentId.value = FOLLOW_DEFAULT_AGENT;
+    }
+  } catch {
+    agents.value = [];
+  } finally {
+    agentsLoading.value = false;
+  }
+}
 
 function close() {
   emit('update:visible', false);
@@ -302,6 +360,22 @@ async function scrollToBottom() {
   if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight;
 }
 
+/** 当前下拉值 → 请求里的 agent_id：占位值表示不指定（跟随空间默认模型）。 */
+const selectedAgentId = computed(() =>
+  agentId.value === FOLLOW_DEFAULT_AGENT ? '' : agentId.value,
+);
+
+/** 把当前选择存为项目默认：之后新建事项自动选中，不必每次重选。 */
+async function saveAgentAsDefault() {
+  try {
+    await updateProject(props.projectId, { default_agent_id: selectedAgentId.value });
+    await store.loadProjects();
+    MessagePlugin.success(t('sop.create.setDefaultAgentDone'));
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.create.setDefaultAgentFailed'));
+  }
+}
+
 /** 拆解/追问：一次请求拿回拆解卡，正文用卡片渲染（后端不返回纯文本流）。 */
 async function runBreakdown(prompt: string) {
   streaming.value = true;
@@ -313,6 +387,8 @@ async function runBreakdown(prompt: string) {
       title: form.title || t('sop.create.untitled'),
       description: form.description,
       instruction: prompt,
+      // 空串不传：后端据此跟随空间默认对话模型
+      agent_id: selectedAgentId.value || undefined,
     });
     card.value = result;
     messages.value.push({ role: 'assistant', text: breakdownSummary(result) });

@@ -56,10 +56,12 @@ type SOPHandler struct {
 	archive *sop.PMMigrationService
 	ingest  *sop.ArchiveService
 	// notes/brief 是项目黑板与简报（T62）；kbSvc 供项目建库/改绑使用。
-	notes      *sop.NotesService
-	brief      *sop.BriefService
-	kbSvc      interfaces.KnowledgeBaseService
-	modelSvc   interfaces.ModelService
+	notes    *sop.NotesService
+	brief    *sop.BriefService
+	kbSvc    interfaces.KnowledgeBaseService
+	modelSvc interfaces.ModelService
+	// agents 校验项目默认拆解智能体是否属于当前空间；未注入时跳过校验。
+	agents     interfaces.CustomAgentService
 	credDelete func(ctx context.Context, tenantID uint64, id string) error
 }
 
@@ -90,6 +92,8 @@ type SOPHandlerDeps struct {
 	// KBSvc/ModelSvc 供项目自动建库（选默认嵌入模型）使用；未注入时降级不建库。
 	KBSvc    interfaces.KnowledgeBaseService
 	ModelSvc interfaces.ModelService
+	// Agents 校验项目默认拆解智能体归属；未注入时跳过校验。
+	Agents interfaces.CustomAgentService
 	// CredDelete 是凭据删除的实现（仓储没有 Delete，接线时给出）。
 	CredDelete func(ctx context.Context, tenantID uint64, id string) error
 }
@@ -103,7 +107,7 @@ func NewSOPHandler(d SOPHandlerDeps) *SOPHandler {
 		approvals: d.Approvals, triggers: d.Triggers, creds: d.Creds, credSvc: d.CredSvc,
 		trigger: d.Trigger,
 		archive: d.Archive, credDelete: d.CredDelete, ingest: d.Ingest,
-		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc,
+		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc, agents: d.Agents,
 	}
 }
 
@@ -158,6 +162,7 @@ var sopSentinels = []error{
 	sop.ErrSopTemplateUnpublished, sop.ErrSopRunInputMissing,
 	sop.ErrSopRunDefinitionInvalid,
 	sop.ErrSopAIModeInvalid, sop.ErrSopAIOutputInvalid, sop.ErrSopAINoModel,
+	sop.ErrSopAIAgentUnavailable,
 	sop.ErrSopItemSplitTooDeep, sop.ErrSopItemSplitEmpty, sop.ErrSopItemSplitTooMany,
 	sop.ErrSopItemParentIsBig, sop.ErrSopItemChildNotFound,
 }
@@ -224,16 +229,19 @@ func sopProjectID(c *gin.Context) string { return strings.TrimSpace(c.Param("id"
 // ---- 请求体 ----
 
 type sopProjectPayload struct {
-	Name                   string                 `json:"name"`
-	Description            string                 `json:"description"`
-	Code                   string                 `json:"code"`
-	Repos                  []types.SopProjectRepo `json:"repos"`
-	KBID                   string                 `json:"kb_id"`
-	DefaultTemplateID      string                 `json:"default_template_id"`
-	DefaultExecutor        string                 `json:"default_executor"`
-	OnRunSuccessItemStatus string                 `json:"on_run_success_item_status"`
-	NotifyOnGateOrFail     *bool                  `json:"notify_on_gate_or_fail"`
-	WorkspaceRoot          string                 `json:"workspace_root"`
+	Name              string                 `json:"name"`
+	Description       string                 `json:"description"`
+	Code              string                 `json:"code"`
+	Repos             []types.SopProjectRepo `json:"repos"`
+	KBID              string                 `json:"kb_id"`
+	DefaultTemplateID string                 `json:"default_template_id"`
+	DefaultExecutor   string                 `json:"default_executor"`
+	// DefaultAgentID 新建事项时「AI 拆解」默认选中的智能体；空=跟随空间默认模型。
+	// 用指针区分「没传」与「显式清空」，前端才能把默认智能体改回「跟随默认模型」。
+	DefaultAgentID         *string `json:"default_agent_id"`
+	OnRunSuccessItemStatus string  `json:"on_run_success_item_status"`
+	NotifyOnGateOrFail     *bool   `json:"notify_on_gate_or_fail"`
+	WorkspaceRoot          string  `json:"workspace_root"`
 	// KBMode 只在创建时生效：new（默认，自动建项目知识库）/ existing（绑既有库）/ none（暂不建）。
 	KBMode string `json:"kb_mode"`
 }
@@ -260,6 +268,9 @@ func (p sopProjectPayload) applyTo(proj *types.SopProject) {
 	}
 	if p.DefaultExecutor != "" {
 		proj.DefaultExecutor = p.DefaultExecutor
+	}
+	if p.DefaultAgentID != nil {
+		proj.DefaultAgentID = strings.TrimSpace(*p.DefaultAgentID)
 	}
 	if p.OnRunSuccessItemStatus != "" {
 		proj.OnRunSuccessItemStatus = p.OnRunSuccessItemStatus
@@ -301,6 +312,10 @@ func (h *SOPHandler) CreateProject(c *gin.Context) {
 			sopAbort(c, err)
 			return
 		}
+	}
+	if err := h.validateDefaultAgent(c, req.DefaultAgentID); err != nil {
+		sopAbort(c, err)
+		return
 	}
 	// 编号与名称在租户内唯一（库里是 partial unique index，SQLite 的 AutoMigrate
 	// 建不出来）：先明确查一遍，给用户一句能看懂的话，而不是撞约束后的驱动错误。
@@ -359,6 +374,24 @@ func (h *SOPHandler) CreateProject(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": proj})
+}
+
+// validateDefaultAgent 校验项目默认拆解智能体属于当前空间。
+//
+// nil（请求没带这个字段）与空串（显式设为「跟随默认模型」）都不算错误；
+// 只有传了 id 却查不到（已删除 / 跨租户）才拦，避免项目上留一个永远失效的默认值。
+func (h *SOPHandler) validateDefaultAgent(c *gin.Context, agentID *string) error {
+	if agentID == nil || h.agents == nil {
+		return nil
+	}
+	id := strings.TrimSpace(*agentID)
+	if id == "" {
+		return nil
+	}
+	if _, err := h.agents.GetAgentByID(c.Request.Context(), id); err != nil {
+		return sopClientf("所选默认智能体不可用（可能已被删除或不属于当前空间），请重新选择")
+	}
+	return nil
 }
 
 // defaultEmbeddingModelID 取当前租户的默认 Embedding 模型（自动建库必填）。
@@ -434,6 +467,10 @@ func (h *SOPHandler) UpdateProject(c *gin.Context) {
 			sopAbort(c, err)
 			return
 		}
+	}
+	if err := h.validateDefaultAgent(c, req.DefaultAgentID); err != nil {
+		sopAbort(c, err)
+		return
 	}
 	if dup, err := h.sopProjectConflict(c, tenantID, proj.ID, req.Name, ""); err != nil {
 		sopFail(c, err, "")

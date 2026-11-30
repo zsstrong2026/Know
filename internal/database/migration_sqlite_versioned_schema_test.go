@@ -129,8 +129,10 @@ var versionedSQLiteColumns = map[string][]string{
 	"tenant_user_env_vars": {
 		"principal_type", "principal_id", "sandbox_config_id", "skill_id", "name", "value",
 	}, // 000028
-	"sop_projects": {"kb_owner", "brief_knowledge_id", "brief_rendered_seq"}, // 000068
-	"sop_items":    {"parent_id", "split_source"},                            // 000069
+	"sop_projects": { // 000068 / 000084
+		"kb_owner", "brief_knowledge_id", "brief_rendered_seq", "default_agent_id",
+	},
+	"sop_items": {"parent_id", "split_source"}, // 000069
 }
 
 // expectedSQLiteMigrationVersion 跟随目录内最高 sqlite 迁移号。
@@ -141,8 +143,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 上游的 credential_vault / im_session_mode_indexes 冲突后顺延为 000077/000078；
 // 000079（会议记录 meeting_recordings / meeting_recording_chunks，对应 PG 000179）推到 79；
 // 000080/000081/000082（录音段、回音壁文章、历史占位标题清理，对应 PG 000180-000182）推到 82；
-// 000083（回音壁文章的后台会话 id，对应 PG 000183）推到 83。
-const expectedSQLiteMigrationVersion = 83
+// 000083（回音壁文章的后台会话 id，对应 PG 000183）推到 83；
+// 000084（项目默认拆解智能体，对应 PG 000184）推到 84。
+const expectedSQLiteMigrationVersion = 84
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

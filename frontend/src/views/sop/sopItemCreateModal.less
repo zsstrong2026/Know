@@ -40,8 +40,17 @@
 
 .sop-ai-head {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-1);
   padding: var(--app-space-2);
   border-bottom: 1px solid var(--td-component-stroke);
+
+  /* 智能体下拉占满剩余宽度，「设为默认」按钮按内容宽度收窄 */
+  :deep(.t-select) {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 .sop-ai-messages {
