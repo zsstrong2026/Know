@@ -64,18 +64,22 @@
     </div>
 
     <div class="sop-ai-footer">
-      <t-input
+      <t-textarea
         v-model="instruction"
+        class="sop-ai-input"
         :disabled="streaming"
+        :autosize="{ minRows: 3, maxRows: 8 }"
         :placeholder="$t('sop.ai.placeholder')"
-        @enter="send"
+        @keydown="onInputKeydown"
       />
-      <t-button size="small" theme="primary" :disabled="streaming || !instruction.trim()" @click="send">
-        {{ $t('sop.ai.send') }}
-      </t-button>
-      <t-button v-if="nodeMode && !instruction.trim()" size="small" variant="outline" :loading="streaming" @click="generateNodeConfig">
-        {{ $t('sop.ai.generateConfig') }}
-      </t-button>
+      <div class="sop-ai-actions">
+        <t-button size="small" theme="primary" :disabled="streaming || !instruction.trim()" @click="send">
+          {{ $t('sop.ai.send') }}
+        </t-button>
+        <t-button v-if="nodeMode && !instruction.trim()" size="small" variant="outline" :loading="streaming" @click="generateNodeConfig">
+          {{ $t('sop.ai.generateConfig') }}
+        </t-button>
+      </div>
     </div>
 
     <div v-if="readonly" class="sop-ai-readonly">{{ $t('sop.ai.readonlyHint') }}</div>
@@ -146,6 +150,15 @@ function pickScenario(key: string) {
 function absorbResult(result: SopApplyOpsResult) {
   skipped.value = result.skipped || [];
   pendingDefinition.value = result.definition || null;
+}
+
+/** 多行输入：Enter 发送，Shift+Enter 换行（输入法组合中不拦截）。
+ *  TDesign 的 keydown 回调签名是 (值, { e })，不是原生事件。 */
+function onInputKeydown(_value: unknown, ctx: { e: KeyboardEvent }) {
+  const event = ctx?.e;
+  if (!event || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  send();
 }
 
 async function send() {

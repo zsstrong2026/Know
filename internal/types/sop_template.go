@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -87,6 +88,30 @@ type SopNodeExecutor struct {
 	RoleID       *string  `json:"role_id"`            // cli 可选角色；null=仅任务书
 	KBScope      string   `json:"kb_scope,omitempty"` // project | custom | all
 	KBIDs        []string `json:"kb_ids,omitempty"`
+}
+
+// UnmarshalJSON 容忍模型把执行器写成字符串：AI 编排常输出 "executor":"platform_agent"
+// 或直接给角色 id，形状不符会让整份草稿解析失败，这里按语义归一到结构体。
+func (e *SopNodeExecutor) UnmarshalJSON(data []byte) error {
+	type plain SopNodeExecutor
+	var obj plain
+	if err := json.Unmarshal(data, &obj); err == nil {
+		*e = SopNodeExecutor(obj)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	*e = SopNodeExecutor{}
+	switch s = strings.TrimSpace(s); s {
+	case SopExecutorPlatformAgent, SopExecutorCLI:
+		e.Kind = s
+	case "agent": // 口语化写法，等价于平台智能体
+		e.Kind = SopExecutorPlatformAgent
+	}
+	// 其余字符串（角色名等）不猜：留空后由草稿校验提示「还没选执行角色」。
+	return nil
 }
 
 // SopArtifactCheck 产物校验声明（编译为门禁命令，见 gate_commands）。

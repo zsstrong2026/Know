@@ -9,6 +9,7 @@
 package sop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -540,6 +541,17 @@ func fieldAllowedForNodeType(nodeType, field string) bool {
 
 // applyExecutor 校验并应用执行器配置（清单白名单）。
 func applyExecutor(exec *types.SopNodeExecutor, raw json.RawMessage, inv Inventory) string {
+	// 模型把执行器写成字符串时（如 "executor":"工程师"）语义不明，跳过而不是清空原有配置。
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 && trimmed[0] == '"' {
+		var s string
+		_ = json.Unmarshal(trimmed, &s)
+		switch strings.TrimSpace(s) {
+		case "", types.SopExecutorPlatformAgent, types.SopExecutorCLI, "agent":
+			// 能归一成 kind 的写法继续走结构体解析
+		default:
+			return "执行器要写成对象，例如 {\"kind\":\"platform_agent\",\"agent_id\":\"...\"}"
+		}
+	}
 	var next types.SopNodeExecutor
 	if err := json.Unmarshal(raw, &next); err != nil {
 		return "执行器配置无法解析"

@@ -77,6 +77,32 @@ func TestNormalizeRespectsNodeTypeDefaults(t *testing.T) {
 	}
 }
 
+// executor 的两种形状都要能解析：对象（前端契约）与字符串（模型常见的简写）。
+func TestSopNodeExecutorToleratesString(t *testing.T) {
+	var def SopDefinition
+	raw := `{"nodes":[
+		{"id":"n1","executor":{"kind":"cli","cli_kind":"zcode"}},
+		{"id":"n2","executor":"platform_agent"},
+		{"id":"n3","executor":"agent"},
+		{"id":"n4","executor":""}
+	]}`
+	if err := json.Unmarshal([]byte(raw), &def); err != nil {
+		t.Fatalf("string executor 不应导致整份定义解析失败: %v", err)
+	}
+	if def.Nodes[0].Executor.CLIKind != "zcode" {
+		t.Fatalf("对象形状解析异常: %+v", def.Nodes[0].Executor)
+	}
+	if def.Nodes[1].Executor.Kind != SopExecutorPlatformAgent {
+		t.Fatalf("platform_agent 未归一: %+v", def.Nodes[1].Executor)
+	}
+	if def.Nodes[2].Executor.Kind != SopExecutorPlatformAgent {
+		t.Fatalf("agent 简写未归一: %+v", def.Nodes[2].Executor)
+	}
+	if def.Nodes[3].Executor.Kind != "" {
+		t.Fatalf("空串应为未配置: %+v", def.Nodes[3].Executor)
+	}
+}
+
 // definition 的 JSON 字段名是 engine/executor/handler/前端的共享契约，改名必须失败。
 func TestSopDefinitionJSONContract(t *testing.T) {
 	def := SopDefinition{

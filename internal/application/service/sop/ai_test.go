@@ -193,6 +193,22 @@ func TestParseFlowDraftDraftOnly(t *testing.T) {
 	require.Contains(t, draft.Warnings[0], "打回哪一步")
 }
 
+// 执行器写成字符串：kind 简写可归一，角色名这类语义不明的跳过并给白话原因。
+func TestApplyNodeOpsToleratesStringExecutor(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	ops := `{"ops":[
+		{"op":"set","node_id":"n1","fields":{"executor":"platform_agent"}},
+		{"op":"set","node_id":"n0","fields":{"executor":"实现工程师"}}
+	]}`
+	res, err := svc.ApplyNodeOps(context.Background(), validDef(), ops, Inventory{})
+	require.NoError(t, err)
+	require.Len(t, res.Applied, 1)
+	require.Equal(t, types.SopExecutorPlatformAgent, res.Definition.Nodes[1].Executor.Kind)
+	require.Len(t, res.Skipped, 1)
+	require.Contains(t, res.Skipped[0].Reason, "要写成对象")
+	require.Empty(t, res.Definition.Nodes[0].Executor.Kind, "语义不明的字符串不清空/不猜配置")
+}
+
 // 拆解：解析拆解卡（目标/子事项/验收），过滤空标题；模型只给数组时也兼容。
 func TestBreakdownParsesBreakdownCard(t *testing.T) {
 	runner := &stubRunner{texts: []string{
