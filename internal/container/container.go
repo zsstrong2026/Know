@@ -1160,9 +1160,17 @@ func BuildContainer(container *dig.Container) *dig.Container {
 
 	// ---- SOP 工作台装配（T21）----
 	// 执行器注册表 → 引擎 → 审批服务 → HTTP 处理器；生命周期由 startSOPEngine 启动。
+	// CLI 技能物化：把节点启用的技能按租户安装清单写进运行工作区，
+	// 让本地 CLI 能直接读取 SKILL.md 与脚本（平台智能体走 skills.Manager）。
+	must(container.Provide(func(
+		skills repository.TenantSkillRepository, storage interfaces.StorageBackendResolver,
+	) *sop.CLISkillStager {
+		return sop.NewCLISkillStager(skills, sop.NewStorageSkillBundleLoader(storage))
+	}))
 	must(container.Provide(func(
 		sessions interfaces.SessionService, messages interfaces.MessageService,
 		agents interfaces.CustomAgentRepository, broker *hitl.Broker,
+		skillStager *sop.CLISkillStager,
 	) *sopexecutor.Registry {
 		reg := sopexecutor.NewRegistry()
 		reg.Register(sopexecutor.NewAgentProvider(sopexecutor.AgentDeps{
@@ -1180,7 +1188,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			sopcli.KimiAdapter{}, sopcli.PiAdapter{}, sopcli.DshAdapter{}, sopcli.ZcodeAdapter{},
 			sopcli.CodebuddyAdapter{}, sopcli.CodexAdapter{},
 		} {
-			reg.Register(&sopcli.CLIProvider{A: a})
+			reg.Register(&sopcli.CLIProvider{A: a, Stager: skillStager})
 		}
 		return reg
 	}))

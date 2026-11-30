@@ -60,6 +60,7 @@ type ArtifactFile struct {
 // TaskBook 一次节点执行的全部输入：引擎组装好后交给执行器，执行器不再回查仓储。
 type TaskBook struct {
 	RunID           string
+	TenantID        uint64 // 运行所属租户（CLI 物化技能时按它查安装清单）
 	NodeRunID       string
 	NodeID          string
 	NodeName        string
@@ -95,6 +96,19 @@ type KnowMCPEndpoint struct {
 	Token   string   // Bearer token（HMAC 派生，不落盘）
 	KBScope string   // project | custom | all
 	KBIDs   []string // 服务端强制的 KB 白名单（all=租户全部）
+}
+
+// StagedSkill 是已经物化到运行工作区的一份技能文件。
+type StagedSkill struct {
+	Name string
+	Dir  string // 技能目录绝对路径
+	File string // SKILL.md 绝对路径
+}
+
+// SkillStager 把节点启用的技能物化到工作区。平台智能体有 skills.Manager 做
+// 渐进披露；CLI 进程没有这套工具，执行前需要真实文件可读。
+type SkillStager interface {
+	Stage(ctx context.Context, tenantID uint64, workspaceRoot string, skills []string) ([]StagedSkill, error)
 }
 
 // ExecOptions 单次执行的运行时选项。

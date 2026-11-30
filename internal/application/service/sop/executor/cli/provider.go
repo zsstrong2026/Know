@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"os/exec"
 	"strings"
 
@@ -14,6 +16,8 @@ import (
 // CLIProvider 把 Adapter 包装成引擎的 executor.Provider（Kind = "cli:<kind>"）。
 type CLIProvider struct {
 	A Adapter
+	// Stager 可选：把节点启用的技能物化到工作区，让 CLI 能读到技能正文与资源。
+	Stager executor.SkillStager
 }
 
 // Kind 返回注册表键。
@@ -39,11 +43,34 @@ func (p *CLIProvider) Prepare(_ context.Context, _ *types.SopNode, _ string) err
 	return nil
 }
 
-// Execute 跑一次 CLI 节点：统一走 RunStream。
+// Execute 跑一次 CLI 节点：先把技能物化到工作区，再统一走 RunStream。
 func (p *CLIProvider) Execute(
 	ctx context.Context, tb executor.TaskBook, opts executor.ExecOptions,
 ) (executor.ExecResult, error) {
+	if p.Stager != nil && len(tb.Skills) > 0 {
+		staged, err := p.Stager.Stage(ctx, tb.TenantID, tb.WorkspaceRoot, tb.Skills)
+		if err != nil {
+			// 物化失败不阻断执行：系统提示里的技能名单仍在，只是拿不到文件
+			log.Printf("[sop-cli] 技能物化失败 node=%s: %v", tb.NodeID, err)
+		} else if len(staged) > 0 {
+			tb.SystemPrompt = appendSkillFiles(tb.SystemPrompt, staged)
+		}
+	}
 	return RunStream(ctx, p.A, tb, opts.Emit)
+}
+
+// appendSkillFiles 在系统提示末尾补充技能文件位置：引擎只渲染技能名单，
+// CLI 需要真实路径才能读取 SKILL.md 与脚本。
+func appendSkillFiles(system string, staged []executor.StagedSkill) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimRight(system, "\n"))
+	b.WriteString("\n\n## 技能文件位置\n\n")
+	b.WriteString("本步骤启用的技能已放到工作区。动手前先读对应目录下的 SKILL.md，" +
+		"需要脚本或模板时直接在该目录取用：\n\n")
+	for _, skill := range staged {
+		fmt.Fprintf(&b, "- %s：%s\n", skill.Name, skill.File)
+	}
+	return b.String()
 }
 
 // Cancel 中断在途执行：进程治理层的 ctx 取消已覆盖；这里是兜底（无状态 provider）。

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -463,4 +464,35 @@ func readLimitedSkillZipFile(entry *zip.File) ([]byte, error) {
 		return nil, fmt.Errorf("entry %q is too large", entry.Name)
 	}
 	return content, nil
+}
+
+// WriteBundleTo 把一个技能 ZIP 解压到 dstRoot，返回写入的文件数。
+//
+// 路径规则与安装/读取共用 skillBundleFileIndex：目录、符号链接、越界路径
+// 一律不落盘。脚本文件给可执行位，其余保持只读，避免技能目录被意外改写。
+func WriteBundleTo(archive []byte, dstRoot string) (int, error) {
+	index, err := skillBundleFileIndex(archive)
+	if err != nil {
+		return 0, err
+	}
+	written := 0
+	for rel, entry := range index {
+		content, err := readLimitedSkillZipFile(entry)
+		if err != nil {
+			return written, err
+		}
+		mode := os.FileMode(0o600)
+		if IsScript(rel) {
+			mode = 0o700
+		}
+		target := filepath.Join(dstRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return written, err
+		}
+		if err := os.WriteFile(target, content, mode); err != nil {
+			return written, err
+		}
+		written++
+	}
+	return written, nil
 }

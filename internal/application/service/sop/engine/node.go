@@ -523,6 +523,7 @@ func (e *Engine) executeNode(
 	}
 	tb := executor.TaskBook{
 		RunID:             run.ID,
+		TenantID:          run.TenantID,
 		NodeRunID:         nr.ID,
 		NodeID:            node.ID,
 		NodeName:          node.Name,

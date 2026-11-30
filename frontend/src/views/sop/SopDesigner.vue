@@ -186,7 +186,7 @@
         :node="selectedNode"
         :def="definition"
         :readonly="readonly"
-        :inventory="{ skills: skillInventory, roles: agentOptions }"
+        :inventory="inspectorInventory"
         @change="onInspectorChange"
         @ai-configure="onAiConfigure"
       />
@@ -219,10 +219,14 @@ import {
   type OnConnectStartParams,
 } from '@vue-flow/core';
 import {
+  cliStatus,
   copyTemplate,
   getTemplate,
+  listCredentials,
   publishTemplate,
   updateTemplate,
+  type CLICredentialMasked,
+  type CLIStatus,
   type SopDefinition,
   type SopNode,
   type SopTemplate,
@@ -272,6 +276,43 @@ async function loadAgents() {
     agents.value = [];
   }
 }
+
+/** 本地 CLI 执行器候选：只有「已安装 + 已配置凭据」才真正跑得起来。 */
+const cliStatuses = ref<CLIStatus[]>([]);
+const cliCredentials = ref<CLICredentialMasked[]>([]);
+/** 安装状态探测成功后才生效，避免接口失败时把下拉误清空。 */
+const cliLoaded = ref(false);
+/** 凭据读不到（如只读成员）时退化为仅按安装状态过滤，而不是全部隐藏。 */
+const cliCredentialKnown = ref(false);
+
+async function loadCliInventory() {
+  try {
+    cliStatuses.value = await cliStatus();
+  } catch {
+    return; // 探测失败：保持未加载，检查器退回全量清单
+  }
+  try {
+    cliCredentials.value = await listCredentials();
+    cliCredentialKnown.value = true;
+  } catch {
+    cliCredentialKnown.value = false;
+  }
+  cliLoaded.value = true;
+}
+
+const cliOptions = computed(() => {
+  const configured = new Set(cliCredentials.value.map((cred) => cred.cli_kind));
+  return cliStatuses.value
+    .filter((item) => item.installed && (!cliCredentialKnown.value || configured.has(item.kind)))
+    .map((item) => ({ value: item.kind, label: item.kind }));
+});
+
+/** 检查器清单：CLI 数据回来前传 undefined，避免闪现「暂无可选」。 */
+const inspectorInventory = computed(() => ({
+  skills: skillInventory.value,
+  roles: agentOptions.value,
+  clis: cliLoaded.value ? cliOptions.value : undefined,
+}));
 
 const template = ref<SopTemplate | null>(null);
 const definition = shallowRef<SopDefinition>({ nodes: [], edges: [], input_schema: [], on_success_item_status: '' });
@@ -787,6 +828,7 @@ function backToList() {
 onMounted(() => {
   void load();
   void loadAgents();
+  void loadCliInventory();
   // 技能目录拉取失败时下拉为空，不影响画布编辑
   void editorResources.ensureSkillCatalog();
 });
