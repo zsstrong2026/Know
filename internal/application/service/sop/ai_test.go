@@ -257,6 +257,7 @@ func TestBreakdownParsesBreakdownCard(t *testing.T) {
 	svc := NewAIService(runner, stubItemAPI{}, &stubClarifications{})
 	card, err := svc.Breakdown(context.Background(), 1, "p1", ItemDraft{Title: "大需求", Instruction: "直接给结果"})
 	require.NoError(t, err)
+	require.Equal(t, BreakdownPhaseBreakdown, card.Phase, "没有追问=直接给拆解结果")
 	require.Equal(t, "把登录改造成 SSO", card.Goal)
 	require.Equal(t, "能单点登录", card.Acceptance)
 	require.Len(t, card.SubItems, 1, "空标题被过滤")
@@ -270,6 +271,34 @@ func TestBreakdownParsesBreakdownCard(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, card.SubItems, 1)
 	require.Equal(t, "只有数组", card.SubItems[0].Title)
+}
+
+// 澄清阶段：模型只给追问时返回 phase=clarify，并把会话 id 交回前端续聊。
+func TestBreakdownClarifyPhaseKeepsSession(t *testing.T) {
+	runner := &stubRunner{texts: []string{
+		`{"phase":"clarify","questions":[{"question":"目标用户是谁？","guess":"内部研发"},{"question":"上线时间？"}]}`,
+	}}
+	svc := NewAIService(runner, stubItemAPI{}, &stubClarifications{})
+	card, err := svc.Breakdown(context.Background(), 1, "p1", ItemDraft{Title: "需求"})
+	require.NoError(t, err)
+	require.Equal(t, BreakdownPhaseClarify, card.Phase)
+	require.Len(t, card.Questions, 2)
+	require.Equal(t, "内部研发", card.Questions[0].Guess)
+	require.Empty(t, card.SubItems, "澄清阶段不产出子事项")
+	require.NotEmpty(t, card.SessionID, "会话 id 要回传，下一轮才能接着聊")
+
+	// 第二轮带上会话 id：请求里要透传，模型才不会重复提问
+	runner.texts = []string{`{"phase":"breakdown","goal":"g","recommend_split":true,"split_reason":"体量够大",` +
+		`"sub_items":[{"title":"t"}],"acceptance":"a"}`}
+	card, err = svc.Breakdown(context.Background(), 1, "p1", ItemDraft{
+		Title: "需求", Instruction: "1. 内部研发 2. 下季度", SessionID: "sess-1",
+	})
+	require.NoError(t, err)
+	require.Equal(t, BreakdownPhaseBreakdown, card.Phase)
+	require.True(t, card.RecommendSplit)
+	require.Equal(t, "体量够大", card.SplitReason)
+	require.Equal(t, "sess-1", runner.calls[1].SessionID, "追问轮次要复用同一会话")
+	require.Contains(t, runner.calls[1].Prompt, "已经问过的不要再问")
 }
 
 // 澄清生成：问句夹推测答案，落库为 open/ai。
@@ -307,21 +336,56 @@ func TestBreakdownPassesSelectedAgent(t *testing.T) {
 	require.Empty(t, runner.calls[1].AgentID)
 }
 
-// 分析会话：返回会话 id；上下文包含事项字段与附件文本。
+// 分析会话：返回会话 id 与正文；上下文含事项字段与附件文本，会话带 item 归属标记。
 func TestAnalyzeItemBuildsContext(t *testing.T) {
 	runner := &stubRunner{texts: []string{"分析正文"}}
 	item := &types.SopItem{ID: "i1", No: "TP-1", Title: "登录改造", Status: "in_progress", Description: "支持 SSO"}
+	writer := &stubItemWriter{}
 	svc := NewAIService(runner, stubItemAPI{item: item, atts: []types.SopItemAttachment{
 		{Name: "需求.md", MediaType: "text/markdown", TextContent: "# SSO 需求"},
-	}}, &stubClarifications{})
+	}}, &stubClarifications{}).WithItemWriter(writer)
 
-	sessionID, err := svc.AnalyzeItem(context.Background(), 1, "i1")
+	res, err := svc.AnalyzeItem(context.Background(), 1, "i1")
 	require.NoError(t, err)
-	require.Equal(t, "sess-1", sessionID)
+	require.Equal(t, "sess-1", res.SessionID)
+	require.Equal(t, "分析正文", res.Content, "分析正文要回给前端内联展示")
 	prompt := runner.calls[0].Prompt
 	require.Contains(t, prompt, "TP-1")
 	require.Contains(t, prompt, "登录改造")
 	require.Contains(t, prompt, "SSO 需求")
+	require.Contains(t, runner.calls[0].SessionLabel, "item=i1", "会话要带事项归属标记，详情才能列出来")
+
+	require.Equal(t, 1, writer.calls)
+	require.Equal(t, "i1", writer.itemID)
+	require.Equal(t, "分析正文", writer.content, "结论回写事项 domain_data")
+}
+
+// 回写通道未注入时分析照常返回正文（回写只影响详情页展示）。
+func TestAnalyzeItemWithoutWriterStillReturnsContent(t *testing.T) {
+	runner := &stubRunner{texts: []string{"正文"}}
+	item := &types.SopItem{ID: "i1", No: "TP-1", Title: "需求"}
+	svc := NewAIService(runner, stubItemAPI{item: item}, &stubClarifications{})
+	res, err := svc.AnalyzeItem(context.Background(), 1, "i1")
+	require.NoError(t, err)
+	require.Equal(t, "正文", res.Content)
+}
+
+// stubItemWriter 记录分析结论回写。
+type stubItemWriter struct {
+	calls   int
+	tenant  uint64
+	itemID  string
+	content string
+}
+
+func (w *stubItemWriter) SaveAIAnalysis(
+	_ context.Context, tenantID uint64, itemID, content string,
+) error {
+	w.calls++
+	w.tenant = tenantID
+	w.itemID = itemID
+	w.content = content
+	return nil
 }
 
 // 编排模式：非法 mode 给固定白话错误（handler 映射 400）。

@@ -163,8 +163,8 @@ func (r *QARunner) session(ctx context.Context, req AIRequest) (*types.Session, 
 		return session, nil
 	}
 	created, err := r.deps.Sessions.CreateSession(ctx, &types.Session{
-		Title:       "SOP 助手",
-		Description: types.SOPSessionMarker + "ai",
+		Title:       firstNonEmptyStr(req.SessionTitle, "SOP 助手"),
+		Description: strings.TrimSpace(types.SOPSessionMarker + "ai " + req.SessionLabel),
 		TenantID:    req.TenantID,
 	})
 	if err != nil {

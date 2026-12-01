@@ -53,13 +53,20 @@ type AIRequest struct {
 	Prompt    string
 	// AgentID 指定本次使用的智能体；空表示用工作区默认模型与助手基础提示词。
 	AgentID string
+	// SessionLabel 新建会话时追加在描述里的归属标记（如 item=<事项 id>）：
+	// 事项详情要按事项把分析会话列出来，没有标记就只能靠标题猜。
+	SessionLabel string
+	// SessionTitle 新建会话的标题；空=通用「SOP 助手」。
+	SessionTitle string
 }
 
 // AIService AI 助手能力集合。
 type AIService struct {
 	runner Runner
 	items  ItemServiceAPI
-	extras interface {
+	// itemsWrite 回写事项字段（分析结论落 domain_data）；未注入时跳过回写。
+	itemsWrite ItemWriteAPI
+	extras     interface {
 		AddClarification(ctx context.Context, c *types.SopItemClarification) error
 	}
 }
@@ -68,6 +75,18 @@ type AIService struct {
 type ItemServiceAPI interface {
 	Get(ctx context.Context, tenantID uint64, id string) (*types.SopItem, error)
 	ListAttachments(ctx context.Context, tenantID uint64, itemID string) ([]types.SopItemAttachment, error)
+}
+
+// ItemWriteAPI 是 AI 层需要的事项写能力（真实实现 = *ItemService）。
+type ItemWriteAPI interface {
+	// SaveAIAnalysis 把分析结论写进事项 domain_data（保留其它领域字段）。
+	SaveAIAnalysis(ctx context.Context, tenantID uint64, itemID, content string) error
+}
+
+// WithItemWriter 注入事项写能力（分析结论回写 domain_data）。
+func (s *AIService) WithItemWriter(w ItemWriteAPI) *AIService {
+	s.itemsWrite = w
+	return s
 }
 
 // NewAIService 构造 AI 助手服务；extras 可 nil（澄清落库能力缺失时直接失败）。
@@ -86,6 +105,15 @@ type ItemDraft struct {
 	Instruction string
 	// AgentID 拆解使用的智能体；空=跟随工作区默认模型。
 	AgentID string
+	// SessionID 上一轮澄清的助手会话：复用后模型能看到此前的问题与回答，
+	// 不会把已经答过的内容再问一遍。
+	SessionID string
+}
+
+// BreakdownQuestion 澄清阶段的一条追问（附模型推测答案，用户可整段答复）。
+type BreakdownQuestion struct {
+	Question string `json:"question"`
+	Guess    string `json:"guess,omitempty"`
 }
 
 // SubItem 拆解产出的一条建议子事项。
@@ -96,23 +124,50 @@ type SubItem struct {
 	Executor    string `json:"executor,omitempty"`
 }
 
-// BreakdownCard 拆解卡：目标 + 建议子事项 + 验收口径。
+// BreakdownCard 拆解卡：澄清阶段只给追问，澄清充分后给目标 + 建议子事项 + 验收口径。
 //
-// 与前端 `SopBreakdownCard` 一一对应，前端直接把结果渲染成勾选卡片，
-// 不需要再从中抠 JSON。
+// 与前端 `SopBreakdownCard` 一一对应，前端直接把结果渲染成问答 / 勾选卡片，
+// 不需要再从中抠 JSON。两个阶段共用一张卡，靠 Phase 区分：
+//   - Phase=clarify：只填 Questions，前端展示这一轮追问，用户答复后带上 SessionID 再问；
+//   - Phase=breakdown：给出 Goal / SubItems / Acceptance，并用 RecommendSplit 表态拆不拆。
 type BreakdownCard struct {
-	Goal       string    `json:"goal"`
-	SubItems   []SubItem `json:"sub_items"`
-	Acceptance string    `json:"acceptance"`
+	Phase string `json:"phase"`
+	// Questions 澄清阶段的追问（每题带模型的推测答案，用户可直接采纳）。
+	Questions []BreakdownQuestion `json:"questions,omitempty"`
+	Goal      string              `json:"goal"`
+	SubItems  []SubItem           `json:"sub_items"`
+	Acceptance string             `json:"acceptance"`
+	// RecommendSplit 模型建议是否拆成子事项；SplitReason 是白话理由。
+	RecommendSplit bool   `json:"recommend_split"`
+	SplitReason    string `json:"split_reason,omitempty"`
+	// SessionID 本轮实际使用的助手会话（下一次追问带回来，模型才知道聊过什么）。
+	SessionID string `json:"session_id,omitempty"`
 }
 
-// breakdownSystemPrompt 拆解助手的输出契约：只要一个卡片 JSON。
-const breakdownSystemPrompt = "你是需求拆解助手。只输出一个 JSON 对象，不要解释、不要用 Markdown 代码块。" +
-	"格式为 {\"goal\":\"这一步要达成的目标\",\"sub_items\":[{\"title\":\"...\",\"description\":\"...\"," +
-	"\"priority\":\"P1\"}],\"acceptance\":\"怎么算做完\"}。" +
-	"子事项要独立可交付，3–8 条，标题不超过 40 字。"
+// 拆解卡的两个阶段。
+const (
+	BreakdownPhaseClarify   = "clarify"
+	BreakdownPhaseBreakdown = "breakdown"
+)
 
-// Breakdown 把一条初稿拆成拆解卡（目标 / 子事项 / 验收口径）。
+// breakdownSystemPrompt 拆解助手的输出契约：先追问澄清，澄清充分后给拆解卡。
+//
+// 两阶段同一条提示词而不是两个接口：模型自己判断信息够不够，
+// 前端只需要按 phase 渲染「问答」或「勾选」，不必猜轮次。
+const breakdownSystemPrompt = "你是需求梳理助手，要先追问澄清再拆解。只输出一个 JSON 对象，不要解释、不要用 Markdown 代码块。" +
+	"第一步（信息不足时）：输出 {\"phase\":\"clarify\",\"questions\":[{\"question\":\"要问的问题\",\"guess\":\"你的推测答案\"}]}，" +
+	"每轮 3–5 个问题，只问最影响范围与验收的；每个问题都要给出推测答案，让用户可以整段采纳；" +
+	"不要重复用户已经写清的内容，也不要重复此前已经回答过的问题。" +
+	"第二步（信息足够时）：输出 {\"phase\":\"breakdown\",\"goal\":\"目标\",\"recommend_split\":true," +
+	"\"split_reason\":\"为什么拆/不拆\",\"sub_items\":[{\"title\":\"...\",\"description\":\"...\",\"priority\":\"P1\"}]," +
+	"\"acceptance\":\"怎么算做完\"}。子事项要独立可交付，3–8 条，标题不超过 40 字；" +
+	"拆分维度必须是需求本身：按功能模块、用户场景或业务规则切分子需求，" +
+	"不要按开发任务、实施步骤或人员分工拆成工作项。若这条需求体量小、拆开会碎，就 recommend_split=false 并给出更少的子事项或不给。"
+
+// Breakdown 跑一轮需求梳理：信息不足返回追问，充分则返回拆解卡。
+//
+// sessionID 非空时复用上一轮助手会话，模型能看到此前的问答，
+// 这是「多轮追问不重复提问」的关键；返回的 SessionID 要交给前端下一轮带回来。
 func (s *AIService) Breakdown(
 	ctx context.Context, tenantID uint64, projectID string, draft ItemDraft,
 ) (*BreakdownCard, error) {
@@ -122,35 +177,56 @@ func (s *AIService) Breakdown(
 	}
 	prompt := fmt.Sprintf("项目：%s\n需求标题：%s\n需求描述：%s", projectID, title, draft.Description)
 	if instruction := strings.TrimSpace(draft.Instruction); instruction != "" {
-		prompt += "\n补充要求：" + instruction
+		prompt += "\n用户补充/答复：" + instruction
 	}
-	text, _, err := s.runner.Ask(ctx, AIRequest{
-		TenantID: tenantID,
-		System:   breakdownSystemPrompt,
-		Prompt:   prompt,
-		AgentID:  strings.TrimSpace(draft.AgentID),
+	if strings.TrimSpace(draft.SessionID) != "" {
+		prompt += "\n（这是同一轮梳理的后续：已经问过的不要再问，直接基于上面用户答复继续）"
+	}
+	text, sessionID, err := s.runner.Ask(ctx, AIRequest{
+		TenantID:     tenantID,
+		SessionID:    strings.TrimSpace(draft.SessionID),
+		System:       breakdownSystemPrompt,
+		Prompt:       prompt,
+		AgentID:      strings.TrimSpace(draft.AgentID),
+		SessionLabel: "breakdown",
+		SessionTitle: strings.TrimSpace("需求梳理 · " + title),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return parseBreakdownCard(text)
+	card, err := parseBreakdownCard(text)
+	if err != nil {
+		return nil, err
+	}
+	card.SessionID = sessionID
+	return card, nil
 }
 
-// parseBreakdownCard 解析拆解卡；模型偶尔只给数组，按「子事项列表」兼容。
+// parseBreakdownCard 解析拆解卡；模型偶尔只给数组或只给问题列表，逐级兼容。
 func parseBreakdownCard(text string) (*BreakdownCard, error) {
 	raw := extractJSON(text)
 	var card BreakdownCard
-	if err := json.Unmarshal([]byte(raw), &card); err == nil && len(card.SubItems) > 0 {
-		return normalizeCard(&card), nil
+	if err := json.Unmarshal([]byte(raw), &card); err == nil {
+		normalized := normalizeCard(&card)
+		// 有追问就当澄清阶段；否则按拆解阶段处理（子事项可能为 0，前端会提示补充描述）。
+		if len(normalized.Questions) > 0 {
+			normalized.Phase = BreakdownPhaseClarify
+			normalized.SubItems = nil
+			return normalized, nil
+		}
+		normalized.Phase = BreakdownPhaseBreakdown
+		return normalized, nil
 	}
 	var items []SubItem
 	if err := json.Unmarshal([]byte(raw), &items); err != nil {
 		return nil, fmt.Errorf("%w：%v", ErrSopAIOutputInvalid, err)
 	}
-	return normalizeCard(&BreakdownCard{SubItems: items}), nil
+	card = *normalizeCard(&BreakdownCard{SubItems: items})
+	card.Phase = BreakdownPhaseBreakdown
+	return &card, nil
 }
 
-// normalizeCard 过滤空标题并截断过长文案。
+// normalizeCard 过滤空标题/空问题并截断过长文案。
 func normalizeCard(card *BreakdownCard) *BreakdownCard {
 	filtered := make([]SubItem, 0, len(card.SubItems))
 	for _, it := range card.SubItems {
@@ -161,34 +237,82 @@ func normalizeCard(card *BreakdownCard) *BreakdownCard {
 		it.Title = truncateRunes(it.Title, 60)
 		filtered = append(filtered, it)
 	}
+	questions := make([]BreakdownQuestion, 0, len(card.Questions))
+	for _, q := range card.Questions {
+		q.Question = strings.TrimSpace(q.Question)
+		if q.Question == "" {
+			continue
+		}
+		q.Guess = strings.TrimSpace(q.Guess)
+		questions = append(questions, q)
+	}
+	card.Questions = questions
 	card.Goal = strings.TrimSpace(card.Goal)
 	card.Acceptance = strings.TrimSpace(card.Acceptance)
+	card.SplitReason = strings.TrimSpace(card.SplitReason)
 	card.SubItems = filtered
 	return card
 }
 
-// AnalyzeItem 为事项建/复用分析会话，返回会话 id（前端转订阅会话 SSE）。
+// AnalyzeItem 为事项建分析会话，返回会话 id 与本次分析正文。
 //
 // 上下文 = 事项字段 + 附件文本 + 项目 KB 说明（由调用方拼进 Prompt 的部分在
-// buildItemContext 里）。会话描述带 SOP 标记，首页对话列表会隐藏它们。
-func (s *AIService) AnalyzeItem(ctx context.Context, tenantID uint64, itemID string) (string, error) {
+// buildItemContext 里）。会话描述带 SOP 标记 + item=<id> 归属标记：首页对话列表
+// 会隐藏它们，事项详情的「会话」tab 则能按事项把分析会话列出来。
+//
+// 正文同时回写事项 domain_data.ai_analysis：分析入口只开一次对话页、结论就散了，
+// 回写后用户回到事项详情仍能看到上一次结论。
+func (s *AIService) AnalyzeItem(ctx context.Context, tenantID uint64, itemID string) (*ItemAnalysis, error) {
 	item, err := s.items.Get(ctx, tenantID, itemID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	atts, _ := s.items.ListAttachments(ctx, tenantID, itemID)
 	prompt := buildItemContext(item, atts)
-	_, sessionID, err := s.runner.Ask(ctx, AIRequest{
+	text, sessionID, err := s.runner.Ask(ctx, AIRequest{
 		TenantID:  tenantID,
 		SessionID: "",
 		System: "你是 SOP 工作台的分析助手。基于下面的事项与附件回答用户追问；" +
 			"信息不足时先列 1–3 个最关键的问题，每个问题附上你的推测答案。",
-		Prompt: prompt,
+		Prompt:       prompt,
+		SessionLabel: itemAnalysisLabel(itemID),
+		SessionTitle: analysisSessionTitle(item),
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return sessionID, nil
+	// 正文已拿到：回写失败只影响详情页展示，不当作分析失败。
+	_ = s.saveAnalysis(ctx, tenantID, item, text)
+	return &ItemAnalysis{SessionID: sessionID, Content: text}, nil
+}
+
+// ItemAnalysis 一次事项分析的结果：会话 id + 本次结论正文。
+type ItemAnalysis struct {
+	SessionID string `json:"session_id"`
+	Content   string `json:"content"`
+}
+
+// analysisSessionTitle 分析会话标题：编号 + 标题，会话列表里一眼能认出来。
+func analysisSessionTitle(item *types.SopItem) string {
+	if item == nil {
+		return "SOP 分析"
+	}
+	return strings.TrimSpace("分析 · " + firstNonEmptyStr(item.No, item.Title))
+}
+
+// itemAnalysisLabel 是分析会话在 description 里的归属标记（与 SOPSessionMarker 拼接）。
+func itemAnalysisLabel(itemID string) string {
+	return "ai item=" + strings.TrimSpace(itemID)
+}
+
+// saveAnalysis 把分析正文写进事项 domain_data.ai_analysis（保留其它领域字段）。
+func (s *AIService) saveAnalysis(
+	ctx context.Context, tenantID uint64, item *types.SopItem, text string,
+) error {
+	if s.itemsWrite == nil || item == nil || strings.TrimSpace(text) == "" {
+		return nil
+	}
+	return s.itemsWrite.SaveAIAnalysis(ctx, tenantID, item.ID, strings.TrimSpace(text))
 }
 
 // buildItemContext 把事项与附件拼成分析上下文（附件只取抽取文本，限量）。

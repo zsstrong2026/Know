@@ -30,13 +30,15 @@ func (h *SOPHandler) BreakdownItems(c *gin.Context) {
 		Instruction string `json:"instruction"`
 		// AgentID 拆解使用的智能体；空=跟随工作区默认模型。
 		AgentID string `json:"agent_id"`
+		// SessionID 上一轮梳理的助手会话：带回来才能让模型看到此前问答。
+		SessionID string `json:"session_id"`
 	}
 	if !sopBindJSON(c, &req) {
 		return
 	}
 	items, err := h.ai.Breakdown(c.Request.Context(), tenantID, req.ProjectID, sop.ItemDraft{
 		Title: req.Title, Description: req.Description, Instruction: req.Instruction,
-		AgentID: req.AgentID,
+		AgentID: req.AgentID, SessionID: req.SessionID,
 	})
 	if err != nil {
 		sopAbort(c, err)
@@ -45,7 +47,10 @@ func (h *SOPHandler) BreakdownItems(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
 }
 
-// AnalyzeSopItem 为事项建分析会话，返回会话 id（前端转订阅会话 SSE）。
+// AnalyzeSopItem 为事项跑一次分析并返回结论正文 + 会话 id。
+//
+// 与旧行为（只建会话、跳对话页）的区别：分析正文直接回前端内联展示，同时回写事项
+// domain_data.ai_analysis；session_id 仍返回，用户要追问时再去对话页续聊。
 func (h *SOPHandler) AnalyzeSopItem(c *gin.Context) {
 	tenantID := sopTenantID(c)
 	if tenantID == 0 || h.ai == nil {
@@ -61,12 +66,14 @@ func (h *SOPHandler) AnalyzeSopItem(c *gin.Context) {
 		sopAbort(c, sopClientf("请选择要分析的事项"))
 		return
 	}
-	sessionID, err := h.ai.AnalyzeItem(c.Request.Context(), tenantID, req.ItemID)
+	// 分析是一次完整问答（含模型往返），用请求上下文但按需放宽超时由调用方决定；
+	// 这里保持与其它 AI 端点一致的 ctx 口径。
+	result, err := h.ai.AnalyzeItem(c.Request.Context(), tenantID, req.ItemID)
 	if err != nil {
 		sopAbort(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"session_id": sessionID}})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
 
 // GenerateItemClarifications 让 AI 生成待澄清问题（落库 open/ai）。

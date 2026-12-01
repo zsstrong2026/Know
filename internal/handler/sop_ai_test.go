@@ -38,7 +38,7 @@ func newSOPAITestRouter(t *testing.T, texts ...string) (*gin.Engine, *stubAIRunn
 	items := sop.NewItemService(repository.NewSopProjectRepo(db), repository.NewSopItemRepo(db),
 		repository.NewSopItemExtraRepo(db), repository.NewSopRunRepo(db))
 	runner := &stubAIRunner{texts: texts}
-	ai := sop.NewAIService(runner, items, repository.NewSopItemExtraRepo(db))
+	ai := sop.NewAIService(runner, items, repository.NewSopItemExtraRepo(db)).WithItemWriter(items)
 	h := NewSOPHandler(SOPHandlerDeps{
 		Projects: repository.NewSopProjectRepo(db),
 		Runs:     repository.NewSopRunRepo(db),
@@ -109,7 +109,7 @@ func TestSopAIOrchestrateNodeValidatesInventory(t *testing.T) {
 	require.Contains(t, resp.Data.Skipped[0].Reason, "执行角色不存在")
 }
 
-// 分析事项：返回 session_id（前端转订阅会话 SSE）。
+// 分析事项：返回 session_id 与结论正文，并把正文回写事项 domain_data。
 func TestSopAIAnalyzeItemReturnsSession(t *testing.T) {
 	r, _ := newSOPAITestRouter(t, "分析结果")
 	db := lastSOPTestDB
@@ -120,6 +120,12 @@ func TestSopAIAnalyzeItemReturnsSession(t *testing.T) {
 	w := sopDoJSON(t, r, "POST", "/api/v1/sop/ai/analyze-item", `{"item_id":"`+it.ID+`"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "sess-ai")
+	require.Contains(t, w.Body.String(), "分析结果", "结论正文要回给前端内联展示")
+
+	// 正文回写事项 domain_data.ai_analysis（用户回到详情仍能看到）
+	got, err := items.GetByID(context.Background(), 1, it.ID)
+	require.NoError(t, err)
+	require.Equal(t, "分析结果", got.DomainData["ai_analysis"])
 
 	// 缺 item_id 400
 	require.Equal(t, http.StatusBadRequest,
