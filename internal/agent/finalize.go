@@ -174,14 +174,30 @@ func (e *AgentEngine) streamFinalAnswerToEventBus(
 	}
 	// Validate the visible answer before publishing a successful terminal event.
 	fullAnswer := agenttools.StripThinkBlocks(llmResult.Content)
+	// 有些端点不认关闭思考的请求参数，把整轮内容都写进推理通道，正文为空。
+	// 此时直接报错会丢弃本轮已经采集到的证据，所以退化为「用推理正文当回答」：
+	// 推理内容依然是可见答案，比让整轮执行失败更有价值。
+	reasoningFallback := ""
 	if strings.TrimSpace(fullAnswer) == "" {
-		return fmt.Errorf("final answer synthesis returned no visible content")
+		reasoningFallback = synthesisReasoningFallback(llmResult)
+		if reasoningFallback == "" {
+			return fmt.Errorf("final answer synthesis returned no visible content")
+		}
+		fullAnswer = reasoningFallback
+		logger.Warnf(ctx, "[Agent][FinalAnswer] Synthesis returned no answer text; "+
+			"falling back to %d characters of reasoning", len(reasoningFallback))
+		common.PipelineWarn(ctx, "Agent", "final_answer_reasoning_fallback", map[string]interface{}{
+			"session_id": sessionID,
+			"answer_len": len(reasoningFallback),
+		})
 	}
 	_, tail := splitter.Flush()
 	truncated := isLengthFinishReason(llmResult.FinishReason)
 	_ = e.eventBus.Emit(ctx, event.Event{
 		ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
-		Data: event.AgentFinalAnswerData{Content: terminalContent + tail, Done: true, Truncated: truncated},
+		Data: event.AgentFinalAnswerData{
+			Content: terminalContent + tail + reasoningFallback, Done: true, Truncated: truncated,
+		},
 	})
 
 	logger.Infof(ctx, "[Agent][FinalAnswer] Final answer generated: %d characters", len(fullAnswer))
@@ -199,6 +215,21 @@ func (e *AgentEngine) streamFinalAnswerToEventBus(
 	}
 	state.FinalAnswer = fullAnswer
 	return nil
+}
+
+// synthesisReasoningFallback 取出本轮收尾合成的推理正文，供「正文为空」时兜底。
+//
+// 推理可能来自两个通道：服务端独立返回的 reasoning_content，以及模型内联在
+// content 里的 <think>…</think>（StripThinkBlocks 之后正文就空了）。
+// 两者按「先内联、后独立通道」拼接，最终以可见正文的形式返回。
+func synthesisReasoningFallback(result *streamLLMResult) string {
+	if result == nil {
+		return ""
+	}
+	inlineReasoning, _ := agenttools.SplitThinkContent(result.Content)
+	fallback := strings.TrimSpace(strings.TrimSpace(inlineReasoning) + "\n\n" +
+		strings.TrimSpace(result.ReasoningContent))
+	return strings.TrimSpace(fallback)
 }
 
 // Measure the same handle-encoded conversation sent by streamLLMToEventBus,
