@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +94,9 @@ type AgentDeps struct {
 	Results *ResultSlots
 	// Submits 把「会话 → SOP 提交上下文」登记给工具（nil 时用进程内默认登记表）。
 	Submits *SubmitBindings
+	// Sandbox 在节点执行前后搬运宿主机工作区与沙箱之间的文件（可 nil）。
+	// nil 时任务书沿用宿主机路径，只适合不跑沙箱的部署。
+	Sandbox SandboxBridge
 }
 
 // AgentProvider 平台智能体执行器（Kind = platform_agent）。
@@ -211,6 +215,25 @@ func (p *AgentProvider) Execute(ctx context.Context, tb TaskBook, opts ExecOptio
 	req, err := p.buildRequest(runCtx, tb, session, userMsg, answerMsg)
 	if err != nil {
 		return res, err
+	}
+
+	// 任务书里的产出路径是宿主机工作区，模型只认沙箱路径。先把上游输入推进
+	// 沙箱并把任务书改写成沙箱路径，跑完再把产物拉回宿主机，引擎的产物校验
+	// 与门禁才看得到真实文件。桥未装配（不跑沙箱的部署）时保持原样。
+	if bridge := p.deps.Sandbox; bridge != nil {
+		paths, prepErr := bridge.PrepareNodeSandbox(runCtx, tb, session.ID)
+		if prepErr != nil {
+			log.Printf("[sop-agent] 节点 %s 准备沙箱失败，按宿主机路径执行：%v", tb.NodeID, prepErr)
+		} else if paths.Usable() {
+			req.Query = paths.Rewrite(req.Query) + paths.Note()
+			// 产物回收与成功与否无关：失败轮次的半成品同样要落盘留证。
+			defer func() {
+				collectCtx := context.WithoutCancel(runCtx)
+				if collectErr := bridge.CollectNodeArtifacts(collectCtx, tb, session.ID, paths); collectErr != nil {
+					log.Printf("[sop-agent] 节点 %s 回收产物失败：%v", tb.NodeID, collectErr)
+				}
+			}()
+		}
 	}
 
 	collected := p.run(runCtx, req, opts)

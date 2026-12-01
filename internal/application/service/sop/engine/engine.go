@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -146,7 +147,7 @@ func (e *Engine) startQueued(ctx context.Context, run *types.SopRun) error {
 	if run == nil {
 		return fmt.Errorf("运行不存在")
 	}
-	ws, err := PrepareWorkspace(e.deps.WorkspaceRoot, run.ID)
+	ws, err := PrepareWorkspace(e.workspaceRootFor(ctx, run), run.ID)
 	if err != nil {
 		return err
 	}
@@ -165,6 +166,31 @@ func (e *Engine) startQueued(ctx context.Context, run *types.SopRun) error {
 		e.startRunLoop(run.ID)
 	}
 	return nil
+}
+
+// workspaceRootFor 返回一次运行应使用的工作区根：项目配置优先，全局根兜底。
+//
+// 已回写 WorkspaceDir 的运行按 `<root>/runs/<run_id>` 反推根，避免项目配置在运行
+// 途中被改动后，把同一运行的产物写到另一处；项目配置为相对路径时按全局根拼接，
+// 兼容历史数据。
+func (e *Engine) workspaceRootFor(ctx context.Context, run *types.SopRun) string {
+	if run != nil {
+		if dir := strings.TrimSpace(run.WorkspaceDir); dir != "" {
+			clean := filepath.Clean(filepath.FromSlash(dir))
+			return filepath.ToSlash(filepath.Dir(filepath.Dir(clean)))
+		}
+		if run.ProjectID != "" && e.deps.Projects != nil {
+			if proj, err := e.deps.Projects.GetByID(ctx, run.TenantID, run.ProjectID); err == nil && proj != nil {
+				if root := strings.TrimSpace(proj.WorkspaceRoot); root != "" {
+					if filepath.IsAbs(filepath.FromSlash(root)) {
+						return filepath.ToSlash(root)
+					}
+					return filepath.ToSlash(filepath.Join(e.deps.WorkspaceRoot, filepath.FromSlash(root)))
+				}
+			}
+		}
+	}
+	return e.deps.WorkspaceRoot
 }
 
 // cloneProjectRepos 克隆运行所属项目绑定的仓库（项目未绑定或非项目运行时为空操作）。

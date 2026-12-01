@@ -126,7 +126,7 @@ func (e *Engine) Advance(ctx context.Context, runID string) (bool, error) {
 		return e.settleNoReady(ctx, run, nrs)
 	}
 
-	ws, err := PrepareWorkspace(e.deps.WorkspaceRoot, run.ID)
+	ws, err := PrepareWorkspace(e.workspaceRootFor(ctx, run), run.ID)
 	if err != nil {
 		return false, err
 	}
@@ -531,7 +531,9 @@ func (e *Engine) executeNode(
 		Prompt:            prompt,
 		SystemPrompt:      RenderAgentSystem(resolved.Role, resolved.Skills, node.ExtraRules, ""),
 		WorkspaceRoot:     ws.Root,
-		InputsDir:         slashJoin(ws.InputsDir, sanitizeSegment(node.ID)),
+		// 物化后的上游产物落在 inputs/<upstream>/ 下，这里给运行级 inputs 根，
+		// 沙箱桥才能按目录结构整体推进沙箱（模板按 inputs/<upstream>/<file> 读取）。
+		InputsDir:         ws.InputsDir,
 		OutDir:            outDir,
 		Feedback:          nr.Feedback,
 		Attempt:           nr.Attempt,
