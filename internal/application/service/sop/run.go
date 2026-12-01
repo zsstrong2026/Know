@@ -4,7 +4,8 @@
 //   - 运行只认冻结快照：创建时把模板的 published revision 深拷贝进
 //     run.workflow_snapshot，之后改草稿不影响已在跑/已跑完的运行；
 //   - 输入按模板声明的 InputSchema 校验：缺必填键在创建时就拒绝，别让运行跑到
-//     一半才因为没拿到输入而失败。
+//     一半才因为没拿到输入而失败；但 title/description/attachments 由事项承载，
+//     从事项发起运行时视为已满足，否则事项页触发与定时派发都会被误拒。
 package sop
 
 import (
@@ -44,6 +45,13 @@ type RunService struct {
 	runs      interfaces.SopRunRepository
 	projects  interfaces.SopProjectRepository
 	items     interfaces.SopItemRepository
+	// launchLog 记录「触发运行」的业务活动；未注入时跳过（活动只是留痕）。
+	launchLog RunLaunchLogger
+}
+
+// RunLaunchLogger 是运行创建后写事项活动的窄接口（真实实现 = *ItemService）。
+type RunLaunchLogger interface {
+	RecordRunLaunch(ctx context.Context, tenantID uint64, itemID, runID string)
 }
 
 // NewRunService 构造运行服务。
@@ -52,6 +60,12 @@ func NewRunService(
 	projects interfaces.SopProjectRepository, items interfaces.SopItemRepository,
 ) *RunService {
 	return &RunService{templates: templates, runs: runs, projects: projects, items: items}
+}
+
+// WithLaunchLogger 注入触发活动的记录方。
+func (s *RunService) WithLaunchLogger(l RunLaunchLogger) *RunService {
+	s.launchLog = l
+	return s
 }
 
 // Create 从已发布模板创建运行（状态 queued，等调度器认领）。
@@ -83,7 +97,24 @@ func (s *RunService) Create(
 	if errs := engine.ValidateDefinition(&def, false); len(errs) > 0 {
 		return nil, fmt.Errorf("%w：%s", ErrSopRunDefinitionInvalid, strings.Join(errs, "；"))
 	}
-	if err := validateRunInput(def.InputSchema, in.Input); err != nil {
+	// 事项可选：指定时校验归属，并抄下项目的 KB 关联便于执行（Resolver 也查，
+	// 这里只是提前在创建期拦住「拿别人事项 id 发起运行」这类错误）。
+	itemID := strings.TrimSpace(in.ItemID)
+	var item *types.SopItem
+	if itemID != "" {
+		it, err := s.items.GetByID(ctx, tenantID, itemID)
+		if err != nil {
+			return nil, fmt.Errorf("事项不存在或无权访问")
+		}
+		item = it
+	}
+	// 从事项触发时，标题/描述/附件本就由事项承载（任务书「事项背景」直接读事项字段），
+	// 模板把它们声明成必填也不该再拦一次，否则事项页触发/定时派发/MCP 全都会被拒。
+	var satisfied map[string]bool
+	if item != nil {
+		satisfied = itemInputKeys
+	}
+	if err := validateRunInput(def.InputSchema, in.Input, satisfied); err != nil {
 		return nil, err
 	}
 
@@ -93,7 +124,7 @@ func (s *RunService) Create(
 		RevisionID:       rev.ID,
 		WorkflowSnapshot: def,
 		ProjectID:        tpl.ProjectID,
-		ItemID:           strings.TrimSpace(in.ItemID),
+		ItemID:           itemID,
 		TriggerKind:      firstNonEmptyStr(in.TriggerKind, types.SopRunTriggerManual),
 		TriggerRefID:     in.TriggerRefID,
 		Status:           types.SopRunQueued,
@@ -102,13 +133,7 @@ func (s *RunService) Create(
 	if in.Input != nil {
 		run.Input = in.Input
 	}
-	// 事项可选：指定时校验归属，并抄下项目的 KB 关联便于执行（Resolver 也查，
-	// 这里只是提前在创建期拦住「拿别人事项 id 发起运行」这类错误）。
-	if run.ItemID != "" {
-		item, err := s.items.GetByID(ctx, tenantID, run.ItemID)
-		if err != nil {
-			return nil, fmt.Errorf("事项不存在或无权访问")
-		}
+	if item != nil {
 		if run.ProjectID == "" {
 			run.ProjectID = item.ProjectID
 		} else if item.ProjectID != run.ProjectID {
@@ -118,15 +143,30 @@ func (s *RunService) Create(
 	if err := s.runs.CreateRun(ctx, run); err != nil {
 		return nil, err
 	}
+	// 回写事项的最近运行 id：事项详情靠它取运行详情/产物，缺了就只能显示「尚未执行」。
+	// 失败只影响详情回看，不影响运行本身，因此不中断创建。
+	if run.ItemID != "" {
+		_ = s.items.SetLastRun(ctx, tenantID, run.ItemID, run.ID)
+		if s.launchLog != nil {
+			s.launchLog.RecordRunLaunch(ctx, tenantID, run.ItemID, run.ID)
+		}
+	}
 	return run, nil
 }
 
-// validateRunInput 校验运行输入：InputSchema 里的每个键都必须拿到非空值。
-func validateRunInput(schema []string, input map[string]any) error {
+// itemInputKeys 是由事项本身承载的输入键：从事项发起运行、批量触发、定时派发时，
+// 这些内容已经在任务书的「事项背景」里，模板即便把它们声明成必填也不该再拦一次。
+var itemInputKeys = map[string]bool{
+	"title": true, "description": true, "attachments": true,
+}
+
+// validateRunInput 校验运行输入：InputSchema 里的每个键都必须拿到非空值；
+// satisfied 标为 true 的键由事项承载，不再要求运行输入里重复出现。
+func validateRunInput(schema []string, input map[string]any, satisfied map[string]bool) error {
 	var missing []string
 	for _, key := range schema {
 		k := strings.TrimSpace(key)
-		if k == "" {
+		if k == "" || satisfied[k] {
 			continue
 		}
 		v, ok := input[k]

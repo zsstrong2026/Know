@@ -67,6 +67,8 @@ func newSOPHandlerTestDB(t *testing.T) *gorm.DB {
 		&types.SopItemClarification{}, &types.SopItemActivity{},
 		&types.SopRun{}, &types.SopNodeRun{},
 		&types.SopProjectNote{},
+		// 会话与模板：事项详情「会话」tab、运行创建绑定最近运行都要用到。
+		&types.Session{}, &types.SopTemplate{}, &types.SopTemplateRevision{},
 	))
 	require.NoError(t, db.Exec(
 		"CREATE UNIQUE INDEX IF NOT EXISTS ux_sop_notes_project_seq "+

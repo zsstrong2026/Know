@@ -201,6 +201,29 @@ func (h *SOPHandler) UpdateItemStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": it})
 }
 
+// CloseItem 关闭事项：按状态机最短合法路径推进到 closed（非终态也能一步到位）。
+func (h *SOPHandler) CloseItem(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 {
+		return
+	}
+	if h.items == nil {
+		sopAbort(c, sopClientf("事项服务未就绪"))
+		return
+	}
+	id := c.Param("id")
+	if err := h.items.Close(c.Request.Context(), tenantID, sopUserID(c), id); err != nil {
+		sopAbort(c, err)
+		return
+	}
+	it, err := h.items.Get(c.Request.Context(), tenantID, id)
+	if err != nil {
+		sopFail(c, err, "事项不存在")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": it})
+}
+
 // BulkUpdateItemStatus 批量迁移：执行中的事项跳过并在 skipped 里回传。
 func (h *SOPHandler) BulkUpdateItemStatus(c *gin.Context) {
 	tenantID := sopTenantID(c)
@@ -352,6 +375,23 @@ func (h *SOPHandler) AnswerItemClarification(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"answered": true}})
+}
+
+// ListItemSessions 列事项相关会话（AI 分析会话 + 运行节点会话），点开仍走对话页。
+func (h *SOPHandler) ListItemSessions(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 || h.items == nil {
+		return
+	}
+	list, err := h.items.ListSessions(c.Request.Context(), tenantID, sopUserID(c), c.Param("id"))
+	if err != nil {
+		sopFail(c, err, "事项不存在")
+		return
+	}
+	if list == nil {
+		list = []types.SopItemSession{}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": list})
 }
 
 // ListItemActivities 活动流（?kind=business|audit）。

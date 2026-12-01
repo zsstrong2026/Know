@@ -93,6 +93,101 @@ func TestSopItemCRUD(t *testing.T) {
 	_ = items
 }
 
+// 关闭事项：backlog 也能一步到头 closed；大项删除连带子项。
+func TestSopItemCloseAndCascadeDelete(t *testing.T) {
+	r, items := newSOPItemTestRouter(t)
+	ctx := context.Background()
+	pid := createTestProject(t, r)
+	id := createSOPItem(t, items, pid, "待关闭")
+
+	closed := sopDoJSON(t, r, "POST", "/api/v1/sop/items/"+id+"/close", "")
+	require.Equal(t, http.StatusOK, closed.Code, closed.Body.String())
+	require.Contains(t, closed.Body.String(), `"status":"closed"`)
+
+	// 幂等：再关一次仍 200
+	require.Equal(t, http.StatusOK,
+		sopDoJSON(t, r, "POST", "/api/v1/sop/items/"+id+"/close", "").Code)
+
+	// 大项删除：子项一并软删，删除后详情 404
+	parent, err := items.Create(ctx, 1, "u1", pid, sop.CreateItemInput{Title: "大项", IsBig: true})
+	require.NoError(t, err)
+	kids, err := items.Split(ctx, 1, "u1", parent.ID,
+		[]types.SopChildItemSpec{{Title: "子一"}, {Title: "子二"}}, "")
+	require.NoError(t, err)
+
+	del := sopDoJSON(t, r, "DELETE", "/api/v1/sop/items/"+parent.ID, "")
+	require.Equal(t, http.StatusOK, del.Code, del.Body.String())
+	for _, kid := range kids {
+		require.Equal(t, http.StatusNotFound,
+			sopDoJSON(t, r, "GET", "/api/v1/sop/items/"+kid.ID, "").Code, "子项应随大项删除")
+	}
+}
+
+// 会话清单：分析会话按事项归属标记列出，节点会话按运行标记列出并带节点名。
+func TestSopItemSessionsList(t *testing.T) {
+	r, items := newSOPItemTestRouter(t)
+	db := itemsDBOf(t, r)
+	ctx := context.Background()
+	pid := createTestProject(t, r)
+	id := createSOPItem(t, items, pid, "带会话")
+
+	// 直接造两条会话：一条分析会话（归属本事项）、一条节点会话（挂在某次运行上）。
+	// 主键由模型 BeforeCreate 生成，拿回来再断言（避免测试依赖自造 id）。
+	analysis := &types.Session{
+		TenantID: 1, Title: "分析 · FX-1",
+		Description: types.SOPSessionMarker + "ai item=" + id,
+	}
+	require.NoError(t, db.Create(analysis).Error)
+	run := &types.SopRun{
+		TenantID: 1, ProjectID: pid, ItemID: id, Status: types.SopRunSucceeded,
+		WorkflowSnapshot: types.SopDefinition{Nodes: []types.SopNode{{ID: "n1", Name: "方案确认"}}},
+	}
+	require.NoError(t, repository.NewSopRunRepo(db).CreateRun(ctx, run))
+	nodeSess := &types.Session{
+		TenantID: 1, Title: "方案确认 - SOP",
+		Description: types.SOPSessionMarker + "run=" + run.ID + " node=n1",
+	}
+	require.NoError(t, db.Create(nodeSess).Error)
+
+	// 事项服务的会话读能力由容器注入，handler 测试里手工补上。
+	items.WithSessions(repository.NewSopSessionLister(db))
+	w := sopDoJSON(t, r, "GET", "/api/v1/sop/items/"+id+"/sessions", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), analysis.ID)
+	require.Contains(t, w.Body.String(), nodeSess.ID)
+	require.Contains(t, w.Body.String(), "方案确认", "节点会话要带可读节点名")
+}
+
+// 建运行要把最近运行 id 回写到事项，详情页据此取运行/产物。
+func TestRunCreateBindsLastRunOnItem(t *testing.T) {
+	r, items := newSOPItemTestRouter(t)
+	db := itemsDBOf(t, r)
+	ctx := context.Background()
+	pid := createTestProject(t, r)
+	id := createSOPItem(t, items, pid, "要触发")
+
+	tpl := &types.SopTemplate{TenantID: 1, Name: "流程", Definition: types.SopDefinition{
+		Nodes: []types.SopNode{{
+			ID: "n1", Name: "实现", Type: "agent",
+			Executor: types.SopNodeExecutor{Kind: types.SopExecutorPlatformAgent, AgentID: "a1"},
+		}},
+	}}
+	repo := repository.NewSopTemplateRepo(db)
+	require.NoError(t, repo.Create(ctx, tpl))
+	_, err := repo.Publish(ctx, 1, tpl.ID, "u1")
+	require.NoError(t, err)
+
+	svc := sop.NewRunService(repo, repository.NewSopRunRepo(db),
+		repository.NewSopProjectRepo(db), repository.NewSopItemRepo(db))
+	run, err := svc.Create(ctx, 1, "u1", sop.CreateRunInput{TemplateID: tpl.ID, ItemID: id})
+	require.NoError(t, err)
+
+	got, err := repository.NewSopItemRepo(db).GetByID(ctx, 1, id)
+	require.NoError(t, err)
+	require.Equal(t, run.ID, got.LastRunID, "最近运行 id 必须回到事项上")
+	_ = r
+}
+
 // 批量迁移：执行中的事项跳过并在 skipped 里回传。
 func TestSopItemBulkStatusSkipsRunning(t *testing.T) {
 	r, items := newSOPItemTestRouter(t)

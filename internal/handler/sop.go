@@ -157,7 +157,7 @@ var sopSentinels = []error{
 	sop.ErrSopItemTitleRequired, sop.ErrSopItemTooMany,
 	sop.ErrSopAttachmentEmpty, sop.ErrSopAttachmentTooLarge, sop.ErrSopAttachmentType,
 	sop.ErrSopClarificationOpen, sop.ErrSopIllegalTransition,
-	sop.ErrSopStatusChangedByOther,
+	sop.ErrSopStatusChangedByOther, sop.ErrSopItemCannotClose,
 	sop.ErrSopTemplateReadonly, sop.ErrSopTemplateInvalid, sop.ErrSopTemplateNameRequired,
 	sop.ErrSopTemplateUnpublished, sop.ErrSopRunInputMissing,
 	sop.ErrSopRunDefinitionInvalid,
@@ -673,6 +673,7 @@ func (h *SOPHandler) RegisterItemRoutes(sopGroup *gin.RouterGroup) {
 		items.PUT("/:id", h.UpdateItem)
 		items.DELETE("/:id", h.DeleteItem)
 		items.PATCH("/:id/status", h.UpdateItemStatus)
+		items.POST("/:id/close", h.CloseItem)
 		items.POST("/bulk-status", h.BulkUpdateItemStatus)
 		items.POST("/bulk-launch", h.BulkLaunchItems)
 		items.POST("/:id/attachments", h.UploadItemAttachment)
@@ -680,6 +681,7 @@ func (h *SOPHandler) RegisterItemRoutes(sopGroup *gin.RouterGroup) {
 		items.GET("/:id/clarifications", h.ListItemClarifications)
 		items.POST("/:id/clarifications", h.CreateItemClarification)
 		items.PATCH("/:id/clarifications/:cid/answer", h.AnswerItemClarification)
+		items.GET("/:id/sessions", h.ListItemSessions)
 		items.GET("/:id/activities", h.ListItemActivities)
 	}
 	projItems := sopGroup.Group("/projects/:id/items")

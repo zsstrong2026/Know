@@ -1201,6 +1201,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		sessions interfaces.SessionService, messages interfaces.MessageService,
 		agents interfaces.CustomAgentRepository, broker *hitl.Broker,
 		skillStager *sop.CLISkillStager,
+		sandboxMgr sandbox.Manager, sandboxResolver sandbox.TenantSandboxResolver,
+		pinner *service.SessionSandboxPinner, policy service.WorkspaceSandboxPolicy,
+		hostSandbox service.HostSandboxManager,
 	) *sopexecutor.Registry {
 		reg := sopexecutor.NewRegistry()
 		reg.Register(sopexecutor.NewAgentProvider(sopexecutor.AgentDeps{
@@ -1209,6 +1212,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			QA:          sessions,
 			Suspensions: sop.NewSuspensionBridge(broker),
 			Agents:      agents,
+			// 平台智能体跑在沙箱里，任务书里的宿主机工作区路径要靠这层桥映射，
+			// 否则模型写不出产物（沙箱里没有 /sop-workspaces）。
+			Sandbox: service.NewSOPSandboxBridge(
+				sandboxMgr, sandboxResolver, pinner, policy, hostSandbox,
+			),
 		}))
 		reg.Register(sopexecutor.NewScriptProvider())
 		// 10 种本地 CLI 执行器（T29–T32 的适配器）：注册即出现在执行器清单里，
@@ -1239,8 +1247,10 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(
 		templates interfaces.SopTemplateRepository, runs interfaces.SopRunRepository,
 		projects interfaces.SopProjectRepository, items interfaces.SopItemRepository,
+		itemSvc *sop.ItemService,
 	) *sop.RunService {
-		return sop.NewRunService(templates, runs, projects, items)
+		// 创建运行后回写事项的最近运行 id，并记一条「触发运行」业务活动。
+		return sop.NewRunService(templates, runs, projects, items).WithLaunchLogger(itemSvc)
 	}))
 	must(container.Provide(sop.NewEventHub))
 	// AI 助手：问答复用 AgentQA 运行时（会话/消息/技能/MCP），事项读与澄清写用真实服务。
@@ -1258,7 +1268,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(
 		runner sop.Runner, items *sop.ItemService, extras interfaces.SopItemExtraRepository,
 	) *sop.AIService {
-		return sop.NewAIService(runner, items, extras)
+		// 分析结论回写事项 domain_data：分析入口不再「只开会话、结论留在对话页」。
+		return sop.NewAIService(runner, items, extras).WithItemWriter(items)
 	}))
 	must(container.Provide(func(creds interfaces.SopCredentialRepository) *sop.CredentialService {
 		return sop.NewCredentialService(creds)
@@ -1300,8 +1311,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(
 		projects interfaces.SopProjectRepository, items interfaces.SopItemRepository,
 		extras interfaces.SopItemExtraRepository, runs interfaces.SopRunRepository,
+		db *gorm.DB,
 	) *sop.ItemService {
-		return sop.NewItemService(projects, items, extras, runs)
+		// 事项详情「会话」tab 需要按 description 前缀找分析会话/节点会话。
+		return sop.NewItemService(projects, items, extras, runs).
+			WithSessions(repository.NewSopSessionLister(db))
 	}))
 	// 项目黑板与简报（T59/T60/T61）：黑板是唯一事实来源，简报只是它的投影。
 	// 依赖方向固定为 BriefService ← NotesService ← Engine.OnRunFinal，无环。

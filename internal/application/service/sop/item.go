@@ -37,6 +37,8 @@ var (
 	ErrSopIllegalTransition = errors.New("事项状态迁移不合法")
 	// ErrSopStatusChangedByOther 状态在操作期间被他人改走：提示刷新而不是假装成功。
 	ErrSopStatusChangedByOther = errors.New("状态已被他人变更，请刷新后重试")
+	// ErrSopItemCannotClose 当前状态在状态机里走不到「已关闭」。
+	ErrSopItemCannotClose = errors.New("当前状态无法关闭，请先推进事项")
 )
 
 // 事项附件口径（与 PM 需求附件一致：白名单 + 大小上限 + 文本抽取）。
@@ -108,6 +110,19 @@ type ItemService struct {
 	items    interfaces.SopItemRepository
 	extras   interfaces.SopItemExtraRepository
 	runs     interfaces.SopRunRepository
+	// sessions 供事项详情列分析会话/节点会话；未注入时该 tab 为空。
+	sessions SessionLister
+}
+
+// SessionLister 是事项会话清单所需的会话读能力（真实实现 = SessionService）。
+type SessionLister interface {
+	ListByDescriptionPrefix(ctx context.Context, tenantID uint64, userID, prefix string) ([]*types.Session, error)
+}
+
+// WithSessions 注入会话读能力（事项详情「会话」tab）。
+func (s *ItemService) WithSessions(l SessionLister) *ItemService {
+	s.sessions = l
+	return s
 }
 
 // 编译期断言：引擎只依赖 UpdateStatus 这一个入口。
@@ -229,12 +244,43 @@ func (s *ItemService) Update(
 		return nil, err
 	}
 	s.logActivity(ctx, tenantID, id, userID, "update", "修改事项")
+	s.logAudit(ctx, tenantID, id, userID, "update", "修改事项")
 	return it, nil
 }
 
-// Delete 软删事项：还有子项时拒绝，避免留下孤立子项。
+// SaveAIAnalysis 把一次 AI 分析结论写进事项 domain_data（保留其它领域字段）。
 //
-// 守卫按「是否存在子项」判定而不是看 is_big：is_big 可被误清、历史数据也可能
+// 后台助手不改业务字段，所以只动 domain_data.ai_analysis / ai_analysis_at，
+// 并落一条 audit 留痕：分析结论进了事项，操作日志要能看出来。
+func (s *ItemService) SaveAIAnalysis(
+	ctx context.Context, tenantID uint64, itemID, content string,
+) error {
+	text := strings.TrimSpace(content)
+	if text == "" {
+		return nil
+	}
+	it, err := s.items.GetByID(ctx, tenantID, itemID)
+	if err != nil {
+		return err
+	}
+	data := make(map[string]any, len(it.DomainData)+2)
+	for k, v := range it.DomainData {
+		data[k] = v
+	}
+	data["ai_analysis"] = text
+	data["ai_analysis_at"] = time.Now().Format(time.RFC3339)
+	// 直接走仓储：这是系统写入，不该触发「修改事项」的业务活动与更新时间语义之外的副作用。
+	it.DomainData = data
+	if err := s.items.Update(ctx, it); err != nil {
+		return err
+	}
+	s.logAudit(ctx, tenantID, itemID, "system", "ai_analyze", "写入 AI 分析结论")
+	return nil
+}
+
+// Delete 软删事项：大项是容器，连同子项一起软删，不留孤立子项。
+//
+// 子项按「是否存在 parent_id」判定而不是看 is_big：is_big 可被误清、历史数据也可能
 // parent_id 有值但 is_big=false，按标记判定会留下孤儿。
 func (s *ItemService) Delete(ctx context.Context, tenantID uint64, userID, id string) error {
 	it, err := s.items.GetByID(ctx, tenantID, id)
@@ -246,18 +292,34 @@ func (s *ItemService) Delete(ctx context.Context, tenantID uint64, userID, id st
 	if err != nil {
 		return err
 	}
-	if len(children) > 0 {
-		return fmt.Errorf("该大项下还有 %d 个子项，请先处理子项", len(children))
+	for _, kid := range children {
+		// 活动要在软删之前写：AddActivity 校验事项在租户内存在（软删视为不存在）。
+		s.logActivity(ctx, tenantID, kid.ID, userID, "delete", "随大项 "+it.No+" 一并删除")
+		s.logAudit(ctx, tenantID, kid.ID, userID, "delete", "随大项 "+it.No+" 一并删除")
+		if err := s.items.Delete(ctx, tenantID, kid.ID); err != nil {
+			return err
+		}
 	}
+	s.logActivity(ctx, tenantID, id, userID, "delete", "删除事项")
+	s.logAudit(ctx, tenantID, id, userID, "delete", "删除事项")
 	if err := s.items.Delete(ctx, tenantID, id); err != nil {
 		return err
 	}
-	s.logActivity(ctx, tenantID, id, userID, "delete", "删除事项")
 	return nil
 }
 
 // UpdateStatus 状态迁移（引擎与 HTTP 共用同一入口）。
 func (s *ItemService) UpdateStatus(ctx context.Context, tenantID uint64, id, to string) error {
+	if err := s.transit(ctx, tenantID, id, to); err != nil {
+		return err
+	}
+	s.logActivity(ctx, tenantID, id, "system", "status", "状态变更为 "+to)
+	s.advanceParentIfAllDone(ctx, tenantID, id, to)
+	return nil
+}
+
+// transit 只做状态机裁决与落库，不写活动（多步推进只在终点记一条，避免活动流刷屏）。
+func (s *ItemService) transit(ctx context.Context, tenantID uint64, id, to string) error {
 	from := s.currentStatus(ctx, tenantID, id)
 	if !types.CanTransitSopItem(from, to) {
 		return fmt.Errorf("%w：%s → %s", ErrSopIllegalTransition, from, to)
@@ -268,8 +330,32 @@ func (s *ItemService) UpdateStatus(ctx context.Context, tenantID uint64, id, to 
 		}
 		return err
 	}
-	s.logActivity(ctx, tenantID, id, "system", "status", "状态变更为 "+to)
-	s.advanceParentIfAllDone(ctx, tenantID, id, to)
+	return nil
+}
+
+// Close 把事项推进到「已关闭」：按状态机最短合法路径逐步迁移（backlog 需经
+// todo→in_progress→in_review→done），最终仍由 UpdateStatus 的唯一裁决点落库。
+// 当前状态到不了 closed 时返回 ErrSopItemCannotClose（handler 映射 400）。
+func (s *ItemService) Close(ctx context.Context, tenantID uint64, userID, id string) error {
+	it, err := s.items.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if it.Status == types.SopItemStatusClosed {
+		return nil
+	}
+	path := types.SopItemStatusPath(it.Status, types.SopItemStatusClosed)
+	if len(path) == 0 {
+		return ErrSopItemCannotClose
+	}
+	for _, step := range path {
+		if err := s.transit(ctx, tenantID, id, step); err != nil {
+			return err
+		}
+	}
+	s.logActivity(ctx, tenantID, id, userID, "close", "关闭事项")
+	s.logAudit(ctx, tenantID, id, userID, "close", "关闭事项")
+	s.advanceParentIfAllDone(ctx, tenantID, id, types.SopItemStatusClosed)
 	return nil
 }
 
@@ -615,6 +701,71 @@ func (s *ItemService) AnswerClarification(
 	return nil
 }
 
+// ---- 会话 ----
+
+// sopSessionRunLimit 是会话清单最多回看的运行条数（每运行每节点一条会话）。
+const sopSessionRunLimit = 20
+
+// ListSessions 列事项相关的会话：AI 分析会话 + 所有运行的节点会话。
+//
+// 两类会话都存在 sessions 表里，靠 description 的 SOP 标记区分归属：
+// 分析会话是 `[SOP] ai item=<事项 id>`，节点会话是 `[SOP] run=<运行 id> node=<节点 id>`。
+// 会话清单只做投影，点开仍走现有对话页（会话服务缺失时返回空清单，不报错）。
+func (s *ItemService) ListSessions(
+	ctx context.Context, tenantID uint64, userID, itemID string,
+) ([]types.SopItemSession, error) {
+	out := []types.SopItemSession{}
+	if s.sessions == nil {
+		return out, nil
+	}
+	if _, err := s.items.GetByID(ctx, tenantID, itemID); err != nil {
+		return nil, err
+	}
+	// 1) 分析会话：归属标记精确到事项。
+	analysis, err := s.sessions.ListByDescriptionPrefix(
+		ctx, tenantID, userID, types.SOPSessionMarker+"ai item="+itemID)
+	if err == nil {
+		for _, sess := range analysis {
+			out = append(out, types.SopItemSession{
+				ID: sess.ID, Title: sess.Title, Kind: types.SopSessionKindAnalysis,
+				CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
+			})
+		}
+	}
+	// 2) 节点会话：按事项最近的运行逐个取（限 20 条，会话清单只用于回看，
+	//    没必要把几年的历史运行都扫一遍），节点名从运行快照还原。
+	if s.runs == nil {
+		return out, nil
+	}
+	runs, err := s.runs.ListRuns(ctx, tenantID, types.SopRunFilter{ItemID: itemID}, 1, sopSessionRunLimit)
+	if err != nil {
+		return out, nil
+	}
+	for i := range runs {
+		run := &runs[i]
+		list, err := s.sessions.ListByDescriptionPrefix(
+			ctx, tenantID, userID, types.SOPSessionMarker+"run="+run.ID+" node=")
+		if err != nil {
+			continue
+		}
+		for _, sess := range list {
+			nodeID := strings.TrimSpace(strings.TrimPrefix(sess.Description,
+				types.SOPSessionMarker+"run="+run.ID+" node="))
+			out = append(out, types.SopItemSession{
+				ID: sess.ID, Title: sess.Title, Kind: types.SopSessionKindNode,
+				RunID: run.ID, NodeID: nodeID, NodeName: sopNodeName(run, nodeID),
+				CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
+			})
+		}
+	}
+	return out, nil
+}
+
+// RecordRunLaunch 记录一次「触发运行」的业务活动（运行业务创建运行后回调）。
+func (s *ItemService) RecordRunLaunch(ctx context.Context, tenantID uint64, itemID, runID string) {
+	s.logActivity(ctx, tenantID, itemID, "system", "launch", "触发运行 "+runID)
+}
+
 // ---- 活动 ----
 
 // ListActivities 列事项活动（kind 空=不过滤）。
@@ -628,11 +779,24 @@ func (s *ItemService) ListActivities(
 func (s *ItemService) logActivity(
 	ctx context.Context, tenantID uint64, itemID, actor, action, detail string,
 ) {
+	s.addActivity(ctx, types.SopActivityKindBusiness, tenantID, itemID, actor, action, detail)
+}
+
+// logAudit 写一条操作日志（编辑/关闭/删除/分析等管理动作，只增不改不删）。
+func (s *ItemService) logAudit(
+	ctx context.Context, tenantID uint64, itemID, actor, action, detail string,
+) {
+	s.addActivity(ctx, types.SopActivityKindAudit, tenantID, itemID, actor, action, detail)
+}
+
+func (s *ItemService) addActivity(
+	ctx context.Context, kind string, tenantID uint64, itemID, actor, action, detail string,
+) {
 	if s.extras == nil || itemID == "" {
 		return
 	}
 	_ = s.extras.AddActivity(ctx, &types.SopItemActivity{
-		TenantID: tenantID, ItemID: itemID, Kind: types.SopActivityKindBusiness,
+		TenantID: tenantID, ItemID: itemID, Kind: kind,
 		Actor: actor, Action: action, Detail: detail,
 	})
 }
@@ -746,10 +910,15 @@ func (s *ItemService) createChildren(
 			TenantID: tenantID, ProjectID: parent.ProjectID,
 			No:    fmt.Sprintf("%s-%d", proj.Code, no),
 			Title: title, Description: spec.Description,
-			Status:   types.SopItemStatusBacklog,
-			Kind:     firstNonEmptyStr(spec.Kind, "requirement"),
-			Priority: "P2", Source: sopSourceInternal,
-			TemplateID: spec.TemplateID,
+			Status: types.SopItemStatusBacklog,
+			// 子项是对父需求的拆分：类型/来源/提出人/优先级与关联 SOP、知识库都跟随
+			// 父项，避免拆出来的子项退化成一条属性全默认的独立工作项。
+			Kind:       firstNonEmptyStr(spec.Kind, parent.Kind, "requirement"),
+			Priority:   firstNonEmptyStr(parent.Priority, "P2"),
+			Source:     firstNonEmptyStr(parent.Source, sopSourceInternal),
+			Proposer:   parent.Proposer,
+			TemplateID: firstNonEmptyStr(spec.TemplateID, parent.TemplateID),
+			KBID:       parent.KBID,
 			ParentID:   parent.ID, SplitSource: source,
 			CreatedBy: userID,
 		}

@@ -168,6 +168,21 @@ func (r *SopItemRepo) SetParent(
 	return nil
 }
 
+// SetLastRun 只写 last_run_id：运行创建时把事项与最近一次运行绑起来，
+// 事项详情/「查看运行」才有入口（结构键，同样不走 Update 的白名单）。
+func (r *SopItemRepo) SetLastRun(ctx context.Context, tenantID uint64, id, runID string) error {
+	res := r.db.WithContext(ctx).Model(&types.SopItem{}).
+		Where("id = ? AND tenant_id = ?", id, tenantID).
+		UpdateColumns(map[string]any{"last_run_id": runID, "updated_at": time.Now()})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 // Delete 软删事项（只按租户 + id 命中），未命中返回 gorm.ErrRecordNotFound。
 func (r *SopItemRepo) Delete(ctx context.Context, tenantID uint64, id string) error {
 	res := r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&types.SopItem{})

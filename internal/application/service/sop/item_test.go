@@ -220,20 +220,22 @@ func TestClarificationAnswerIsOneWay(t *testing.T) {
 	require.Error(t, svc.AnswerClarification(ctx, 1, it.ID, c.ID, " "), "空答复拒绝")
 }
 
-// 大项下有子项时不允许删除（避免孤立子项）。
-func TestDeleteBigItemWithChildrenRejected(t *testing.T) {
+// 大项删除连同子项一起软删（容器语义）：删完后父项与子项都查不到。
+func TestDeleteBigItemCascadesChildren(t *testing.T) {
 	svc, db := newItemTestService(t)
 	ctx := context.Background()
 	base := seedItem(t, db, types.SopItemStatusTodo)
 	// is_big 是创建态字段（T2 定案：Update 只写可编辑白名单），必须建的时候就给。
 	parent, err := svc.Create(ctx, 1, "u1", base.ProjectID, CreateItemInput{Title: "大项", IsBig: true})
 	require.NoError(t, err)
-	_, err = svc.Create(ctx, 1, "u1", parent.ProjectID, CreateItemInput{Title: "子项", ParentID: parent.ID})
+	kid, err := svc.Create(ctx, 1, "u1", parent.ProjectID, CreateItemInput{Title: "子项", ParentID: parent.ID})
 	require.NoError(t, err)
 
-	err = svc.Delete(ctx, 1, "u1", parent.ID)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "子项")
+	require.NoError(t, svc.Delete(ctx, 1, "u1", parent.ID))
+	_, err = svc.Get(ctx, 1, parent.ID)
+	require.Error(t, err, "父项应已软删")
+	_, err = svc.Get(ctx, 1, kid.ID)
+	require.Error(t, err, "子项应随大项一并软删")
 
 	// 父项指向不存在的父事项时创建失败
 	_, err = svc.Create(ctx, 1, "u1", parent.ProjectID, CreateItemInput{Title: "孤儿", ParentID: "nope"})
@@ -331,9 +333,38 @@ func TestSplitGuardsAndNumbering(t *testing.T) {
 	_ = standalone
 }
 
-// 大项与已有子项的父项都不能直接触发。
-func TestEnsureNotBigParent(t *testing.T) {
+// 拆出的子项继承父需求的类型/来源/提出人/优先级/关联 SOP 与知识库；spec 显式指定时以 spec 为准。
+func TestSplitChildrenInheritParentAttributes(t *testing.T) {
 	svc, db := newItemTestService(t)
+	ctx := context.Background()
+	p := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
+	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, p))
+
+	parent, err := svc.Create(ctx, 1, "u1", p.ID, CreateItemInput{
+		Title: "大需求", Kind: "bug", Source: "customer", Proposer: "张三",
+		Priority: "P1", TemplateID: "tpl-1", KBID: "kb-1",
+	})
+	require.NoError(t, err)
+	kids, err := svc.Split(ctx, 1, "u1", parent.ID,
+		[]types.SopChildItemSpec{{Title: "子一"}}, types.SopSplitSourceManual)
+	require.NoError(t, err)
+	require.Len(t, kids, 1)
+	kid := kids[0]
+	require.Equal(t, "bug", kid.Kind)
+	require.Equal(t, "customer", kid.Source)
+	require.Equal(t, "张三", kid.Proposer)
+	require.Equal(t, "P1", kid.Priority)
+	require.Equal(t, "tpl-1", kid.TemplateID, "子项继承父项的关联 SOP")
+	require.Equal(t, "kb-1", kid.KBID)
+
+	kids, err = svc.Split(ctx, 1, "u1", parent.ID,
+		[]types.SopChildItemSpec{{Title: "子二", TemplateID: "tpl-2"}}, types.SopSplitSourceManual)
+	require.NoError(t, err)
+	require.Equal(t, "tpl-2", kids[0].TemplateID, "spec 显式模板优先于父项")
+}
+
+// 大项与已有子项的父项都不能直接触发。
+func TestEnsureNotBigParent(t *testing.T) {	svc, db := newItemTestService(t)
 	ctx := context.Background()
 	p := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
 	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, p))
@@ -385,8 +416,8 @@ func TestListRollsUpParentExec(t *testing.T) {
 	require.NotEmpty(t, byID[full.ID].ChildExec)
 }
 
-// 删除守卫按「是否有子项」判定：is_big 被误清也不能留下孤儿。
-func TestDeleteRejectsWhenChildrenExistEvenWithoutBigFlag(t *testing.T) {
+// 删除级联同样按 parent_id 判定：is_big 被误清也要带走子项，不留孤儿。
+func TestDeleteCascadesChildrenEvenWithoutBigFlag(t *testing.T) {
 	svc, db := newItemTestService(t)
 	ctx := context.Background()
 	p := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
@@ -400,12 +431,52 @@ func TestDeleteRejectsWhenChildrenExistEvenWithoutBigFlag(t *testing.T) {
 	// 模拟历史数据/误操作：父项的 is_big 被清掉，但子项仍在
 	require.NoError(t, repository.NewSopItemRepo(db).SetBig(ctx, 1, parent.ID, false))
 
-	err = svc.Delete(ctx, 1, "u1", parent.ID)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "子项", "仍有子项时必须拒绝")
+	require.NoError(t, svc.Delete(ctx, 1, "u1", parent.ID))
+	_, err = svc.Get(ctx, 1, kids[0].ID)
+	require.Error(t, err, "子项必须随父项一起软删")
+}
 
-	require.NoError(t, svc.Delete(ctx, 1, "u1", kids[0].ID), "子项本身可以删")
-	require.NoError(t, svc.Delete(ctx, 1, "u1", parent.ID), "子项清空后父项可删")
+// 关闭事项：非终态按最短合法路径一步推进到 closed；已关闭为幂等 no-op。
+func TestCloseAdvancesToClosed(t *testing.T) {
+	svc, db := newItemTestService(t)
+	ctx := context.Background()
+
+	for _, from := range []string{
+		types.SopItemStatusBacklog, types.SopItemStatusTodo, types.SopItemStatusInProgress,
+		types.SopItemStatusBlocked, types.SopItemStatusInReview, types.SopItemStatusDone,
+	} {
+		it := seedItem(t, db, from)
+		require.NoError(t, svc.Close(ctx, 1, "u1", it.ID), "from=%s", from)
+		got, err := svc.Get(ctx, 1, it.ID)
+		require.NoError(t, err)
+		require.Equal(t, types.SopItemStatusClosed, got.Status, "from=%s", from)
+		// 幂等：再关一次不报错
+		require.NoError(t, svc.Close(ctx, 1, "u1", it.ID))
+	}
+}
+
+// 子项关闭后父项按兄弟项汇总推进：全部子项 closed 时父项自动 done。
+func TestCloseChildAdvancesParent(t *testing.T) {
+	svc, db := newItemTestService(t)
+	ctx := context.Background()
+	p := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
+	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, p))
+
+	parent, err := svc.Create(ctx, 1, "u1", p.ID, CreateItemInput{Title: "大项", IsBig: true})
+	require.NoError(t, err)
+	kids, err := svc.Split(ctx, 1, "u1", parent.ID,
+		[]types.SopChildItemSpec{{Title: "子一"}, {Title: "子二"}}, "")
+	require.NoError(t, err)
+
+	require.NoError(t, svc.Close(ctx, 1, "u1", kids[0].ID))
+	got, err := svc.Get(ctx, 1, parent.ID)
+	require.NoError(t, err)
+	require.NotEqual(t, types.SopItemStatusDone, got.Status, "还有未关闭子项时父项不动")
+
+	require.NoError(t, svc.Close(ctx, 1, "u1", kids[1].ID))
+	got, err = svc.Get(ctx, 1, parent.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.SopItemStatusDone, got.Status, "子项全部关闭时父项自动 done")
 }
 
 // 仓储层 CAS 落败时，服务层必须翻成「状态已被他人变更，请刷新」，

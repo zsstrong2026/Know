@@ -111,6 +111,46 @@ func TestRunCreateValidatesInputSchema(t *testing.T) {
 	require.Equal(t, "main", run.Input["branch"])
 }
 
+// 从事项发起运行时，title/description/attachments 由事项本身承载，
+// 模板把它们声明成必填也不该拦下触发（否则事项页触发/批量触发/定时派发全被拒）。
+func TestRunCreateFromItemSatisfiesItemInputs(t *testing.T) {
+	svc, db := newRunTestService(t)
+	ctx := context.Background()
+	tpl := seedPublishedTemplate(t, db, []string{"title", "description", "attachments"})
+
+	proj := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
+	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, proj))
+	item := &types.SopItem{
+		TenantID: 1, ProjectID: proj.ID, No: "TP-1", Title: "需求", Status: "todo",
+	}
+	require.NoError(t, repository.NewSopItemRepo(db).Create(ctx, item))
+
+	run, err := svc.Create(ctx, 1, "u1", CreateRunInput{TemplateID: tpl.ID, ItemID: item.ID})
+	require.NoError(t, err, "事项已承载标题/描述/附件，不该再要求运行输入")
+	require.Equal(t, item.ID, run.ItemID)
+
+	// 不关联事项时仍按模板声明校验。
+	_, err = svc.Create(ctx, 1, "u1", CreateRunInput{TemplateID: tpl.ID})
+	require.ErrorIs(t, err, ErrSopRunInputMissing)
+}
+
+// 事项不覆盖模板的自定义必填键。
+func TestRunCreateFromItemStillValidatesCustomInputs(t *testing.T) {
+	svc, db := newRunTestService(t)
+	ctx := context.Background()
+	tpl := seedPublishedTemplate(t, db, []string{"title", "repo_url"})
+
+	proj := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
+	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, proj))
+	item := &types.SopItem{TenantID: 1, ProjectID: proj.ID, No: "TP-1", Title: "需求"}
+	require.NoError(t, repository.NewSopItemRepo(db).Create(ctx, item))
+
+	_, err := svc.Create(ctx, 1, "u1", CreateRunInput{TemplateID: tpl.ID, ItemID: item.ID})
+	require.ErrorIs(t, err, ErrSopRunInputMissing)
+	require.Contains(t, err.Error(), "repo_url")
+	require.NotContains(t, err.Error(), "title")
+}
+
 // 事项可选：指定时校验归属，跨项目/不存在都拒绝。
 func TestRunCreateWithItem(t *testing.T) {
 	svc, db := newRunTestService(t)

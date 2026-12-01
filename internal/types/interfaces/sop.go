@@ -51,6 +51,8 @@ type SopItemRepository interface {
 	SetBig(ctx context.Context, tenantID uint64, id string, isBig bool) error
 	// SetParent 只写 parent_id/split_source 结构列（拆出子项 / 移出大项）。
 	SetParent(ctx context.Context, tenantID uint64, id, parentID, splitSource string) error
+	// SetLastRun 记录事项最近一次运行的 id（事项详情据此取运行详情/产物）。
+	SetLastRun(ctx context.Context, tenantID uint64, id, runID string) error
 	Delete(ctx context.Context, tenantID uint64, id string) error
 	// UpdateStatus 唯一的状态写入口：内部过 CanTransitSopItem，非法迁移不落库。
 	UpdateStatus(ctx context.Context, tenantID uint64, id, to string) error
