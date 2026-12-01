@@ -7,7 +7,12 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from dataclasses import dataclass
+
+# 预热失败后的重试间隔（秒）。模型加载要经 ModelScope 联网校验 revision，
+# DNS/网络抖动会让一次加载失败；不重试就只能重启容器才能恢复。
+WARMUP_RETRY_SECONDS = float(os.getenv("ASR_WARMUP_RETRY_SECONDS", "30"))
 
 
 @dataclass
@@ -29,23 +34,38 @@ class Engine:
         self._model = None
 
     def warmup(self) -> None:
-        """后台线程调用；加载失败只记录，健康检查保持 not loaded。"""
-        try:
-            from funasr import AutoModel
+        """后台线程调用；加载失败按固定间隔重试，直到成功。
 
-            model = AutoModel(
-                model=self.model_name,
-                vad_model="fsmn-vad",
-                punc_model="ct-punc",
-                spk_model="cam++",
-                disable_update=True,
-                device="cpu" if self.device in ("cpu", "auto") else self.device,
-            )
+        以前失败只打印一行就放弃，进程余生 loaded=False：健康检查一直报不可用，
+        前端「一键启动」轮询超时，看起来像服务起不来，只能重启容器。现在失败会
+        重试，后端 /health 与容器 healthcheck 都以 loaded 为准。
+        """
+        attempt = 0
+        while not self.loaded:
+            attempt += 1
+            try:
+                from funasr import AutoModel
+
+                model = AutoModel(
+                    model=self.model_name,
+                    vad_model="fsmn-vad",
+                    punc_model="ct-punc",
+                    spk_model="cam++",
+                    disable_update=True,
+                    device="cpu" if self.device in ("cpu", "auto") else self.device,
+                )
+            except Exception as exc:  # noqa: BLE001 - 启动失败不应杀死进程
+                print(
+                    f"[asr-sidecar] warmup failed (attempt {attempt}), "
+                    f"retry in {WARMUP_RETRY_SECONDS:.0f}s: {exc}",
+                    flush=True,
+                )
+                time.sleep(WARMUP_RETRY_SECONDS)
+                continue
             with self._lock:
                 self._model = model
                 self.loaded = True
-        except Exception as exc:  # noqa: BLE001 - 启动失败不应杀死进程
-            print(f"[asr-sidecar] warmup failed: {exc}", flush=True)
+            print(f"[asr-sidecar] engine loaded (attempt {attempt})", flush=True)
 
     def transcribe(
         self, wav_path: str, language: str, hotwords: str, offset_ms: int, speaker: bool = True,

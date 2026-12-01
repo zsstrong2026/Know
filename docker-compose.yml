@@ -626,7 +626,8 @@ services:
       - MODEL_SCOPE=${MODEL_SCOPE:-}
       - HF_ENDPOINT=${HF_ENDPOINT:-}
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+      # 与 Dockerfile 一致：loaded=true 才算健康，避免「端口通但引擎未加载」被误判。
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health | grep -q '\"loaded\":true'"]
       interval: 30s
       timeout: 10s
       retries: 3
