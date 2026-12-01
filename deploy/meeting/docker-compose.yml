@@ -1,0 +1,119 @@
+# 会议记录（墨匣·回声）独立实例编排。
+#
+# 与主栈（根目录 docker-compose.yml）的关系：
+#   - 复用已存在的 know_WeKnora-network 与 postgres/redis 容器，但使用独立数据库 WeKnoraMeeting；
+#   - 端口独立：后端 18081、前端 18083，不影响主平台 18080；
+#   - 所有服务 restart: unless-stopped + healthcheck，Docker/宿主机重启后可自愈。
+#
+# 运行：
+#   docker compose -f deploy/meeting/docker-compose.yml up -d
+#   docker compose -f deploy/meeting/docker-compose.yml logs -f meeting-app
+
+name: know-meeting
+
+services:
+  meeting-asr:
+    image: ${MEETING_ASR_IMAGE:-wechatopenai/weknora-asr:latest}
+    container_name: wk-meeting-asr
+    # 仅容器网络内暴露，不映射宿主机端口（与主栈 asr-sidecar 保持一致的安全边界）
+    expose:
+      - "9000"
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9000"]
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - ASR_DEVICE=${ASR_DEVICE:-cpu}
+      - ASR_SIDECAR_MODEL=${ASR_SIDECAR_MODEL:-paraformer-zh}
+      - ASR_MAX_CONCURRENCY=${ASR_MAX_CONCURRENCY:-1}
+      - ASR_MAX_AUDIO_SECONDS=${ASR_MAX_AUDIO_SECONDS:-2400}
+      - ASR_ENABLE_SPEAKER=${ASR_ENABLE_SPEAKER:-true}
+      - ASR_MODEL_DIR=/models
+      - MODELSCOPE_CACHE=/models
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - wk-asr-models:/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health | grep -q '\"loaded\":true'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # 模型加载慢，给 3 分钟预热
+      start_period: 180s
+    restart: unless-stopped
+    networks:
+      - WeKnora-network
+
+  meeting-app:
+    image: ${MEETING_APP_IMAGE:-wechatopenai/weknora-app:latest}
+    container_name: wk-meeting-app
+    # 与镜像默认入口一致：先修正挂载目录属主，再降权执行
+    entrypoint: ["./scripts/docker-entrypoint.sh"]
+    command: ["/app/wk-meeting"]
+    ports:
+      - "${MEETING_APP_PORT:-18081}:8080"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - GIN_MODE=release
+      - STORAGE_TYPE=local
+      - DB_DRIVER=postgres
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=${DB_PASSWORD:?deploy/meeting/.env 缺少 DB_PASSWORD}
+      # 与主平台隔离的独立库
+      - DB_NAME=WeKnoraMeeting
+      - REDIS_ADDR=redis:6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?deploy/meeting/.env 缺少 REDIS_PASSWORD}
+      - WEKNORA_WORKBENCH_ENABLED=true
+      - WEKNORA_WORKBENCH_MEETINGS_ENABLED=true
+      - ASR_SIDECAR_ENABLED=true
+      - ASR_SIDECAR_ADDR=wk-meeting-asr:9000
+      - BROWSERSKILL_BINARY=/opt/weknora/browserskill/bsk
+      - BROWSERSKILL_EXTENSION_PATH=/opt/weknora/browserskill/browser-skill-weknora-0.4.0.zip
+    volumes:
+      # 二进制与前端产物固化在 runtime/，不再依赖 .worktrees 临时目录
+      - ./runtime/wk-meeting:/app/wk-meeting:ro
+      - ./config.yaml:/app/config/config.yaml:ro
+      - wk-meeting-data:/data/files
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    # 刻意不 depends_on asr：转写 sidecar 起不来不应拖垮会议主服务（与主栈设计一致）
+    restart: unless-stopped
+    networks:
+      - WeKnora-network
+
+  meeting-frontend:
+    image: nginx:alpine
+    container_name: wk-meeting-frontend
+    ports:
+      - "${MEETING_FRONTEND_PORT:-18083}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./runtime/html:/usr/share/nginx/html:ro
+    depends_on:
+      - meeting-app
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - WeKnora-network
+
+networks:
+  # 复用主栈已创建的网络，容器名 postgres/redis/wk-meeting-app 在其中可直接解析
+  WeKnora-network:
+    external: true
+    name: know_WeKnora-network
+
+volumes:
+  # 数据卷沿用原手工容器的卷，迁移不丢数据
+  wk-meeting-data:
+    external: true
+  wk-asr-models:
+    external: true

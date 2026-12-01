@@ -197,11 +197,25 @@ func (f *fakeMeetingMessageRepo) snapshot() []*types.MeetingMessage {
 // fakeMeetingSession 仅覆写 AgentQA，行为由测试注入的闭包决定
 type fakeMeetingSession struct {
 	interfaces.SessionService
-	agentQA func(ctx context.Context, req *types.QARequest, bus *event.EventBus) error
+	agentQA        func(ctx context.Context, req *types.QARequest, bus *event.EventBus) error
+	createErr      error
+	createCalls    int
+	createdSession *types.Session
 }
 
 func (f *fakeMeetingSession) AgentQA(ctx context.Context, req *types.QARequest, bus *event.EventBus) error {
 	return f.agentQA(ctx, req, bus)
+}
+
+// CreateSession 模拟后台会话懒创建：返回固定 id 供断言复用逻辑
+func (f *fakeMeetingSession) CreateSession(_ context.Context, session *types.Session) (*types.Session, error) {
+	f.createCalls++
+	if f.createErr != nil {
+		return nil, f.createErr
+	}
+	f.createdSession = session
+	session.ID = "sess-disc"
+	return session, nil
 }
 
 func agentFixture(id, name string) *types.CustomAgent {
@@ -1226,6 +1240,84 @@ func TestMeetingAttachmentContext(t *testing.T) {
 func TestMeetingAttachmentContextDisabled(t *testing.T) {
 	e := &meetingEngine{}
 	assert.Empty(t, e.meetingAttachmentContext(context.Background(), &types.MeetingRoom{ID: "r1"}, "问题"))
+}
+
+// TestCloneAgentForMeetingSkillsKeepSandbox 技能启用时保留沙箱配置（技能来自沙箱镜像），
+// 未启用技能时仍清空，维持会议内不启用会话级沙箱的原行为。
+func TestCloneAgentForMeetingSkillsKeepSandbox(t *testing.T) {
+	e := &meetingEngine{}
+	room := &types.MeetingRoom{WebSearchEnabled: true}
+
+	all := &types.CustomAgent{ID: "a1", Config: types.CustomAgentConfig{SandboxConfigID: "cfg-1", SkillsSelectionMode: "all"}}
+	assert.Equal(t, "cfg-1", e.cloneAgentForMeeting(all, room).Config.SandboxConfigID)
+
+	selected := &types.CustomAgent{ID: "a2", Config: types.CustomAgentConfig{
+		SandboxConfigID: "cfg-2", SkillsSelectionMode: "selected", SelectedSkills: []string{"pdf"},
+	}}
+	assert.Equal(t, "cfg-2", e.cloneAgentForMeeting(selected, room).Config.SandboxConfigID)
+
+	emptySelected := &types.CustomAgent{ID: "a3", Config: types.CustomAgentConfig{
+		SandboxConfigID: "cfg-3", SkillsSelectionMode: "selected",
+	}}
+	assert.Empty(t, e.cloneAgentForMeeting(emptySelected, room).Config.SandboxConfigID, "未选中技能等同关闭")
+
+	none := &types.CustomAgent{ID: "a4", Config: types.CustomAgentConfig{SandboxConfigID: "cfg-4", SkillsSelectionMode: "none"}}
+	assert.Empty(t, e.cloneAgentForMeeting(none, room).Config.SandboxConfigID)
+}
+
+// TestRunAgentOnceUsesDiscussionSessionForSkills 启用技能的发言必须落在库中真实存在的会话上：
+// 沙箱分配会按 session id 回读会话行，临时 uuid 会直接失败；同一房间后续发言复用该会话。
+func TestRunAgentOnceUsesDiscussionSessionForSkills(t *testing.T) {
+	rooms := &isolationRoomRepo{rooms: map[string]*types.MeetingRoom{}}
+	room := &types.MeetingRoom{ID: "r-disc", TenantID: 7, CreatedBy: "u1"}
+	rooms.rooms[room.ID] = room
+
+	var gotSessionID string
+	sess := &fakeMeetingSession{}
+	sess.agentQA = func(_ context.Context, req *types.QARequest, _ *event.EventBus) error {
+		gotSessionID = req.Session.ID
+		return nil
+	}
+	e := &meetingEngine{roomRepo: rooms, sessionService: sess, broadcaster: NewMeetingBroadcaster()}
+	agent := &types.CustomAgent{ID: "a1", Config: types.CustomAgentConfig{
+		SandboxConfigID: "cfg-1", SkillsSelectionMode: "all",
+	}}
+
+	_, err := e.runAgentOnce(context.Background(), room, e.cloneAgentForMeeting(agent, room), "议题", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "sess-disc", gotSessionID)
+	assert.Equal(t, "sess-disc", room.DiscussionSessionID)
+	require.NotNil(t, sess.createdSession)
+	assert.Equal(t, types.MeetingDiscussionSessionMarker+room.ID, sess.createdSession.Description)
+
+	_, err = e.runAgentOnce(context.Background(), room, e.cloneAgentForMeeting(agent, room), "追问", nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, sess.createCalls, "同一房间应复用讨论会话，不重复创建")
+}
+
+// TestRunAgentOnceFallsBackWhenDiscussionSessionFails 会话创建失败时降级为无沙箱发言，
+// 而不是让整条发言因沙箱绑定失败而中断。
+func TestRunAgentOnceFallsBackWhenDiscussionSessionFails(t *testing.T) {
+	rooms := &isolationRoomRepo{rooms: map[string]*types.MeetingRoom{}}
+	room := &types.MeetingRoom{ID: "r-disc-fail", TenantID: 7, CreatedBy: "u1"}
+	rooms.rooms[room.ID] = room
+
+	var gotSessionID, gotSandboxID string
+	sess := &fakeMeetingSession{createErr: errors.New("boom")}
+	sess.agentQA = func(_ context.Context, req *types.QARequest, _ *event.EventBus) error {
+		gotSessionID = req.Session.ID
+		gotSandboxID = req.CustomAgent.Config.SandboxConfigID
+		return nil
+	}
+	e := &meetingEngine{roomRepo: rooms, sessionService: sess, broadcaster: NewMeetingBroadcaster()}
+	agent := &types.CustomAgent{ID: "a1", Config: types.CustomAgentConfig{
+		SandboxConfigID: "cfg-1", SkillsSelectionMode: "all",
+	}}
+
+	_, err := e.runAgentOnce(context.Background(), room, e.cloneAgentForMeeting(agent, room), "议题", nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, gotSessionID)
+	assert.Empty(t, gotSandboxID, "会话不可用时应清空沙箱配置降级发言")
 }
 
 // UpdatePhase 必须显式实现：嵌入接口只有方法签名没有实现，引擎推进阶段时会 panic 到 nil。

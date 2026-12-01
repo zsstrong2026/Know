@@ -45,6 +45,9 @@ type meetingEngine struct {
 	// thinkDelay 发言前的短暂停顿，让节奏更像真人会议；nil 表示不等待（单测精简引擎）
 	thinkDelay func() time.Duration
 
+	// discussionSessionMu 保护房间级讨论后台会话的懒创建（并行发言会同时命中）
+	discussionSessionMu sync.Mutex
+
 	messageService    interfaces.MessageService                // 后台会话 assistant 消息落库（产物链路）
 	sandboxConfigRepo repository.TenantSandboxConfigRepository // 租户沙箱配置解析（产物执行沙箱）
 	collector         *ArtifactCollector                       // 沙箱产物采集（可能为 typed nil，使用前判空）
@@ -1029,8 +1032,21 @@ func (e *meetingEngine) runAgentOnce(
 	if isFreeMeeting(room) {
 		runNote += meetingFreeModeRunNote
 	}
+	// 默认使用内存态会话（AgentQA 不落库消息）；启用技能的智能体需要沙箱绑定，
+	// 而沙箱分配会按 session id 回读会话行，临时 uuid 会直接失败，故改用房间级持久会话。
+	session := &types.Session{ID: uuid.New().String(), TenantID: room.TenantID, UserID: room.CreatedBy}
+	if meetingAgent.Config.SandboxConfigID != "" {
+		if sessionID, err := e.ensureDiscussionSession(ctx, room); err != nil {
+			// 会话不可用时清掉沙箱配置降级发言，避免整条发言因沙箱绑定失败而中断
+			logger.Warnf(ctx, "meeting discussion session unavailable, speaking without sandbox: room=%s err=%v",
+				room.ID, err)
+			meetingAgent.Config.SandboxConfigID = ""
+		} else {
+			session.ID = sessionID
+		}
+	}
 	req := &types.QARequest{
-		Session:            &types.Session{ID: uuid.New().String(), TenantID: room.TenantID}, // 内存态会话：AgentQA 不落库消息
+		Session:            session,
 		Query:              query,
 		AssistantMessageID: uuid.New().String(),
 		CustomAgent:        meetingAgent,
@@ -1046,6 +1062,31 @@ func (e *meetingEngine) runAgentOnce(
 		return "", runErr
 	}
 	return answer.String(), nil
+}
+
+// ensureDiscussionSession 懒创建并复用会议讨论的后台会话。
+// 会议发言默认跑在内存态会话上，但技能执行依赖沙箱绑定，而沙箱分配要求会话行
+// 真实存在。会话带隐藏标记（不进聊天侧栏/产物库），属主为会议创建者。
+func (e *meetingEngine) ensureDiscussionSession(ctx context.Context, room *types.MeetingRoom) (string, error) {
+	e.discussionSessionMu.Lock()
+	defer e.discussionSessionMu.Unlock()
+	if room.DiscussionSessionID != "" {
+		return room.DiscussionSessionID, nil
+	}
+	sess, err := e.sessionService.CreateSession(ctx, &types.Session{
+		TenantID:    room.TenantID,
+		UserID:      room.CreatedBy,
+		Title:       "会议讨论",
+		Description: types.MeetingDiscussionSessionMarker + room.ID,
+	})
+	if err != nil {
+		return "", err
+	}
+	room.DiscussionSessionID = sess.ID
+	if err := e.roomRepo.Update(ctx, room); err != nil {
+		return "", err
+	}
+	return sess.ID, nil
 }
 
 // waitThinkDelay 在发言前等待一小段随机时间；引擎未配置延迟（单测）时不等待。
@@ -1238,14 +1279,13 @@ func effectiveTopic(room *types.MeetingRoom) string {
 	return strings.TrimSpace(room.Title)
 }
 
-// cloneAgentForMeeting 克隆智能体配置：关闭多轮（会议上下文经 query 注入）、清除会话级沙箱配置，
-// 并按会议级配置强制联网总闸、追加会议聚焦约束。
+// cloneAgentForMeeting 克隆智能体配置：关闭多轮（会议上下文经 query 注入）、
+// 按会议级配置强制联网总闸、追加会议聚焦约束。
 //
-// 清空 SandboxConfigID 的原因：会议发言运行在内存态会话上（见 runAgentTurn 的伪造 Session），
-// sessions 表中并不存在该会话行；而具名沙箱（Cube/E2B/Docker）在首次解析时会执行
-// pinner.Pin 写入 sessions.sandbox_config_id，会话行缺失即返回 record not found，
-// 直接导致该智能体发言失败。会议内无持久会话，也就不存在可归属的会话级沙箱，
-// 因此这里统一不启用（与"未选择沙箱配置"的智能体行为一致）。
+// SandboxConfigID 仅在智能体启用技能时保留：技能清单与执行环境来自所选沙箱
+// 配置的镜像，清空后 skillsForRun 取不到 TenantSkills，技能在会议发言里形同虚设。
+// 启用技能的发言会改用房间级持久会话（ensureDiscussionSession），沙箱因此能正常
+// 绑定；未启用技能的智能体仍清空沙箱，保持"会议内不启用会话级沙箱"的原行为。
 func (e *meetingEngine) cloneAgentForMeeting(agent *types.CustomAgent, room *types.MeetingRoom) *types.CustomAgent {
 	clone := *agent
 	cfg := agent.Config // 值拷贝
@@ -1253,7 +1293,9 @@ func (e *meetingEngine) cloneAgentForMeeting(agent *types.CustomAgent, room *typ
 	cfg.HistoryTurns = 0
 	// 会议级 KB 由引擎注入 req.KnowledgeBaseIDs；避免"仅@时检索"吞掉注入的 KB
 	cfg.RetrieveKBOnlyWhenMentioned = false
-	cfg.SandboxConfigID = ""
+	if !meetingAgentSkillsEnabled(cfg) {
+		cfg.SandboxConfigID = ""
+	}
 	// 会议级联网总闸：强制参会智能体启用联网检索（AgentQA 侧还需 req.WebSearchEnabled 同为真）
 	cfg.WebSearchEnabled = room.WebSearchEnabled
 	// 注意：会议聚焦约束不再写进 SystemPrompt。
@@ -1262,6 +1304,19 @@ func (e *meetingEngine) cloneAgentForMeeting(agent *types.CustomAgent, room *typ
 	// 统一改由 runAgentTurn 的 req.RunNote 追加到系统提示词末尾，对所有智能体一致生效。
 	clone.Config = cfg
 	return &clone
+}
+
+// meetingAgentSkillsEnabled 按 AgentQA 的解释判断技能是否启用：
+// all 启用全部已装技能、selected 需至少选中一个，其余（含空值）均视为关闭。
+func meetingAgentSkillsEnabled(cfg types.CustomAgentConfig) bool {
+	switch cfg.SkillsSelectionMode {
+	case "all":
+		return true
+	case "selected":
+		return len(cfg.SelectedSkills) > 0
+	default:
+		return false
+	}
 }
 
 // meetingFocusSystemPrompt 会议发言协议：像圆桌讨论一样短句接话，而不是写报告。

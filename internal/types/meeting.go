@@ -100,6 +100,10 @@ const (
 
 	// MeetingArtifactSessionMarker 会议产物后台会话的隐藏标记前缀（聊天侧栏过滤，仿 skill_maintenance/agent_eval）
 	MeetingArtifactSessionMarker = "meeting_artifact:"
+	// MeetingDiscussionSessionMarker 会议讨论后台会话的隐藏标记前缀。
+	// 参会智能体启用技能时，发言必须落在库中真实存在的会话上（沙箱分配会按
+	// session id 回读会话行），该会话同样不出现在聊天侧栏与产物库。
+	MeetingDiscussionSessionMarker = "meeting_discussion:"
 )
 
 // 9 种产物形态（本期硬编码集合，spec §1 G4；方案为首个形态，取代原独立的「生成方案」入口）
@@ -129,6 +133,11 @@ var validMeetingArtifactTypes = map[string]bool{
 
 // ValidMeetingArtifactType 形态白名单校验（handler/service 共用）
 func ValidMeetingArtifactType(t string) bool { return validMeetingArtifactTypes[t] }
+
+// IsMeetingDiscussionSessionDescription 判断会话描述是否为会议讨论后台会话标记（侧栏/产物库隐藏判定用）
+func IsMeetingDiscussionSessionDescription(desc string) bool {
+	return strings.HasPrefix(desc, MeetingDiscussionSessionMarker)
+}
 
 // IsMeetingArtifactSessionDescription 判断会话描述是否为会议产物后台会话标记（侧栏隐藏判定用）
 func IsMeetingArtifactSessionDescription(desc string) bool {
@@ -203,10 +212,13 @@ type MeetingRoom struct {
 	ContextSummary           string `gorm:"type:text" json:"context_summary"`
 	// ArtifactSessionID 懒创建的产物生成后台会话（空 = 尚未生成过产物）；
 	// 会话带隐藏标记不出现在聊天侧栏，属主为会议创建者
-	ArtifactSessionID string         `gorm:"type:varchar(36)" json:"artifact_session_id"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
-	DeletedAt         gorm.DeletedAt `gorm:"index" json:"-"`
+	ArtifactSessionID string `gorm:"type:varchar(36)" json:"artifact_session_id"`
+	// DiscussionSessionID 懒创建的会议讨论后台会话（空 = 尚未产生需要沙箱的发言）；
+	// 启用技能的智能体发言依赖沙箱绑定，而沙箱要求会话行真实存在，不能使用内存态 uuid
+	DiscussionSessionID string         `gorm:"type:varchar(36)" json:"discussion_session_id"`
+	CreatedAt           time.Time      `json:"created_at"`
+	UpdatedAt           time.Time      `json:"updated_at"`
+	DeletedAt           gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 func (MeetingRoom) TableName() string { return "meeting_rooms" }
