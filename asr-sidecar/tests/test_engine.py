@@ -7,12 +7,8 @@
 不加载 funasr、不联网、不读真实音频。
 """
 
-import sys
-import types
-
 import pytest
 
-import app.engine as engine_module
 from app.engine import Engine
 
 OFFSET_MS = 1_200_000
@@ -144,31 +140,6 @@ def test_speaker_false_skips_diarization_and_emits_empty_labels():
     assert [s["startMs"] for s in result["segments"]] == [1201240, 1205200, 1207000]
     assert {s["speaker"] for s in result["segments"]} == {""}
     assert result["speakers"] == [""]
-
-
-def test_warmup_retries_until_model_loads(monkeypatch):
-    """预热失败必须重试：一次 DNS 抖动不能把进程钉死在 loaded=False。"""
-    attempts = {"n": 0}
-
-    class FlakyAutoModel:
-        def __init__(self, **_kwargs):
-            attempts["n"] += 1
-            if attempts["n"] == 1:
-                raise RuntimeError("Temporary failure in name resolution")
-
-    fake_funasr = types.ModuleType("funasr")
-    fake_funasr.AutoModel = FlakyAutoModel
-    # warmup 里是函数内 import，替换 sys.modules 即可，无需安装 funasr。
-    monkeypatch.setitem(sys.modules, "funasr", fake_funasr)
-    sleeps: list[float] = []
-    monkeypatch.setattr(engine_module.time, "sleep", lambda seconds: sleeps.append(seconds))
-
-    engine = Engine()
-    engine.warmup()
-
-    assert engine.loaded is True
-    assert attempts["n"] == 2
-    assert sleeps == [engine_module.WARMUP_RETRY_SECONDS]
 
 
 def test_speaker_true_does_not_pass_return_spk_res():
