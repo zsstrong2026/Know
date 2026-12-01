@@ -88,6 +88,3 @@ miniprogram/project.private.config.json
 
 # scripts/asr-models-bundle.sh 的默认产物目录（离线模型包，体积大）
 /out/
-
-# 会议实例运行时产物（二进制与前端构建结果，体积大）
-/deploy/meeting/runtime/

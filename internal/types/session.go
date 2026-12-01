@@ -259,9 +259,6 @@ func SessionRequiresAdminConsoleRead(s *Session, imPlatform string) bool {
 	if IsMeetingArtifactSessionDescription(s.Description) {
 		return true // 会议产物后台会话：对普通用户隐藏，仅管理控制台可见
 	}
-	if IsMeetingDiscussionSessionDescription(s.Description) {
-		return true // 会议讨论后台会话：仅为技能沙箱绑定存在，不对普通用户可见
-	}
 	if IsMeetingEchoSessionDescription(s.Description) {
 		return true // 回音壁成文后台会话：同上，只服务后台任务
 	}
@@ -293,7 +290,6 @@ func SanitizeClientSessionDescription(incoming, existing string) string {
 func isReservedSessionDescription(description string) bool {
 	return IsSkillMaintenanceDescription(description) ||
 		IsMeetingArtifactSessionDescription(description) ||
-		IsMeetingDiscussionSessionDescription(description) ||
 		IsMeetingEchoSessionDescription(description) ||
 		IsPMAnalysisSessionDescription(description) ||
 		IsPMRoadmapSessionDescription(description)
