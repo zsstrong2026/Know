@@ -96,6 +96,7 @@ func (s *sessionService) AgentQA(
 		logger.Warnf(ctx, "Tenant info not available for agent tenant %d, proceeding with defaults", agentTenantID)
 		tenantInfo = &types.Tenant{ID: agentTenantID}
 	}
+	ctx = withRetrievalTenantInfo(ctx, tenantInfo, agentTenantID)
 
 	// Ensure defaults are set
 	req.CustomAgent.EnsureDefaults()

@@ -211,6 +211,25 @@ func (s *sessionService) resolveRetrievalTenantID(
 	return retrievalTenantID
 }
 
+// withRetrievalTenantInfo 把检索租户的完整信息放进 ctx。
+//
+// 深度调用栈里的检索（search_knowledge → HybridSearch → 检索后端工厂）靠
+// TenantInfoFromContext 选后端与检索参数，只看 TenantIDContextKey 不够：缺
+// TenantInfo 时工厂返回 ErrTenantInfoMissing，检索整体失败（"tenant information
+// missing in context"）。授权判定读的是 Caller，换 TenantInfo 不放宽任何权限，
+// 与 withKBWriteTenantInfo 的做法一致。
+//
+// ctx 里已有同一租户的信息就直接复用，避免重复查库；只有租户 ID 一致才算命中。
+func withRetrievalTenantInfo(ctx context.Context, tenantInfo *types.Tenant, tenantID uint64) context.Context {
+	if tenantInfo == nil {
+		return ctx
+	}
+	if current, ok := types.TenantInfoFromContext(ctx); ok && current.ID == tenantID {
+		return ctx
+	}
+	return context.WithValue(ctx, types.TenantInfoContextKey, tenantInfo)
+}
+
 // applyAgentOverridesToChatManage applies custom agent configuration overrides
 // to a ChatManage object that was initialized with system defaults.
 // This covers: system prompt, context template, temperature, max tokens, thinking,
