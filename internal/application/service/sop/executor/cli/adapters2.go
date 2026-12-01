@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -151,17 +152,24 @@ func (PiAdapter) PreferStdin() bool { return false }
 // SystemPromptMode：pi 原生支持追加系统提示文件。
 func (PiAdapter) SystemPromptMode() string { return SystemPromptNative }
 
-// BuildArgs：--mode json --session-id <id> [--thinking] [--append-system-prompt <文件>] <prompt>。
+// BuildArgs：--mode json --session-id <id> [--model sop/<model>] [--append-system-prompt <文件>] <prompt>。
 func (PiAdapter) BuildArgs(tb executor.TaskBook, prompt, resumeID string) []string {
 	sessionID := strings.TrimSpace(resumeID)
 	if sessionID == "" {
 		sessionID = newUUID()
 	}
 	args := []string{"--mode", "json", "--session-id", sessionID}
+	// 显式指定 models.json 里注册的 provider/model，避免 pi 因无默认模型直接退出。
+	if tb.Credential != nil {
+		if m := strings.TrimSpace(tb.Credential.DefaultModel); m != "" {
+			args = append(args, "--model", "sop/"+m)
+		}
+	}
 	if tb.SystemPrompt != "" {
-		// 私有 HOME 里的 agent-system.md（RunStream 已写好）。
+		// 私有 HOME 里的 agent-system.md（RunStream 已写好）；argv 不经过 shell，
+		// 不能写 $HOME，改用相对工作区根的路径（RunStream 以工作区为 cwd 启动）。
 		args = append(args, "--append-system-prompt",
-			"$HOME/agent-system.md")
+			path.Join(privateHomeDir, safeSegment(PiAdapter{}.Kind()), "agent-system.md"))
 	}
 	if p := strings.TrimSpace(prompt); p != "" {
 		args = append(args, p)
@@ -180,15 +188,28 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// ConfigFiles：models.json 里 apiKey 引用环境变量。
+// ConfigFiles：按 pi 的 models.json schema 注册自定义 OpenAI 兼容端点。
+//
+// pi 只认 providers.<名称> 结构（baseUrl/api/apiKey/models），旧版的
+// {"provider": {...}} 会被判定为「No models available」。密钥仍只写变量引用。
 func (PiAdapter) ConfigFiles(executor.TaskBook) map[string]string {
 	return map[string]string{
-		".pi/agent/models.json": "{\n  \"provider\": {\n    \"apiKey\": \"${SOP_CLI_API_KEY}\",\n" +
-			"    \"baseURL\": \"${SOP_CLI_BASE_URL}\",\n    \"model\": \"${SOP_CLI_MODEL}\"\n  }\n}\n",
+		".pi/agent/models.json": `{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "sop": {
+      "baseUrl": "${SOP_CLI_BASE_URL}",
+      "api": "openai-completions",
+      "apiKey": "${SOP_CLI_API_KEY}",
+      "models": [{"id": "${SOP_CLI_MODEL}"}]
+    }
+  }
+}
+`,
 	}
 }
 
-// Env：凭据走环境变量。
+// Env：凭据走环境变量（models.json 通过 ${SOP_CLI_*} 插值）。
 func (PiAdapter) Env(tb executor.TaskBook) map[string]string {
 	env := map[string]string{}
 	if tb.Credential == nil {
@@ -196,6 +217,13 @@ func (PiAdapter) Env(tb executor.TaskBook) map[string]string {
 	}
 	if key := strings.TrimSpace(tb.Credential.APIKey); key != "" {
 		env["PI_API_KEY"] = key
+		env["SOP_CLI_API_KEY"] = key
+	}
+	if base := strings.TrimSpace(tb.Credential.BaseURL); base != "" {
+		env["SOP_CLI_BASE_URL"] = base
+	}
+	if model := strings.TrimSpace(tb.Credential.DefaultModel); model != "" {
+		env["SOP_CLI_MODEL"] = model
 	}
 	return env
 }
