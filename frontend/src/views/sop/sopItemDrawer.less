@@ -87,6 +87,11 @@
   border-bottom: none;
 }
 
+// 「关联 SOP」改绑下拉：跟随右侧值列宽度，避免撑破 kv 行
+.sop-template-select {
+  width: 100%;
+}
+
 .sop-row {
   display: flex;
   flex-wrap: wrap;
@@ -145,6 +150,13 @@
   text-align: center;
   border: 1px dashed var(--td-component-stroke);
   border-radius: var(--app-radius-md);
+}
+
+// AI 分析结论卡：结论正文沿用 Markdown 排版，只补一条生成时间。
+.sop-analysis-meta {
+  margin: 0 0 var(--app-space-2);
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-xs);
 }
 
 /* ---------- 时间线 ---------- */

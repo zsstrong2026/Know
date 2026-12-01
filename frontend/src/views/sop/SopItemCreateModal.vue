@@ -19,12 +19,12 @@
             <t-input v-model="form.title" :maxlength="200" :placeholder="$t('sop.create.titlePlaceholder')" />
           </label>
 
-          <label class="sop-field">
+          <label class="sop-field sop-field--idea">
             <span>{{ $t('sop.create.idea') }}</span>
             <textarea
               v-model="form.description"
               class="sop-textarea"
-              rows="6"
+              rows="10"
               maxlength="2000"
               :placeholder="$t('sop.create.ideaPlaceholder')"
             />
@@ -83,16 +83,6 @@
             </small>
           </label>
         </div>
-
-        <div class="sop-create-actions">
-          <t-button variant="outline" @click="close">{{ $t('common.cancel') }}</t-button>
-          <t-button variant="outline" :loading="submitting" @click="submit('backlog')">
-            {{ $t('sop.create.saveDraft') }}
-          </t-button>
-          <t-button theme="primary" :loading="submitting" @click="submit('todo')">
-            {{ $t('sop.create.confirm') }}
-          </t-button>
-        </div>
       </div>
 
       <!-- 右：AI 拆解面板（与左栏等高，输入框固定在面板底部） -->
@@ -121,9 +111,32 @@
             <PmMarkdown v-if="msg.role === 'assistant'" :content="msg.text" />
             <p v-else>{{ msg.text }}</p>
           </div>
-          <div v-if="card" class="sop-ai-card">
+          <!-- 澄清阶段：逐条追问 + 推测答案，用户整段答复或点「采纳推测」 -->
+          <div v-if="pendingQuestions.length" class="sop-ai-card">
+            <h5>{{ $t('sop.create.clarifyTitle') }}</h5>
+            <ol class="sop-ai-questions">
+              <li v-for="(q, index) in pendingQuestions" :key="index">
+                <b>{{ q.question }}</b>
+                <p v-if="q.guess" class="sop-ai-guess">{{ $t('sop.create.guessLabel') }}：{{ q.guess }}</p>
+              </li>
+            </ol>
+            <p class="sop-ai-acceptance">{{ $t('sop.create.answerHint') }}</p>
+          </div>
+          <div v-if="card && card.phase === 'breakdown'" class="sop-ai-card">
             <h5>{{ $t('sop.create.cardGoal') }}：{{ card.goal }}</h5>
-            <ul>
+            <!-- AI 先表态「拆/不拆」，用户可在这里推翻它 -->
+            <p v-if="card.split_reason" class="sop-ai-split-advice">{{ card.split_reason }}</p>
+            <div class="sop-ai-split-toggle">
+              <t-switch v-model="splitEnabled" size="small" :disabled="!card.sub_items.length" />
+              <span>
+                {{
+                  splitEnabled
+                    ? $t('sop.create.splitOn', { n: pickedSubs.size, total: card.sub_items.length })
+                    : $t('sop.create.splitOff')
+                }}
+              </span>
+            </div>
+            <ul v-if="splitEnabled">
               <li v-for="(sub, index) in card.sub_items" :key="index" class="sop-sub-row">
                 <input
                   type="checkbox"
@@ -139,31 +152,43 @@
             </ul>
             <p class="sop-ai-acceptance">{{ $t('sop.create.cardAcceptance') }}：{{ card.acceptance }}</p>
             <div class="sop-ai-card-actions">
+              <!-- 卡片只负责写入描述：不直接建事项，创建统一由底部「确认事项」负责 -->
               <t-button size="small" variant="outline" @click="writeToDescription">
                 {{ $t('sop.create.writeToDesc') }}
               </t-button>
               <t-button
                 size="small"
-                theme="primary"
-                :loading="submitting"
-                :disabled="!pickedSubs.size"
-                @click="submitWithSplit"
+                variant="outline"
+                :disabled="!splitEnabled || !pickedSubs.size"
+                @click="writePickedToDescription"
               >
-                {{ $t('sop.split.submitCount', { n: pickedSubs.size }) }}
+                {{ $t('sop.split.writePicked', { n: pickedSubs.size }) }}
               </t-button>
             </div>
           </div>
         </div>
 
         <div class="sop-ai-footer">
-          <t-button size="small" variant="text" :disabled="streaming" @click="skipToBreakdown">
-            {{ $t('sop.create.skipToBreakdown') }}
-          </t-button>
+          <div class="sop-ai-footer-hints">
+            <t-button size="small" variant="text" :disabled="streaming" @click="skipToBreakdown">
+              {{ $t('sop.create.skipToBreakdown') }}
+            </t-button>
+            <!-- 澄清阶段：一键把模型推测的答案填进输入框，用户再改一下就能发 -->
+            <t-button
+              v-if="pendingQuestions.length"
+              size="small"
+              variant="text"
+              :disabled="streaming"
+              @click="adoptGuesses"
+            >
+              {{ $t('sop.create.adoptGuesses') }}
+            </t-button>
+          </div>
           <div class="sop-ai-input">
             <t-input
               v-model="followUp"
               :disabled="streaming"
-              :placeholder="$t('sop.create.followUpPlaceholder')"
+              :placeholder="pendingQuestions.length ? $t('sop.create.answerPlaceholder') : $t('sop.create.followUpPlaceholder')"
               @enter="sendFollowUp"
             />
             <t-button size="small" theme="primary" :disabled="!followUp.trim() || streaming" @click="sendFollowUp">
@@ -171,6 +196,21 @@
             </t-button>
           </div>
         </div>
+      </div>
+
+      <!-- 底部操作：横跨两栏，固定在弹窗右下角 -->
+      <div class="sop-create-actions">
+        <t-button variant="outline" @click="close">{{ $t('common.cancel') }}</t-button>
+        <t-button variant="outline" :loading="submitting" @click="submit('backlog')">
+          {{ $t('sop.create.saveDraft') }}
+        </t-button>
+        <t-button theme="primary" :loading="submitting" @click="submit('todo')">
+          {{
+            willSplit
+              ? $t('sop.create.confirmWithSplit', { n: pickedSubs.size })
+              : $t('sop.create.confirm')
+          }}
+        </t-button>
       </div>
     </div>
   </t-dialog>
@@ -191,6 +231,7 @@ import {
   updateProject,
   type ItemStatus,
   type SopBreakdownCard,
+  type SopBreakdownQuestion,
   type SopChildItemSpec,
   type SopItem,
 } from '@/api/sop';
@@ -231,6 +272,14 @@ const attachments = ref<{ id: string; name: string }[]>([]);
 const pickedSubs = ref(new Set<number>());
 const messages = ref<ChatMessage[]>([]);
 const card = ref<SopBreakdownCard | null>(null);
+/** 澄清阶段本轮的追问（card.phase=clarify 时展示，答复后清空）。 */
+const pendingQuestions = ref<SopBreakdownQuestion[]>([]);
+/** 梳理会话 id：每轮带回去，模型才知道此前问过什么、答过什么。 */
+const clarifySessionId = ref('');
+/** 已经答过的追问（问题 + 用户答复）：创建事项后作为已回答澄清留痕。 */
+const clarifyLog = ref<{ question: string; answer: string }[]>([]);
+/** 拆/不拆开关：AI 给建议值，用户可在此推翻；关闭时不建子项。 */
+const splitEnabled = ref(false);
 const followUp = ref('');
 /** 「跟随空间默认模型」在下拉里的占位值：空串会让 TDesign 当成「未选择」显示占位符 */
 const FOLLOW_DEFAULT_AGENT = 'default';
@@ -303,6 +352,10 @@ watch(
     attachments.value = [];
     messages.value = [];
     card.value = null;
+    pendingQuestions.value = [];
+    clarifySessionId.value = '';
+    clarifyLog.value = [];
+    splitEnabled.value = false;
     followUp.value = '';
     streaming.value = false;
     submitting.value = false;
@@ -376,10 +429,15 @@ async function saveAgentAsDefault() {
   }
 }
 
-/** 拆解/追问：一次请求拿回拆解卡，正文用卡片渲染（后端不返回纯文本流）。 */
+/**
+ * 跑一轮需求梳理：后端按信息充分度返回「追问」或「拆解卡」。
+ *
+ * 每轮都带上一次返回的 session_id：模型复用同一助手会话，
+ * 才不会再问一遍已经答过的内容（这是多轮澄清不重复的关键）。
+ */
 async function runBreakdown(prompt: string) {
   streaming.value = true;
-  messages.value = [{ role: 'user', text: prompt }];
+  messages.value.push({ role: 'user', text: prompt });
   await scrollToBottom();
   try {
     const result = await breakdownItems({
@@ -389,9 +447,20 @@ async function runBreakdown(prompt: string) {
       instruction: prompt,
       // 空串不传：后端据此跟随空间默认对话模型
       agent_id: selectedAgentId.value || undefined,
+      session_id: clarifySessionId.value || undefined,
     });
+    clarifySessionId.value = result.session_id || clarifySessionId.value;
     card.value = result;
-    messages.value.push({ role: 'assistant', text: breakdownSummary(result) });
+    if (result.phase === 'clarify') {
+      pendingQuestions.value = result.questions || [];
+      messages.value.push({ role: 'assistant', text: breakdownSummary(result) });
+    } else {
+      pendingQuestions.value = [];
+      // AI 表态「拆/不拆」；建议拆时默认全选，用户可以取消勾选或直接关掉开关
+      splitEnabled.value = Boolean(result.recommend_split && result.sub_items.length);
+      pickedSubs.value = new Set(result.sub_items.map((_, index) => index));
+      messages.value.push({ role: 'assistant', text: breakdownSummary(result) });
+    }
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('sop.create.aiFailed'));
   } finally {
@@ -400,8 +469,11 @@ async function runBreakdown(prompt: string) {
   }
 }
 
-/** 助手气泡里的摘要：卡片主体在下方单独渲染，这里只说明产出粒度。 */
+/** 助手气泡里的摘要：卡片主体在下方单独渲染，这里只说明本轮产出。 */
 function breakdownSummary(result: SopBreakdownCard): string {
+  if (result.phase === 'clarify') {
+    return t('sop.create.clarifyResult', { n: (result.questions || []).length });
+  }
   if (!result.sub_items.length) return t('sop.create.aiEmptyResult');
   return t('sop.create.aiResult', { n: result.sub_items.length });
 }
@@ -418,18 +490,56 @@ function sendFollowUp() {
   const text = followUp.value.trim();
   if (!text || streaming.value) return;
   followUp.value = '';
+  // 回答的是这一轮追问：记下问题与答案，创建事项后落成已回答澄清
+  if (pendingQuestions.value.length) {
+    clarifyLog.value.push({
+      question: pendingQuestions.value.map((q) => q.question).join('；'),
+      answer: text,
+    });
+  }
   return runBreakdown(text);
 }
 
-function writeToDescription() {
+/** 「采纳推测」：把本轮问题的推测答案拼成一段答复草稿，用户改完再发。 */
+function adoptGuesses() {
+  const lines = pendingQuestions.value
+    .map((q, index) =>
+      q.guess ? `${index + 1}. ${q.question}\n${t('sop.create.guessReply')}${q.guess}` : '',
+    )
+    .filter(Boolean);
+  if (lines.length) followUp.value = lines.join('\n');
+}
+
+/** 确认事项时是否真的拆：开关打开且至少勾了一条。 */
+const willSplit = computed(
+  () => Boolean(card.value && splitEnabled.value && pickedSubs.value.size),
+);
+
+/** 把拆解卡写进描述：indexes 为空表示全部条目，否则只写勾选的；创建只走底部「确认事项」。 */
+function writeBreakdownToDescription(indexes?: number[]) {
   if (!card.value) return;
+  const subs = indexes
+    ? indexes
+        .slice()
+        .sort((a, b) => a - b)
+        .map((index) => card.value!.sub_items[index])
+        .filter(Boolean)
+    : card.value.sub_items;
   const lines = [
     `${t('sop.create.cardGoal')}：${card.value.goal}`,
-    ...card.value.sub_items.map((sub) => `- ${sub.title}${sub.description ? `：${sub.description}` : ''}`),
+    ...subs.map((sub) => `- ${sub.title}${sub.description ? `：${sub.description}` : ''}`),
     `${t('sop.create.cardAcceptance')}：${card.value.acceptance}`,
   ];
   // 覆盖语义在 helpers 里：重复写入只替换标记块，用户原文不动
   form.description = upsertBreakdownBlock(form.description, lines.join('\n'));
+}
+
+function writeToDescription() {
+  writeBreakdownToDescription();
+}
+
+function writePickedToDescription() {
+  if (pickedSubs.value.size) writeBreakdownToDescription([...pickedSubs.value]);
 }
 
 async function onFilesPicked(event: Event) {
@@ -450,49 +560,12 @@ async function onFilesPicked(event: Event) {
 
 const pendingFiles = new Map<string, File>();
 
-/** 拆解卡上的「拆成子事项」：先建父项，再按勾选条目 split（split_source=ai）。 */
-async function submitWithSplit() {
-  if (!form.title.trim()) {
-    MessagePlugin.warning(t('sop.create.titleRequired'));
-    return;
-  }
-  if (!card.value || !pickedSubs.value.size) {
-    MessagePlugin.warning(t('sop.split.empty'));
-    return;
-  }
-  submitting.value = true;
-  try {
-    const parent = await createItem(props.projectId, {
-      title: form.title.trim(),
-      description: form.description,
-      source: form.source,
-      proposer: form.proposer.trim(),
-      priority: form.priority,
-      kind: form.kind,
-      outcome: {},
-      domain_data: {},
-    });
-    const specs: SopChildItemSpec[] = [...pickedSubs.value]
-      .sort((a, b) => a - b)
-      .map((index) => card.value!.sub_items[index])
-      .filter(Boolean)
-      .map((sub) => ({ title: sub.title, description: sub.description }));
-    const result = await splitItem(parent.id, { children: specs, source: 'ai' });
-    MessagePlugin.success(t('sop.split.created', { n: result.created.length }));
-    pickedSubs.value = new Set();
-    emit('created', parent);
-  } catch (error: any) {
-    MessagePlugin.error(error?.message || t('sop.split.failed'));
-  } finally {
-    submitting.value = false;
-  }
-}
-
 async function submit(status: ItemStatus) {
   if (!form.title.trim()) {
     MessagePlugin.warning(t('sop.create.titleRequired'));
     return;
   }
+  if (willSplit.value) writePickedToDescription();
   submitting.value = true;
   try {
     const item = await createItem(props.projectId, {
@@ -507,6 +580,19 @@ async function submit(status: ItemStatus) {
       outcome: {},
       domain_data: {},
     });
+    // 勾选了子项才拆：先建父项、再按勾选条目 split（split_source=ai）
+    if (willSplit.value && card.value) {
+      const specs: SopChildItemSpec[] = [...pickedSubs.value]
+        .sort((a, b) => a - b)
+        .map((index) => card.value!.sub_items[index])
+        .filter(Boolean)
+        .map((sub) => ({
+          title: sub.title,
+          description: sub.description,
+          template_id: form.template_id || undefined,
+        }));
+      await splitItem(item.id, { children: specs, source: 'ai' });
+    }
     // 状态：saveDraft=backlog 由后端默认；确认事项需要单独迁移到 todo
     if (status === 'todo') {
       const { setItemStatus } = await import('@/api/sop');
@@ -518,15 +604,16 @@ async function submit(status: ItemStatus) {
       if (!file) continue;
       await addAttachment(item.id, file).catch(() => undefined);
     }
-    // 追问里已经回答过的内容 seeding 成已回答澄清
-    for (const message of messages.value) {
-      if (message.role !== 'assistant' || !message.text.trim()) continue;
-      const created = await addClarification(item.id, t('sop.create.seedQuestion'), 'ai').catch(() => null);
-      if (created) {
-        await answerClarification(item.id, created.id, message.text.trim()).catch(() => undefined);
-      }
+    // 澄清阶段答过的追问 seeding 成已回答澄清，事项详情里能回看依据
+    for (const entry of clarifyLog.value) {
+      const created = await addClarification(item.id, entry.question, 'ai').catch(() => null);
+      if (created) await answerClarification(item.id, created.id, entry.answer).catch(() => undefined);
     }
-    MessagePlugin.success(t('sop.create.created'));
+    MessagePlugin.success(
+      willSplit.value
+        ? t('sop.create.createdWithSplit', { n: pickedSubs.value.size })
+        : t('sop.create.created'),
+    );
     // 只通知父级：关闭由父级统一改 visible，避免 enter/leave 过渡互相打断
     emit('created', item);
   } catch (error: any) {

@@ -34,7 +34,7 @@
             </div>
             <div class="sop-kv">
               <span class="k">{{ $t('sop.drawer.runProgress') }}</span>
-              <span class="v">{{ progressText(item.progress_done || 0, item.progress_total || 0) }}</span>
+              <span class="v">{{ progressText(runProgress.done, runProgress.total) }}</span>
             </div>
             <div v-if="latestRun.status === 'failed'" class="sop-retry">
               <textarea
@@ -94,7 +94,20 @@
           <div class="sop-kv"><span class="k">{{ $t('sop.drawer.proposer') }}</span><span class="v">{{ item.proposer || '—' }}</span></div>
           <div class="sop-kv"><span class="k">{{ $t('sop.items.colPriority') }}</span><span class="v">{{ item.priority }}</span></div>
           <div class="sop-kv"><span class="k">{{ $t('sop.drawer.kind') }}</span><span class="v">{{ KIND_LABELS[item.kind] || item.kind }}</span></div>
-          <div class="sop-kv"><span class="k">{{ $t('sop.items.colTemplate') }}</span><span class="v">{{ templateName || $t('sop.items.templateUnbound') }}</span></div>
+          <div class="sop-kv">
+            <span class="k">{{ $t('sop.items.colTemplate') }}</span>
+            <span class="v">
+              <t-select
+                :model-value="item.template_id || ''"
+                class="sop-template-select"
+                size="small"
+                :options="templateOptions"
+                clearable
+                :placeholder="$t('sop.items.templateUnbound')"
+                @update:model-value="changeTemplate"
+              />
+            </span>
+          </div>
           <div class="sop-kv"><span class="k">{{ $t('sop.drawer.kb') }}</span><span class="v">{{ item.kb_id || $t('sop.settings.kbUnbound') }}</span></div>
           <div class="sop-kv"><span class="k">{{ $t('sop.drawer.repos') }}</span><span class="v">{{ repoSummary }}</span></div>
           <div class="sop-kv sop-kv--last"><span class="k">{{ $t('sop.drawer.createdAt') }}</span><span class="v">{{ formatTime(item.created_at) }}</span></div>
@@ -114,6 +127,28 @@
           </div>
         </div>
 
+        <!-- AI 分析结论：分析不再只跳对话页落空，结论内联留在这里 -->
+        <div class="sop-card">
+          <h4>{{ $t('sop.drawer.aiAnalysis') }}</h4>
+          <template v-if="aiAnalysis">
+            <p class="sop-analysis-meta">
+              {{ $t('sop.drawer.aiAnalysisAt', { time: formatTime(aiAnalysisAt) }) }}
+            </p>
+            <PmMarkdown :content="aiAnalysis" />
+            <div class="sop-row">
+              <t-button
+                v-if="analysisSessionId"
+                size="small"
+                variant="outline"
+                @click="openSession(analysisSessionId)"
+              >
+                {{ $t('sop.drawer.openAnalysisChat') }}
+              </t-button>
+            </div>
+          </template>
+          <p v-else class="sop-muted">{{ $t('sop.drawer.noAiAnalysis') }}</p>
+        </div>
+
         <div class="sop-card">
           <h4>{{ $t('sop.drawer.description') }}</h4>
           <PmMarkdown v-if="item.description" :content="item.description" />
@@ -129,6 +164,14 @@
             <div class="sop-timeline-head">
               <b>{{ nodeName(node.node_id) }}</b>
               <span class="sop-status">{{ NODE_STATUS_LABELS[node.status] || node.status }}</span>
+              <button
+                v-if="latestRunId"
+                type="button"
+                class="sop-link"
+                @click="openRunDetail(latestRunId)"
+              >
+                {{ $t('sop.drawer.viewInRun') }}
+              </button>
             </div>
             <div class="sop-timeline-meta">
               <span>attempt {{ node.attempt }}</span>
@@ -174,7 +217,20 @@
 
       <!-- 会话 -->
       <section v-if="activeTab === 'sessions'" class="sop-pane">
-        <div class="sop-empty">{{ $t('sop.drawer.sessionsSoon') }}</div>
+        <div v-if="!sessions.length" class="sop-empty">{{ $t('sop.drawer.sessionsEmpty') }}</div>
+        <ul v-else class="sop-activities">
+          <li v-for="sess in sessions" :key="sess.id">
+            <span class="sop-activity-time">{{ formatTime(sess.updated_at || sess.created_at) }}</span>
+            <span class="sop-tag sop-tag--sm" :class="sess.kind === 'analysis' ? 'sop-tag--brand' : 'sop-tag--gray'">
+              {{ sess.kind === 'analysis' ? $t('sop.drawer.sessionAnalysis') : $t('sop.drawer.sessionNode') }}
+            </span>
+            <span>{{ sess.title || sess.id }}</span>
+            <span v-if="sess.node_name" class="sop-muted">· {{ sess.node_name }}</span>
+            <button type="button" class="sop-link" @click="openSession(sess.id)">
+              {{ $t('sop.drawer.openChat') }}
+            </button>
+          </li>
+        </ul>
       </section>
 
       <!-- 子事项（仅大项）：表格 + 触发 + 打开 + 移出 -->
@@ -256,6 +312,30 @@
           <p>{{ outcomeSummary(item.outcome) }}</p>
         </div>
         <div v-if="!artifacts.length" class="sop-empty">{{ $t('sop.drawer.noArtifacts') }}</div>
+        <table v-else class="sop-table">
+          <thead>
+            <tr>
+              <th>{{ $t('sop.drawer.artifactName') }}</th>
+              <th>{{ $t('sop.drawer.artifactPath') }}</th>
+              <th>{{ $t('sop.drawer.artifactSize') }}</th>
+              <th>{{ $t('sop.drawer.artifactIngested') }}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="art in artifacts" :key="art.id">
+              <td>{{ art.name }}</td>
+              <td class="mono">{{ art.path }}</td>
+              <td>{{ formatBytes(art.size) }}</td>
+              <td>{{ art.knowledge_id ? $t('sop.drawer.ingested') : '—' }}</td>
+              <td>
+                <t-button size="small" variant="text" @click="previewArtifact(art)">
+                  {{ $t('sop.drawer.preview') }}
+                </t-button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
       <!-- 验收 -->
@@ -331,6 +411,7 @@ import {
   analyzeItem,
   answerClarification,
   bulkLaunchItems,
+  closeItem as apiCloseItem,
   createRun,
   deleteItem,
   relaunch as apiRelaunch,
@@ -340,13 +421,15 @@ import {
   getItem,
   getRun,
   listActivities,
-  listArtifacts,
   listClarifications,
+  listItemSessions,
+  listRuns,
   setOutcome as apiSetOutcome,
-  setItemStatus,
+  updateItem,
   type SopArtifact,
   type SopItem,
   type SopItemActivity,
+  type SopItemSession,
   type SopItemWithDerived,
   type SopItemClarification,
   type SopNodeRun,
@@ -394,6 +477,8 @@ const store = useSopStore();
 
 const item = ref<(SopItem & Partial<SopItemWithDerived>) | null>(null);
 const nodeRuns = ref<SopNodeRun[]>([]);
+// 最近运行的节点快照：执行进展要显示可读节点名，而不是节点 id。
+const runNodeNames = ref<Record<string, string>>({});
 const artifacts = ref<SopArtifact[]>([]);
 const latestRunId = ref('');
 const latestRunStatus = ref('');
@@ -409,23 +494,69 @@ const children = ref<SopItemWithDerived[]>([]);
 const parentItem = ref<SopItem | null>(null);
 const launchingChildId = ref('');
 const outcomeForm = reactive({ value_achieved: '', summary: '' });
+const sessions = ref<SopItemSession[]>([]);
+// 分析会话 id：本次分析刚建的那条，或从会话清单里取最新的分析会话。
+const analysisSessionId = ref('');
 
 const latestRun = computed(() =>
   latestRunId.value ? { id: latestRunId.value, status: latestRunStatus.value } : null,
 );
 
+/** 运行进度：按最近一次运行的节点状态现算（列表派生值在详情里可能已过期）。 */
+const runProgress = computed(() => {
+  const done = nodeRuns.value.filter(
+    (node) => node.status === 'succeeded' || node.status === 'skipped',
+  ).length;
+  return { done, total: nodeRuns.value.length };
+});
+
 const openClarifications = computed(
   () => clarifications.value.filter((entry) => entry.status === 'open').length,
 );
 
-const templateName = computed(() => {
-  const id = item.value?.template_id;
-  return id || '';
+/** 可关联的 SOP 模板：已发布的优先；当前已绑定但非发布的模板也保留，避免显示成空。 */
+const templateOptions = computed(() => {
+  const current = item.value?.template_id || '';
+  return store.templates
+    .filter((tpl) => tpl.status === 'published' || tpl.id === current)
+    .map((tpl) => ({ value: tpl.id, label: tpl.name }));
 });
 
-const repoSummary = computed(() => '—');
+/** 改绑/解绑事项关联的 SOP 模板（拆分子项继承的就是这个值）。 */
+async function changeTemplate(value: any) {
+  if (!item.value) return;
+  busy.value = true;
+  try {
+    const updated = await updateItem(item.value.id, { template_id: String(value || '') });
+    item.value = { ...item.value, ...updated };
+    MessagePlugin.success(t('sop.items.templateUpdated'));
+    emit('changed');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.items.templateUpdateFailed'));
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** 代码仓库：事项本身没有仓库字段，跟随项目绑定（项目配置里维护）。 */
+const repoSummary = computed(() => {
+  const repos = store.currentProject?.repos || [];
+  if (!repos.length) return '—';
+  return repos.map((repo) => repo.name || repo.url).join('、');
+});
 
 const projectKbId = computed(() => store.currentProject?.kb_id || '');
+
+/** 事项上最近一次 AI 分析结论（后端回写在 domain_data.ai_analysis）。 */
+const aiAnalysis = computed(() => {
+  const value = item.value?.domain_data?.ai_analysis;
+  return typeof value === 'string' ? value.trim() : '';
+});
+
+const aiAnalysisAt = computed(() => {
+  const value = item.value?.domain_data?.ai_analysis_at;
+  return typeof value === 'string' ? value : '';
+});
 
 const drawerTitle = computed(() =>
   item.value
@@ -476,7 +607,7 @@ function runStatusLabel(status: string): string {
 }
 
 function nodeName(nodeId: string): string {
-  return nodeId || '—';
+  return runNodeNames.value[nodeId] || nodeId || '—';
 }
 
 function durationText(node: SopNodeRun): string {
@@ -504,6 +635,10 @@ function close() {
 async function load() {
   const id = props.itemId;
   if (!id) return;
+  // 抽屉里的「关联 SOP」下拉依赖模板清单；从其它入口直接打开时可能还没加载过
+  if (!store.templates.length) {
+    await store.loadTemplates().catch(() => undefined);
+  }
   const detail = await getItem(id).catch(() => null);
   if (!detail) {
     MessagePlugin.error(t('sop.drawer.loadFailed'));
@@ -516,23 +651,41 @@ async function load() {
   latestRunStatus.value = '';
   nodeRuns.value = [];
   artifacts.value = [];
+  sessions.value = [];
+  analysisSessionId.value = '';
+  runNodeNames.value = {};
+  // 旧数据可能没回写 last_run_id：按事项查一次最近运行兜底，否则详情会误报「尚未执行」。
+  if (!latestRunId.value) {
+    const runs = await listRuns({ item_id: id }).catch(() => []);
+    if (runs.length) latestRunId.value = runs[0].id;
+  }
   if (latestRunId.value) {
     const run = await getRun(latestRunId.value).catch(() => null);
     if (run) {
       nodeRuns.value = run.node_runs || [];
       artifacts.value = run.artifacts || [];
       latestRunStatus.value = run.run.status;
+      // 快照里带节点名：执行进展用可读名展示，取不到才退回节点 id。
+      const names: Record<string, string> = {};
+      for (const node of run.run.workflow_snapshot?.nodes || []) {
+        if (node.id) names[node.id] = node.name || node.id;
+      }
+      runNodeNames.value = names;
     }
   }
   await loadRelations(detail);
-  const [cls, biz, audit] = await Promise.all([
+  const [cls, biz, audit, sess] = await Promise.all([
     listClarifications(id).catch(() => []),
     listActivities(id, 'business').catch(() => []),
     listActivities(id, 'audit').catch(() => []),
+    listItemSessions(id).catch(() => []),
   ]);
   clarifications.value = cls;
   businessActivities.value = biz;
   auditActivities.value = audit;
+  sessions.value = sess;
+  // 结论卡片上的「继续追问」指向最新一条分析会话。
+  analysisSessionId.value = sess.find((entry) => entry.kind === 'analysis')?.id || '';
 }
 
 /** 父项/子项关系：子项取父项做面包屑，大项取子项做 tab。 */
@@ -625,20 +778,43 @@ watch(
   { immediate: true },
 );
 
-/** AI 分析：后端建会话并返回 session_id，前端跳到现有会话页看流式结论。 */
+/**
+ * AI 分析：就地跑一次分析，结论直接渲染在「AI 分析」卡片里。
+ *
+ * 旧实现只建会话然后跳对话页——抽屉被关掉、结论留在另一个页面，用户会以为
+ * 「分析没生效」。现在后端把正文一并返回并回写事项 domain_data，这里只负责展示；
+ * 要追问时再点「继续追问」进现有对话页。
+ */
 async function runAiAnalysis() {
   if (!item.value) return;
   busy.value = true;
   try {
-    const sessionId = await analyzeItem(item.value.id);
-    MessagePlugin.success(t('sop.drawer.aiAnalyzeStarted'));
-    emit('close');
-    await router.push({ name: 'chat', params: { chatid: sessionId } });
+    const result = await analyzeItem(item.value.id);
+    analysisSessionId.value = result.session_id || '';
+    // 本地先落到 item 上，避免整页重载后才能看到新结论。
+    item.value = {
+      ...item.value,
+      domain_data: {
+        ...(item.value.domain_data || {}),
+        ai_analysis: result.content,
+      },
+    };
+    MessagePlugin.success(t('sop.drawer.aiAnalyzeDone'));
+    emit('changed');
+    // 会话清单刷新（新分析会话要出现在「会话」tab）。
+    sessions.value = await listItemSessions(item.value.id).catch(() => sessions.value);
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('sop.drawer.aiAnalyzeFailed'));
   } finally {
     busy.value = false;
   }
+}
+
+/** 打开一条会话（分析/节点会话都用现有对话页，不另造页面）。 */
+function openSession(sessionId: string) {
+  if (!sessionId) return;
+  emit('close');
+  void router.push({ name: 'chat', params: { chatid: sessionId } });
 }
 
 function openRunDetail(runId: string) {
@@ -767,12 +943,12 @@ function askDelete() {
   });
 }
 
-/** 快捷关闭：状态机允许就直接 closed，不允许则透出后端白话原因。 */
+/** 快捷关闭：后端按状态机最短合法路径推进到 closed，失败时透出白话原因。 */
 async function closeItem() {
   if (!item.value) return;
   busy.value = true;
   try {
-    await setItemStatus(item.value.id, 'closed');
+    await apiCloseItem(item.value.id);
     MessagePlugin.success(t('sop.drawer.closed'));
     await load();
     emit('changed');

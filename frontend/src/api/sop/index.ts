@@ -621,6 +621,26 @@ export interface PMArchiveSummary {
 
 // ---- AI 助手 ----
 
+/** 事项相关会话（分析会话 / 运行节点会话），点开仍走现有对话页。 */
+export type SopSessionKind = 'analysis' | 'node';
+
+export interface SopItemSession {
+  id: string;
+  title: string;
+  kind: SopSessionKind;
+  run_id: string;
+  node_id: string;
+  node_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 一次事项分析的结果：结论正文（内联展示）+ 会话 id（要追问时去对话页）。 */
+export interface SopItemAnalysis {
+  session_id: string;
+  content: string;
+}
+
 export interface SopSubItem {
   title: string;
   description: string;
@@ -628,21 +648,39 @@ export interface SopSubItem {
   executor?: string;
 }
 
-/** 拆解卡：目标 + 建议子事项 + 验收口径（与后端 BreakdownCard 一一对应）。 */
+/** 澄清阶段的一条追问：模型给出问题并附推测答案，用户可整段采纳。 */
+export interface SopBreakdownQuestion {
+  question: string;
+  guess?: string;
+}
+
+/**
+ * 拆解卡：两个阶段共用一张卡。
+ * phase=clarify 只给 Questions；phase=breakdown 给目标 + 建议子事项 + 验收口径，
+ * 并用 recommend_split / split_reason 表态「建议拆 / 建议不拆」。
+ */
 export interface SopBreakdownCard {
+  phase: 'clarify' | 'breakdown';
+  questions?: SopBreakdownQuestion[];
   goal: string;
   sub_items: SopSubItem[];
   acceptance: string;
+  recommend_split?: boolean;
+  split_reason?: string;
+  /** 本轮助手会话：下一轮追问带回去，模型才知道此前问过什么。 */
+  session_id?: string;
 }
 
 export interface SopBreakdownInput {
   project_id: string;
   title: string;
   description?: string;
-  /** 追问或「直接给结果」提示；空=首次拆解。 */
+  /** 追问或「直接给结果」提示；空=首次梳理。 */
   instruction?: string;
   /** 拆解使用的智能体；不传=跟随空间默认对话模型。 */
   agent_id?: string;
+  /** 上一轮梳理会话：带上它模型就能接着聊，不重复提问。 */
+  session_id?: string;
 }
 
 export interface SopFlowDraft {
@@ -773,6 +811,11 @@ export async function setItemStatus(id: string, status: ItemStatus | string): Pr
   return patch<{ data: SopItem }>(`${SOP_BASE}/items/${id}/status`, { status }).then((r) => r.data);
 }
 
+/** 关闭事项：后端按状态机最短路径推进到 closed（非终态也可一步到位）。 */
+export async function closeItem(id: string): Promise<SopItem> {
+  return post<{ data: SopItem }>(`${SOP_BASE}/items/${id}/close`).then((r) => r.data);
+}
+
 /** 批量迁移状态（后端唯一批量入口；用于批量关闭与批量推进）。 */
 export async function bulkUpdateItemStatus(ids: string[], status: ItemStatus | string): Promise<SopBulkResult> {
   return post<{ data: SopBulkResult }>(`${SOP_BASE}/items/bulk-status`, { ids, status }).then((r) => r.data);
@@ -828,6 +871,11 @@ export async function answerClarification(itemId: string, clarificationId: strin
 export async function listActivities(itemId: string, kind?: 'business' | 'audit'): Promise<SopItemActivity[]> {
   const suffix = kind ? `?kind=${kind}` : '';
   return get<{ data: SopItemActivity[] }>(`${SOP_BASE}/items/${itemId}/activities${suffix}`).then((r) => r.data);
+}
+
+/** 事项相关会话清单（AI 分析会话 + 运行节点会话）。 */
+export async function listItemSessions(itemId: string): Promise<SopItemSession[]> {
+  return get<{ data: SopItemSession[] }>(`${SOP_BASE}/items/${itemId}/sessions`).then((r) => r.data);
 }
 
 // ---- 模板 ----
@@ -1035,9 +1083,18 @@ export async function breakdownItems(input: SopBreakdownInput): Promise<SopBreak
   return post<{ data: SopBreakdownCard }>(`${SOP_BASE}/ai/breakdown`, input).then((r) => r.data);
 }
 
-export async function analyzeItem(itemId: string): Promise<string> {
-  return post<{ data: { session_id: string } }>(`${SOP_BASE}/ai/analyze-item`, { item_id: itemId })
-    .then((r) => r.data.session_id);
+/**
+ * AI 分析：跑一次分析并返回结论正文 + 会话 id。
+ *
+ * 与旧行为的区别：结论直接内联展示（后端同时回写事项 domain_data.ai_analysis），
+ * 不再只跳对话页让用户自己找结论。分析是同步问答，超时放宽到 3 分钟。
+ */
+export async function analyzeItem(itemId: string): Promise<SopItemAnalysis> {
+  return post<{ data: SopItemAnalysis }>(
+    `${SOP_BASE}/ai/analyze-item`,
+    { item_id: itemId },
+    { timeout: 3 * 60 * 1000 },
+  ).then((r) => r.data);
 }
 
 export async function generateClarifications(itemId: string): Promise<SopItemClarification[]> {
