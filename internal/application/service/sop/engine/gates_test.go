@@ -160,7 +160,31 @@ func TestDecideGate(t *testing.T) {
 		wantSub    string
 	}{
 		{
-			name:       "执行器报 pass 直接采纳",
+			name:       "执行器报 pass 不再短路，仍走产物与脚本",
+			ev:         GateEvidence{Reported: types.SopGatePass, MissingArtifacts: []string{"out/a.md"}},
+			wantVerdit: types.SopGateRework,
+			wantSub:    "缺少必需产物：out/a.md",
+		},
+		{
+			name:       "执行器报 pass + 脚本失败仍然打回",
+			ev:         GateEvidence{Reported: types.SopGatePass, ScriptRan: true, ScriptOutput: "grep: no match"},
+			wantVerdit: types.SopGateRework,
+			wantSub:    "检查没通过",
+		},
+		{
+			name: "内容校验有失败条目 → 打回并带上判据原文",
+			ev: GateEvidence{Reported: types.SopGatePass,
+				ContentFailures: []string{"报告需给出至少 3 个可执行建议：只给了 1 个"}},
+			wantVerdit: types.SopGateRework,
+			wantSub:    "报告需给出至少 3 个可执行建议",
+		},
+		{
+			name:       "内容校验通过 → 放行",
+			ev:         GateEvidence{Reported: types.SopGatePass, ContentChecked: true},
+			wantVerdit: types.SopGatePass,
+		},
+		{
+			name:       "执行器报 pass 且无产物无脚本 → 放行",
 			ev:         GateEvidence{Reported: types.SopGatePass},
 			wantVerdit: types.SopGatePass,
 		},

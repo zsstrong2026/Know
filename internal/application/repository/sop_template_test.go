@@ -88,7 +88,7 @@ func TestBuiltinReadonlyCopy(t *testing.T) {
 	b := &types.SopTemplate{TenantID: 1, Name: "内置", Status: "published"}
 	seedBuiltinTemplate(t, db, b)
 	require.Error(t, repo.Update(ctx, b), "内置模板只读")
-	cp, err := repo.Copy(ctx, 1, b.ID, "副本")
+	cp, err := repo.Copy(ctx, 1, b.ID, "副本", "")
 	require.NoError(t, err)
 	require.False(t, cp.IsBuiltin)
 	require.Equal(t, "draft", cp.Status)
@@ -190,13 +190,18 @@ func TestCopyIsIndependentDraft(t *testing.T) {
 		}}
 	seedBuiltinTemplate(t, db, src)
 
-	cp, err := repo.Copy(ctx, 1, src.ID, "副本")
+	cp, err := repo.Copy(ctx, 1, src.ID, "副本", "")
 	require.NoError(t, err)
 	require.Equal(t, "副本", cp.Name)
-	require.Equal(t, "p1", cp.ProjectID)
+	require.Equal(t, "p1", cp.ProjectID, "未指定项目时沿用源模板归属")
 	require.Equal(t, "交付", cp.MetricCategory)
 	require.Empty(t, cp.PublishedRevisionID, "副本是未发布的草稿")
 	require.Equal(t, 1, cp.Version)
+
+	// 指定项目时副本归该项目（内置源 project_id 为空也不会落成全局级）
+	cpInProject, err := repo.Copy(ctx, 1, src.ID, "项目副本", "p2")
+	require.NoError(t, err)
+	require.Equal(t, "p2", cpInProject.ProjectID)
 
 	// 改副本不得影响源模板（definition 深拷贝）
 	cp.Definition.Nodes[0].Name = "副本节点"
@@ -219,7 +224,7 @@ func TestCopySharedBuiltinFromAnotherTenant(t *testing.T) {
 		Definition: types.SopDefinition{Nodes: []types.SopNode{{ID: "n1", Name: "分析", Type: "agent"}}}}
 	seedBuiltinTemplate(t, db, seed)
 
-	cp, err := repo.Copy(ctx, 7, seed.ID, "我的副本")
+	cp, err := repo.Copy(ctx, 7, seed.ID, "我的副本", "")
 	require.NoError(t, err)
 	require.Equal(t, uint64(7), cp.TenantID)
 	require.False(t, cp.IsBuiltin)

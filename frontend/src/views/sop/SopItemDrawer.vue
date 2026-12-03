@@ -1,13 +1,27 @@
 <template>
   <t-drawer
+    class="sop-item-drawer"
     :visible="!!itemId"
-    size="min(1080px, 94vw)"
+    size="min(640px, 94vw)"
     placement="right"
-    :header="drawerTitle"
-    :footer="false"
     :on-close="close"
     @close="close"
   >
+    <template #header>
+      <div v-if="item" class="sop-dh">
+        <div class="sop-dh-no">{{ item.no }}</div>
+        <h2 class="sop-dh-title">{{ item.title }}</h2>
+        <div class="sop-dh-meta">
+          <span class="sop-pill" :class="statusPillClass">{{ ITEM_STATUS_LABELS[item.status] || item.status }}</span>
+          <span class="sop-pill sop-pill--gray">{{ item.priority }}</span>
+          <span>{{ SOURCE_LABELS[item.source] || item.source }}</span>
+          <span class="sop-dh-dot">·</span>
+          <span>{{ formatTime(item.updated_at) }}</span>
+        </div>
+      </div>
+      <span v-else>{{ $t('sop.drawer.title') }}</span>
+    </template>
+
     <div v-if="item" class="sop-drawer">
       <div class="sop-drawer-tabs">
         <button
@@ -19,84 +33,72 @@
           @click="activeTab = tab.key"
         >
           {{ tab.label }}
-          <span v-if="tab.count" class="badge">{{ tab.count }}</span>
+          <span v-if="tab.count" class="badge" :class="{ hot: tab.hot }">{{ tab.count }}</span>
         </button>
       </div>
 
       <!-- 概览 -->
       <section v-if="activeTab === 'overview'" class="sop-pane">
-        <div class="sop-card">
-          <h4>{{ $t('sop.drawer.latestRun') }}</h4>
-          <template v-if="latestRun">
-            <div class="sop-kv">
-              <span class="k">{{ $t('sop.drawer.runStatus') }}</span>
-              <span class="v">{{ runStatusLabel(latestRun.status) }}</span>
-            </div>
-            <div class="sop-kv">
-              <span class="k">{{ $t('sop.drawer.runProgress') }}</span>
-              <span class="v">{{ progressText(runProgress.done, runProgress.total) }}</span>
-            </div>
-            <div v-if="latestRun.status === 'failed'" class="sop-retry">
-              <textarea
-                v-model="retryContext"
-                class="sop-textarea"
-                rows="3"
-                :placeholder="$t('sop.drawer.retryContextPlaceholder')"
-              />
+        <!-- 运行状态：状态、进度、动作合并为一张卡 -->
+        <div class="sop-run" :class="`sop-run--${runTone}`">
+          <div class="sop-run-head">
+            <template v-if="latestRun">
+              <span class="sop-pill" :class="runPillClass">{{ runStatusLabel(latestRun.status) }}</span>
+              <b class="sop-run-title">{{ $t('sop.drawer.latestRun') }}</b>
+              <div class="sop-run-actions">
+                <t-button size="small" variant="outline" @click="openRunDetail(latestRun.id)">
+                  {{ $t('sop.drawer.investigate') }}
+                </t-button>
+                <t-button size="small" variant="outline" :loading="busy" @click="relaunch">
+                  {{ $t('sop.drawer.relaunch') }}
+                </t-button>
+              </div>
+            </template>
+            <span v-else class="sop-muted">{{ $t('sop.drawer.noRun') }}</span>
+          </div>
+          <div v-if="latestRun" class="sop-run-prog">
+            <span class="k">{{ $t('sop.drawer.runProgress') }}</span>
+            <span class="sop-bar">
+              <i :class="{ fail: latestRun.status === 'failed' }" :style="{ width: `${runPercent}%` }" />
+            </span>
+            <b>{{ progressText(runProgress.done, runProgress.total) }}</b>
+          </div>
+          <div v-if="latestRun?.status === 'failed'" class="sop-retry">
+            <textarea
+              v-model="retryContext"
+              class="sop-textarea"
+              rows="3"
+              :placeholder="$t('sop.drawer.retryContextPlaceholder')"
+            />
+            <div class="sop-retry-foot">
               <t-button size="small" theme="primary" :loading="busy" @click="retryLatestRun">
                 {{ $t('sop.drawer.retryWithContext') }}
               </t-button>
             </div>
-            <div class="sop-row">
-              <t-button size="small" variant="outline" @click="openRunDetail(latestRun.id)">
-                {{ $t('sop.drawer.investigate') }}
-              </t-button>
-              <t-button size="small" variant="outline" :loading="busy" @click="relaunch">
-                {{ $t('sop.drawer.relaunch') }}
-              </t-button>
+          </div>
+        </div>
+
+        <!-- 字段：两列网格，标签在上、值在下 -->
+        <div class="sop-sec">
+          <div class="sop-fields">
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.items.colSource') }}</span>
+              <span class="v">{{ SOURCE_LABELS[item.source] || item.source }}</span>
             </div>
-          </template>
-          <p v-else class="sop-muted">{{ $t('sop.drawer.noRun') }}</p>
-        </div>
-
-        <div v-if="parentItem" class="sop-card">
-          <h4>{{ $t('sop.split.parentTitle') }}</h4>
-          <div class="sop-kv sop-kv--last">
-            <span class="k">{{ $t('sop.split.parentLabel') }}</span>
-            <span class="v">
-              <button type="button" class="sop-link" @click="openItemById(parentItem.id)">
-                {{ parentItem.no }} {{ parentItem.title }}
-              </button>
-            </span>
-          </div>
-        </div>
-
-        <div v-if="item.is_big" class="sop-card">
-          <h4>{{ $t('sop.split.childProgress') }}</h4>
-          <div class="sop-kv">
-            <span class="k">{{ $t('sop.items.colProgress') }}</span>
-            <span class="v">{{ childProgressText(childStats.done, childStats.total) }}</span>
-          </div>
-          <div class="sop-kv sop-kv--last">
-            <span class="k">{{ $t('sop.settings.statProgress') }}</span>
-            <span class="v">{{ EXEC_STATE_LABELS[childStats.exec] }}</span>
-          </div>
-          <div class="sop-row">
-            <t-button size="small" variant="outline" @click="activeTab = 'children'">
-              {{ $t('sop.split.addChild') }}
-            </t-button>
-          </div>
-        </div>
-
-        <div class="sop-card">
-          <h4>{{ $t('sop.drawer.fields') }}</h4>
-          <div class="sop-kv"><span class="k">{{ $t('sop.items.colSource') }}</span><span class="v">{{ SOURCE_LABELS[item.source] || item.source }}</span></div>
-          <div class="sop-kv"><span class="k">{{ $t('sop.drawer.proposer') }}</span><span class="v">{{ item.proposer || '—' }}</span></div>
-          <div class="sop-kv"><span class="k">{{ $t('sop.items.colPriority') }}</span><span class="v">{{ item.priority }}</span></div>
-          <div class="sop-kv"><span class="k">{{ $t('sop.drawer.kind') }}</span><span class="v">{{ KIND_LABELS[item.kind] || item.kind }}</span></div>
-          <div class="sop-kv">
-            <span class="k">{{ $t('sop.items.colTemplate') }}</span>
-            <span class="v">
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.drawer.proposer') }}</span>
+              <span class="v">{{ item.proposer || '—' }}</span>
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.items.colPriority') }}</span>
+              <span class="v">{{ item.priority }}</span>
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.drawer.kind') }}</span>
+              <span class="v">{{ KIND_LABELS[item.kind] || item.kind }}</span>
+            </div>
+            <div class="sop-fld sop-fld--wide">
+              <span class="k">{{ $t('sop.items.colTemplate') }}</span>
               <t-select
                 :model-value="item.template_id || ''"
                 class="sop-template-select"
@@ -106,52 +108,86 @@
                 :placeholder="$t('sop.items.templateUnbound')"
                 @update:model-value="changeTemplate"
               />
-            </span>
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.drawer.kb') }}</span>
+              <span class="v">{{ item.kb_id || $t('sop.settings.kbUnbound') }}</span>
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.drawer.repos') }}</span>
+              <span class="v">{{ repoSummary }}</span>
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.drawer.createdAt') }}</span>
+              <span class="v mono">{{ formatTime(item.created_at) }}</span>
+            </div>
           </div>
-          <div class="sop-kv"><span class="k">{{ $t('sop.drawer.kb') }}</span><span class="v">{{ item.kb_id || $t('sop.settings.kbUnbound') }}</span></div>
-          <div class="sop-kv"><span class="k">{{ $t('sop.drawer.repos') }}</span><span class="v">{{ repoSummary }}</span></div>
-          <div class="sop-kv sop-kv--last"><span class="k">{{ $t('sop.drawer.createdAt') }}</span><span class="v">{{ formatTime(item.created_at) }}</span></div>
-          <div class="sop-row">
-            <t-button size="small" :loading="busy" @click="runAiAnalysis">
-              ✦ {{ $t('sop.drawer.aiAnalyze') }}
-            </t-button>
-            <t-button size="small" variant="outline" @click="activeTab = 'clarify'">
-              {{ $t('sop.drawer.clarifyEntry', { n: openClarifications }) }}
-            </t-button>
-            <t-button size="small" :loading="busy" @click="closeItem">
-              {{ $t('sop.drawer.closeItem') }}
-            </t-button>
-            <t-button size="small" theme="danger" variant="outline" @click="askDelete">
-              {{ $t('common.delete') }}
+        </div>
+
+        <!-- 所属大项：子项面包屑 -->
+        <div v-if="parentItem" class="sop-sec">
+          <div class="sop-sec-h"><h4>{{ $t('sop.split.parentTitle') }}</h4></div>
+          <div class="sop-parent">
+            <span class="sop-pill sop-pill--blue">{{ $t('sop.split.parentLabel') }}</span>
+            <button type="button" class="sop-link" @click="openItemById(parentItem.id)">
+              {{ parentItem.no }} {{ parentItem.title }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 大项：子项汇总 -->
+        <div v-if="item.is_big" class="sop-sec">
+          <div class="sop-sec-h"><h4>{{ $t('sop.split.childProgress') }}</h4></div>
+          <div class="sop-fields">
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.items.colProgress') }}</span>
+              <span class="v">{{ childProgressText(childStats.done, childStats.total) }}</span>
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.settings.statProgress') }}</span>
+              <span class="v">{{ EXEC_STATE_LABELS[childStats.exec] }}</span>
+            </div>
+          </div>
+          <div class="sop-sec-actions">
+            <t-button size="small" variant="outline" @click="activeTab = 'children'">
+              {{ $t('sop.split.tabChildren') }}
             </t-button>
           </div>
         </div>
 
-        <!-- AI 分析结论：分析不再只跳对话页落空，结论内联留在这里 -->
-        <div class="sop-card">
-          <h4>{{ $t('sop.drawer.aiAnalysis') }}</h4>
+        <!-- AI 分析结论：结论内联留在抽屉里 -->
+        <div class="sop-sec">
+          <div class="sop-sec-h">
+            <h4>{{ $t('sop.drawer.aiAnalysis') }}</h4>
+            <span v-if="aiAnalysis" class="hint">{{ $t('sop.drawer.aiAnalysisAt', { time: formatTime(aiAnalysisAt) }) }}</span>
+            <button v-if="aiAnalysis" type="button" class="sop-fold" @click="aiCollapsed = !aiCollapsed">
+              {{ aiCollapsed ? $t('common.expand') : $t('common.collapse') }}
+            </button>
+          </div>
           <template v-if="aiAnalysis">
-            <p class="sop-analysis-meta">
-              {{ $t('sop.drawer.aiAnalysisAt', { time: formatTime(aiAnalysisAt) }) }}
-            </p>
-            <PmMarkdown :content="aiAnalysis" />
-            <div class="sop-row">
-              <t-button
-                v-if="analysisSessionId"
-                size="small"
-                variant="outline"
-                @click="openSession(analysisSessionId)"
-              >
-                {{ $t('sop.drawer.openAnalysisChat') }}
-              </t-button>
+            <div v-show="!aiCollapsed" class="sop-sec-b">
+              <PmMarkdown :content="aiAnalysis" />
+              <div v-if="analysisSessionId" class="sop-sec-actions">
+                <t-button size="small" variant="outline" @click="openSession(analysisSessionId)">
+                  {{ $t('sop.drawer.openAnalysisChat') }}
+                </t-button>
+              </div>
             </div>
           </template>
           <p v-else class="sop-muted">{{ $t('sop.drawer.noAiAnalysis') }}</p>
         </div>
 
-        <div class="sop-card">
-          <h4>{{ $t('sop.drawer.description') }}</h4>
-          <PmMarkdown v-if="item.description" :content="item.description" />
+        <!-- 描述 -->
+        <div class="sop-sec">
+          <div class="sop-sec-h">
+            <h4>{{ $t('sop.drawer.description') }}</h4>
+            <button v-if="item.description" type="button" class="sop-fold" @click="descCollapsed = !descCollapsed">
+              {{ descCollapsed ? $t('common.expand') : $t('common.collapse') }}
+            </button>
+          </div>
+          <div v-if="item.description" v-show="!descCollapsed" class="sop-sec-b">
+            <PmMarkdown :content="item.description" />
+          </div>
           <p v-else class="sop-muted">{{ $t('sop.drawer.noDescription') }}</p>
         </div>
       </section>
@@ -159,73 +195,70 @@
       <!-- 执行进展 -->
       <section v-if="activeTab === 'progress'" class="sop-pane">
         <div v-if="!nodeRuns.length" class="sop-empty">{{ $t('sop.drawer.noProgress') }}</div>
-        <ol v-else class="sop-timeline">
-          <li v-for="node in nodeRuns" :key="node.id" class="sop-timeline-item">
-            <div class="sop-timeline-head">
-              <b>{{ nodeName(node.node_id) }}</b>
-              <span class="sop-status">{{ NODE_STATUS_LABELS[node.status] || node.status }}</span>
-              <button
-                v-if="latestRunId"
-                type="button"
-                class="sop-link"
-                @click="openRunDetail(latestRunId)"
-              >
-                {{ $t('sop.drawer.viewInRun') }}
-              </button>
-            </div>
-            <div class="sop-timeline-meta">
-              <span>attempt {{ node.attempt }}</span>
-              <span v-if="node.rework_count">rework {{ node.rework_count }}</span>
-              <span v-if="node.gate_result">{{ $t('sop.drawer.gate') }}：{{ node.gate_result }}</span>
-              <span>{{ durationText(node) }}</span>
-            </div>
-            <p v-if="node.error" class="sop-error">{{ node.error }}</p>
-          </li>
-        </ol>
+        <template v-else>
+          <div class="sop-pane-head">
+            <span class="sop-pill" :class="runPillClass">{{ latestRun ? runStatusLabel(latestRun.status) : '—' }}</span>
+            <span class="sop-muted">{{ progressText(runProgress.done, runProgress.total) }}</span>
+            <t-button v-if="latestRunId" size="small" variant="outline" style="margin-left: auto" @click="openRunDetail(latestRunId)">
+              {{ $t('sop.drawer.viewInRun') }}
+            </t-button>
+          </div>
+          <ol class="sop-tl">
+            <li v-for="node in nodeRuns" :key="node.id" class="sop-tl-item">
+              <span class="sop-tl-dot" :class="nodeDotClass(node.status)" />
+              <div class="sop-tl-bd">
+                <div class="sop-tl-row">
+                  <b>{{ nodeName(node.node_id) }}</b>
+                  <span class="sop-pill" :class="nodePillClass(node.status)">
+                    {{ NODE_STATUS_LABELS[node.status] || node.status }}
+                  </span>
+                  <span class="sop-tl-dur">{{ durationText(node) }}</span>
+                </div>
+                <div class="sop-tl-meta">
+                  <span>attempt {{ node.attempt }}</span>
+                  <span v-if="node.rework_count">rework {{ node.rework_count }}</span>
+                  <span v-if="node.gate_result">{{ $t('sop.drawer.gate') }}：{{ node.gate_result }}</span>
+                </div>
+                <p v-if="node.error" class="sop-error">{{ node.error }}</p>
+              </div>
+            </li>
+          </ol>
+        </template>
       </section>
 
-      <!-- 产物 -->
+      <!-- 产物：行列表，点行或「全屏查看」都开独立大弹窗 -->
       <section v-if="activeTab === 'artifacts'" class="sop-pane">
         <div v-if="!artifacts.length" class="sop-empty">{{ $t('sop.drawer.noArtifacts') }}</div>
-        <table v-else class="sop-table">
-          <thead>
-            <tr>
-              <th>{{ $t('sop.drawer.artifactName') }}</th>
-              <th>{{ $t('sop.drawer.artifactPath') }}</th>
-              <th>{{ $t('sop.drawer.artifactSize') }}</th>
-              <th>{{ $t('sop.drawer.artifactSha') }}</th>
-              <th>{{ $t('sop.drawer.artifactIngested') }}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="art in artifacts" :key="art.id">
-              <td>{{ art.name }}</td>
-              <td class="mono">{{ art.path }}</td>
-              <td>{{ formatBytes(art.size) }}</td>
-              <td class="mono">{{ shortSha(art.sha256) }}</td>
-              <td>{{ art.knowledge_id ? $t('sop.drawer.ingested') : '—' }}</td>
-              <td>
-                <t-button size="small" variant="text" @click="previewArtifact(art)">
-                  {{ $t('sop.drawer.preview') }}
-                </t-button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <ul v-else class="sop-arts">
+          <li v-for="art in artifacts" :key="art.id" class="sop-art-row" @click="previewArtifact(art)">
+            <span class="sop-art-ic">▤</span>
+            <div class="sop-art-bd">
+              <div class="sop-art-name">
+                {{ art.name }}
+                <span v-if="art.knowledge_id" class="sop-pill sop-pill--green">{{ $t('sop.drawer.ingested') }}</span>
+              </div>
+              <div class="sop-art-path">{{ art.path }} · {{ formatBytes(art.size) }} · {{ shortSha(art.sha256) }}</div>
+            </div>
+            <t-button size="small" variant="outline" @click.stop="previewArtifact(art)">
+              {{ $t('sop.drawer.openPreview') }}
+            </t-button>
+          </li>
+        </ul>
       </section>
 
       <!-- 会话 -->
       <section v-if="activeTab === 'sessions'" class="sop-pane">
         <div v-if="!sessions.length" class="sop-empty">{{ $t('sop.drawer.sessionsEmpty') }}</div>
-        <ul v-else class="sop-activities">
+        <ul v-else class="sop-list">
           <li v-for="sess in sessions" :key="sess.id">
-            <span class="sop-activity-time">{{ formatTime(sess.updated_at || sess.created_at) }}</span>
-            <span class="sop-tag sop-tag--sm" :class="sess.kind === 'analysis' ? 'sop-tag--brand' : 'sop-tag--gray'">
+            <span class="sop-list-time">{{ formatTime(sess.updated_at || sess.created_at) }}</span>
+            <span class="sop-pill" :class="sess.kind === 'analysis' ? 'sop-pill--blue' : 'sop-pill--gray'">
               {{ sess.kind === 'analysis' ? $t('sop.drawer.sessionAnalysis') : $t('sop.drawer.sessionNode') }}
             </span>
-            <span>{{ sess.title || sess.id }}</span>
-            <span v-if="sess.node_name" class="sop-muted">· {{ sess.node_name }}</span>
+            <span class="sop-list-text">
+              {{ sess.title || sess.id }}
+              <span v-if="sess.node_name" class="sop-muted">· {{ sess.node_name }}</span>
+            </span>
             <button type="button" class="sop-link" @click="openSession(sess.id)">
               {{ $t('sop.drawer.openChat') }}
             </button>
@@ -233,37 +266,26 @@
         </ul>
       </section>
 
-      <!-- 子事项（仅大项）：表格 + 触发 + 打开 + 移出 -->
+      <!-- 子事项（仅大项） -->
       <section v-if="activeTab === 'children'" class="sop-pane">
         <div v-if="!children.length" class="sop-empty">{{ $t('sop.split.childrenEmpty') }}</div>
         <template v-else>
-          <div class="sop-row">
-            <t-button
-              size="small"
-              theme="primary"
-              :loading="busy"
-              @click="launchChildren"
-            >
+          <div class="sop-pane-head">
+            <span class="sop-muted">{{ childProgressText(childStats.done, childStats.total) }}</span>
+            <t-button size="small" theme="primary" style="margin-left: auto" :loading="busy" @click="launchChildren">
               {{ $t('sop.split.launchAll') }}
             </t-button>
           </div>
-          <table class="sop-table">
-            <thead>
-              <tr>
-                <th>{{ $t('sop.items.colNo') }}</th>
-                <th>{{ $t('sop.items.colTitle') }}</th>
-                <th>{{ $t('sop.items.colStatus') }}</th>
-                <th>{{ $t('sop.items.colProgress') }}</th>
-                <th>{{ $t('sop.items.colActions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="kid in children" :key="kid.id">
-                <td>{{ kid.no }}</td>
-                <td>{{ kid.title }}</td>
-                <td>{{ ITEM_STATUS_LABELS[kid.status] || kid.status }}</td>
-                <td>{{ progressText(kid.progress_done || 0, kid.progress_total || 0) }}</td>
-                <td>
+          <ul class="sop-kids">
+            <li v-for="kid in children" :key="kid.id">
+              <div class="sop-kid-head">
+                <span class="sop-kid-no">{{ kid.no }}</span>
+                <b class="sop-kid-title">{{ kid.title }}</b>
+              </div>
+              <div class="sop-kid-meta">
+                <span class="sop-pill sop-pill--gray">{{ ITEM_STATUS_LABELS[kid.status] || kid.status }}</span>
+                <span>{{ progressText(kid.progress_done || 0, kid.progress_total || 0) }}</span>
+                <div class="sop-kid-actions">
                   <t-button size="small" variant="text" @click="openItemById(kid.id)">
                     {{ $t('sop.split.openChild') }}
                   </t-button>
@@ -273,27 +295,28 @@
                   <t-button size="small" variant="text" theme="danger" @click="askDetach(kid)">
                     {{ $t('sop.split.detach') }}
                   </t-button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </div>
+              </div>
+            </li>
+          </ul>
         </template>
       </section>
 
       <!-- 澄清 -->
       <section v-if="activeTab === 'clarify'" class="sop-pane">
-        <div class="sop-row sop-row--end">
-          <t-button size="small" variant="outline" :loading="busy" @click="generateClarificationsForItem">
+        <div class="sop-pane-head">
+          <span class="sop-muted">{{ openClarifications }} / {{ clarifications.length }}</span>
+          <t-button size="small" variant="outline" style="margin-left: auto" :loading="busy" @click="generateClarificationsForItem">
             {{ $t('sop.drawer.aiClarify') }}
           </t-button>
         </div>
         <div v-if="!clarifications.length" class="sop-empty">{{ $t('sop.drawer.noClarify') }}</div>
         <div v-for="entry in clarifications" :key="entry.id" class="sop-clarify">
           <div class="sop-clarify-q">
-            <span class="sop-tag" :class="entry.status === 'open' ? 'sop-tag--brand' : 'sop-tag--gray'">
+            <span class="sop-pill" :class="entry.status === 'open' ? 'sop-pill--amber' : 'sop-pill--gray'">
               {{ entry.status === 'open' ? $t('sop.drawer.open') : $t('sop.drawer.answered') }}
             </span>
-            {{ entry.question }}
+            <span>{{ entry.question }}</span>
           </div>
           <p v-if="entry.answer" class="sop-clarify-a">{{ entry.answer }}</p>
           <div v-else class="sop-clarify-form">
@@ -307,55 +330,52 @@
 
       <!-- 交付 -->
       <section v-if="activeTab === 'delivery'" class="sop-pane">
-        <div class="sop-card">
-          <h4>{{ $t('sop.drawer.outcome') }}</h4>
+        <div class="sop-sec">
+          <div class="sop-sec-h"><h4>{{ $t('sop.drawer.outcome') }}</h4></div>
           <p>{{ outcomeSummary(item.outcome) }}</p>
         </div>
-        <div v-if="!artifacts.length" class="sop-empty">{{ $t('sop.drawer.noArtifacts') }}</div>
-        <table v-else class="sop-table">
-          <thead>
-            <tr>
-              <th>{{ $t('sop.drawer.artifactName') }}</th>
-              <th>{{ $t('sop.drawer.artifactPath') }}</th>
-              <th>{{ $t('sop.drawer.artifactSize') }}</th>
-              <th>{{ $t('sop.drawer.artifactIngested') }}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="art in artifacts" :key="art.id">
-              <td>{{ art.name }}</td>
-              <td class="mono">{{ art.path }}</td>
-              <td>{{ formatBytes(art.size) }}</td>
-              <td>{{ art.knowledge_id ? $t('sop.drawer.ingested') : '—' }}</td>
-              <td>
-                <t-button size="small" variant="text" @click="previewArtifact(art)">
-                  {{ $t('sop.drawer.preview') }}
-                </t-button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="sop-sec">
+          <div class="sop-sec-h">
+            <h4>{{ $t('sop.drawer.tabArtifacts') }}</h4>
+            <span class="hint">{{ artifacts.length }}</span>
+          </div>
+          <div v-if="!artifacts.length" class="sop-empty">{{ $t('sop.drawer.noArtifacts') }}</div>
+          <ul v-else class="sop-arts">
+            <li v-for="art in artifacts" :key="art.id" class="sop-art-row" @click="previewArtifact(art)">
+              <span class="sop-art-ic">▤</span>
+              <div class="sop-art-bd">
+                <div class="sop-art-name">
+                  {{ art.name }}
+                  <span v-if="art.knowledge_id" class="sop-pill sop-pill--green">{{ $t('sop.drawer.ingested') }}</span>
+                </div>
+                <div class="sop-art-path">{{ art.path }} · {{ formatBytes(art.size) }}</div>
+              </div>
+              <t-button size="small" variant="outline" @click.stop="previewArtifact(art)">
+                {{ $t('sop.drawer.openPreview') }}
+              </t-button>
+            </li>
+          </ul>
+        </div>
       </section>
 
       <!-- 验收 -->
       <section v-if="activeTab === 'accept'" class="sop-pane">
-        <div class="sop-card">
-          <h4>{{ $t('sop.drawer.acceptance') }}</h4>
-          <label class="sop-field">
-            <span>{{ $t('sop.drawer.valueAchieved') }}</span>
+        <div class="sop-sec">
+          <div class="sop-sec-h"><h4>{{ $t('sop.drawer.acceptance') }}</h4></div>
+          <div class="sop-fld">
+            <span class="k">{{ $t('sop.drawer.valueAchieved') }}</span>
             <t-radio-group class="sop-choice" v-model="outcomeForm.value_achieved">
               <t-radio value="achieved">{{ $t('sop.drawer.achieved') }}</t-radio>
               <t-radio value="partial">{{ $t('sop.drawer.partial') }}</t-radio>
               <t-radio value="not_achieved">{{ $t('sop.drawer.notAchieved') }}</t-radio>
             </t-radio-group>
-          </label>
-          <label class="sop-field">
-            <span>{{ $t('sop.drawer.summary') }}</span>
+          </div>
+          <label class="sop-fld">
+            <span class="k">{{ $t('sop.drawer.summary') }}</span>
             <textarea v-model="outcomeForm.summary" class="sop-textarea" rows="4" />
           </label>
-          <div class="sop-row sop-row--end">
-            <t-button theme="primary" :loading="busy" @click="saveOutcome">
+          <div class="sop-sec-actions sop-sec-actions--end">
+            <t-button size="small" theme="primary" :loading="busy" @click="saveOutcome">
               {{ $t('common.save') }}
             </t-button>
           </div>
@@ -364,16 +384,16 @@
 
       <!-- 活动 -->
       <section v-if="activeTab === 'activity'" class="sop-pane">
-        <div class="sop-row sop-row--end">
-          <t-button size="small" variant="outline" @click="mergedView = !mergedView">
+        <div class="sop-pane-head">
+          <t-button size="small" variant="outline" style="margin-left: auto" @click="mergedView = !mergedView">
             {{ mergedView ? $t('sop.drawer.businessOnly') : $t('sop.drawer.mergedView') }}
           </t-button>
         </div>
-        <ul class="sop-activities">
+        <ul class="sop-list">
           <li v-for="(entry, index) in activityList" :key="index">
-            <span class="sop-activity-time">{{ formatTime(activityTime(entry)) }}</span>
-            <span class="sop-tag sop-tag--sm">{{ entry.kind || 'business' }}</span>
-            <span>{{ entry.text || entry.action || entry.detail }}</span>
+            <span class="sop-list-time">{{ formatTime(activityTime(entry)) }}</span>
+            <span class="sop-pill sop-pill--gray">{{ entry.kind || 'business' }}</span>
+            <span class="sop-list-text">{{ entry.text || entry.action || entry.detail }}</span>
             <span v-if="entry.actor" class="sop-muted">· {{ entry.actor }}</span>
           </li>
         </ul>
@@ -381,10 +401,10 @@
 
       <!-- 操作日志 -->
       <section v-if="activeTab === 'audit'" class="sop-pane">
-        <ul class="sop-activities">
+        <ul class="sop-list">
           <li v-for="(entry, index) in auditActivities" :key="index">
-            <span class="sop-activity-time">{{ formatTime(activityTime(entry)) }}</span>
-            <span>{{ entry.action || entry.detail }}</span>
+            <span class="sop-list-time">{{ formatTime(activityTime(entry)) }}</span>
+            <span class="sop-list-text">{{ entry.action || entry.detail }}</span>
             <span v-if="entry.actor" class="sop-muted">· {{ entry.actor }}</span>
           </li>
         </ul>
@@ -398,6 +418,26 @@
         @ingested="onDocIngested"
       />
     </div>
+
+    <!-- 底部常驻动作条：滚动时始终可达 -->
+    <template #footer>
+      <div v-if="item" class="sop-drawer-foot">
+        <t-button size="small" theme="primary" :loading="busy" @click="runAiAnalysis">
+          ✦ {{ $t('sop.drawer.aiAnalyze') }}
+        </t-button>
+        <t-button size="small" variant="outline" @click="activeTab = 'clarify'">
+          {{ $t('sop.drawer.tabClarify') }}
+          <span v-if="openClarifications" class="sop-foot-badge">{{ openClarifications }}</span>
+        </t-button>
+        <span class="sop-spacer" />
+        <t-button size="small" variant="outline" :loading="busy" @click="closeItem">
+          {{ $t('sop.drawer.closeItem') }}
+        </t-button>
+        <t-button size="small" variant="text" theme="danger" @click="askDelete">
+          {{ $t('common.delete') }}
+        </t-button>
+      </div>
+    </template>
   </t-drawer>
 </template>
 
@@ -497,6 +537,9 @@ const outcomeForm = reactive({ value_achieved: '', summary: '' });
 const sessions = ref<SopItemSession[]>([]);
 // 分析会话 id：本次分析刚建的那条，或从会话清单里取最新的分析会话。
 const analysisSessionId = ref('');
+// 概览的分区折叠：结论与描述都偏长，默认展开、可一键收起。
+const aiCollapsed = ref(false);
+const descCollapsed = ref(false);
 
 const latestRun = computed(() =>
   latestRunId.value ? { id: latestRunId.value, status: latestRunStatus.value } : null,
@@ -508,6 +551,41 @@ const runProgress = computed(() => {
     (node) => node.status === 'succeeded' || node.status === 'skipped',
   ).length;
   return { done, total: nodeRuns.value.length };
+});
+
+/** 进度条百分比：没有节点时给 0，避免 NaN 撑坏样式。 */
+const runPercent = computed(() => {
+  const { done, total } = runProgress.value;
+  if (!total) return 0;
+  return Math.round((done / total) * 100);
+});
+
+/** 运行卡的色调：失败红、待确认黄、成功绿、其余中性。 */
+const runTone = computed(() => {
+  const status = latestRun.value?.status || '';
+  if (status === 'failed') return 'fail';
+  if (status === 'waiting') return 'wait';
+  if (status === 'succeeded') return 'ok';
+  if (status === 'running' || status === 'paused' || status === 'queued') return 'run';
+  return 'idle';
+});
+
+const runPillClass = computed(() => {
+  const tone = runTone.value;
+  if (tone === 'fail') return 'sop-pill--red';
+  if (tone === 'wait') return 'sop-pill--amber';
+  if (tone === 'ok') return 'sop-pill--green';
+  if (tone === 'run') return 'sop-pill--blue';
+  return 'sop-pill--gray';
+});
+
+/** 事项状态药丸配色：终态灰、受阻红、完成绿、其余蓝。 */
+const statusPillClass = computed(() => {
+  const status = item.value?.status || '';
+  if (status === 'blocked') return 'sop-pill--red';
+  if (status === 'done' || status === 'closed') return 'sop-pill--green';
+  if (status === 'in_progress' || status === 'in_review') return 'sop-pill--blue';
+  return 'sop-pill--gray';
 });
 
 const openClarifications = computed(
@@ -558,12 +636,6 @@ const aiAnalysisAt = computed(() => {
   return typeof value === 'string' ? value : '';
 });
 
-const drawerTitle = computed(() =>
-  item.value
-    ? `${item.value.no || ''} ${item.value.title}`.trim()
-    : t('sop.drawer.title'),
-);
-
 const childStats = computed(() => {
   const done = children.value.filter(
     (kid) => kid.status === 'done' || kid.status === 'closed',
@@ -575,8 +647,8 @@ const childStats = computed(() => {
   };
 });
 
-const tabs = computed<{ key: DrawerTab; label: string; count?: number }[]>(() => {
-  const list: { key: DrawerTab; label: string; count?: number }[] = [
+const tabs = computed<{ key: DrawerTab; label: string; count?: number; hot?: boolean }[]>(() => {
+  const list: { key: DrawerTab; label: string; count?: number; hot?: boolean }[] = [
     { key: 'overview', label: t('sop.drawer.tabOverview') },
     { key: 'progress', label: t('sop.drawer.tabProgress') },
     { key: 'artifacts', label: t('sop.drawer.tabArtifacts'), count: artifacts.value.length },
@@ -587,9 +659,9 @@ const tabs = computed<{ key: DrawerTab; label: string; count?: number }[]>(() =>
   }
   list.push(
     { key: 'sessions', label: t('sop.drawer.tabSessions') },
-  { key: 'clarify', label: t('sop.drawer.tabClarify'), count: openClarifications.value },
-  { key: 'delivery', label: t('sop.drawer.tabDelivery') },
-  { key: 'accept', label: t('sop.drawer.tabAccept') },
+    { key: 'clarify', label: t('sop.drawer.tabClarify'), count: openClarifications.value, hot: true },
+    { key: 'delivery', label: t('sop.drawer.tabDelivery') },
+    { key: 'accept', label: t('sop.drawer.tabAccept') },
     { key: 'activity', label: t('sop.drawer.tabActivity') },
     { key: 'audit', label: t('sop.drawer.tabAudit') },
   );
@@ -603,7 +675,22 @@ const activityList = computed<MergeableActivity[]>(() =>
 );
 
 function runStatusLabel(status: string): string {
-  return (RUN_STATUS_LABELS as Record<string, string>)[status] || status;
+  return (RUN_STATUS_LABELS as Record<string, string>)[status] || status || '—';
+}
+
+/** 执行进展节点圆点：成功绿、执行中蓝、失败红，其余灰。 */
+function nodeDotClass(status: string): string {
+  if (status === 'succeeded' || status === 'skipped') return 'ok';
+  if (status === 'failed' || status === 'cancelled') return 'fail';
+  if (status === 'running' || status === 'waiting_approval' || status === 'pending_input') return 'run';
+  return '';
+}
+
+function nodePillClass(status: string): string {
+  if (status === 'succeeded' || status === 'skipped') return 'sop-pill--green';
+  if (status === 'failed' || status === 'cancelled') return 'sop-pill--red';
+  if (status === 'running' || status === 'waiting_approval' || status === 'pending_input') return 'sop-pill--blue';
+  return 'sop-pill--gray';
 }
 
 function nodeName(nodeId: string): string {
@@ -772,6 +859,8 @@ watch(
     activeTab.value = 'overview';
     mergedView.value = false;
     retryContext.value = '';
+    aiCollapsed.value = false;
+    descCollapsed.value = false;
     if (id) await load();
     else item.value = null;
   },
@@ -961,3 +1050,34 @@ async function closeItem() {
 </script>
 
 <style lang="less" scoped src="./sopItemDrawer.less"></style>
+
+<style lang="less">
+/* 抽屉外壳由 TDesign 渲染（Teleport 到 body），scoped 样式够不到，这里统一收窄内边距 */
+.sop-item-drawer {
+  .t-drawer__header {
+    align-items: flex-start;
+    min-height: auto;
+    /* 右侧留出关闭按钮的位置，避免长标题被图标压住 */
+    padding: 14px 46px 10px 18px;
+    margin-bottom: 0;
+  }
+
+  .t-drawer__body {
+    padding: 0;
+  }
+
+  /* 头部改成三段式后变高，关闭按钮跟随顶部对齐而不是按固定头高居中 */
+  .t-drawer__close-btn {
+    top: 12px;
+    right: 12px;
+  }
+
+  .t-drawer__footer {
+    padding: 10px 18px;
+
+    .t-button {
+      margin-left: 0;
+    }
+  }
+}
+</style>

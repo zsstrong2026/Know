@@ -1,0 +1,278 @@
+// 运行详情 → 实时输出面板
+.sop-stream {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--td-bg-color-container);
+}
+
+.sop-stream-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+  padding: var(--app-space-2) var(--app-space-3);
+  border-bottom: 1px solid var(--td-component-stroke);
+
+  b {
+    font-size: var(--app-text-sm);
+  }
+}
+
+.sop-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-2xs);
+
+  i {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--app-radius-pill);
+    background: var(--td-text-color-disabled);
+  }
+
+  &.on {
+    color: var(--td-brand-color);
+
+    i {
+      background: var(--td-brand-color);
+      box-shadow: 0 0 0 3px var(--td-brand-color-1);
+    }
+  }
+}
+
+/* 已回放历史的提示：避免用户误以为只看到这些 */
+.sop-backfill {
+  padding: 0 7px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color);
+  font-size: var(--app-text-2xs);
+}
+
+.sop-stream-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.sop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 9px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+
+  &.on {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+    font-weight: 600;
+  }
+
+  .c {
+    font-family: var(--app-font-family-mono);
+    color: var(--td-text-color-placeholder);
+    font-size: var(--app-text-2xs);
+    font-weight: 400;
+  }
+
+  &.on .c {
+    color: var(--td-brand-color);
+  }
+}
+
+.sop-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-xs);
+}
+
+.sop-switch {
+  width: 26px;
+  height: 15px;
+  padding: 0;
+  border: none;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-gray-color-5);
+  position: relative;
+  cursor: pointer;
+  transition: background var(--app-motion-fast);
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #fff;
+    transition: left var(--app-motion-fast);
+  }
+
+  &.on {
+    background: var(--td-brand-color);
+
+    &::after {
+      left: 13px;
+    }
+  }
+}
+
+.sop-link {
+  border: none;
+  background: transparent;
+  color: var(--td-brand-color);
+  font-size: var(--app-text-xs);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.sop-stream-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--app-space-2) var(--app-space-3) var(--app-space-5);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
+}
+
+.sop-line {
+  display: flex;
+  gap: 8px;
+  padding: 1px 0;
+
+  .sop-line-time {
+    flex: 0 0 58px;
+    color: var(--td-text-color-placeholder);
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
+    padding-top: 2px;
+  }
+
+  .sop-line-body {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .sop-line-node {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 0 5px;
+    border-radius: var(--app-radius-xs);
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+    font-size: var(--app-text-2xs);
+    vertical-align: 1px;
+  }
+
+  /* 正文：保留换行，等宽更适合看 CLI 输出 */
+  &.is-text,
+  &.is-result {
+    font-family: var(--app-font-family-mono);
+  }
+
+  &.is-text .sop-line-body,
+  &.is-log .sop-line-body {
+    white-space: pre-wrap;
+  }
+
+  &.is-tool,
+  &.is-tool_result {
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
+    color: var(--td-text-color-secondary);
+  }
+
+  &.is-log {
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
+    color: var(--td-text-color-placeholder);
+  }
+
+  &.is-system .sop-line-body {
+    border-left: 2px solid var(--td-component-stroke);
+    padding-left: 8px;
+    color: var(--td-text-color-placeholder);
+  }
+
+  &.is-error .sop-line-body {
+    padding: 3px 8px;
+    border-radius: var(--app-radius-sm);
+    background: var(--td-error-color-1);
+    color: var(--td-error-color);
+  }
+}
+
+.sop-tool-name {
+  margin-right: 6px;
+  color: var(--td-brand-color);
+  font-weight: 600;
+}
+
+.sop-tool-payload {
+  max-width: 62%;
+  padding: 0 5px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-xs);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-placeholder);
+  font-family: var(--app-font-family-mono);
+  font-size: var(--app-text-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: 1px;
+  cursor: pointer;
+
+  &.open {
+    max-width: 100%;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+}
+
+.sop-stream-empty {
+  padding: 32px 12px;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-sm);
+  text-align: center;
+
+  .hint {
+    display: block;
+    margin-top: 6px;
+    font-size: var(--app-text-xs);
+  }
+}

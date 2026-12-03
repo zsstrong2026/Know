@@ -571,6 +571,14 @@ func (e *Engine) executeNode(
 		defer logFile.Close()
 	}
 	emit := func(ev executor.StreamEvent) {
+		// 双写：先推给 SSE 订阅方（实时输出），再落盘留档（历史回放）。
+		// 早先这里只落盘，导致前端「实时输出」永远收不到 text_delta/tool_call。
+		if ev.At.IsZero() {
+			ev.At = time.Now()
+		}
+		// 回填节点归属：并行节点同一 run 内并发执行，前端按 node_id 分流。
+		ev.NodeID = node.ID
+		e.publishEvent(run.ID, ev)
 		if logFile == nil {
 			return
 		}
@@ -636,8 +644,7 @@ func (e *Engine) executeNode(
 	}
 	if err := e.applyGateOutcome(ctx, run, node, nr, res, ws); err != nil {
 		return err
-	}
-	// 门禁通过后按节点声明建子事项（清单格式错/超限 → 节点失败）。
+	}	// 门禁通过后按节点声明建子事项（清单格式错/超限 → 节点失败）。
 	if nr.Status == types.SopNodeSucceeded {
 		if err := e.maybeCreateChildItems(ctx, run, node, ws); err != nil {
 			nr.Status, nr.Error = types.SopNodeFailed, err.Error()
@@ -804,8 +811,9 @@ func latestArtifacts(arts []types.SopArtifact) []types.SopArtifact {
 	return out
 }
 
-// applyGateOutcome 三段裁定（spec §4.2）：① 执行器上报一致采纳；② 必需产物契约；
-// ③ 门禁脚本退出码。裁定后按四策略落实节点状态。
+// applyGateOutcome 四段裁定：① 执行器上报的负面结论直接采纳；② 必需产物契约；
+// ③ 门禁脚本退出码（存量模板的关键词/命令校验）；④ AI 内容校验。
+// 裁定后按四策略落实节点状态。
 func (e *Engine) applyGateOutcome(
 	ctx context.Context, run *types.SopRun, node *types.SopNode, nr *types.SopNodeRun, res executor.ExecResult, ws *Workspace,
 ) error {
@@ -817,7 +825,9 @@ func (e *Engine) applyGateOutcome(
 			ev.Reported, ev.Reason = types.SopGateRework, msg
 		}
 	}
-	if !gateVerdictKnown(res.GateResult) {
+	// 只有「没有负面结论」时才做确定性校验：执行器已明确报返工/失败时不必再跑脚本与模型。
+	// 用 ev.Reported 而不是 res.GateResult：预览入口缺失已把它改判为 rework。
+	if !gateReportedNegative(ev.Reported) {
 		for _, a := range node.ArtifactOutputs {
 			if !a.Required {
 				continue
@@ -837,9 +847,14 @@ func (e *Engine) applyGateOutcome(
 				ev.ScriptRan, ev.ScriptOK, ev.ScriptOutput = true, ok, out
 			}
 		}
+		if len(ev.MissingArtifacts) == 0 && (!ev.ScriptRan || ev.ScriptOK) {
+			e.judgeContent(ctx, run, node, ws, &ev)
+		}
 	}
 
 	verdict, reason := DecideGate(ev)
+	// 通过但内容未校验（无判据/模型异常）时保留说明，便于运行详情解释「为什么放行」。
+	reason = GateReasonWithNote(verdict, reason, ev.ContentNote)
 	nr.GateResult, nr.GateReason = verdict, reason
 	now := time.Now()
 	switch verdict {
@@ -848,7 +863,7 @@ func (e *Engine) applyGateOutcome(
 		nr.Error = ""
 		// 上一轮的返工意见只服务于本轮；通过后必须清掉，否则重试/重跑会把
 		// 旧意见当成新指令再喂给执行器。GateResult 保留 pass 作为最终结论。
-		nr.Feedback, nr.GateReason = "", ""
+		nr.Feedback = ""
 		nr.SessionID, nr.ResumeSessionID = res.SessionID, res.ResumeSessionID
 		nr.FinishedAt = &now
 	case types.SopGateRework:
@@ -872,6 +887,44 @@ func (e *Engine) applyGateOutcome(
 	}
 	e.publishNodeStatus(run.ID, nr)
 	return nil
+}
+
+// judgeContent 跑一次 AI 内容校验并把结论写进 evidence。
+//
+// 降级口径：没有判据 / 没有可读样本 / 未注入判定实现 / 模型异常 / 返回不合规，
+// 一律放行并在 ContentNote 里留说明——校验能力缺失不能变成流程卡死的原因。
+func (e *Engine) judgeContent(
+	ctx context.Context, run *types.SopRun, node *types.SopNode, ws *Workspace, ev *GateEvidence,
+) {
+	criteria := make([]string, 0, len(node.AcceptanceCriteria))
+	for _, c := range node.AcceptanceCriteria {
+		if text := strings.TrimSpace(c); text != "" {
+			criteria = append(criteria, text)
+		}
+	}
+	if len(criteria) == 0 || e.deps.ContentJudge == nil {
+		return
+	}
+	samples, note := CollectContentSamples(ws, node)
+	if len(samples) == 0 {
+		ev.ContentNote = note
+		return
+	}
+	judgeCtx, cancel := context.WithTimeout(ctx, ContentJudgeTimeout)
+	defer cancel()
+	result, err := e.deps.ContentJudge(judgeCtx, ContentJudgeRequest{
+		TenantID:   run.TenantID,
+		NodeName:   node.Name,
+		TaskPrompt: node.TaskPrompt,
+		Criteria:   criteria,
+		Samples:    samples,
+	})
+	ev.ContentChecked = true
+	if err != nil {
+		ev.ContentNote = "内容校验未能完成，已放行：" + clipRunes(err.Error(), 120)
+		return
+	}
+	ev.ContentFailures = result.Failures
 }
 
 // handleFailure 落实失败四策略（spec §4.2）：fail 直接失败、human 转人工、
@@ -1020,6 +1073,16 @@ func previewEntryGap(ws *Workspace, node *types.SopNode) string {
 func gateVerdictKnown(v string) bool {
 	switch v {
 	case types.SopGatePass, types.SopGateRework, types.SopGateFail, types.SopGateHuman:
+		return true
+	}
+	return false
+}
+
+// gateReportedNegative 执行器是否自报了负面结论（返工/失败/转人工）。
+// 这类结论直接采纳，无需再跑产物检查与内容校验。
+func gateReportedNegative(v string) bool {
+	switch v {
+	case types.SopGateRework, types.SopGateFail, types.SopGateHuman:
 		return true
 	}
 	return false

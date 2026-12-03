@@ -146,10 +146,17 @@ func (s *TemplateService) Delete(ctx context.Context, tenantID uint64, id string
 }
 
 // Copy 复制出独立草稿（内置模板唯一的修改路径）。
+// projectID 非空时副本归该项目，与「新建模板」同一归属口径。
 func (s *TemplateService) Copy(
-	ctx context.Context, tenantID uint64, id, name string,
+	ctx context.Context, tenantID uint64, id, name, projectID string,
 ) (*types.SopTemplate, error) {
-	cp, err := s.templates.Copy(ctx, tenantID, id, strings.TrimSpace(name))
+	projectID = strings.TrimSpace(projectID)
+	if projectID != "" {
+		if _, err := s.projects.GetByID(ctx, tenantID, projectID); err != nil {
+			return nil, err
+		}
+	}
+	cp, err := s.templates.Copy(ctx, tenantID, id, strings.TrimSpace(name), projectID)
 	if err != nil {
 		return nil, wrapTemplateRepoErr(err)
 	}

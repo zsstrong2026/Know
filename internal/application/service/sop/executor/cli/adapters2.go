@@ -160,10 +160,8 @@ func (PiAdapter) BuildArgs(tb executor.TaskBook, prompt, resumeID string) []stri
 	}
 	args := []string{"--mode", "json", "--session-id", sessionID}
 	// 显式指定 models.json 里注册的 provider/model，避免 pi 因无默认模型直接退出。
-	if tb.Credential != nil {
-		if m := strings.TrimSpace(tb.Credential.DefaultModel); m != "" {
-			args = append(args, "--model", "sop/"+m)
-		}
+	if m := piModel(tb); m != "" {
+		args = append(args, "--model", "sop/"+m)
 	}
 	if tb.SystemPrompt != "" {
 		// 私有 HOME 里的 agent-system.md（RunStream 已写好）；argv 不经过 shell，
@@ -191,25 +189,42 @@ func newUUID() string {
 // ConfigFiles：按 pi 的 models.json schema 注册自定义 OpenAI 兼容端点。
 //
 // pi 只认 providers.<名称> 结构（baseUrl/api/apiKey/models），旧版的
-// {"provider": {...}} 会被判定为「No models available」。密钥仍只写变量引用。
-func (PiAdapter) ConfigFiles(executor.TaskBook) map[string]string {
-	return map[string]string{
-		".pi/agent/models.json": `{
-  "$schema": "https://pi.dev/schemas/models.schema.json",
-  "providers": {
-    "sop": {
-      "baseUrl": "${SOP_CLI_BASE_URL}",
-      "api": "openai-completions",
-      "apiKey": "${SOP_CLI_API_KEY}",
-      "models": [{"id": "${SOP_CLI_MODEL}"}]
-    }
-  }
-}
-`,
+// {"provider": {...}} 会被判定为「No models available」。
+//
+// 关键约束：pi 只对 apiKey 做 ${ENV} 插值，baseUrl 与 models[].id 不支持插值——
+// 写成 "${SOP_CLI_BASE_URL}" 会被原样当成 URL 发请求（报 Invalid URL）。因此
+// baseUrl 与 model id 渲染成字面量，只有密钥保留变量引用（磁盘上不留明文）。
+func (PiAdapter) ConfigFiles(tb executor.TaskBook) map[string]string {
+	base := strings.TrimSpace(valOr(tb.Credential, func(c *types.SopCLICredential) string { return c.BaseURL }))
+	model := piModel(tb)
+	if base == "" || model == "" {
+		// 端点或模型缺失时无法注册 provider，交给 pi 自己报错（stderr 会透出成节点理由）。
+		return nil
 	}
+	cfg := map[string]any{
+		"$schema": "https://pi.dev/schemas/models.schema.json",
+		"providers": map[string]any{
+			"sop": map[string]any{
+				"baseUrl": base,
+				"api":     "openai-completions",
+				"apiKey":  "${SOP_CLI_API_KEY}",
+				"models":  []map[string]any{{"id": model}},
+			},
+		},
+	}
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return nil
+	}
+	return map[string]string{".pi/agent/models.json": string(raw) + "\n"}
 }
 
-// Env：凭据走环境变量（models.json 通过 ${SOP_CLI_*} 插值）。
+// piModel 取 pi 使用的模型 id：凭据默认模型优先。
+func piModel(tb executor.TaskBook) string {
+	return strings.TrimSpace(valOr(tb.Credential, func(c *types.SopCLICredential) string { return c.DefaultModel }))
+}
+
+// Env：凭据走环境变量（models.json 的 apiKey 通过 ${SOP_CLI_API_KEY} 插值）。
 func (PiAdapter) Env(tb executor.TaskBook) map[string]string {
 	env := map[string]string{}
 	if tb.Credential == nil {

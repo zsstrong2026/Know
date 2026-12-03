@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SOP 工作台 · 运行详情页改版原型</title>
+<!--
+  原型说明
+  1. 上：只读流程图（可折叠、可拖拽改高度）；下：实时输出 + 节点详情面板（占满高度，可拖宽）。
+  2. 实时输出区默认展示「历史回放 + 实时追帧」，解决已结束运行打开就空白的问题。
+  3. 点击画布节点 = 选中节点：右侧面板切换、日志按节点过滤、画布高亮。
+  4. 右上工具条可切换面板宽度 / 画布高度，对比旧版（画布 420 + 面板 380）。
+  纯单文件、零外部依赖，浏览器直接打开。
+-->
+<style>
+  :root{
+    --brand:#07c05f; --brand-1:#e9f8ec; --brand-2:#bcebdc; --brand-3:#078d5c;
+    --t1:#181818; --t2:#5e5e5e; --t3:#8f959e;
+    --stroke:#e7e7e7; --stroke-2:#eef0f2;
+    --bg:#f3f4f6; --card:#fff;
+    --error:#d54941; --error-1:#fdecee;
+    --warning:#e37318; --warning-1:#fff3e8;
+    --blue:#2f6bff; --blue-1:#eaf1ff;
+    --amber:#9a6b00; --amber-bg:#fffaf0; --amber-bd:#f1dcaa;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Consolas,monospace;
+    --panel-w:460px; --canvas-h:300px;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--t1);background:#e9ebef;padding:16px;
+  }
+  button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#d4d8dd;border-radius:4px}
+
+  /* ---------- 顶部说明条 ---------- */
+  .brief{
+    max-width:1500px;margin:0 auto 12px;padding:10px 16px;background:#fff;
+    border:1px solid var(--stroke);border-radius:12px;display:flex;align-items:center;
+    gap:10px 20px;flex-wrap:wrap;
+  }
+  .brief h1{font-size:14.5px;font-weight:700;white-space:nowrap}
+  .brief .diag{display:flex;gap:6px;flex-wrap:wrap}
+  .brief .diag span{
+    font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--error-1);color:#a8261f;
+    white-space:nowrap;
+  }
+  .brief .spacer{flex:1}
+  .seg{display:flex;align-items:center;gap:4px;background:#f3f4f6;border-radius:8px;padding:3px}
+  .seg em{font-size:11px;color:var(--t3);font-style:normal;padding:0 5px}
+  .seg button{padding:3px 9px;border-radius:6px;font-size:12px;color:var(--t2)}
+  .seg button.on{background:#fff;color:var(--brand-3);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+
+  /* ---------- 应用舞台 ---------- */
+  .stage{
+    max-width:1500px;margin:0 auto;height:calc(100vh - 92px);min-height:620px;
+    background:var(--card);border:1px solid #dfe2e7;border-radius:14px;overflow:hidden;
+    box-shadow:0 8px 30px rgba(15,23,42,.08);display:flex;flex-direction:column;
+  }
+
+  /* 运行头 */
+  .run-head{
+    flex-shrink:0;display:flex;align-items:center;gap:10px;padding:10px 16px;
+    border-bottom:1px solid var(--stroke);flex-wrap:wrap;
+  }
+  .back{padding:3px 9px;border:1px solid var(--stroke);border-radius:6px;font-size:12.5px;color:var(--t2)}
+  .back:hover{border-color:var(--brand);color:var(--brand-3)}
+  .rid{font-family:var(--mono);font-size:13px;font-weight:700}
+  .head-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t3);min-width:0}
+  .head-meta .ttl{color:var(--t1);font-weight:500;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-size:11px;background:#f3f3f3;color:var(--t2);white-space:nowrap}
+  .pill.red{background:var(--error-1);color:var(--error)}
+  .pill.green{background:var(--brand-1);color:var(--brand-3)}
+  .pill.amber{background:var(--warning-1);color:#b2600f}
+  .pill.blue{background:var(--blue-1);color:var(--blue)}
+  .head-actions{display:flex;gap:6px;margin-left:auto}
+  .btn{display:inline-flex;align-items:center;gap:5px;height:29px;padding:0 12px;border-radius:6px;border:1px solid #dcdcdc;background:#fff;font-size:12.5px;color:var(--t1);white-space:nowrap}
+  .btn:hover{border-color:var(--brand);color:var(--brand-3)}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.primary:hover{background:#06ab54;color:#fff}
+  .btn.danger{color:var(--error);border-color:#f3c9c9}
+  .btn.danger:hover{background:var(--error-1);border-color:var(--error)}
+  .btn.sm{height:24px;padding:0 8px;font-size:12px}
+  .btn.text{border-color:transparent;color:var(--brand-3);padding:0 6px}
+  .btn.text:hover{background:var(--brand-1)}
+
+  /* 主体：画布 + 工作区 */
+  .body{flex:1;min-height:0;display:flex;flex-direction:column}
+
+  /* 画布区 */
+  .canvas-sec{
+    flex-shrink:0;height:var(--canvas-h);min-height:150px;display:flex;flex-direction:column;
+    border-bottom:1px solid var(--stroke);background:#fcfdfc;
+  }
+  .canvas-sec.collapsed{height:38px;min-height:38px}
+  .canvas-sec.collapsed .canvas-wrap{display:none}
+  .sec-head{
+    flex-shrink:0;display:flex;align-items:center;gap:8px;padding:6px 14px;
+    border-bottom:1px solid var(--stroke-2);background:#fff;
+  }
+  .sec-head b{font-size:12.5px}
+  .sec-head .sub{font-size:11.5px;color:var(--t3)}
+  .progress{display:flex;align-items:center;gap:7px;margin-left:6px}
+  .progress .bar{width:120px;height:5px;border-radius:3px;background:#eceef1;overflow:hidden}
+  .progress .bar i{display:block;height:100%;background:var(--brand)}
+  .progress em{font-family:var(--mono);font-size:11.5px;color:var(--t2);font-style:normal}
+  .sec-tools{display:flex;align-items:center;gap:2px;margin-left:auto}
+  .icon-btn{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--t3);font-size:13px}
+  .icon-btn:hover{background:var(--bg);color:var(--t1)}
+  .zoomtxt{font-family:var(--mono);font-size:11px;color:var(--t3);padding:0 4px}
+
+  .canvas-wrap{position:relative;flex:1;min-height:0;overflow:auto;
+    background:radial-gradient(var(--stroke) 1px,transparent 1px) 0 0/18px 18px}
+  .canvas{position:relative;width:1060px;height:100%;min-height:240px}
+  .canvas svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
+  /* 节点卡（与流程图设计器同款口径） */
+  .node{
+    position:absolute;width:250px;padding:9px 11px 7px;border:1px solid var(--stroke);
+    border-radius:10px;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.05);
+    cursor:pointer;transition:border-color .15s,box-shadow .15s;
+  }
+  .node:hover{border-color:var(--brand-2)}
+  .node.sel{border-color:var(--brand);box-shadow:0 0 0 3px rgba(7,192,95,.16)}
+  .n-head{display:flex;align-items:center;gap:6px}
+  .n-type{font-size:10px;padding:0 5px;border-radius:4px;background:var(--brand-1);color:var(--brand-3);white-space:nowrap}
+  .n-type.approval{background:var(--warning-1);color:#b2600f}
+  .n-name{font-size:12.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .n-badges{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+  .n-badge{font-size:10px;padding:0 5px;border-radius:4px;background:#f3f4f6;color:var(--t2);white-space:nowrap}
+  .n-badge.st-wait{background:var(--warning-1);color:#b2600f}
+  .n-badge.st-cancel{background:#f3f3f3;color:var(--t3)}
+  .n-exits{margin-top:6px;border-top:1px dashed var(--stroke-2);padding-top:5px;display:flex;flex-direction:column;gap:3px}
+  .n-exit{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--t3)}
+  .n-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+  .n-dot.ok{background:var(--brand)}
+  .n-dot.rej{background:var(--error)}
+  .n-target{color:var(--error);margin-left:2px}
+  .port{position:absolute;width:9px;height:9px;border-radius:50%;background:#fff;border:1.5px solid var(--brand);top:50%;transform:translateY(-50%)}
+  .port.in{left:-5px}
+  .port.out{right:-5px}
+
+  /* 拖拽分隔条 */
+  .hresize{height:6px;cursor:row-resize;background:transparent;flex-shrink:0;position:relative}
+  .hresize::after{content:"";position:absolute;left:50%;top:2px;width:44px;height:2px;border-radius:2px;background:#dfe3e8;transform:translateX(-50%)}
+  .hresize:hover::after{background:var(--brand-2)}
+
+  /* 工作区：实时输出 + 节点面板 */
+  .work{flex:1;min-height:0;display:flex;gap:0}
+
+  /* 实时输出 */
+  .stream-col{flex:1;min-width:0;display:flex;flex-direction:column;background:#fff}
+  .stream-head{
+    flex-shrink:0;display:flex;align-items:center;gap:8px;padding:7px 14px;
+    border-bottom:1px solid var(--stroke-2);flex-wrap:wrap;
+  }
+  .stream-head b{font-size:12.5px}
+  .live{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--t3)}
+  .live i{width:6px;height:6px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 3px rgba(7,192,95,.14)}
+  .backfill{font-size:11px;padding:0 7px;border-radius:999px;background:var(--blue-1);color:var(--blue)}
+  .stream-tools{display:flex;align-items:center;gap:4px;margin-left:auto;flex-wrap:wrap}
+  .chip{
+    padding:2px 9px;border-radius:999px;border:1px solid var(--stroke);background:#fff;
+    font-size:11.5px;color:var(--t2);white-space:nowrap;
+  }
+  .chip.on{border-color:var(--brand);background:var(--brand-1);color:var(--brand-3);font-weight:600}
+  .chip .c{font-family:var(--mono);font-size:10px;color:var(--t3);margin-left:3px}
+  .chip.on .c{color:var(--brand-3)}
+  .autoscroll{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--t3);padding:0 4px}
+  .sw{width:26px;height:15px;border-radius:999px;background:#d9dde2;position:relative;transition:background .15s;flex-shrink:0}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#fff;transition:left .15s}
+  .sw.on{background:var(--brand)}
+  .sw.on::after{left:13px}
+
+  .stream{flex:1;min-height:0;overflow:auto;padding:10px 14px 26px;font-size:12.5px;line-height:1.7}
+  .line{display:flex;gap:9px;padding:1px 0}
+  .line .tm{flex:0 0 48px;font-family:var(--mono);font-size:10.5px;color:var(--t3);padding-top:3px}
+  .line .bd{flex:1;min-width:0;overflow-wrap:anywhere}
+  .line .nchip{display:inline-block;font-size:10px;padding:0 5px;border-radius:4px;background:var(--brand-1);color:var(--brand-3);margin-right:6px;vertical-align:1px}
+  .line.tool .bd,.line.toolres .bd{font-family:var(--mono);font-size:11.5px;color:var(--t2)}
+  .tool-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .tool-name{color:var(--blue);font-weight:600}
+  .tool-payload{font-size:11px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+  .expand{font-size:10.5px;color:var(--t3);border:1px solid var(--stroke-2);border-radius:4px;padding:0 4px}
+  .expand:hover{border-color:var(--brand-2);color:var(--brand-3)}
+  .line.err .bd{color:var(--error);background:var(--error-1);border-radius:5px;padding:3px 8px}
+  .line.sys .bd{color:var(--t3);font-size:11.5px;border-left:2px solid var(--stroke);padding-left:8px}
+  .line.md .bd p{margin:0 0 5px}
+  .line.md .bd strong{color:var(--t1)}
+  .stream-empty{padding:34px 12px;text-align:center;color:var(--t3);font-size:12.5px}
+  .stream-empty .hint{display:block;margin-top:6px;font-size:11.5px}
+
+  /* 节点面板 */
+  .panel{
+    flex:0 0 var(--panel-w);width:var(--panel-w);min-width:0;display:flex;flex-direction:column;
+    border-left:1px solid var(--stroke);background:#fff;
+  }
+  .presize{width:6px;cursor:col-resize;flex-shrink:0;background:transparent;position:relative}
+  .presize::after{content:"";position:absolute;top:50%;left:2px;height:42px;width:2px;border-radius:2px;background:#dfe3e8;transform:translateY(-50%)}
+  .presize:hover::after{background:var(--brand-2)}
+  .panel-head{flex-shrink:0;display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--stroke-2)}
+  .panel-head .pt{flex:1;min-width:0;font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .panel-head .pt small{display:block;font-size:10.5px;font-weight:400;color:var(--t3)}
+  .tabs{flex-shrink:0;display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--stroke);overflow-x:auto}
+  .tab{padding:8px 9px;font-size:12.5px;color:var(--t2);border-bottom:2px solid transparent;white-space:nowrap;margin-bottom:-1px}
+  .tab:hover{color:var(--t1)}
+  .tab.on{color:var(--brand-3);border-color:var(--brand);font-weight:600}
+  .tab .c{font-family:var(--mono);font-size:10px;color:var(--t3);background:#f3f4f6;border-radius:999px;padding:0 4px;margin-left:2px}
+  .tab.on .c{background:var(--brand-1);color:var(--brand-3)}
+  .panel-body{flex:1;min-height:0;overflow:auto;padding:12px 14px 20px}
+
+  /* 面板内分区（替代卡片堆叠） */
+  .sec{border-top:1px solid var(--stroke-2);padding-top:10px;margin-top:12px}
+  .sec:first-child{border-top:none;padding-top:0;margin-top:0}
+  .sec-h{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  .sec-h h4{font-size:12px;font-weight:600;color:var(--t2)}
+  .sec-h .fold{margin-left:auto;font-size:11px;color:var(--t3);padding:1px 5px;border-radius:4px}
+  .sec-h .fold:hover{background:var(--bg)}
+  .sec.collapsed .sec-b{display:none}
+  .md{font-size:12.5px;color:var(--t2);line-height:1.72;overflow-wrap:anywhere}
+  .md p{margin:0 0 5px}
+  .md p:last-child{margin-bottom:0}
+  .md strong{color:var(--t1)}
+  .md ul{margin:3px 0 5px;padding-left:17px}
+  .md code{font-family:var(--mono);font-size:11px;background:#f5f6f7;border-radius:3px;padding:0 3px}
+
+  /* 两列字段网格 */
+  .fields{display:grid;grid-template-columns:1fr 1fr;gap:9px 16px}
+  .fld{min-width:0}
+  .fld.wide{grid-column:1/-1}
+  .fld .k{font-size:10.5px;color:var(--t3)}
+  .fld .v{font-size:12.5px;color:var(--t1);font-weight:500;overflow-wrap:anywhere}
+
+  /* 事件流 tab */
+  .ev-line{display:flex;gap:8px;padding:2px 0;font-size:12px;line-height:1.65}
+  .ev-line .tm{flex:0 0 44px;font-family:var(--mono);font-size:10.5px;color:var(--t3);padding-top:2px}
+  .ev-line.tool .tx,.ev-line.result .tx,.ev-line.text .tx{font-family:var(--mono);font-size:11.5px;color:var(--t2)}
+  .ev-line.err .tx{color:var(--error)}
+  .ev-tip{margin-top:10px;padding:8px 10px;border:1px dashed var(--stroke);border-radius:7px;background:#fafbfc;font-size:11.5px;color:var(--t3);line-height:1.7}
+
+  /* 产物行 */
+  .art{display:flex;align-items:center;gap:9px;border:1px solid var(--stroke);border-radius:8px;padding:8px 10px;margin-bottom:7px;background:#fafbfc}
+  .art .ic{width:28px;height:28px;border-radius:7px;background:var(--brand-1);color:var(--brand-3);display:grid;place-items:center;font-size:12px;flex-shrink:0}
+  .art .ai{flex:1;min-width:0}
+  .art .an{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .art .ap{font-family:var(--mono);font-size:10.5px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .art .aa{display:flex;gap:4px;flex-shrink:0}
+
+  /* 操作 tab */
+  .hint-card{border:1px solid var(--stroke);border-left:3px solid var(--brand);border-radius:7px;padding:8px 10px;background:#fafbfc;margin-bottom:10px}
+  .hint-card b{display:block;font-size:12px;margin-bottom:3px}
+  .hint-card p{font-size:12px;color:var(--t2);white-space:pre-wrap}
+  .fld-area{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
+  .fld-area span{font-size:11px;color:var(--t3)}
+  textarea{width:100%;border:1px solid var(--stroke);border-radius:6px;padding:6px 9px;font:inherit;font-size:12.5px;resize:vertical;outline:none}
+  textarea:focus{border-color:var(--brand)}
+  .row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px}
+  .muted{color:var(--t3)}
+
+  /* 底部运行信息栏 */
+  .meta{
+    flex-shrink:0;border-top:1px solid var(--stroke);background:#fff;
+  }
+  .meta-head{display:flex;align-items:center;gap:10px;padding:6px 16px;font-size:12px;color:var(--t2);flex-wrap:wrap}
+  .meta-head .k{color:var(--t3);font-size:11.5px}
+  .meta-head .v{font-family:var(--mono);font-size:11.5px}
+  .meta-head .sep{width:1px;height:11px;background:var(--stroke)}
+  .meta-head .toggle{margin-left:auto;font-size:11.5px;color:var(--brand-3);padding:1px 6px;border-radius:4px}
+  .meta-head .toggle:hover{background:var(--brand-1)}
+  .meta-grid{
+    display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:0 16px 12px;
+  }
+  .meta.collapsed .meta-grid{display:none}
+  .meta-card h4{font-size:11.5px;font-weight:600;color:var(--t2);margin-bottom:6px}
+  .kv{display:flex;gap:8px;padding:3px 0;font-size:11.5px}
+  .kv .kk{flex:0 0 68px;color:var(--t3)}
+  .kv .vv{flex:1;min-width:0;overflow-wrap:anywhere;font-family:var(--mono);font-size:11px}
+  .human{list-style:none;font-size:11.5px;color:var(--t2)}
+  .human li{padding:3px 0;border-bottom:1px dashed var(--stroke-2);overflow-wrap:anywhere}
+  .human li:last-child{border-bottom:none}
+  pre.input{margin:0;max-height:110px;overflow:auto;background:var(--bg);border-radius:6px;padding:8px;font-family:var(--mono);font-size:10.5px}
+
+  @media (max-width:1100px){
+    .panel{flex:0 0 400px;width:400px}
+    .presize{display:none}
+    .meta-grid{grid-template-columns:1fr 1fr}
+  }
+</style>
+</head>
+<body>
+
+<div class="brief">
+  <h1>运行详情页改版</h1>
+  <div class="diag">
+    <span>实时输出恒空：Emit 未接 EventHub</span>
+    <span>已结束运行无历史回放</span>
+    <span>采集信息挤在 380px</span>
+    <span>画布固定 420px</span>
+  </div>
+  <span class="spacer"></span>
+  <div class="seg" id="wseg">
+    <em>面板</em>
+    <button data-w="400">400</button>
+    <button data-w="460" class="on">460</button>
+    <button data-w="540">540</button>
+  </div>
+  <div class="seg" id="hseg">
+    <em>画布</em>
+    <button data-h="240">240</button>
+    <button data-h="300" class="on">300</button>
+    <button data-h="380">380</button>
+    <button data-h="auto">自适应</button>
+  </div>
+</div>
+
+<div class="stage">
+  <!-- 运行头 -->
+  <header class="run-head">
+    <button class="back">← 返回运行记录</button>
+    <span class="rid">5a5f24d2</span>
+    <span class="pill red">失败</span>
+    <div class="head-meta">
+      <span class="ttl">SEC1-18 AI知识库迭代</span>
+      <span>·</span>
+      <span>测试流程 v2</span>
+      <span>·</span>
+      <span>手动触发</span>
+      <span>·</span>
+      <span>2026/12/3 19:33</span>
+    </div>
+    <div class="head-actions">
+      <button class="btn">暂停</button>
+      <button class="btn danger">取消</button>
+      <button class="btn primary">重试</button>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- 画布区 -->
+    <section class="canvas-sec" id="canvasSec">
+      <div class="sec-head">
+        <b>流程进度</b>
+        <span class="sub">点击节点查看任务书与日志</span>
+        <div class="progress">
+          <div class="bar"><i style="width:33%"></i></div>
+          <em>1/3</em>
+        </div>
+        <div class="sec-tools">
+          <button class="icon-btn" title="缩小">−</button>
+          <span class="zoomtxt">100%</span>
+          <button class="icon-btn" title="放大">+</button>
+          <button class="icon-btn" title="适配全图">⤢</button>
+          <button class="icon-btn" id="foldCanvas" title="折叠画布">⌃</button>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <div class="canvas" id="canvas">
+          <svg>
+            <path d="M290,96 H400" stroke="#07c05f" stroke-width="1.6" fill="none"/>
+            <path d="M650,96 H760" stroke="#07c05f" stroke-width="1.6" fill="none"/>
+            <path d="M885,168 V232 H525 V168" stroke="#d54941" stroke-width="1.4" stroke-dasharray="4 4" fill="none"/>
+            <text x="690" y="224" font-size="10" fill="#d54941">→ 打回分析步骤</text>
+          </svg>
+          <!-- 节点卡由脚本渲染 -->
+        </div>
+      </div>
+    </section>
+    <div class="hresize" id="hresize"></div>
+
+    <!-- 工作区 -->
+    <div class="work">
+      <section class="stream-col">
+        <div class="stream-head">
+          <b>实时输出</b>
+          <span class="live"><i></i>接收中</span>
+          <span class="backfill">已回放 12 条历史</span>
+          <div class="stream-tools">
+            <button class="chip on" data-nf="all">全部<span class="c" id="cntAll">12</span></button>
+            <button class="chip" data-nf="collect">采集信息<span class="c">10</span></button>
+            <button class="chip" data-nf="analyze">分析步骤<span class="c">2</span></button>
+            <button class="chip" data-nf="accept">验收关口<span class="c">0</span></button>
+            <span class="autoscroll"><span class="sw on" id="swAuto"></span>自动滚动</span>
+            <button class="btn text sm">下载</button>
+          </div>
+        </div>
+        <div class="stream" id="stream"></div>
+      </section>
+
+      <div class="presize" id="presize"></div>
+
+      <aside class="panel">
+        <div class="panel-head">
+          <div class="pt" id="panelTitle">采集信息<small>智能体 · 本机CLI · pi</small></div>
+          <span class="pill amber" id="panelStatus">等待中</span>
+        </div>
+        <div class="tabs" id="tabs"></div>
+        <div class="panel-body" id="panelBody"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 底部运行信息 -->
+  <footer class="meta collapsed" id="meta">
+    <div class="meta-head">
+      <span class="k">用量</span><span class="v">12.4k tokens · $0.0231</span>
+      <span class="sep"></span>
+      <span class="k">耗时</span><span class="v">3m 12s</span>
+      <span class="sep"></span>
+      <span class="k">工作区</span><span class="v">runs/5a5f24d2-00ff</span>
+      <span class="sep"></span>
+      <span class="k">人工上下文</span><span class="v">2 条</span>
+      <button class="toggle" id="metaToggle">展开运行信息 ⌃</button>
+    </div>
+    <div class="meta-grid">
+      <div class="meta-card">
+        <h4>用量</h4>
+        <div class="kv"><span class="kk">Input</span><span class="vv">6,420</span></div>
+        <div class="kv"><span class="kk">Output</span><span class="vv">5,980</span></div>
+        <div class="kv"><span class="kk">Cost</span><span class="vv">$0.0231</span></div>
+        <div class="kv"><span class="kk">耗时</span><span class="vv">3m 12s</span></div>
+      </div>
+      <div class="meta-card">
+        <h4>运行信息</h4>
+        <div class="kv"><span class="kk">触发来源</span><span class="vv">手动</span></div>
+        <div class="kv"><span class="kk">关联事项</span><span class="vv">SEC1-18 AI知识库迭代</span></div>
+        <div class="kv"><span class="kk">工作区</span><span class="vv">runs/5a5f24d2-00ff</span></div>
+        <div class="kv"><span class="kk">工作分支</span><span class="vv">sop/5a5f24d2</span></div>
+      </div>
+      <div class="meta-card">
+        <h4>人工上下文时间线</h4>
+        <ul class="human">
+          <li><span class="muted">19:31 · manual</span> 知识库范围只取 SEC 项目库</li>
+          <li><span class="muted">19:36 · manual</span> 先按 5 条样本验证再全量</li>
+        </ul>
+      </div>
+      <div class="meta-card">
+        <h4>运行输入</h4>
+        <pre class="input">{
+  "item_id": "SEC1-18",
+  "focus": "检索链路与知识治理",
+  "sample_limit": 5
+}</pre>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<script>
+/* ---------- mock 数据 ---------- */
+const NODES = [
+  {
+    id: 'collect', name: '采集信息', type: 'agent', typeLabel: '智能体',
+    status: 'waiting', statusLabel: '等待中', exec: '本机CLI · pi', pos: { x: 40, y: 36 },
+    badges: ['1 产物', '原地重试'], exits: [['ok', '成功'], ['rej', '失败打回']],
+    task: {
+      role: '本机 CLI · pi：负责按任务书检索项目知识库、抽取可引用的原始片段，不做结论。',
+      item: 'SEC1-18 AI知识库迭代（竞品分析 · P2）',
+      upstream: '产品助理（节点「分析步骤」上一轮产出）',
+      project: '项目现状：竞品已对比 4 家；检索链路结论待补；知识治理仅完成标签初稿。',
+      outputs: '交付物：out/collect/brief.md，需含每条结论的来源与命中位置。'
+    },
+    artifacts: [{ name: '采集摘要.md', path: 'out/collect/brief.md', size: '18 KB', kb: true }]
+  },
+  {
+    id: 'analyze', name: '分析步骤', type: 'agent', typeLabel: '智能体',
+    status: 'cancelled', statusLabel: '已取消', exec: '平台智能体 · 产品助理', pos: { x: 400, y: 36 },
+    badges: ['1 产物', '原地重试'], exits: [['ok', '成功'], ['rej', '失败打回']],
+    task: {
+      role: '平台智能体 · 产品助理：把上游采集摘要整理为竞品分析结论。',
+      item: 'SEC1-18 AI知识库迭代（竞品分析 · P2）',
+      upstream: '采集信息',
+      project: '同上；本轮因上游失败被取消，未产生有效结论。',
+      outputs: '交付物：out/analyze/report.md'
+    },
+    artifacts: []
+  },
+  {
+    id: 'accept', name: '验收关口', type: 'approval', typeLabel: '人工关口',
+    status: 'cancelled', statusLabel: '已取消', exec: '人工确认', pos: { x: 760, y: 36 },
+    badges: [], exits: [['ok', '成功'], ['rej', '失败打回']],
+    task: {
+      role: '人工关口：确认分析结论是否达到可交付标准。',
+      item: 'SEC1-18 AI知识库迭代',
+      upstream: '分析步骤',
+      project: '同上。',
+      outputs: '确认通过后进入归档；不通过打回分析步骤。'
+    },
+    artifacts: []
+  }
+];
+
+/* kind: sys | md | tool | toolres | err | result */
+const STREAM = [
+  { node: 'collect', kind: 'sys', time: '19:33:08', text: '历史回放：订阅前发生的事件已从节点日志补入，之后为实时追帧。' },
+  { node: 'collect', kind: 'md', time: '19:33:09', text: '开始执行任务书：检索 SEC 项目知识库，抽取 5 条可引用片段。' },
+  { node: 'collect', kind: 'tool', time: '19:33:10', tool: 'search_knowledge', payload: '{"query":"AI 知识库 检索链路","kb_scope":"project","top_k":5}' },
+  { node: 'collect', kind: 'toolres', time: '19:33:12', text: '命中 27 条，取前 5 条（来源：竞品调研.md / 选型对比.md / 会议纪要 12-01）' },
+  { node: 'collect', kind: 'tool', time: '19:33:13', tool: 'read_file', payload: '{"path":"inputs/collect/竞品调研.md"}' },
+  { node: 'collect', kind: 'toolres', time: '19:33:13', text: '已读取 8.4 KB / 312 行' },
+  { node: 'collect', kind: 'md', time: '19:33:16', text: '**检索链路**：4 家产品均为「向量 + 关键词」混合召回；纯向量在中文术语上召回率明显偏低（样本 5/5 一致）。' },
+  { node: 'collect', kind: 'md', time: '19:33:18', text: '**知识治理**：标签体系与权限粒度是差异化重点，两家已支持字段级权限。' },
+  { node: 'collect', kind: 'tool', time: '19:33:21', tool: 'write_file', payload: '{"path":"out/collect/brief.md","bytes":18432}' },
+  { node: 'collect', kind: 'toolres', time: '19:33:21', text: '写入成功：out/collect/brief.md（18 KB）' },
+  { node: 'collect', kind: 'result', time: '19:33:22', text: '节点完成：产出 1 个交付物，门禁自评 pass' },
+  { node: 'collect', kind: 'err', time: '19:33:24', text: '运行中止：上游工作区不可写（readonly）→ 已转人工；当前节点置为等待中，可直接原地重试。' }
+];
+
+const TABS = [
+  ['taskbook', '任务书'], ['events', '事件流'], ['artifacts', '产物'], ['actions', '操作']
+];
+
+const state = { sel: 'collect', nf: 'all', tab: 'taskbook' };
+const $ = (s) => document.querySelector(s);
+
+/* ---------- 画布 ---------- */
+function renderCanvas() {
+  const box = $('#canvas');
+  box.querySelectorAll('.node').forEach((n) => n.remove());
+  NODES.forEach((n) => {
+    const el = document.createElement('div');
+    el.className = 'node' + (state.sel === n.id ? ' sel' : '');
+    el.style.left = n.pos.x + 'px';
+    el.style.top = n.pos.y + 'px';
+    el.dataset.id = n.id;
+    const badges = [
+      `<span class="n-badge ${n.status === 'waiting' ? 'st-wait' : 'st-cancel'}">${n.statusLabel}</span>`,
+      `<span class="n-badge">${n.exec}</span>`,
+      ...n.badges.map((b) => `<span class="n-badge">${b}</span>`)
+    ].join('');
+    const exits = n.exits.map(([k, label]) => {
+      const target = k === 'rej' && n.id === 'accept' ? '<span class="n-target">→ 分析步骤</span>' : '';
+      return `<div class="n-exit"><span class="n-dot ${k}"></span>${label}${target}</div>`;
+    }).join('');
+    el.innerHTML = `
+      <span class="port in"></span><span class="port out"></span>
+      <div class="n-head"><span class="n-type ${n.type}">${n.typeLabel}</span><b class="n-name">${n.name}</b></div>
+      <div class="n-badges">${badges}</div>
+      <div class="n-exits">${exits}</div>`;
+    el.addEventListener('click', () => selectNode(n.id));
+    box.appendChild(el);
+  });
+}
+
+/* ---------- 实时输出 ---------- */
+function streamLines() {
+  return STREAM.filter((l) => state.nf === 'all' || l.node === state.nf);
+}
+
+function renderStream() {
+  const box = $('#stream');
+  const lines = streamLines();
+  if (!lines.length) {
+    box.innerHTML = `<div class="stream-empty">当前筛选下还没有事件
+      <span class="hint">已结束的运行会在进入页面时自动回放节点日志；运行中的事件通过 SSE 实时追加。</span></div>`;
+    return;
+  }
+  box.innerHTML = lines.map((l) => {
+    const chip = `<span class="nchip">${nodeName(l.node)}</span>`;
+    if (l.kind === 'tool') {
+      return `<div class="line tool"><span class="tm">${l.time}</span><div class="bd">
+        <div class="tool-row">${chip}<span class="tool-name">→ ${l.tool}</span>
+          <span class="tool-payload" title="${esc(l.payload)}">${esc(l.payload)}</span>
+          <button class="expand">展开</button></div></div></div>`;
+    }
+    if (l.kind === 'toolres') {
+      return `<div class="line toolres"><span class="tm">${l.time}</span><div class="bd">${chip}← ${esc(l.text)}</div></div>`;
+    }
+    if (l.kind === 'err') {
+      return `<div class="line err"><span class="tm">${l.time}</span><div class="bd">${chip}${esc(l.text)}</div></div>`;
+    }
+    if (l.kind === 'sys') {
+      return `<div class="line sys"><span class="tm">${l.time}</span><div class="bd">${esc(l.text)}</div></div>`;
+    }
+    if (l.kind === 'result') {
+      return `<div class="line result"><span class="tm">${l.time}</span><div class="bd">${chip}${md(l.text)}</div></div>`;
+    }
+    return `<div class="line md"><span class="tm">${l.time}</span><div class="bd">${chip}${md(l.text)}</div></div>`;
+  }).join('');
+  if ($('#swAuto').classList.contains('on')) box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- 节点面板 ---------- */
+function renderPanel() {
+  const n = NODES.find((x) => x.id === state.sel) || NODES[0];
+  $('#panelTitle').innerHTML = `${n.name}<small>${n.typeLabel} · ${n.exec}</small>`;
+  const st = $('#panelStatus');
+  st.textContent = n.statusLabel;
+  st.className = 'pill ' + (n.status === 'waiting' ? 'amber' : n.status === 'cancelled' ? '' : 'green');
+
+  const evCount = STREAM.filter((l) => l.node === n.id).length;
+  $('#tabs').innerHTML = TABS.map(([k, label]) => {
+    const c = k === 'events' ? evCount : k === 'artifacts' ? n.artifacts.length : 0;
+    return `<button class="tab ${state.tab === k ? 'on' : ''}" data-tab="${k}">${label}${c ? `<span class="c">${c}</span>` : ''}</button>`;
+  }).join('');
+
+  const body = $('#panelBody');
+  if (state.tab === 'taskbook') {
+    body.innerHTML = `
+      <div class="fields">
+        <div class="fld wide"><div class="k">角色与目标</div><div class="v">${esc(n.task.role)}</div></div>
+        <div class="fld"><div class="k">事项背景</div><div class="v">${esc(n.task.item)}</div></div>
+        <div class="fld"><div class="k">上游步骤产物</div><div class="v">${esc(n.task.upstream)}</div></div>
+      </div>
+      <div class="sec"><div class="sec-h"><h4>项目现状</h4><button class="fold">收起</button></div>
+        <div class="sec-b md">${esc(n.task.project)}</div></div>
+      <div class="sec"><div class="sec-h"><h4>返工意见</h4></div>
+        <div class="md muted">—</div></div>
+      <div class="sec"><div class="sec-h"><h4>人工补充意见</h4><span class="pill">2</span></div>
+        <div class="md"><p><span class="muted">19:31 · manual</span> 知识库范围只取 SEC 项目库</p>
+        <p><span class="muted">19:36 · manual</span> 先按 5 条样本验证再全量</p></div></div>
+      <div class="sec"><div class="sec-h"><h4>产出要求</h4></div>
+        <div class="md">${esc(n.task.outputs)}</div></div>`;
+    body.querySelectorAll('.fold').forEach((f) => f.addEventListener('click', () => {
+      const sec = f.closest('.sec');
+      sec.classList.toggle('collapsed');
+      f.textContent = sec.classList.contains('collapsed') ? '展开' : '收起';
+    }));
+  } else if (state.tab === 'events') {
+    const lines = STREAM.filter((l) => l.node === n.id);
+    body.innerHTML = (lines.length ? lines.map((l) => `
+      <div class="ev-line ${l.kind}"><span class="tm">${l.time}</span>
+        <span class="tx">${esc(l.kind === 'tool' ? `→ ${l.tool} ${l.payload}` : l.text)}</span></div>`).join('')
+      : '<div class="muted">该节点暂无事件。</div>')
+      + `<div class="ev-tip">这里展示的是节点级历史日志（logs/&lt;node&gt;-attempt-N.jsonl）。已结束的运行也能看到完整事件，不再依赖 SSE 是否还连着。</div>`;
+  } else if (state.tab === 'artifacts') {
+    body.innerHTML = n.artifacts.length ? n.artifacts.map((a) => `
+      <div class="art"><div class="ic">▤</div>
+        <div class="ai"><div class="an">${esc(a.name)}</div><div class="ap">${esc(a.path)} · ${a.size}</div></div>
+        <div class="aa">${a.kb ? '<span class="pill green">已入库</span>' : ''}<button class="btn sm">打开</button></div>
+      </div>`).join('') : '<div class="muted">该节点暂无产物。</div>';
+  } else {
+    if (n.type === 'approval') {
+      body.innerHTML = `
+        <div class="hint-card"><b>需要确认什么</b>
+          <p>分析结论是否覆盖 4 家竞品，且每条结论都能追溯到采集摘要中的来源。</p></div>
+        <div class="fld-area"><span>意见</span><textarea rows="2" placeholder="通过/打回理由"></textarea></div>
+        <div class="row"><button class="btn primary">确认通过</button>
+          <button class="btn">补充信息重跑</button>
+          <button class="btn danger">终止运行</button></div>
+        <div class="fld-area"><span>打回目标</span>
+          <select class="btn" style="height:30px;width:100%"><option>分析步骤</option><option>采集信息</option></select></div>
+        <div class="row"><button class="btn danger">打回上游</button></div>`;
+    } else {
+      body.innerHTML = `
+        <p class="muted" style="font-size:12px">该节点当前没有可执行的人工操作。</p>
+        <div class="hint-card" style="margin-top:10px"><b>当前状态：${n.statusLabel}</b>
+          <p>${n.id === 'collect' ? '运行因上游工作区不可写而中止，可在节点上原地重试。' : '上游终止后本节点被取消，无需处理。'}</p></div>`;
+    }
+    body.innerHTML += `
+      <div class="sec" style="margin-top:14px"><div class="sec-h"><h4>补充人工上下文</h4></div>
+        <div class="fld-area"><textarea rows="2" placeholder="下一轮任务书可见的补充信息"></textarea></div>
+        <button class="btn">添加</button></div>`;
+  }
+}
+
+/* ---------- 交互绑定 ---------- */
+function selectNode(id) {
+  state.sel = id;
+  renderCanvas();
+  renderPanel();
+}
+
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest('.tab');
+  if (tab) { state.tab = tab.dataset.tab; renderPanel(); return; }
+  const chip = e.target.closest('.chip[data-nf]');
+  if (chip) {
+    state.nf = chip.dataset.nf;
+    document.querySelectorAll('.chip[data-nf]').forEach((c) => c.classList.toggle('on', c === chip));
+    renderStream();
+    return;
+  }
+  const expand = e.target.closest('.expand');
+  if (expand) {
+    const p = expand.parentElement.querySelector('.tool-payload');
+    const open = p.style.whiteSpace === 'normal';
+    p.style.whiteSpace = open ? 'nowrap' : 'normal';
+    p.style.maxWidth = open ? '60%' : '100%';
+    expand.textContent = open ? '展开' : '收起';
+    return;
+  }
+});
+
+$('#swAuto').addEventListener('click', () => {
+  const sw = $('#swAuto');
+  sw.classList.toggle('on');
+  if (sw.classList.contains('on')) { const s = $('#stream'); s.scrollTop = s.scrollHeight; }
+});
+
+$('#metaToggle').addEventListener('click', () => {
+  const m = $('#meta');
+  m.classList.toggle('collapsed');
+  $('#metaToggle').textContent = m.classList.contains('collapsed') ? '展开运行信息 ⌃' : '收起运行信息 ⌄';
+});
+
+$('#foldCanvas').addEventListener('click', () => {
+  const sec = $('#canvasSec');
+  sec.classList.toggle('collapsed');
+  $('#foldCanvas').textContent = sec.classList.contains('collapsed') ? '⌄' : '⌃';
+});
+
+/* 面板宽度 / 画布高度切换 */
+document.querySelectorAll('#wseg button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#wseg button').forEach((x) => x.classList.toggle('on', x === b));
+  document.documentElement.style.setProperty('--panel-w', b.dataset.w + 'px');
+}));
+document.querySelectorAll('#hseg button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#hseg button').forEach((x) => x.classList.toggle('on', x === b));
+  const sec = $('#canvasSec');
+  if (b.dataset.h === 'auto') {
+    sec.style.height = 'auto';
+    sec.style.flex = '0 1 auto';
+    sec.style.maxHeight = '60%';
+  } else {
+    sec.style.height = b.dataset.h + 'px';
+    sec.style.flex = '0 0 auto';
+    sec.style.maxHeight = 'none';
+  }
+}));
+
+/* 拖拽：画布高度 / 面板宽度 */
+function drag(resizeEl, onMove) {
+  resizeEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    resizeEl.setPointerCapture(e.pointerId);
+    const move = (ev) => onMove(ev);
+    const up = () => {
+      resizeEl.removeEventListener('pointermove', move);
+      resizeEl.removeEventListener('pointerup', up);
+    };
+    resizeEl.addEventListener('pointermove', move);
+    resizeEl.addEventListener('pointerup', up);
+  });
+}
+drag($('#hresize'), (e) => {
+  const top = $('#canvasSec').getBoundingClientRect().top;
+  const h = Math.min(window.innerHeight * 0.62, Math.max(150, e.clientY - top));
+  const sec = $('#canvasSec');
+  sec.style.height = h + 'px';
+  sec.style.flex = '0 0 auto';
+  sec.style.maxHeight = 'none';
+});
+drag($('#presize'), (e) => {
+  const right = document.querySelector('.panel').getBoundingClientRect().right;
+  const w = Math.min(720, Math.max(360, right - e.clientX));
+  document.documentElement.style.setProperty('--panel-w', w + 'px');
+});
+
+/* ---------- 小工具 ---------- */
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function md(s) {
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+function nodeName(id) {
+  const n = NODES.find((x) => x.id === id);
+  return n ? n.name : id;
+}
+
+/* ---------- 初始化 ---------- */
+renderCanvas();
+renderStream();
+renderPanel();
+document.querySelector('#stream').scrollTop = 0;
+</script>
+</body>
+</html>

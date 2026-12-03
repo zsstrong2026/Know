@@ -1,12 +1,14 @@
 <template>
   <t-dialog
     :visible="visible"
-    width="min(1120px, 94vw)"
+    width="min(1200px, 94vw)"
     placement="center"
     :header="null"
     :footer="false"
     :close-on-overlay-click="true"
     class="sop-doc-preview-dialog"
+    attach="body"
+    :z-index="2600"
     @close="close"
   >
     <div class="sop-doc">

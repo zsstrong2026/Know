@@ -147,18 +147,22 @@ func (h *SOPHandler) PublishTemplate(c *gin.Context) {
 }
 
 // CopyTemplate 复制出独立草稿（内置模板的唯一修改路径）。
+// project_id 非空时副本归该项目，与「新建模板」同一归属口径，避免副本落成全局级。
 func (h *SOPHandler) CopyTemplate(c *gin.Context) {
 	tenantID := sopTenantID(c)
 	if tenantID == 0 || h.templates == nil {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		ProjectID string `json:"project_id"`
 	}
 	if !sopBindJSON(c, &req) {
 		return
 	}
-	cp, err := h.templates.Copy(c.Request.Context(), tenantID, c.Param("id"), strings.TrimSpace(req.Name))
+	cp, err := h.templates.Copy(
+		c.Request.Context(), tenantID, c.Param("id"), strings.TrimSpace(req.Name), req.ProjectID,
+	)
 	if err != nil {
 		sopAbort(c, err)
 		return

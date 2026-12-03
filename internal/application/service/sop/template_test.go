@@ -114,7 +114,7 @@ func TestCopyCreatesIndependentDraft(t *testing.T) {
 	}}
 	require.NoError(t, repository.NewSopTemplateRepo(db).Create(ctx, src))
 
-	cp, err := svc.Copy(ctx, 1, src.ID, "")
+	cp, err := svc.Copy(ctx, 1, src.ID, "", "")
 	require.NoError(t, err)
 	require.NotEqual(t, src.ID, cp.ID)
 	require.False(t, cp.IsBuiltin)

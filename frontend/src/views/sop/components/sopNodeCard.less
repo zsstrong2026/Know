@@ -23,10 +23,6 @@
       color: var(--td-brand-color);
     }
   }
-
-  &.readonly {
-    width: 200px;
-  }
 }
 
 .sop-node-head {
@@ -90,6 +86,37 @@
   &.is-human {
     background: var(--td-error-color-1);
     color: var(--td-error-color);
+  }
+}
+
+/* 运行状态徽标：颜色与运行详情页的状态色保持一致 */
+.sop-badge--state {
+  font-weight: 600;
+
+  &.is-running {
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+  }
+
+  &.is-succeeded {
+    background: var(--td-success-color-1);
+    color: var(--td-success-color);
+  }
+
+  &.is-failed,
+  &.is-cancelled {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color);
+  }
+
+  &.is-waiting_approval {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color);
+  }
+
+  &.is-pending_input {
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color-3);
   }
 }
 

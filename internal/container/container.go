@@ -1337,6 +1337,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		})
 	}))
 	must(container.Provide(func(
+		models interfaces.ModelService,
+	) *sop.ContentJudgeService {
+		return sop.NewContentJudgeService(sop.ContentJudgeDeps{Models: models})
+	}))
+	must(container.Provide(func(
 		runs interfaces.SopRunRepository, templates interfaces.SopTemplateRepository,
 		projects interfaces.SopProjectRepository, items interfaces.SopItemRepository,
 		extras interfaces.SopItemExtraRepository, registry *sopexecutor.Registry,
@@ -1344,6 +1349,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		broker *hitl.Broker, itemSvc *sop.ItemService, hub *sop.EventHub,
 		archive *sop.ArchiveService, mcpProv *sop.MCPProvisioner, notesSvc *sop.NotesService,
 		briefSvc *sop.BriefService, notesRepo interfaces.SopProjectNoteRepository,
+		contentJudge *sop.ContentJudgeService,
 	) *sopengine.Engine {
 		return sopengine.NewEngine(sopengine.Deps{
 			Runs: runs, Templates: templates, Projects: projects, Items: items,
@@ -1383,6 +1389,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			// 每个节点执行前注入「项目现状」块并把简报物化到 inputs/project-brief.md。
 			BriefProvider: briefSvc,
 			Notes:         notesRepo,
+			// 交付物内容的 AI 校验：异常一律在引擎侧放行，不会卡住运行。
+			ContentJudge: contentJudge.Judge,
 			// 运行收口后写一条项目黑板摘要（失败只记日志，不影响运行结论）。
 			OnRunFinal: func(ctx context.Context, run *types.SopRun) {
 				if err := notesSvc.RecordRunFinal(ctx, run); err != nil {
@@ -1429,8 +1437,19 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// SOP 侧启动动作必须排在全部 Provider 之后：dig 的 Invoke 依赖解析只认
 	// 已登记的 Provider，放在 Engine/TriggerScheduler 的 Provide 之前会报
 	// 「missing type: *engine.Engine」。
-	must(container.Invoke(startSOPEngine))
-	must(container.Invoke(startSOPTriggerScheduler))
+	//
+	// 只有后台 worker 才推进 SOP。会议实例（WeKnora-meeting）与主应用共用同一
+	// 业务库，运行租约是**库级**竞争、不由 asynq 队列隔离：只关 asynq 却留着
+	// SOP 引擎，会议实例（没有安装任何 CLI）会抢到运行，把节点判成「未检测到 pi」。
+	// 因此这里复用同一口径：不消费队列的进程也不推进 SOP。
+	if sopEngineEnabled() {
+		must(container.Invoke(startSOPEngine))
+		must(container.Invoke(startSOPTriggerScheduler))
+	} else {
+		logger.Infof(ctx,
+			"[SOPEngine] disabled: this process does not consume background tasks; "+
+				"runs will be advanced by the main worker instance")
+	}
 	// SOP 工具组：给 MCP 服务端注入模板/运行/引擎依赖（工具本身在 NewServer 已注册）。
 	must(container.Invoke(func(
 		srv *mcpserver.Server, templates interfaces.SopTemplateRepository,
@@ -1643,6 +1662,15 @@ func asynqWorkerEnabled() bool {
 	default:
 		return true
 	}
+}
+
+// sopEngineEnabled 报告本进程是否应推进 SOP 运行。
+//
+// 与 asynqWorkerEnabled 同一口径：SOP 运行租约在业务库里按行抢占，不看队列，
+// 所以「不消费队列的进程」也必须不推进 SOP，否则会议实例会抢到运行并用它自己
+// 那套缺失的 CLI 环境去执行节点（表现为「未检测到 pi 命令」）。
+func sopEngineEnabled() bool {
+	return asynqWorkerEnabled()
 }
 
 func initRedisClient() (*redis.Client, error) {

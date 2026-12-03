@@ -288,13 +288,21 @@ func findMCPServiceByID(services []*types.MCPService, id string) *types.MCPServi
 	return nil
 }
 
-// credential 取 CLI 凭据：节点选了凭据就按 id 从运行创建者的凭据里精确匹配
-// （凭据是「用户 × CLI」私有的，绝不跨用户取）。未选则不注入。
+// credential 取 CLI 凭据（只能是运行创建者本人的，绝不跨用户取）。
+//
+// 匹配口径：节点显式选了 credential_id 就按 id 精确匹配；未指定时退化为按
+// cli_kind 匹配——凭据的唯一口径本就是 (owner, cli_kind)（见 §3.7「每种 CLI 每人
+// 一份」），检查器也没有单独选凭据的入口，只凭 cli_kind 必须能取到配置页存的那份。
+// 都取不到时不报错：交给 CLI 自己报错，理由会透出成节点结论。
 func (r *ContextResolver) credential(
 	ctx context.Context, run *types.SopRun, node *types.SopNode,
 ) (*types.SopCLICredential, error) {
+	if node.Executor.Kind != types.SopExecutorCLI {
+		return nil, nil
+	}
 	id := strings.TrimSpace(node.Executor.CredentialID)
-	if id == "" {
+	kind := strings.TrimSpace(node.Executor.CLIKind)
+	if id == "" && kind == "" {
 		return nil, nil
 	}
 	if r.deps.Credentials == nil {
@@ -310,12 +318,22 @@ func (r *ContextResolver) credential(
 		return nil, fmt.Errorf("读取 CLI 凭据失败：%w", err)
 	}
 	for i := range creds {
-		if creds[i].ID == id {
+		if id != "" && creds[i].ID == id {
 			found := creds[i]
 			return &found, nil
 		}
 	}
-	return nil, fmt.Errorf("节点选择的 CLI 凭据已不存在：请重新选择凭据")
+	if id != "" {
+		return nil, fmt.Errorf("节点选择的 CLI 凭据已不存在：请重新选择凭据")
+	}
+	// 未指定凭据 id：按 cli_kind 取创建者为该 CLI 配置的那一份。
+	for i := range creds {
+		if creds[i].CLIKind == kind {
+			found := creds[i]
+			return &found, nil
+		}
+	}
+	return nil, nil
 }
 
 // runTenant 取运行租户（运行一定带租户；为 nil 时退化为 0，查询自然查不到）。

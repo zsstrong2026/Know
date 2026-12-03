@@ -42,9 +42,20 @@ func TestPiAdapter(t *testing.T) {
 	generated := a.BuildArgs(tb, "P", "")
 	require.Contains(t, strings.Join(generated, " "), "--session-id")
 
+	// 无凭据时不写 models.json（缺端点/模型，注册不出 provider）
 	cfg := a.ConfigFiles(executor.TaskBook{})
-	require.Contains(t, cfg, ".pi/agent/models.json")
-	require.NotContains(t, cfg[".pi/agent/models.json"], "sk-")
+	require.NotContains(t, cfg, ".pi/agent/models.json")
+
+	// 有凭据时：baseUrl 与 model id 必须是字面量（pi 不做插值），密钥只留变量引用
+	cfg = a.ConfigFiles(executor.TaskBook{Credential: &types.SopCLICredential{
+		APIKey: "sk-secret", BaseURL: "https://api.example.com/v1", DefaultModel: "m1",
+	}})
+	content, ok := cfg[".pi/agent/models.json"]
+	require.True(t, ok)
+	require.NotContains(t, content, "sk-secret", "磁盘上不留明文密钥")
+	require.Contains(t, content, `"baseUrl": "https://api.example.com/v1"`)
+	require.Contains(t, content, `"id": "m1"`)
+	require.Contains(t, content, "${SOP_CLI_API_KEY}")
 
 	evs, term := parseFixture(t, a, "testdata/pi/stream.jsonl")
 	require.True(t, term, "agent_end 是终态")

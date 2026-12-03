@@ -16,6 +16,24 @@ FROM ${BASE_IMAGE}
 WORKDIR /app
 
 # ---------------------------------------------------------------------------
+# git（SOP 工作区检查点与仓库克隆依赖它）
+#
+# 后端 runtime 阶段的包清单里没有 git，导致 SOP 每次运行都报「未找到 git 命令」：
+# 工作区检查点建不起来（失去返工回滚），绑定代码仓库的模板也无法 clone。
+# Dockerfile.app 已补进运行时清单；这里再兜一层，保证用任何既有基础镜像
+# （包括补丁前构建的 weknora-app:local）烘出来的 anydoc 镜像都带 git。
+# 已存在时直接跳过，不重复下载。
+# ---------------------------------------------------------------------------
+RUN set -eux; \
+    if ! command -v git >/dev/null 2>&1; then \
+      apt-get update; \
+      apt-get install -o Acquire::Retries=10 -o Acquire::http::Timeout=60 -y --no-install-recommends git; \
+      apt-get clean; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi; \
+    git --version
+
+# ---------------------------------------------------------------------------
 # Node 24 运行时 + 官方 AI CLI（固化进镜像）
 #
 # 设置页的「一键安装」写的是容器可写层：容器重建即丢失，离线环境也装不了。

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -244,10 +245,11 @@ func (r *SopTemplateRepo) ListRevisions(
 // Copy 深拷贝模板定义生成独立的自建草稿（内置模板的修改路径，spec §3.3）。
 //
 // 新行：新 uuid、is_builtin=false、status=draft、version=1、published_revision_id 空，
-// 归属复制方租户并沿用源模板的 project_id / metric_category；
+// 归属复制方租户；projectID 非空时副本归该项目（与新建模板口径一致，避免内置模板
+// 复制后因源行 project_id 为空而落成「全局级」），为空时沿用源模板的 project_id；
 // name 为空时回退「<源模板名> 副本」。
 func (r *SopTemplateRepo) Copy(
-	ctx context.Context, tenantID uint64, srcID, name string,
+	ctx context.Context, tenantID uint64, srcID, name, projectID string,
 ) (*types.SopTemplate, error) {
 	src, err := r.GetByID(ctx, tenantID, srcID)
 	if err != nil {
@@ -260,9 +262,13 @@ func (r *SopTemplateRepo) Copy(
 	if err != nil {
 		return nil, err
 	}
+	ownerProject := src.ProjectID
+	if strings.TrimSpace(projectID) != "" {
+		ownerProject = strings.TrimSpace(projectID)
+	}
 	cp := &types.SopTemplate{
 		TenantID:       tenantID,
-		ProjectID:      src.ProjectID,
+		ProjectID:      ownerProject,
 		Name:           name,
 		Description:    src.Description,
 		Status:         types.SopTemplateStatusDraft,

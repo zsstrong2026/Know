@@ -179,6 +179,12 @@
   border-bottom: 1px dashed var(--td-component-stroke);
 }
 
+/* 派生路径提示：只读、弱化，避免被当成输入框 */
+.sop-artifact-path {
+  word-break: break-all;
+  opacity: 0.75;
+}
+
 /* 失败四卡 2×2 */
 .sop-fail-grid {
   display: grid;

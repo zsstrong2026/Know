@@ -61,6 +61,34 @@ const (
 	SopArtifactCheckCommand  = "command"
 )
 
+// ---- 常量：交付物文件格式（决定扩展名，同时决定能否参与 AI 内容校验）----
+const (
+	SopMediaMarkdown = "text/markdown"
+	SopMediaText     = "text/plain"
+	SopMediaJSON     = "application/json"
+	SopMediaCSV      = "text/csv"
+	SopMediaHTML     = "text/html"
+	SopMediaCode     = "text/x-code"
+)
+
+// SopMediaExtensions 格式 → 扩展名。智能体交付物的路径由「名称 + 格式」派生，
+// 扩展名是格式的唯一定义处（前端只读展示，不在界面上让用户填）。
+var SopMediaExtensions = map[string]string{
+	SopMediaMarkdown: ".md",
+	SopMediaText:     ".txt",
+	SopMediaJSON:     ".json",
+	SopMediaCSV:      ".csv",
+	SopMediaHTML:     ".html",
+	SopMediaCode:     ".txt",
+}
+
+// SopMediaIsText 是否为可读正文的格式：只有文本类才允许参与 AI 内容校验。
+// 当前六种格式都是文本类，未登记的值（历史脏数据）一律视为不可读。
+func SopMediaIsText(mediaType string) bool {
+	_, ok := SopMediaExtensions[strings.TrimSpace(mediaType)]
+	return ok
+}
+
 // ---- 常量：definition 默认值（与前端检查器默认、spec §16.15 一致）----
 const (
 	SopDefaultMaxAttempts       = 3
@@ -70,6 +98,10 @@ const (
 	SopDefaultKBScope           = "project"
 	// SopDefaultMCPServer 新节点默认只挂 Know 知识库 MCP。
 	SopDefaultMCPServer = "know-kb"
+	// SopMaxAcceptanceCriteria 验收标准条数上限（判据越多模型判定越发散）。
+	SopMaxAcceptanceCriteria = 8
+	// SopMaxAcceptanceCriterionRunes 单条验收标准长度上限。
+	SopMaxAcceptanceCriterionRunes = 200
 )
 
 // SopPosition 节点在画布上的坐标。
@@ -138,12 +170,28 @@ func (c *SopArtifactCheck) UnmarshalJSON(data []byte) error {
 }
 
 // SopArtifactOutput 节点产物约定。
+//
+// Path 是派生字段：界面只让用户填名称与格式，路径由二者推导（扩展名由格式决定）。
+// Check 为兼容字段：新模板恒为 exists（系统隐式底线），仅存量模板可能带
+// contains / command，引擎照常编译执行，编辑器不再暴露。
 type SopArtifactOutput struct {
 	Name      string           `json:"name"`
 	Path      string           `json:"path"`
 	MediaType string           `json:"media_type"`
 	Required  bool             `json:"required"`
 	Check     SopArtifactCheck `json:"check"`
+	// Judge 是否把该产物正文交给 AI 内容校验。nil=沿用旧默认（文本类且有路径即参与），
+	// 显式 false 表示用户主动关掉，必须原样保留。
+	Judge *bool `json:"judge,omitempty"`
+}
+
+// JudgeEnabled 判定该产物是否参与 AI 内容校验：nil 视为默认开启（文本类时），
+// 显式值优先。
+func (a SopArtifactOutput) JudgeEnabled() bool {
+	if a.Judge != nil {
+		return *a.Judge
+	}
+	return SopMediaIsText(a.MediaType) && strings.TrimSpace(a.Path) != ""
 }
 
 // UnmarshalJSON 容忍模型把产物写成字符串（"out/report.md"）：按路径归一，
@@ -189,6 +237,9 @@ type SopNode struct {
 	ArtifactOutputs   []SopArtifactOutput `json:"artifact_outputs"` // agent/script/preview 产出；sop 交给下一步；approval 不使用
 	GateCommands      []string            `json:"gate_commands"`    // 派生字段，AI/用户不直写
 	GateExtra         string              `json:"gate_extra"`
+	// AcceptanceCriteria 验收标准（仅 agent）：每条形如「报告需给出至少 3 个可执行建议」，
+	// 由模型逐条判定。为空则只校验产物存在且非空，不做内容校验。
+	AcceptanceCriteria []string `json:"acceptance_criteria"`
 	OnFailure         string              `json:"on_failure"` // loop | reject | fail | human；approval 不设置
 	RejectTo          string              `json:"reject_to"`  // reject 打回目标；approval 为默认打回目标
 	MaxAttempts       int                 `json:"max_attempts"`
@@ -401,6 +452,13 @@ func NormalizeSopDefinition(def *SopDefinition) {
 			if n.ArtifactOutputs[j].Check.Type == "" {
 				n.ArtifactOutputs[j].Check.Type = SopArtifactCheckExists
 			}
+		}
+		// 验收标准只属于智能体节点；其余类型清空，避免脏数据被误判。
+		if n.Type != SopNodeTypeAgent && len(n.AcceptanceCriteria) > 0 {
+			n.AcceptanceCriteria = nil
+		}
+		if n.AcceptanceCriteria == nil {
+			n.AcceptanceCriteria = []string{}
 		}
 		if isFreshNode {
 			n.CarryOver = true

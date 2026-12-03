@@ -188,7 +188,8 @@ type SopTemplateRepository interface {
 	// ListRevisions 列某模板全部 revision，revision 降序。
 	ListRevisions(ctx context.Context, tenantID uint64, templateID string) ([]types.SopTemplateRevision, error)
 	// Copy 深拷贝定义生成独立自建草稿（新 id、is_builtin=false、status=draft、version=1）。
-	Copy(ctx context.Context, tenantID uint64, srcID, name string) (*types.SopTemplate, error)
+	// projectID 非空时副本归该项目（与新建模板口径一致），为空时沿用源模板归属。
+	Copy(ctx context.Context, tenantID uint64, srcID, name, projectID string) (*types.SopTemplate, error)
 }
 
 // SopCredentialRepository CLI 凭据仓储（实现：repository.SopCredentialRepo）。

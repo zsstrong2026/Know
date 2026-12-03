@@ -637,7 +637,9 @@ services:
       start_period: 180s
     networks:
       - WeKnora-network
-    restart: unless-stopped
+    # 默认不随 Docker 开机自启：权重 + torch 占用约 4GB，改为在回声页按需
+    # 「启动服务」拉起；运行中崩溃仍由 on-failure 策略自动恢复。
+    restart: "no"
 
   # OpenDataLoader hybrid backend (optional). Default --no-ocr (no EasyOCR/libGL).
   # Local build only — not published to Docker Hub; use --profile odl-hybrid --build.
@@ -1169,14 +1171,14 @@ services:
     profiles:
       - full
 
-  # 会议实例后端：独立编译的 wk-meeting 二进制；共用主库 WeKnora；
-  # 墨匣/回声在本实例关闭（workbench.enabled=false），当前仅服务会议室。
-  # 与主平台共用同一套 postgres/redis/网络；通过 `--profile meetings` 按需启动。
-  # 注意：二进制按编译期绝对路径读取 jieba 词典，故挂载点必须精确匹配。
+  # 会议实例后端（已下线，保留定义便于回滚）。
+  #
+  # 会议室能力由主应用 WeKnora-app 自身提供（/api/v1/meetings），主前端也只反代到
+  # app:8080。保留第二个后端只会带来库级竞争：两实例共用同一业务库与 Redis，
+  # SOP 运行租约、数据源 cron、各类清理/reaper 都会重复执行。因此本服务停用，
+  # restart 固定为 no —— Docker 守护进程重启后也不会自动拉起。
+  # 需要临时回滚时：docker compose --profile meetings up -d meeting-app meeting-frontend
   meeting-app:
-    # 本实例 WEKNORA_ASYNQ_WORKER=false，不消费任何队列；共用 data-files
-    # 是为了让主应用转写时能读到同一份音频。镜像需自带 ffmpeg/ffprobe，
-    # 避免将来开启消费后因「文件不存在 / ffmpeg 未安装」随机失败。
     image: wechatopenai/weknora-app:${WEKNORA_VERSION:-latest}
     container_name: WeKnora-meeting
     # 镜像默认 entrypoint 会去找 /app/scripts（这里 /app 已被 runtime 覆盖），
@@ -1186,7 +1188,7 @@ services:
     # WORKDIR=/app（已被 runtime 目录遮蔽，里面没有 config）。原先的 debian 镜像
     # 工作目录就是 /，所以 "./config" 恰好解析到挂载的 /config。
     working_dir: "/"
-    restart: unless-stopped
+    restart: "no"
     ports:
       - "18081:8080"
     environment:
@@ -1242,11 +1244,13 @@ services:
     profiles:
       - meetings
 
-  # 会议前端：nginx 托管 runtime/html 并把 /api 反代到 meeting-app。
+  # 会议前端（已下线）：nginx 托管 runtime/html 并把 /api 反代到 meeting-app。
+  # 该目录是 2026-11-28 的整包旧版 SPA，与主前端功能重复且含已下线的「生成方案」
+  # 入口；容器实测已不存在。restart 固定为 no，避免守护进程重启后自动拉起。
   meeting-frontend:
     image: nginx:alpine
     container_name: WeKnora-meeting-ui
-    restart: unless-stopped
+    restart: "no"
     ports:
       - "18083:80"
     volumes:

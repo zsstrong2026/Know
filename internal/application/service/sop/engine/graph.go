@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -379,6 +380,25 @@ func ValidateDefinitionWithSelf(def *types.SopDefinition, selfTemplateID string,
 			if !knownArtifactCheckType(a.Check.Type) {
 				errs = append(errs, fmt.Sprintf("步骤「%s」的产物「%s」的校验方式「%s」不认识，请重新选择（exists / contains / command）",
 					name, firstNonEmpty(a.Name, a.Path), a.Check.Type))
+			}
+		}
+
+		// 验收标准（仅 agent）：逐条非空、条数与长度设上限，避免模型判定发散。
+		if n.Type == types.SopNodeTypeAgent && len(n.AcceptanceCriteria) > 0 {
+			if len(n.AcceptanceCriteria) > types.SopMaxAcceptanceCriteria {
+				errs = append(errs, fmt.Sprintf("步骤「%s」的验收标准超过 %d 条，建议精简到关键几条",
+					name, types.SopMaxAcceptanceCriteria))
+			}
+			for _, criterion := range n.AcceptanceCriteria {
+				text := strings.TrimSpace(criterion)
+				if text == "" {
+					errs = append(errs, fmt.Sprintf("步骤「%s」有一条空的验收标准，请填写或删除", name))
+					continue
+				}
+				if utf8.RuneCountInString(text) > types.SopMaxAcceptanceCriterionRunes {
+					errs = append(errs, fmt.Sprintf("步骤「%s」的验收标准「%s」过长，请压缩到 %d 字以内",
+						name, firstNonEmpty(text, "未填写"), types.SopMaxAcceptanceCriterionRunes))
+				}
 			}
 		}
 

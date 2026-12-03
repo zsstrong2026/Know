@@ -127,6 +127,7 @@
         </VueFlow>
 
         <SopCanvasToolbar
+          :readonly="readonly"
           :can-undo="history.canUndo"
           :can-redo="history.canRedo"
           :zoom="zoom"
@@ -235,6 +236,7 @@ import {
 import { installedSkillOptions } from '@/api/sop/helpers';
 import { listAgents, type CustomAgent } from '@/api/agent';
 import { useEditorResourcesStore } from '@/stores/editorResources';
+import { useSopStore } from '@/stores/sop';
 import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
 import SopNodeCard from './components/SopNodeCard.vue';
@@ -259,6 +261,7 @@ const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const editorResources = useEditorResourcesStore();
+const sopStore = useSopStore();
 
 /** 节点技能下拉的候选：只列真实安装到沙箱且已就绪的技能。 */
 const skillInventory = computed(() => installedSkillOptions(editorResources.skillCatalog));
@@ -820,7 +823,12 @@ async function publish() {
 async function copyBuiltin() {
   if (!template.value) return;
   try {
-    const copy = await copyTemplate(template.value.id, t('sop.tpl.copyName', { name: template.value.name }));
+    // 副本与「新建模板」同口径归属当前项目，避免内置模板复制后落成全局级
+    const copy = await copyTemplate(
+      template.value.id,
+      t('sop.tpl.copyName', { name: template.value.name }),
+      sopStore.currentProjectId || undefined,
+    );
     MessagePlugin.success(t('sop.tpl.copied', { name: copy.name }));
     await router.push({ name: 'sopDesigner', params: { id: copy.id } });
     await load();

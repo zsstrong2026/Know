@@ -162,3 +162,40 @@ def test_speakers_are_sorted_by_numeric_suffix():
     result = engine.transcribe("unused.wav", "", "", 0)
 
     assert result["speakers"] == [f"spk{i}" for i in range(12)]
+
+
+def test_local_model_path_resolves_alias_to_volume_dir(tmp_path, monkeypatch):
+    """别名命中卷内目录时返回本地绝对路径，避免每次启动联网重下。
+
+    FunASR 只有在入参本身是已存在的本地路径时才跳过 snapshot_download；
+    传 "paraformer-zh" 这类别名会无论权重是否齐全都联网校验。
+    """
+    from app.engine import _ALIAS_TO_DIR
+
+    dirname = _ALIAS_TO_DIR["paraformer-zh"]
+    target = tmp_path / "hub" / "iic" / dirname
+    target.mkdir(parents=True)
+    monkeypatch.setenv("MODELSCOPE_CACHE", str(tmp_path))
+
+    engine = Engine()
+    engine.model_name = "paraformer-zh"
+
+    assert engine._local_model_path("paraformer-zh") == str(target)
+
+
+def test_local_model_path_falls_back_to_alias_when_missing(tmp_path, monkeypatch):
+    """卷内没有该模型时保留别名，让 FunASR 自己下载（首次安装路径）。"""
+    monkeypatch.setenv("MODELSCOPE_CACHE", str(tmp_path))
+
+    engine = Engine()
+
+    assert engine._local_model_path("paraformer-zh") == "paraformer-zh"
+
+
+def test_local_model_path_passes_unknown_name_through(tmp_path, monkeypatch):
+    """未知别名（用户自填的本地路径或第三方模型）不做映射，原样透传。"""
+    monkeypatch.setenv("MODELSCOPE_CACHE", str(tmp_path))
+
+    engine = Engine()
+
+    assert engine._local_model_path("/custom/local/model") == "/custom/local/model"

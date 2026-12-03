@@ -391,6 +391,7 @@ const FIELD_LABELS: Record<string, string> = {
   mcp: 'MCP 服务',
   skills: '技能',
   artifact_outputs: '交付物',
+  acceptance_criteria: '验收标准',
   max_attempts: '重试次数',
   max_reworks: '返工上限',
   timeout_minutes: '超时（分钟）',

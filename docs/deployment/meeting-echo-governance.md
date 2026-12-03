@@ -29,11 +29,16 @@
 |---|---|---|---|---|
 | `WeKnora-frontend` | 80 | 主 SPA，nginx 反代 `/api` 到 `app` | 全平台，含会议室页面与墨匣/回声 | 唯一完整的新版前端 |
 | `WeKnora-app` | 18080 | 主后端，镜像 `weknora-app:anydoc` | 全平台 | 同时注册 `/api/v1/meetings` 与 `/api/v1/workbench/meeting-recordings` |
-| `WeKnora-meeting` | 18081 | 同一份后端二进制的第二个实例，镜像 `weknora-app:local` | 配置上只服务会议室 | 共用 `DB_NAME=WeKnora`；`workbench.enabled=false`；`WEKNORA_ASYNQ_WORKER=false` |
-| `WeKnora-meeting-ui` | 18083 | nginx + `deploy/meeting/runtime/html` | 整包旧版 SPA（2026-11-28 构建） | 不是会议室专用前端，是完整产品前端 |
+| `WeKnora-meeting` | 18081 | **已下线**（2026-12-03）：会议室由主应用 `WeKnora-app` 提供，本实例停用并置 `restart: "no"` | — | 曾共用 `DB_NAME=WeKnora`，是库级竞争来源（SOP 运行租约、cron、各类 reaper 重复执行） |
+| `WeKnora-meeting-ui` | 18083 | **已下线**：容器实测已不存在，仅保留 compose 定义便于回滚 | — | 旧整包 SPA（2026-11-28 构建），含已下线的「生成方案」入口 |
 | `WeKnora-asr` | 9000（仅内网） | Paraformer 转写 sidecar | 仅回声音频转写 | 仅 `meetings` profile 启动 |
 | `WeKnora-docreader` | 50051（仅内网） | 文档解析 gRPC | 知识库/全平台 | — |
-| `WeKnora-postgres` / `redis` / `neo4j` | — | 存储与队列 | 全平台共用 | 两个后端实例共用同一库、同一 Redis |
+| `WeKnora-postgres` / `redis` / `neo4j` | — | 存储与队列 | 全平台共用 | 会议实例下线后只剩主应用一个后端消费 |
+
+> 2026-12-03 更新：`WeKnora-meeting` 与 `WeKnora-meeting-ui` 已下线。排查依据：主前端 nginx 只反代
+> `app:8080`；会议实例近 1 小时仅 2 条探测请求、近 7 天 `/api/v1/meetings` 仅 4 条试探；
+> 主应用 `/api/v1/meetings` 正常返回数据，`meeting_rooms`/`meeting_messages`（29/397 条）全在主库，
+> 旧独立库 `weknorameeting` 为空。回滚命令见 `Makefile` 的 `up-meetings`。
 
 ### 1.2 会议室与回声的边界
 

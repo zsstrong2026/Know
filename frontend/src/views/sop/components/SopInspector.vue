@@ -265,11 +265,10 @@
         <SopHelpTip :text="isHandoff ? $t('sop.insp.handoffArtifactsHint') : $t('sop.insp.step4Tip')" />
       </header>
 
+      <!-- 完成状态说明：执行器上报只作为快速通道，最终结论由产物与内容校验决定 -->
       <div v-if="node.type === 'agent'" class="sop-card">
         <div class="sop-card-title">{{ $t('sop.insp.reportStatus') }}</div>
-        <div class="sop-report">
-          <span v-for="state in reportStates" :key="state" class="sop-tag">{{ state }}</span>
-        </div>
+        <small class="sop-hint">{{ $t('sop.insp.reportStatusHint') }}</small>
       </div>
 
       <div class="sop-card">
@@ -280,28 +279,29 @@
         <div v-for="(artifact, index) in node.artifact_outputs || []" :key="index" class="sop-artifact">
           <t-input :model-value="artifact.name" :disabled="readonly" :placeholder="$t('sop.insp.artifactName')"
             @update:model-value="updateArtifact(index, 'name', $event)" />
-          <t-input :model-value="artifact.path" :disabled="readonly" :placeholder="$t('sop.insp.artifactPath')"
-            @update:model-value="updateArtifact(index, 'path', $event)" />
+          <t-select :model-value="artifact.media_type || 'text/markdown'" :options="formatOptions" :disabled="readonly"
+            @update:model-value="updateArtifact(index, 'media_type', $event)" />
           <!-- 子流程交给下一步：只关心格式与是否必需，不做门禁校验 -->
-          <template v-if="isHandoff">
-            <t-select :model-value="artifact.media_type || 'text/markdown'" :options="mediaTypeOptions" :disabled="readonly"
-              @update:model-value="updateArtifact(index, 'media_type', $event)" />
-            <label class="sop-inline-check">
-              <t-checkbox :checked="artifact.required !== false" :disabled="readonly"
-                @change="updateArtifactRequired(index, $event)" />
-              <span>{{ $t('sop.insp.artifactRequired') }}</span>
-            </label>
-          </template>
+          <label v-if="isHandoff" class="sop-inline-check">
+            <t-checkbox :checked="artifact.required !== false" :disabled="readonly"
+              @change="updateArtifactRequired(index, $event)" />
+            <span>{{ $t('sop.insp.artifactRequired') }}</span>
+          </label>
+          <!-- 脚本/预览：文件由脚本自己写，路径必须可填 -->
+          <t-input v-else-if="node.type !== 'agent'" :model-value="artifact.path" :disabled="readonly"
+            :placeholder="$t('sop.insp.artifactPath')"
+            @update:model-value="updateArtifactPath(index, $event)" />
           <template v-else>
-            <t-select :model-value="artifact.check?.type || 'exists'" :options="checkTypeOptions" :disabled="readonly"
-              @update:model-value="updateCheck(index, 'type', $event)" />
-            <t-input v-if="artifact.check?.type === 'contains'" :model-value="artifact.check?.keyword || ''"
-              :disabled="readonly" :placeholder="$t('sop.insp.checkKeyword')"
-              @update:model-value="updateCheck(index, 'keyword', $event)" />
-            <t-input v-if="artifact.check?.type === 'command'" :model-value="artifact.check?.command || ''"
-              :disabled="readonly" placeholder="make test"
-              @update:model-value="updateCheck(index, 'command', $event)" />
-            <small class="sop-hint">{{ gateCheckSummary(artifact.check) }}</small>
+            <small class="sop-hint sop-artifact-path">
+              {{ $t('sop.insp.artifactPathPreview', { path: artifact.path }) }}
+            </small>
+            <label class="sop-inline-check">
+              <t-checkbox :checked="artifact.judge !== false" :disabled="readonly"
+                @change="updateArtifactJudge(index, $event)" />
+              <span>{{ $t('sop.insp.artifactJudge') }}</span>
+            </label>
+            <!-- 存量模板的旧校验方式：行为不变，仅提示，不再提供编辑 -->
+            <small v-if="legacyCheckNote(artifact)" class="sop-hint">{{ legacyCheckNote(artifact) }}</small>
           </template>
           <t-button size="small" variant="text" theme="danger" :disabled="readonly" @click="removeArtifact(index)">
             {{ $t('common.remove') }}
@@ -313,18 +313,23 @@
       </div>
 
       <template v-if="!isHandoff">
-        <t-collapse :default-value="[]">
-          <t-collapse-panel :header="$t('sop.insp.extraCheck')">
-            <textarea
-              class="sop-textarea mono"
-              rows="3"
-              :value="node.gate_extra"
-              :readonly="readonly"
-              placeholder="&&"
-              @input="update('gate_extra', textValue($event))"
-            />
-          </t-collapse-panel>
-        </t-collapse>
+        <div v-if="node.type === 'agent'" class="sop-card">
+          <div class="sop-card-title">
+            {{ $t('sop.insp.acceptanceTitle') }}
+            <t-button size="small" variant="text" :disabled="readonly" @click="addCriterion">＋</t-button>
+          </div>
+          <div v-for="(criterion, index) in node.acceptance_criteria || []" :key="index" class="sop-artifact">
+            <t-input :model-value="criterion" :disabled="readonly"
+              :placeholder="$t('sop.insp.acceptancePlaceholder')"
+              @update:model-value="updateCriterion(index, $event)" />
+            <t-button size="small" variant="text" theme="danger" :disabled="readonly" @click="removeCriterion(index)">
+              {{ $t('common.remove') }}
+            </t-button>
+          </div>
+          <div v-if="!(node.acceptance_criteria || []).length" class="sop-hint">
+            {{ $t('sop.insp.acceptanceEmpty') }}
+          </div>
+        </div>
 
         <div class="sop-switchrow">
           <t-switch :value="!!node.auto_ingest" :disabled="readonly" @update:model-value="update('auto_ingest', $event)" />
@@ -395,11 +400,10 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import type { SopArtifactOutput, SopDefinition, SopNode } from '@/api/sop';
-import { gateCheckSummary } from '@/api/sop/helpers';
 import { useSopStore } from '@/stores/sop';
 import SopHelpTip from './SopHelpTip.vue';
 import SopMultiSelect from './SopMultiSelect.vue';
-import { defaultArtifactPath, failureHelpText, rejectCandidates } from '../inspector/defaults';
+import { ARTIFACT_FORMATS, defaultArtifactPath, failureHelpText, rejectCandidates } from '../inspector/defaults';
 import {
   nodeTypeSpec,
   sectionEnabled,
@@ -528,24 +532,10 @@ const templateOptions = computed(() =>
 const scriptLanguageOptions = computed(() => [{ value: 'shell', label: 'Shell' }]);
 const scriptScopeOptions = computed(() => [{ value: 'run', label: t('sop.insp.scriptScopeRun') }]);
 
-const mediaTypeOptions = computed(() => [
-  { value: 'text/markdown', label: t('sop.insp.mediaMarkdown') },
-  { value: 'text/plain', label: t('sop.insp.mediaText') },
-  { value: 'application/json', label: t('sop.insp.mediaJson') },
-]);
-
-const reportStates = computed(() => [
-  t('sop.insp.reportPass'),
-  t('sop.insp.reportRework'),
-  t('sop.insp.reportFail'),
-  t('sop.insp.reportHuman'),
-]);
-
-const checkTypeOptions = computed(() => [
-  { value: 'exists', label: t('sop.insp.checkExists') },
-  { value: 'contains', label: t('sop.insp.checkContains') },
-  { value: 'command', label: t('sop.insp.checkCommand') },
-]);
+/** 格式候选：格式决定扩展名，也就决定了路径的最后一段。 */
+const formatOptions = computed(() =>
+  ARTIFACT_FORMATS.map((format) => ({ value: format.value, label: t(format.labelKey) })),
+);
 
 const approvalActionOptions = computed(() => [
   { value: 'notify', label: t('sop.insp.approvalNotify') },
@@ -594,7 +584,9 @@ function updatePreviewEntry(value: string) {
   if (props.readonly) return;
   const previous = props.node.preview_entry || '';
   const outputs = (props.node.artifact_outputs || []).map((item) => (
-    item.name === '预览入口' || item.path === previous ? { ...item, path: value, media_type: 'text/html' } : item
+    item.name === '预览入口' || item.path === previous
+      ? { ...item, path: value, media_type: 'text/html', judge: false }
+      : item
   ));
   emit('change', { preview_entry: value, artifact_outputs: outputs });
 }
@@ -612,37 +604,64 @@ function onExecutorChange(kind: string) {
 function addArtifact() {
   if (props.readonly) return;
   const current = props.node.artifact_outputs || [];
-  // 新交付物默认给出名称与 out/<文件名> 路径，用户仍可逐项改
+  // 新交付物默认 Markdown，路径由名称与格式派生，用户只需改名称
   const name = t('sop.insp.artifactDefaultName', { n: current.length + 1 });
+  const mediaType = 'text/markdown';
   const outputs: SopArtifactOutput[] = [
     ...current,
     {
       name,
-      path: defaultArtifactPath(name, current.map((item) => item.path)),
-      media_type: 'text/markdown',
+      path: defaultArtifactPath(name, mediaType, current.map((item) => item.path)),
+      media_type: mediaType,
       required: true,
       check: { type: 'exists' },
+      judge: true,
     },
   ];
   update('artifact_outputs', outputs);
 }
 
-function updateArtifact(index: number, key: 'name' | 'path' | 'media_type', value: string) {
+/**
+ * 名称与格式是路径的来源：任一变更都要重算路径。
+ * 仅智能体节点适用（脚本/预览写什么文件由脚本决定，路径保持用户填写的值）。
+ * 存量模板里手改过的路径（与旧口径派生值不同）保留不覆盖，避免破坏旧模板。
+ */
+function updateArtifact(index: number, key: 'name' | 'media_type', value: string) {
   const current = props.node.artifact_outputs || [];
   const outputs = current.map((item, i): SopArtifactOutput => {
     if (i !== index) return item;
-    if (key === 'name') {
-      // 路径仍是上一次自动生成的值时跟随名称更新；用户手改过就保留原路径
-      const taken = current.filter((_, j) => j !== index).map((other) => other.path);
-      const path = item.path === defaultArtifactPath(item.name)
-        ? defaultArtifactPath(value, taken)
-        : item.path;
-      return { ...item, name: value, path };
-    }
-    if (key === 'path') return { ...item, path: value };
-    return { ...item, media_type: value };
+    const next = key === 'name' ? { ...item, name: value } : { ...item, media_type: value };
+    if (props.node.type !== 'agent') return next;
+    const taken = current.filter((_, j) => j !== index).map((other) => other.path);
+    const derived = defaultArtifactPath(next.name, next.media_type, taken);
+    // 旧值仍是「按当前字段派生」的结果时跟随更新；否则视为用户/历史自定义，保持原值
+    const before = defaultArtifactPath(item.name, item.media_type, taken);
+    return { ...next, path: item.path === before ? derived : item.path };
   });
   update('artifact_outputs', outputs);
+}
+
+/** 脚本/预览节点仍可手填路径（文件由脚本写出，系统无从推导）。 */
+function updateArtifactPath(index: number, value: string) {
+  const outputs = (props.node.artifact_outputs || []).map((item, i) =>
+    i === index ? { ...item, path: value } : item,
+  );
+  update('artifact_outputs', outputs);
+}
+
+function updateArtifactJudge(index: number, value: boolean) {
+  const outputs = (props.node.artifact_outputs || []).map((item, i) =>
+    i === index ? { ...item, judge: !!value } : item,
+  );
+  update('artifact_outputs', outputs);
+}
+
+/** 存量模板的旧校验方式提示：行为保留，编辑器不再提供修改入口。 */
+function legacyCheckNote(artifact: SopArtifactOutput): string {
+  const type = artifact.check?.type;
+  if (type === 'contains') return t('sop.insp.legacyCheckContains');
+  if (type === 'command') return t('sop.insp.legacyCheckCommand');
+  return '';
 }
 
 function updateArtifactRequired(index: number, value: boolean) {
@@ -652,11 +671,18 @@ function updateArtifactRequired(index: number, value: boolean) {
   update('artifact_outputs', outputs);
 }
 
-function updateCheck(index: number, key: 'type' | 'keyword' | 'command', value: string) {
-  const outputs = (props.node.artifact_outputs || []).map((item, i) =>
-    i === index ? { ...item, check: { ...item.check, [key]: value } } : item,
-  );
-  update('artifact_outputs', outputs);
+function addCriterion() {
+  if (props.readonly) return;
+  update('acceptance_criteria', [...(props.node.acceptance_criteria || []), '']);
+}
+
+function updateCriterion(index: number, value: string) {
+  const current = props.node.acceptance_criteria || [];
+  update('acceptance_criteria', current.map((item, i) => (i === index ? value : item)));
+}
+
+function removeCriterion(index: number) {
+  update('acceptance_criteria', (props.node.acceptance_criteria || []).filter((_, i) => i !== index));
 }
 
 function removeArtifact(index: number) {

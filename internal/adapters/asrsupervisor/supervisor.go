@@ -208,9 +208,9 @@ func (s *Supervisor) ensureStarted(ctx context.Context) (bool, error) {
 		}
 		return true, nil
 	}
-	// 之前被「关闭服务」把策略改成了 no，重新开启时要恢复成 unless-stopped，
-	// 否则宿主机重启后服务不会再自动回来。
-	if err := s.setRestartPolicy(ctx, inspected.Container.ID, container.RestartPolicyUnlessStopped); err != nil {
+	// 手动开启时用 on-failure：运行中崩溃会自动恢复，但 Docker/宿主机重启后
+	// 不会再把约 4GB 的模型服务自动拉起，保持「按需启动」。
+	if err := s.setRestartPolicy(ctx, inspected.Container.ID, container.RestartPolicyOnFailure); err != nil {
 		return false, err
 	}
 	if _, err := s.api.ContainerStart(ctx, inspected.Container.ID, client.ContainerStartOptions{}); err != nil {
@@ -321,7 +321,9 @@ func (s *Supervisor) createContainer(
 				Source: volume,
 				Target: "/models",
 			}},
-			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+			// 与 compose 的 restart: "no" 保持一致：安装后不随 Docker 开机自启，
+			// 运行中崩溃由 on-failure 兜底。
+			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyOnFailure},
 			NetworkMode:   container.NetworkMode(netName),
 		},
 		NetworkingConfig: &network.NetworkingConfig{

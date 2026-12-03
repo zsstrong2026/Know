@@ -191,8 +191,13 @@ start-docker:
 	./scripts/start_all.sh --docker
 
 # 打印会议实例的规范启动命令（仅提示，不执行；必须带 anydoc 文件避免主应用降级）
+# 注意：会议实例已默认下线，会议室能力由主应用提供。仅需临时回滚时使用本命令。
 up-meetings:
-	@echo "docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.anydoc.yml --profile meetings up -d"
+	@echo "docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.anydoc.yml --profile meetings up -d meeting-app meeting-frontend"
+
+# 确保会议实例处于停止状态（会议室由主应用服务，无需第二个后端）
+down-meetings:
+	docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.anydoc.yml --profile meetings stop meeting-app meeting-frontend
 
 # 一步构建 anydoc 镜像并重建 app 容器。三份 compose 文件由脚本内置，
 # 避免手抄 `-f` 时漏掉 docker-compose.anydoc.yml 导致回落成无 anydoc 的镜像。

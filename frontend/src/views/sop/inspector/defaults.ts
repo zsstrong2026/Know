@@ -26,6 +26,8 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
     // 只有智能体节点默认挂 Know 知识库 MCP；脚本/人工关口/子流程/预览构建不需要
     mcp: type === 'agent' ? ['know-kb'] : [],
     artifact_outputs: [],
+    // 验收标准只属于智能体节点；空数组=只校验文件存在
+    acceptance_criteria: [],
     gate_commands: [],
     gate_extra: '',
     on_failure: spec.defaultOnFailure,
@@ -46,26 +48,50 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
       media_type: 'text/html',
       required: true,
       check: { type: 'exists' },
+      judge: false,
     }];
   }
   return node;
 }
 
 /**
+ * 交付物格式注册表：格式是扩展名的唯一定义处。
+ * 界面只让用户选格式，路径由「名称 + 格式」派生，避免出现「改了路径也不生效」。
+ */
+export const ARTIFACT_FORMATS: { value: string; ext: string; labelKey: string; judgeable: boolean }[] = [
+  { value: 'text/markdown', ext: '.md', labelKey: 'sop.insp.mediaMarkdown', judgeable: true },
+  { value: 'text/plain', ext: '.txt', labelKey: 'sop.insp.mediaText', judgeable: true },
+  { value: 'application/json', ext: '.json', labelKey: 'sop.insp.mediaJson', judgeable: true },
+  { value: 'text/csv', ext: '.csv', labelKey: 'sop.insp.mediaCsv', judgeable: true },
+  { value: 'text/html', ext: '.html', labelKey: 'sop.insp.mediaHtml', judgeable: true },
+  { value: 'text/x-code', ext: '.txt', labelKey: 'sop.insp.mediaCode', judgeable: true },
+];
+
+/** 按 media_type 查扩展名；未登记的历史值按 .md 兜底。 */
+export function artifactExt(mediaType: string): string {
+  return ARTIFACT_FORMATS.find((f) => f.value === mediaType)?.ext || '.md';
+}
+
+/**
  * 交付物路径默认值：统一落在运行工作区的 out/ 子目录下，文件名由交付物名称
- * 派生（空白与路径非法字符替换为 -）；与其他交付物重名时追加序号。
+ * 派生（空白与路径非法字符替换为 -），扩展名由格式决定；与其他交付物重名时追加序号。
  * 引擎会把 out/<file> 再改写到 out/<node>/，与既有产物口径一致。
  */
-export function defaultArtifactPath(name: string, taken: string[] = []): string {
+export function defaultArtifactPath(
+  name: string,
+  mediaType = 'text/markdown',
+  taken: string[] = [],
+): string {
+  const ext = artifactExt(mediaType);
   const stem = (name || '')
     .trim()
-    .replace(/\.md$/i, '')
+    .replace(/\.[a-z0-9]+$/i, '')
     .replace(/[\\/:*?"<>|\s]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'artifact';
-  let candidate = `out/${stem}.md`;
+  let candidate = `out/${stem}${ext}`;
   let seq = 2;
   while (taken.includes(candidate)) {
-    candidate = `out/${stem}-${seq}.md`;
+    candidate = `out/${stem}-${seq}${ext}`;
     seq += 1;
   }
   return candidate;

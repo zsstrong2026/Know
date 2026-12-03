@@ -206,7 +206,12 @@ async function publish(tpl: SopTemplate) {
 
 async function copyBuiltin(tpl: SopTemplate) {
   try {
-    const copy = await copyTemplate(tpl.id, t('sop.tpl.copyName', { name: tpl.name }));
+    // 副本与「新建模板」同口径归属当前项目，避免内置模板复制后落成全局级
+    const copy = await copyTemplate(
+      tpl.id,
+      t('sop.tpl.copyName', { name: tpl.name }),
+      currentProjectId.value || undefined,
+    );
     await load();
     MessagePlugin.success(t('sop.tpl.copied', { name: copy.name }));
     openDesigner(copy);

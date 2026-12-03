@@ -59,6 +59,48 @@ func TestNormalizeArtifactCheckDefaultExists(t *testing.T) {
 	}
 }
 
+// 交付物的 judge 默认口径：文本类且有路径默认参与内容校验；显式 false 保留；
+// 非文本格式（未登记 media_type）不参与。
+func TestArtifactJudgeDefault(t *testing.T) {
+	def := &SopDefinition{Nodes: []SopNode{{ID: "n1", Type: "agent", ArtifactOutputs: []SopArtifactOutput{
+		{Name: "报告", Path: "out/a.md", MediaType: SopMediaMarkdown},
+		{Name: "旧数据", Path: "out/b.md"},
+		{Name: "附件", Path: "out/c.json", MediaType: SopMediaJSON, Judge: sopBoolPtr(false)},
+	}}}}
+	NormalizeSopDefinition(def)
+	outs := def.Nodes[0].ArtifactOutputs
+	if !outs[0].JudgeEnabled() {
+		t.Fatal("文本类且显式未设置的产物应默认参与内容校验")
+	}
+	if outs[1].JudgeEnabled() {
+		t.Fatal("缺 media_type 的历史数据不应参与内容校验")
+	}
+	if outs[2].JudgeEnabled() {
+		t.Fatal("显式 judge=false 必须保留")
+	}
+}
+
+// 验收标准只属于智能体节点：其他类型即使带了也要清空，且恒为数组。
+func TestAcceptanceCriteriaAgentOnly(t *testing.T) {
+	def := &SopDefinition{Nodes: []SopNode{
+		{ID: "a", Type: SopNodeTypeAgent, AcceptanceCriteria: []string{"报告需给出至少 3 个建议"}},
+		{ID: "s", Type: SopNodeTypeScript, AcceptanceCriteria: []string{"不应生效"}},
+		{ID: "n", Type: SopNodeTypeScript},
+	}}
+	NormalizeSopDefinition(def)
+	if len(def.Nodes[0].AcceptanceCriteria) != 1 {
+		t.Fatalf("agent 验收标准被误清空: %v", def.Nodes[0].AcceptanceCriteria)
+	}
+	if len(def.Nodes[1].AcceptanceCriteria) != 0 {
+		t.Fatalf("script 节点的验收标准应清空: %v", def.Nodes[1].AcceptanceCriteria)
+	}
+	if def.Nodes[2].AcceptanceCriteria == nil {
+		t.Fatal("验收标准应补为空数组而非 nil")
+	}
+}
+
+func sopBoolPtr(v bool) *bool { return &v }
+
 // 节点类型决定补默认的口径：人工关口不补失败策略，脚本/子流程不补知识库 MCP。
 func TestNormalizeRespectsNodeTypeDefaults(t *testing.T) {
 	def := &SopDefinition{Nodes: []SopNode{

@@ -88,11 +88,11 @@ func shellDoubleQuote(s string) string {
 
 // GateEvidence 是门禁裁定所需的全部事实，由调用方（引擎节点推进）采集后传入。
 //
-// 拆成结构体是为了让裁定保持纯函数：文件是否存在、脚本退出码这些 IO 事实
-// 在调用方收集，决策逻辑在此集中且可表驱动测试。
+// 拆成结构体是为了让裁定保持纯函数：文件是否存在、脚本退出码、模型判定这些
+// 事实在调用方收集，决策逻辑在此集中且可表驱动测试。
 type GateEvidence struct {
 	// Reported 执行器上报的结论（pass|rework|fail|human）；空或其他值=缺失，
-	// 落到产物契约与脚本两段裁定。
+	// 落到产物契约、脚本与内容校验。
 	Reported string
 	// Reason 执行器给出的原因（rework/fail/human 时使用）。
 	Reason string
@@ -104,15 +104,26 @@ type GateEvidence struct {
 	ScriptOK bool
 	// ScriptOutput 脚本合并输出（失败时进原因，超长截断）。
 	ScriptOutput string
+	// ContentChecked 是否真的调用了模型做内容校验。
+	ContentChecked bool
+	// ContentFailures 内容校验未通过的条目，每条形如「判据：理由」。
+	ContentFailures []string
+	// ContentNote 内容校验被跳过或异常时的说明：进原因展示，不改变结论。
+	ContentNote string
 }
 
-// DecideGate 按三段顺序裁定：① 执行器上报一致采纳；② 必需产物缺失→打回；
-// ③ 门禁脚本非 0 退出→打回；都没有问题即通过。
+// DecideGate 按四段顺序裁定：
+//  ① 执行器上报的负面结论（rework/fail/human）一致采纳；
+//  ② 必需产物缺失→打回；
+//  ③ 门禁脚本非 0 退出→打回（存量模板的关键词/命令校验在此）；
+//  ④ 内容校验有失败条目→打回；
+//  都没有问题即通过。
 //
+// 上报 pass 不再直接放行：执行器自报只是"我认为我完成了"，产物与内容仍要过校验。
 // 返回的原因一律是给用户看的大白话，不含「门禁/gate/任务书」等工程术语。
 func DecideGate(ev GateEvidence) (verdict string, reason string) {
 	switch ev.Reported {
-	case types.SopGatePass, types.SopGateRework, types.SopGateFail, types.SopGateHuman:
+	case types.SopGateRework, types.SopGateFail, types.SopGateHuman:
 		return ev.Reported, ev.Reason
 	}
 
@@ -122,7 +133,19 @@ func DecideGate(ev GateEvidence) (verdict string, reason string) {
 	if ev.ScriptRan && !ev.ScriptOK {
 		return types.SopGateRework, "检查没通过：" + clipRunes(ev.ScriptOutput, GateReasonClipRunes)
 	}
+	if len(ev.ContentFailures) > 0 {
+		return types.SopGateRework, "验收标准未满足：" + clipRunes(strings.Join(ev.ContentFailures, "；"), GateReasonClipRunes)
+	}
 	return types.SopGatePass, ""
+}
+
+// GateReasonWithNote 把通过时的内容校验说明拼进原因（无说明原样返回），
+// 供运行详情展示「已放行但内容未校验」这类降级情况。
+func GateReasonWithNote(verdict, reason, note string) string {
+	if verdict != types.SopGatePass || strings.TrimSpace(note) == "" {
+		return reason
+	}
+	return note
 }
 
 // clipRunes 按字符截断并加省略号；未超长原样返回。

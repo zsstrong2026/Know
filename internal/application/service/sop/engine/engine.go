@@ -88,6 +88,8 @@ type Deps struct {
 	BriefProvider BriefProvider
 	// Notes 供「项目现状」块读取黑板决策（可 nil）。
 	Notes interfaces.SopProjectNoteRepository
+	// ContentJudge 交付物内容的 AI 校验（可 nil=不校验）。异常一律放行，只记说明。
+	ContentJudge ContentJudgeFunc
 }
 
 // MCPEndpointProvisioner 签发「运行 × 节点」的受限 MCP 端点。

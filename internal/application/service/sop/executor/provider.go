@@ -45,7 +45,9 @@ type StreamEvent struct {
 	Text     string          `json:"text,omitempty"`
 	ToolName string          `json:"tool_name,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
-	At       time.Time       `json:"at"`
+	// NodeID 由引擎在广播前回填：并行节点同时跑时，前端要靠它把事件归到正确节点。
+	NodeID string    `json:"node_id,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // ArtifactFile 节点产物文件：Path 为工作区相对路径，SHA256 供下游判重与入 KB。

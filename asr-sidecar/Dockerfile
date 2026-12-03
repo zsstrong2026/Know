@@ -5,7 +5,7 @@ ARG APT_MIRROR=""
 ARG PIP_INDEX_URL="https://pypi.org/simple"
 
 RUN if [ -n "$APT_MIRROR" ]; then \
-      sed -i "s@http://deb.debian.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
+      sed -i "s|http://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
     fi \
  && apt-get update && apt-get install -y --no-install-recommends \
       ffmpeg curl libsndfile1 \

@@ -18,6 +18,19 @@ class Segment:
     speaker: str
 
 
+# FunASR 的模型别名 → 卷内实际目录名。
+#
+# 别名是 FunASR 内置的短名（paraformer-zh / fsmn-vad / ct-punc / cam++），
+# 卷里的目录才是 modelscope 下载时落盘的名字。两者不一致，所以必须显式映射：
+# warmup 时据此拼本地路径，命中就绕开联网下载。
+_ALIAS_TO_DIR = {
+    "paraformer-zh": "speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+    "fsmn-vad": "speech_fsmn_vad_zh-cn-16k-common-pytorch",
+    "ct-punc": "punc_ct-transformer_cn-en-common-vocab471067-large",
+    "cam++": "speech_campplus_sv_zh-cn_16k-common",
+}
+
+
 class Engine:
     """真实实现延迟加载；构造时不碰磁盘。"""
 
@@ -28,16 +41,34 @@ class Engine:
         self._lock = threading.Lock()
         self._model = None
 
+    def _local_model_path(self, alias: str) -> str:
+        """把模型别名换成 /models 卷里的本地目录，找不到就原样返回别名。
+
+        为什么必须这么做：FunASR 的 get_or_download_model_dir 只有在 **入参本身
+        是已存在的本地路径** 时才跳过下载；传 "paraformer-zh" 这类别名时，即使卷里
+        权重齐全，也会走 snapshot_download 逐个联网校验。实测每次启动要多花 3–5
+        分钟，网络不通时更会一直卡在「下载模型并加载引擎」——这正是用户看到的卡住。
+
+        卷内布局是 <MODELSCOPE_CACHE>/hub/iic/<模型目录名>（modelscope 1.22 的约定），
+        因此按别名到目录名的映射逐个探测。
+        """
+        rel = _ALIAS_TO_DIR.get(alias)
+        if not rel:
+            return alias
+        cache = os.getenv("MODELSCOPE_CACHE", "/models").strip() or "/models"
+        path = os.path.join(cache, "hub", "iic", rel)
+        return path if os.path.isdir(path) else alias
+
     def warmup(self) -> None:
         """后台线程调用；加载失败只记录，健康检查保持 not loaded。"""
         try:
             from funasr import AutoModel
 
             model = AutoModel(
-                model=self.model_name,
-                vad_model="fsmn-vad",
-                punc_model="ct-punc",
-                spk_model="cam++",
+                model=self._local_model_path(self.model_name),
+                vad_model=self._local_model_path("fsmn-vad"),
+                punc_model=self._local_model_path("ct-punc"),
+                spk_model=self._local_model_path("cam++"),
                 disable_update=True,
                 device="cpu" if self.device in ("cpu", "auto") else self.device,
             )

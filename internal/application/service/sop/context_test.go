@@ -230,6 +230,30 @@ func TestContextResolverMissingCredentialPlainError(t *testing.T) {
 	require.Contains(t, err.Error(), "凭据")
 }
 
+// 检查器只选 cli_kind、不选凭据 id 是常态：必须按 cli_kind 取到本人的那份凭据。
+func TestContextResolverCredentialByCLIKind(t *testing.T) {
+	r := NewContextResolver(ResolverDeps{Credentials: stubCreds{creds: []types.SopCLICredential{
+		{ID: "c1", CLIKind: types.SopCLIKindPi, APIKey: "sk-pi", BaseURL: "https://api.example.com/v1",
+			DefaultModel: "m1"},
+	}}})
+	run := &types.SopRun{TenantID: 1, CreatedBy: "u1"}
+	node := &types.SopNode{Executor: types.SopNodeExecutor{Kind: types.SopExecutorCLI, CLIKind: types.SopCLIKindPi}}
+	got, err := r.Resolve(context.Background(), run, node)
+	require.NoError(t, err)
+	require.NotNil(t, got.Credential, "只给 cli_kind 也必须取到凭据")
+	require.Equal(t, "sk-pi", got.Credential.APIKey)
+}
+
+// 该 CLI 没配凭据时不报错：交给 CLI 自己报错（理由会透出成节点结论）。
+func TestContextResolverNoCredentialForKind(t *testing.T) {
+	r := NewContextResolver(ResolverDeps{Credentials: stubCreds{}})
+	run := &types.SopRun{TenantID: 1, CreatedBy: "u1"}
+	node := &types.SopNode{Executor: types.SopNodeExecutor{Kind: types.SopExecutorCLI, CLIKind: types.SopCLIKindPi}}
+	got, err := r.Resolve(context.Background(), run, node)
+	require.NoError(t, err)
+	require.Nil(t, got.Credential)
+}
+
 func TestContextResolverCLIRoleIDUsedForTaskBook(t *testing.T) {
 	roleID := "a1"
 	r := NewContextResolver(ResolverDeps{Agents: stubRoles{role: &types.CustomAgent{

@@ -43,11 +43,27 @@ test('节点类型定义决定默认配置面', () => {
 
 test('交付物路径默认落在 out/ 下且重名自动加序号', () => {
   assert.equal(defaultArtifactPath('分析报告'), 'out/分析报告.md');
-  assert.equal(defaultArtifactPath('分析报告', ['out/分析报告.md']), 'out/分析报告-2.md');
+  assert.equal(defaultArtifactPath('分析报告', 'text/markdown', ['out/分析报告.md']), 'out/分析报告-2.md');
   // 名称里的空白与路径分隔符会被安全化
   assert.equal(defaultArtifactPath(' a/b '), 'out/a-b.md');
   // 未填名称时回落到通用文件名
   assert.equal(defaultArtifactPath(''), 'out/artifact.md');
+});
+
+test('扩展名由格式决定，改名不再残留旧扩展名', () => {
+  assert.equal(defaultArtifactPath('数据集', 'application/json'), 'out/数据集.json');
+  assert.equal(defaultArtifactPath('表格', 'text/csv'), 'out/表格.csv');
+  assert.equal(defaultArtifactPath('页面', 'text/html'), 'out/页面.html');
+  // 名称里带扩展名时先剥掉再按格式追加，避免 out/x.md.json
+  assert.equal(defaultArtifactPath('分析报告.md', 'application/json'), 'out/分析报告.json');
+  // 同格式不同名不冲突；同格式同名才加序号
+  assert.equal(defaultArtifactPath('A', 'application/json', ['out/B.json']), 'out/A.json');
+});
+
+test('新节点默认带空验收标准，预览入口不参与 AI 校验', () => {
+  assert.deepEqual(inspectorDefaults('agent').acceptance_criteria, []);
+  const preview = inspectorDefaults('preview');
+  assert.equal(preview.artifact_outputs[0].judge, false);
 });
 
 test('打回候选=上游祖先且文案随策略切换', () => {

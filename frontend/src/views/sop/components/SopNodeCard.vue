@@ -6,12 +6,11 @@
 
     <!-- 成功出口独立挂在卡片上，钉在右缘垂直中心（不再跟随出口文字行） -->
     <Handle
-      v-if="!readonly"
       id="success"
       type="source"
       :position="Position.Right"
       class="sop-handle sop-handle--success"
-      @click.stop="emit('exit-click', node.id, 'success')"
+      @click.stop="onSuccessClick"
     />
 
     <div class="sop-node-head">
@@ -20,32 +19,35 @@
     </div>
 
     <div class="sop-node-badges">
+      <!-- 运行详情传入节点运行状态；模板设计时不传，保持原卡片外观 -->
+      <span v-if="stateLabel" class="sop-badge sop-badge--state" :class="`is-${state}`">
+        {{ stateLabel }}
+      </span>
       <span class="sop-badge" :title="executorLabel">{{ executorLabel }}</span>
       <span v-if="artifactCount" class="sop-badge">{{ $t('sop.designer.artifacts', { n: artifactCount }) }}</span>
       <span v-if="showFailure" class="sop-badge" :class="`is-${node.on_failure}`">{{ failureLabel }}</span>
     </div>
 
-    <template v-if="!readonly">
-      <div class="sop-node-exits" @mousedown.stop>
-        <!-- 成功出口的端口已上移到卡片右缘中心，这里只保留图例 -->
-        <div class="sop-exit">
-          <span class="sop-dot is-success" />
-          <span class="sop-exit-label">{{ $t('sop.designer.exitSuccess') }}</span>
-        </div>
-        <div class="sop-exit">
-          <span class="sop-dot is-reject" />
-          <span class="sop-exit-label">{{ $t('sop.designer.exitReject') }}</span>
-          <span v-if="rejectTargetName" class="sop-exit-target">→ {{ rejectTargetName }}</span>
-          <Handle
-            id="reject"
-            type="source"
-            :position="Position.Right"
-            class="sop-handle sop-handle--reject"
-            @click.stop="emit('exit-click', node.id, 'reject')"
-          />
-        </div>
+    <!-- 出口区在只读态同样渲染：保持卡片高度与打回端口位置和设计器完全一致，仅交互被禁用 -->
+    <div class="sop-node-exits" @mousedown.stop>
+      <!-- 成功出口的端口已上移到卡片右缘中心，这里只保留图例 -->
+      <div class="sop-exit">
+        <span class="sop-dot is-success" />
+        <span class="sop-exit-label">{{ $t('sop.designer.exitSuccess') }}</span>
       </div>
-    </template>
+      <div class="sop-exit">
+        <span class="sop-dot is-reject" />
+        <span class="sop-exit-label">{{ $t('sop.designer.exitReject') }}</span>
+        <span v-if="rejectTargetName" class="sop-exit-target">→ {{ rejectTargetName }}</span>
+        <Handle
+          id="reject"
+          type="source"
+          :position="Position.Right"
+          class="sop-handle sop-handle--reject"
+          @click.stop="onRejectClick"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -62,6 +64,10 @@ const props = defineProps<{
   pendingSource: { nodeId: string; kind: string } | null;
   /** 是否为当前选中节点（画布中高亮）。 */
   selected?: boolean;
+  /** 节点运行状态（运行详情用）：pending/running/succeeded/failed 等。 */
+  state?: string;
+  /** 节点运行状态文案；不传则不展示状态徽标（模板设计态）。 */
+  stateLabel?: string;
   /** 平台智能体的显示名（由设计器用智能体清单解析后传入）。 */
   agentName?: string;
   /** 打回目标节点的显示名（由设计器解析后传入，避免卡片自己查全图）。 */
@@ -72,6 +78,16 @@ const emit = defineEmits<{
   'exit-click': [nodeId: string, kind: 'success' | 'reject'];
   'inbound-click': [nodeId: string];
 }>();
+
+/** 只读态只作连线锚点，点击成功端口不应触发连线交互。 */
+function onSuccessClick() {
+  if (!props.readonly) emit('exit-click', props.node.id, 'success');
+}
+
+/** 打回端口同为只读锚点，设计态点击进入「再点目标建边」流程。 */
+function onRejectClick() {
+  if (!props.readonly) emit('exit-click', props.node.id, 'reject');
+}
 
 const { t } = useI18n();
 

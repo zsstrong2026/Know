@@ -315,10 +315,13 @@ export interface SopArtifactCheck {
 
 export interface SopArtifactOutput {
   name: string;
+  /** 派生字段：由名称 + 格式推导，界面只读展示，不提供编辑。 */
   path: string;
   media_type: string;
   required: boolean;
   check: SopArtifactCheck;
+  /** 是否参与 AI 内容校验；缺省=文本类且有路径即参与。 */
+  judge?: boolean;
 }
 
 export interface SopNode {
@@ -334,6 +337,8 @@ export interface SopNode {
   artifact_outputs: SopArtifactOutput[];
   gate_commands: string[];
   gate_extra: string;
+  /** 验收标准（仅 agent）：逐条交给模型判定，空数组=只校验文件存在。 */
+  acceptance_criteria?: string[];
   on_failure: OnFailure | string;
   reject_to: string;
   max_attempts: number;
@@ -974,8 +979,12 @@ export async function publishTemplate(id: string): Promise<SopTemplateRevision> 
   return post<{ data: SopTemplateRevision }>(`${SOP_BASE}/templates/${id}/publish`, {}).then((r) => r.data);
 }
 
-export async function copyTemplate(id: string, name: string): Promise<SopTemplate> {
-  return post<{ data: SopTemplate }>(`${SOP_BASE}/templates/${id}/copy`, { name }).then((r) => r.data);
+/** 复制模板为独立草稿；传 projectId 时副本归该项目（与新建模板口径一致）。 */
+export async function copyTemplate(id: string, name: string, projectId?: string): Promise<SopTemplate> {
+  return post<{ data: SopTemplate }>(`${SOP_BASE}/templates/${id}/copy`, {
+    name,
+    project_id: projectId || undefined,
+  }).then((r) => r.data);
 }
 
 export async function listRevisions(templateId: string): Promise<SopTemplateRevision[]> {

@@ -40,10 +40,9 @@ services:
       - weknora-dockersock:/run/weknora-dockersock
     restart: unless-stopped
 
-  # 会议后端是同一套后端二进制、共用同一个库；本实例 worker 已关闭，
-  # SOP 运行由主应用执行。工作区与沙箱挂载保留，用于共享工作区与后续启用。
-  # 若在 /config 下执行写操作会报 mkdir /config: permission denied，
-  # 因此仍需指向共享目录 /sop-workspaces。
+  # 会议后端已下线（会议室由主应用提供），此处只保留本地镜像与共享挂载定义，
+  # 便于需要时用 `--profile meetings up -d meeting-app` 临时回滚。
+  # 注意：本实例 worker 已关闭，SOP 运行由主应用执行；挂载共享工作区仅为兼容旧二进制。
   meeting-app:
     # 复用本地构建的主应用镜像：需要看到同一份音频并具备 ffmpeg/ffprobe
     # （精简 debian 没有）；本实例不消费队列。
