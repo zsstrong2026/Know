@@ -473,6 +473,15 @@ func TestMeetingErrorCodeMapping(t *testing.T) {
 			want: types.MeetingErrUploadInterrupted,
 		},
 		{
+			// 读音频失败（storage 上对象不在 / 本实例看不到这份文件）必须落成
+			// local_file_unreadable，而不是被兜底成 engine_unavailable。后者会让
+			// 前端报「转写服务未启动」，用户就去重启 sidecar，而真正原因在存储。
+			name: "materializeAudio 读不到音频",
+			err: fmt.Errorf("open audio: %w",
+				&asrclient.RejectedError{Code: types.MeetingErrLocalFileUnreadable, Message: "no such file"}),
+			want: types.MeetingErrLocalFileUnreadable,
+		},
+		{
 			name: "nil",
 			err:  nil,
 			want: types.MeetingErrEngineUnavailable,

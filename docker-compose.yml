@@ -33,6 +33,10 @@ services:
     depends_on:
       app:
         condition: service_healthy
+    volumes:
+      # 用仓库内的 nginx 模板覆盖镜像内置模板：容器重建后仍保留
+      # “后端主机名请求时动态解析”的配置，避免换 IP 后 /api 串到其他容器。
+      - ./frontend/nginx.conf:/etc/nginx/templates/default.conf.template:ro
     networks:
       - WeKnora-network
     restart: unless-stopped
@@ -663,6 +667,8 @@ services:
       - POSTGRES_DB=${DB_NAME}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    # 向量索引(halfvec HNSW)构建需要较大的共享内存，默认 64MB 会导致 "No space left on device"
+    shm_size: 1g
     networks:
       - WeKnora-network
     healthcheck:
@@ -1162,6 +1168,96 @@ services:
     restart: unless-stopped
     profiles:
       - full
+
+  # 会议实例后端：独立编译的 wk-meeting 二进制；共用主库 WeKnora；
+  # 墨匣/回声在本实例关闭（workbench.enabled=false），当前仅服务会议室。
+  # 与主平台共用同一套 postgres/redis/网络；通过 `--profile meetings` 按需启动。
+  # 注意：二进制按编译期绝对路径读取 jieba 词典，故挂载点必须精确匹配。
+  meeting-app:
+    # 本实例 WEKNORA_ASYNQ_WORKER=false，不消费任何队列；共用 data-files
+    # 是为了让主应用转写时能读到同一份音频。镜像需自带 ffmpeg/ffprobe，
+    # 避免将来开启消费后因「文件不存在 / ffmpeg 未安装」随机失败。
+    image: wechatopenai/weknora-app:${WEKNORA_VERSION:-latest}
+    container_name: WeKnora-meeting
+    # 镜像默认 entrypoint 会去找 /app/scripts（这里 /app 已被 runtime 覆盖），
+    # 直接以会议二进制作为入口；运行身份与原先一致（root）。
+    entrypoint: ["/app/wk-meeting"]
+    # 必须把工作目录设为 /：LoadConfig 会在 "./config" 找配置，而本镜像默认
+    # WORKDIR=/app（已被 runtime 目录遮蔽，里面没有 config）。原先的 debian 镜像
+    # 工作目录就是 /，所以 "./config" 恰好解析到挂载的 /config。
+    working_dir: "/"
+    restart: unless-stopped
+    ports:
+      - "18081:8080"
+    environment:
+      # 与主应用保持一致，避免日志/本地时间差 8 小时（容器默认 UTC）。
+      TZ: Asia/Shanghai
+      DB_DRIVER: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      # 与主平台共用同一个业务库，会议数据（meeting_*）在主库中，避免会议页看不到历史会议
+      # 回声表 meeting_recording_* 同库，但归墨匣模块所有，不属会议室。
+      DB_NAME: WeKnora
+      REDIS_ADDR: "redis:6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      RETRIEVE_DRIVER: postgres
+      STORAGE_TYPE: local
+      # 必须与主应用同口径用 LOCAL_STORAGE_BASE_DIR：旧的 LOCAL_STORAGE_PATH
+      # 不是该二进制读取的键，会导致两实例的本地存储根目录漂移。
+      LOCAL_STORAGE_BASE_DIR: /data/files
+      # 主库由主应用负责迁移；会议实例共用主库，关闭自动迁移避免双实例迁移冲突
+      AUTO_MIGRATE: "false"
+      # 与主平台共用同一密钥，主平台签发的登录令牌才能在会议服务通过校验
+      JWT_SECRET: ${JWT_SECRET}
+      # 本实例会解密库里加密的模型/向量库凭证；worker 已关闭，不执行 SOP 运行。
+      # 缺失时日志报 "api_key: decrypt failed (SYSTEM_AES_KEY missing/rotated?)"，
+      # 模型 API Key 会被当成未配置，Agent 调用必然失败。
+      SYSTEM_AES_KEY: ${SYSTEM_AES_KEY:-}
+      SYSTEM_SIGNING_KEY: ${SYSTEM_SIGNING_KEY}
+      # SSRF 白名单必须与主应用保持一致，否则容器内访问宿主机服务
+      # （如 host.docker.internal 上的 rerank 模型）会被拦截。
+      SSRF_WHITELIST: ${SSRF_WHITELIST:-}
+      SSRF_WHITELIST_EXTRA: ${SSRF_WHITELIST_EXTRA:-searxng,qdrant,milvus,weaviate,doris-fe,doris-be,minio}
+      ASR_SIDECAR_ADDR: "asr-sidecar:9000"
+      # 只保留入队能力、关闭 worker 消费：会议实例与主应用共用同一 Redis 与
+      # 业务库，两个进程都消费 meeting 队列会让同一条转写随机落到任一实例，
+      # 排障时日志被割裂。转写统一交给主应用执行。
+      WEKNORA_ASYNQ_WORKER: "false"
+    volumes:
+      - ./deploy/meeting/runtime:/app
+      - ./deploy/meeting/config:/config
+      - ./deploy/meeting/dict:/go/pkg/mod/github.com/yanyiwu/gojieba@v1.4.7/deps/cppjieba/dict:ro
+      # 与主应用共用同一个本地存储卷：本实例不消费队列，共用是为了主应用
+      # 转写时能读到同一份音频；独立目录会「A 写 B 读不到」。
+      - data-files:/data/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - WeKnora-network
+    profiles:
+      - meetings
+
+  # 会议前端：nginx 托管 runtime/html 并把 /api 反代到 meeting-app。
+  meeting-frontend:
+    image: nginx:alpine
+    container_name: WeKnora-meeting-ui
+    restart: unless-stopped
+    ports:
+      - "18083:80"
+    volumes:
+      - ./deploy/meeting/runtime/html:/usr/share/nginx/html:ro
+      - ./deploy/meeting/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - meeting-app
+    networks:
+      - WeKnora-network
+    profiles:
+      - meetings
 
 networks:
   WeKnora-network:

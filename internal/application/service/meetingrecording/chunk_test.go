@@ -70,9 +70,16 @@ type chunkRepo struct {
 	partRepoStub
 	rec    *types.MeetingRecording
 	chunks []*types.MeetingRecordingChunk
+	// active 供「停止服务前检查在途任务」的用例指定返回值。
+	active int64
 }
 
 func (r *chunkRepo) CreateRecording(context.Context, *types.MeetingRecording) error { return nil }
+
+// CountActiveTranscriptions 默认 0（没有在途任务），用例可按需设置 active。
+func (r *chunkRepo) CountActiveTranscriptions(context.Context) (int64, error) {
+	return r.active, nil
+}
 
 func (r *chunkRepo) GetRecording(
 	_ context.Context, tenantID uint64, ownerID, id string,

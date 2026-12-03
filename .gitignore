@@ -92,3 +92,5 @@ miniprogram/project.private.config.json
 # 会议实例运行时产物（后端二进制、前端构建产物与词典，体积大，不入库）
 /deploy/meeting/runtime/
 /deploy/meeting/dict/
+# 会议实例运行期工作区（SOP 运行产物按 /config/data/sop-workspaces 落盘）
+/deploy/meeting/config/data/

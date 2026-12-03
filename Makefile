@@ -1,4 +1,4 @@
-.PHONY: help build run test clean docker-build-app docker-build-docreader docker-build-frontend docker-build-all docker-run migrate-up migrate-down docker-restart docker-stop start-all stop-all start-ollama stop-ollama build-images build-images-app build-images-docreader build-images-frontend clean-images check-env list-containers pull-images show-platform dev-start dev-stop dev-restart dev-logs dev-status dev-app dev-frontend docs docs-check install-swagger build-lite run-lite package-lite anydoc-lib build-anydoc
+.PHONY: help build run test clean docker-build-app docker-build-docreader docker-build-frontend docker-build-all docker-run migrate-up migrate-down docker-restart docker-stop start-all stop-all start-ollama stop-ollama build-images build-images-app build-images-docreader build-images-frontend clean-images check-env list-containers pull-images show-platform dev-start dev-stop dev-restart dev-logs dev-status dev-app dev-frontend docs docs-check install-swagger build-lite run-lite package-lite anydoc-lib build-anydoc up-meetings up-anydoc
 
 # Show help
 help:
@@ -18,6 +18,9 @@ help:
 	@echo "  docker-build-frontend  构建前端镜像 (wechatopenai/weknora-ui)"
 	@echo "  docker-build-all       构建所有 Docker 镜像"
 	@echo "  docker-run            运行 Docker 容器"
+	@echo "  up-meetings         打印会议实例的规范启动命令（不执行）"
+	@echo "  up-anydoc           构建 anydoc 镜像并重建 app 容器（封装三份 compose 文件）"
+	@echo "                      可选: make up-anydoc ANYDOC_REFRESH_BASE=1 同步刷新干净基底"
 	@echo "  docker-stop           停止 Docker 容器"
 	@echo "  docker-restart        重启 Docker 容器"
 	@echo ""
@@ -186,6 +189,16 @@ start-ollama:
 .PHONY: start-docker
 start-docker:
 	./scripts/start_all.sh --docker
+
+# 打印会议实例的规范启动命令（仅提示，不执行；必须带 anydoc 文件避免主应用降级）
+up-meetings:
+	@echo "docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.anydoc.yml --profile meetings up -d"
+
+# 一步构建 anydoc 镜像并重建 app 容器。三份 compose 文件由脚本内置，
+# 避免手抄 `-f` 时漏掉 docker-compose.anydoc.yml 导致回落成无 anydoc 的镜像。
+# ANYDOC_REFRESH_BASE=1：本地镜像刚重建过，顺带刷新干净基底。
+up-anydoc:
+	./scripts/build-anydoc-image.sh --restart $(if $(filter 1,$(ANYDOC_REFRESH_BASE)),--refresh-base,)
 
 # 使用新脚本停止所有服务
 stop-all:

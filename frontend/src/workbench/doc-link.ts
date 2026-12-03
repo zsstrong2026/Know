@@ -43,7 +43,7 @@ export async function resolveWorkbenchDocId(
   const cached = docIdCache.get(key)
   if (cached && cached !== options.excludeId) return cached
   try {
-    const page = await listWorkbenchItems({ q: text, exclude_kind: 'database', limit: 20 })
+    const page = await listWorkbenchItems({ q: text, exclude_kind: 'database,meeting', limit: 20 })
     const hit = (page.items ?? []).find(
       (item) => item.id !== options.excludeId && item.title.trim().toLowerCase() === key,
     )

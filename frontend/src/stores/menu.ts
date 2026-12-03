@@ -52,8 +52,13 @@ export const useMenuStore = defineStore('menuStore', () => {
   /**
    * 工作台总开关（§15.3）。默认 true：system/info 还没回来时不隐藏入口，
    * 避免刷新时菜单闪一下；后端返回 workbench_enabled=false 才真正隐藏。
+   *
+   * 会议实例（18083）在 index.html 注入 __WEKNORA_WORKBENCH_DISABLED__，
+   * 命中时首屏即隐藏墨匣入口，避免 system/info 返回前露出一个后端未注册的入口。
    */
-  const workbenchEnabled = ref(true)
+  const workbenchDisabledByHost =
+    typeof window !== 'undefined' && (window as any).__WEKNORA_WORKBENCH_DISABLED__ === true
+  const workbenchEnabled = ref(!workbenchDisabledByHost)
   const setWorkbenchEnabled = (enabled: boolean) => {
     workbenchEnabled.value = enabled
   }

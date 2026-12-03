@@ -43,6 +43,35 @@ func TestMeetingRecordingCreateAndGetIsScopedByOwner(t *testing.T) {
 	require.Error(t, err)
 }
 
+// 在途计数只看真正占用 ASR 的状态，且跨用户统计、不含软删。
+func TestMeetingRecordingCountActiveTranscriptions(t *testing.T) {
+	repo := NewMeetingRecordingRepository(newMeetingDB(t))
+	ctx := context.Background()
+
+	add := func(id, owner, status string) {
+		row := newMeetingRow(id)
+		row.OwnerID = owner
+		row.Status = status
+		require.NoError(t, repo.CreateRecording(ctx, row))
+	}
+	add("q", "u1", types.MeetingStatusQueued)
+	add("t", "u2", types.MeetingStatusTranscribing) // 别人的任务同样占用服务
+	add("s", "u1", types.MeetingStatusSummarizing)
+	add("r", "u1", types.MeetingStatusReady)   // 已完成，不占服务
+	add("d", "u1", types.MeetingStatusDraft)   // 草稿还没进流水线
+	add("f", "u1", types.MeetingStatusFailed)  // 已失败
+
+	count, err := repo.CountActiveTranscriptions(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, count)
+
+	// 软删后的行不会再被 worker 处理，不应计入。
+	require.NoError(t, repo.SoftDelete(ctx, 1, "u1", "q"))
+	count, err = repo.CountActiveTranscriptions(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, count)
+}
+
 func TestMeetingRecordingUpdateFieldsDropsUnknownColumns(t *testing.T) {
 	repo := NewMeetingRecordingRepository(newMeetingDB(t))
 	ctx := context.Background()

@@ -191,8 +191,10 @@ func RegisterWorkbenchRoutes(
 		group.POST("/meeting-recordings/mic", g.Viewer(), meetingHandler.StartMic)
 		// 转写服务可用性探测：静态路径，必须排在 /:id 之前。
 		group.GET("/meeting-recordings/asr-status", g.Viewer(), meetingHandler.ASRStatus)
-		// 一键启动 ASR sidecar：只作用于 compose 里固定的 WeKnora-asr 容器。
-		group.POST("/meeting-recordings/asr-sidecar/start", g.Viewer(), meetingHandler.StartASRSidecar)
+		// 启停 ASR sidecar 等同于操作宿主机 Docker（会占用/释放数 GB 内存），
+		// 只给管理员；普通成员在弹窗里只能看状态。
+		group.POST("/meeting-recordings/asr-sidecar/start", g.Admin(), meetingHandler.StartASRSidecar)
+		group.POST("/meeting-recordings/asr-sidecar/stop", g.Admin(), meetingHandler.StopASRSidecar)
 		// :seq 是分片序号（0 起），幂等重传；必须在 /:id 之前注册以免被吞。
 		group.PUT("/meeting-recordings/:id/chunks/:seq", g.Viewer(), meetingHandler.PutChunk)
 		// 草稿的录音段：close-part 用静态路径而不是 /parts/close，避免与

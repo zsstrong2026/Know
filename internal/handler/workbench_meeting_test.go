@@ -113,6 +113,12 @@ func (r *fakeMeetingRepo) ListByItem(
 	return out, nil
 }
 
+// CountActiveTranscriptions 供 ASR 停止前的在途检查使用；本组用例不涉及转写，
+// 返回 0 表示没有进行中的任务。
+func (r *fakeMeetingRepo) CountActiveTranscriptions(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func (r *fakeMeetingRepo) UpdateFields(
 	_ context.Context, tenantID uint64, ownerID, id string, fields map[string]any,
 ) error {

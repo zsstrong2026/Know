@@ -198,6 +198,11 @@ func (p *AgentProvider) Execute(ctx context.Context, tb TaskBook, opts ExecOptio
 		return ExecResult{}, err
 	}
 	res := ExecResult{SessionID: session.ID, ResumeSessionID: session.ID}
+	// 会话一就绪就通知引擎落库：重试/返工时 session_id 不再为空，
+	// 后续沙箱准备（输入上传）与产物回收才有会话可定位。
+	if opts.OnSession != nil && session.ID != "" {
+		opts.OnSession(session.ID)
+	}
 
 	userMsg, answerMsg, err := p.createMessages(runCtx, tb, session)
 	if err != nil {

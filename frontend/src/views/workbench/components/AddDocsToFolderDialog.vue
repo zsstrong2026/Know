@@ -192,9 +192,10 @@ async function fetchCandidatePage(
       limit: 100,
       cursor: next || undefined,
       q: keyword.value.trim() || undefined,
+      exclude_kind: 'database,meeting',
     })
     const rows = (page.items ?? []).filter(
-      (item) => item.kind !== 'database' && item.folder_id !== props.folderId,
+      (item) => item.kind !== 'database' && item.kind !== 'meeting' && item.folder_id !== props.folderId,
     )
     collected.push(...rows)
     next = page.next_cursor ?? ''

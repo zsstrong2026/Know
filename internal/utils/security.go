@@ -1151,6 +1151,15 @@ func mergeSSRFWhitelistRaws(primary, extra string) string {
 	}
 }
 
+// isEnvSSRFWhitelisted 只按进程环境变量判断白名单命中，不受 DB preload 时序影响。
+func isEnvSSRFWhitelisted(hostname string) bool {
+	raw := mergeSSRFWhitelistRaws(os.Getenv("SSRF_WHITELIST"), os.Getenv("SSRF_WHITELIST_EXTRA"))
+	if strings.TrimSpace(raw) == "" {
+		return false
+	}
+	return whitelistedByName(parseSSRFWhitelistRaw(raw), hostname)
+}
+
 // IsSSRFWhitelisted checks whether the given hostname (or IP string) is
 // covered by the SSRF_WHITELIST environment variable.
 func IsSSRFWhitelisted(hostname string) bool {
@@ -1370,8 +1379,10 @@ func ValidateURLForSSRF(rawURL string) error {
 		return fmt.Errorf("invalid scheme: %s (only http/https allowed)", scheme)
 	}
 
-	// If the host is whitelisted, skip the heavy checks.
-	if IsSSRFWhitelisted(hostname) {
+	// If the host is whitelisted, skip the heavy checks. ENV entries are also
+	// consulted directly：DB preload 可能尚未完成（或与 ENV 配置分叉），
+	// 部署时明确写进 SSRF_WHITELIST 的内部服务不应因加载时序被拦截。
+	if IsSSRFWhitelisted(hostname) || isEnvSSRFWhitelisted(hostname) {
 		return nil
 	}
 

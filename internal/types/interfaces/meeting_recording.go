@@ -36,6 +36,12 @@ type MeetingRecordingRepository interface {
 	// ListRecordings 返回本人的录音，按创建时间倒序；limit <= 0 时用默认值。
 	ListRecordings(ctx context.Context, tenantID uint64, ownerID string, limit int) ([]*types.MeetingRecording, error)
 
+	// CountActiveTranscriptions 统计仍在转写链路里的录音数（全租户，跨用户）。
+	//
+	// 不带 owner 条件：ASR 服务是部署级共享资源，停服务会打断所有人的转写，
+	// 不能只统计调用者自己的记录。软删的行不计入——它们不会再被 worker 处理。
+	CountActiveTranscriptions(ctx context.Context) (int64, error)
+
 	// ListByItem 反查某个工作台条目关联的录音，按创建时间倒序（同一条目可重录多次）。
 	ListByItem(ctx context.Context, tenantID uint64, ownerID, itemID string) ([]*types.MeetingRecording, error)
 

@@ -128,35 +128,90 @@
 
     <MeetingNewDrawer v-model:visible="drawerOpen" :draft="draftForDrawer" @created="onCreated" />
 
-    <!-- 语音转写未启动时的指引：只提示命令，不在前端控制容器 -->
+    <!-- 语音转写服务：未就绪时给一键安装/命令，就绪时管理员可关闭以释放资源 -->
     <t-dialog
       v-model:visible="asrDialogOpen"
       :header="t('workbench.meeting.asr.dialogTitle')"
       :footer="false"
-      width="520px"
+      width="540px"
+      :close-on-overlay-click="!asrInstalling && !asrStopping"
     >
-      <p class="asr-dialog-body">{{ t('workbench.meeting.asr.dialogBody') }}</p>
-      <div class="asr-command">
-        <code>{{ ASR_START_COMMAND }}</code>
-        <t-button size="small" variant="outline" @click="copyAsrCommand">
-          {{ t('workbench.meeting.asr.copy') }}
-        </t-button>
-      </div>
-      <p class="asr-dialog-note">{{ asrDialogNote }}</p>
+      <!-- 服务已就绪：说明如何关闭（仅管理员有开关，普通成员只能看状态） -->
+      <template v-if="asrReady">
+        <p class="asr-dialog-body">{{ t('workbench.meeting.asr.runningBody') }}</p>
+        <p class="asr-dialog-note">{{ t('workbench.meeting.asr.runningNote') }}</p>
+      </template>
+
+      <!-- 未就绪：区分「从未安装」与「已安装但已关闭」 -->
+      <template v-else>
+        <p class="asr-dialog-body">
+          {{ asrInstalled ? t('workbench.meeting.asr.stoppedBody') : t('workbench.meeting.asr.dialogBody') }}
+        </p>
+        <div v-if="!asrInstalled" class="asr-command">
+          <code>{{ ASR_START_COMMAND }}</code>
+          <t-button size="small" variant="outline" @click="copyAsrCommand">
+            {{ t('workbench.meeting.asr.copy') }}
+          </t-button>
+        </div>
+
+        <!-- 分阶段进度：每个阶段一行，完成后打勾，失败时标红并展示原因 -->
+        <ol v-if="showInstallProgress" class="asr-steps">
+          <li
+            v-for="step in installSteps"
+            :key="step.key"
+            class="asr-step"
+            :class="`is-${step.status}`"
+          >
+            <i class="asr-step-dot">
+              <t-icon v-if="step.status === 'done'" name="check" size="12px" />
+              <t-icon v-else-if="step.status === 'failed'" name="close" size="12px" />
+            </i>
+            <span class="asr-step-label">{{ step.label }}</span>
+          </li>
+        </ol>
+        <p v-if="installError" class="asr-install-error">{{ installError }}</p>
+        <p class="asr-dialog-note">{{ asrDialogNote }}</p>
+      </template>
+
       <div class="asr-dialog-actions">
+        <!-- 就绪状态：管理员可关闭服务释放内存与 CPU；普通成员看到提示 -->
+        <template v-if="asrReady">
+          <t-button
+            v-if="canManageASR"
+            theme="danger"
+            variant="outline"
+            :loading="asrStopping"
+            :disabled="asrChecking || asrStopping"
+            @click="stopASR"
+          >
+            {{ asrStopping ? t('workbench.meeting.asr.stopping') : t('workbench.meeting.asr.stop') }}
+          </t-button>
+          <span v-else class="asr-admin-hint">{{ t('workbench.meeting.asr.adminOnly') }}</span>
+        </template>
+
+        <!-- 未就绪：管理员可一键安装或启动已安装的服务；普通成员只看到重试提示 -->
+        <template v-else>
+          <t-button
+            v-if="canManageASR"
+            theme="primary"
+            :loading="asrInstalling"
+            :disabled="asrChecking || asrInstalling || asrStatus?.enabled === false"
+            @click="installASR"
+          >
+            {{ asrButtonLabel }}
+          </t-button>
+          <span v-else class="asr-admin-hint">{{ t('workbench.meeting.asr.adminOnly') }}</span>
+        </template>
+
         <t-button
-          v-if="!asrReady"
-          theme="primary"
-          :loading="asrStarting"
-          :disabled="asrChecking || asrStatus?.enabled === false"
-          @click="startASR"
+          variant="outline"
+          :loading="asrChecking"
+          :disabled="asrInstalling || asrStopping"
+          @click="recheckASR"
         >
-          {{ asrStarting ? t('workbench.meeting.asr.starting') : t('workbench.meeting.asr.start') }}
-        </t-button>
-        <t-button variant="outline" :loading="asrChecking" :disabled="asrStarting" @click="recheckASR">
           {{ t('workbench.meeting.asr.recheck') }}
         </t-button>
-        <t-button variant="text" :disabled="asrStarting" @click="asrDialogOpen = false">
+        <t-button variant="text" :disabled="asrInstalling || asrStopping" @click="asrDialogOpen = false">
           {{ t('workbench.meeting.asr.close') }}
         </t-button>
       </div>
@@ -185,9 +240,10 @@ import { useI18n } from 'vue-i18n'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import MeetingNewDrawer from './components/MeetingNewDrawer.vue'
 import MeetingDetail from './components/MeetingDetail.vue'
-import { deleteMeetingRecording, getMeetingASRStatus, listMeetingRecordings, meetingStatusLabel, startMeetingASRSidecar } from '@/api/workbench'
-import type { MeetingASRStatus } from '@/api/workbench'
+import { deleteMeetingRecording, getMeetingASRStatus, listMeetingRecordings, meetingStatusLabel, startMeetingASRSidecar, stopMeetingASRSidecar } from '@/api/workbench'
+import type { MeetingASRInstallStage, MeetingASRStatus } from '@/api/workbench'
 import type { MeetingRecording, MeetingStatus } from '@/types/workbench'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   /** 详情路由注入；列表路由为空串 */
@@ -221,6 +277,9 @@ const TERMINAL: ReadonlySet<MeetingStatus> = new Set<MeetingStatus>([
 const router = useRouter()
 const route = useRoute()
 const { t, locale } = useI18n()
+// 启停 ASR 服务等同操作宿主机 Docker，只有管理员能点；普通成员只能看状态。
+const authStore = useAuthStore()
+const canManageASR = computed(() => authStore.hasRole('admin'))
 
 /**
  * 从工作台列表点进来的会议条目 id（`?item=`）。
@@ -244,20 +303,86 @@ const ASR_START_COMMAND = 'docker compose --profile meetings up -d asr-sidecar'
 /** 语音转写状态：null 表示还没探测过（显示「检测中」）。 */
 const asrStatus = ref<MeetingASRStatus | null>(null)
 const asrChecking = ref(false)
-const asrStarting = ref(false)
 const asrDialogOpen = ref(false)
+/** 一键安装是否在本页进行中（后端状态为准，这里只用于关掉重复点击）。 */
+const asrStarting = ref(false)
+/** 关闭服务进行中。 */
+const asrStopping = ref(false)
+/** 轮询安装进度的定时器。 */
+let installTimer: ReturnType<typeof setTimeout> | null = null
 
 const asrReady = computed(() => asrStatus.value?.available === true)
+/** 容器是否已创建：已装过但被关闭时只显示「启动服务」，不再引导安装。 */
+const asrInstalled = computed(() => asrStatus.value?.installed === true)
+const installState = computed(() => asrStatus.value?.install ?? null)
+const asrInstalling = computed(
+  () => asrStarting.value || installState.value?.state === 'installing',
+)
+/** 按钮文案：未安装→一键安装；已安装但未运行→启动服务；进行中显示动名词。 */
+const asrButtonLabel = computed(() => {
+  const key = asrInstalled.value
+    ? asrInstalling.value
+      ? 'workbench.meeting.asr.starting'
+      : 'workbench.meeting.asr.start'
+    : asrInstalling.value
+      ? 'workbench.meeting.asr.installing'
+      : 'workbench.meeting.asr.install'
+  return t(key)
+})
+/** 只有真正开始安装后才显示进度清单，避免每次打开弹窗都是一排灰点。 */
+const showInstallProgress = computed(
+  () => installState.value != null && installState.value.state !== 'idle',
+)
+const installError = computed(() =>
+  installState.value?.state === 'failed' ? installState.value.error ?? '' : '',
+)
+
+/**
+ * 进度清单的固定顺序。
+ *
+ * 「等待模型加载」在多数机器上是最长的一段（首次要下 550MB 权重），
+ * 单独列出来，用户才不会以为卡在启动容器。
+ */
+const INSTALL_STAGES: readonly MeetingASRInstallStage[] = [
+  'pull-image',
+  'create-container',
+  'start-container',
+  'wait-engine',
+]
+
+const installSteps = computed(() => {
+  const current = installState.value
+  const order = INSTALL_STAGES.indexOf(current?.stage as MeetingASRInstallStage)
+  return INSTALL_STAGES.map((stage, index) => {
+    let status: 'pending' | 'active' | 'done' | 'failed' = 'pending'
+    if (current?.state === 'failed') {
+      // 失败：库存在失败那一步标红，之前已完成，之后的仍是待办
+      if (index === order) status = 'failed'
+      else if (index < order) status = 'done'
+    } else if (current?.stage === 'ready') {
+      status = 'done'
+    } else if (index < order) {
+      status = 'done'
+    } else if (index === order) {
+      // state=done 但阶段仍停在 wait-engine：容器已起、模型还在加载，
+      // 这一步继续转圈，直到 asr-status 报 available 才关弹窗。
+      status = 'active'
+    }
+    return { key: stage, label: t(`workbench.meeting.asr.stage.${stage}`), status }
+  })
+})
 
 const asrChipClass = computed(() => {
   const status = asrStatus.value
   if (!status || asrChecking.value) return 'is-checking'
+  if (asrInstalling.value) return 'is-checking'
   if (!status.enabled) return 'is-disabled'
   return status.available ? 'is-ready' : 'is-stopped'
 })
 
 const asrLabel = computed(() => {
   const status = asrStatus.value
+  if (asrInstalling.value) return t('workbench.meeting.asr.installing')
   if (!status || (asrChecking.value && !status.available)) {
     return t('workbench.meeting.asr.checking')
   }
@@ -320,32 +445,96 @@ async function recheckASR() {
 }
 
 /**
- * 一键启动：请后端拉起容器，之后每 3 秒探测一次，直到健康或超时。
+ * 一键安装：触发后端安装，然后轮询 asr-status 直到就绪 / 失败 / 超时。
  *
- * 首次启动要加载模型（1–3 分钟），所以轮询上限 3 分钟；超时不算失败，
- * 保留「重新检测」让用户稍后再点。
+ * 首次安装要拉约 3.9GB 镜像再下载 550MB 模型，因此上限给 20 分钟；
+ * 超时不等于失败——安装可能仍在后端进行，保留「重新检测」让用户稍后再点。
  */
-async function startASR() {
+async function installASR() {
   asrStarting.value = true
   try {
     await startMeetingASRSidecar()
-    const deadline = Date.now() + 180_000
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 3000))
-      if (await refreshASR()) {
-        asrDialogOpen.value = false
-        MessagePlugin.success(t('workbench.meeting.asr.recheckOk'))
-        return
-      }
-    }
-    MessagePlugin.warning(t('workbench.meeting.asr.startTimeout'))
+    pollInstall()
   } catch (err) {
-    // 501（部署不支持）或容器尚未创建：把后端原因直接展示，命令仍在弹窗里可复制
+    // 501（部署不支持）或容器控制失败：把后端原因直接展示，命令仍在弹窗里可复制
+    asrStarting.value = false
     const detail = (err as { message?: string })?.message
     MessagePlugin.error(detail || t('workbench.meeting.asr.startFailed'))
-  } finally {
-    asrStarting.value = false
   }
+}
+
+/**
+ * 轮询安装进度。
+ *
+ * 用 setTimeout 串行而不是 setInterval：单次探测本身有限时，固定间隔会把
+ * 请求堆在一起，看上去反而像卡住。
+ */
+function pollInstall() {
+  stopInstallPolling()
+  const deadline = Date.now() + 20 * 60 * 1000
+  const tick = async () => {
+    if (disposed) return
+    if (await refreshASR()) {
+      asrStarting.value = false
+      stopInstallPolling()
+      asrDialogOpen.value = false
+      MessagePlugin.success(t('workbench.meeting.asr.recheckOk'))
+      return
+    }
+    const state = asrStatus.value?.install?.state
+    if (state === 'failed') {
+      asrStarting.value = false
+      stopInstallPolling()
+      MessagePlugin.error(asrStatus.value?.install?.error || t('workbench.meeting.asr.startFailed'))
+      return
+    }
+    if (Date.now() > deadline) {
+      asrStarting.value = false
+      stopInstallPolling()
+      MessagePlugin.warning(t('workbench.meeting.asr.startTimeout'))
+      return
+    }
+    installTimer = setTimeout(tick, 3000)
+  }
+  void tick()
+}
+
+function stopInstallPolling() {
+  if (installTimer) {
+    clearTimeout(installTimer)
+    installTimer = null
+  }
+}
+
+/**
+ * 关闭语音转写服务以释放内存与 CPU。
+ *
+ * 只停容器，镜像与模型卷都保留，下次「一键安装」无需重新下载。
+ * 后端在仍有转写任务时返回 409，这里把原因展示给用户，让他先等待或取消。
+ */
+function stopASR() {
+  const dialog = DialogPlugin.confirm({
+    header: t('workbench.meeting.asr.stopTitle'),
+    body: t('workbench.meeting.asr.stopBody'),
+    confirmBtn: t('workbench.meeting.asr.stop'),
+    cancelBtn: t('workbench.meeting.asr.cancel'),
+    theme: 'danger',
+    onConfirm: async () => {
+      dialog.hide()
+      asrStopping.value = true
+      try {
+        await stopMeetingASRSidecar()
+        await refreshASR()
+        MessagePlugin.success(t('workbench.meeting.asr.stopDone'))
+      } catch (err) {
+        // 409：还有转写任务；其余为 Docker 控制失败，都直接透出后端原因
+        const detail = (err as { message?: string })?.message
+        MessagePlugin.error(detail || t('workbench.meeting.asr.stopFailed'))
+      } finally {
+        asrStopping.value = false
+      }
+    },
+  })
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
@@ -531,6 +720,8 @@ onBeforeUnmount(() => {
   // 销毁后即使还有迟到的响应也不会再启动新的定时器
   loadToken += 1
   stopPolling()
+  // 离开页面不必再探测安装进度：后端安装不受影响，下次进来重新读状态即可
+  stopInstallPolling()
 })
 
 function openDetail(id: string) {
@@ -798,11 +989,90 @@ function formatDate(raw: string): string {
   color: var(--td-text-color-placeholder);
 }
 
+/* 分阶段安装进度 */
+.asr-steps {
+  margin: var(--app-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
+.asr-step {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+
+  .asr-step-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1px solid var(--td-component-stroke);
+    color: #fff;
+  }
+
+  &.is-active {
+    color: var(--td-text-color-primary);
+    font-weight: 500;
+
+    .asr-step-dot {
+      border-color: var(--td-brand-color);
+      border-top-color: transparent;
+      animation: asr-step-spin 0.8s linear infinite;
+    }
+  }
+
+  &.is-done {
+    color: var(--td-text-color-secondary);
+
+    .asr-step-dot {
+      background: var(--td-success-color);
+      border-color: var(--td-success-color);
+    }
+  }
+
+  &.is-failed {
+    color: var(--td-error-color);
+
+    .asr-step-dot {
+      background: var(--td-error-color);
+      border-color: var(--td-error-color);
+    }
+  }
+}
+
+@keyframes asr-step-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.asr-install-error {
+  margin: var(--app-space-2) 0 0;
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+  color: var(--td-error-color);
+}
+
 .asr-dialog-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: var(--app-space-2);
   margin-top: var(--app-space-4);
+}
+
+/* 普通成员：说明启停由管理员执行，不给他一个点了会 403 的按钮 */
+.asr-admin-hint {
+  margin-right: auto;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
 }
 
 .list-toolbar {

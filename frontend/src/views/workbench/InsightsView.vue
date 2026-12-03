@@ -1,6 +1,9 @@
 <template>
   <!-- 洞察：主题洞察 + 自我洞悉。视觉与 docs/design/insight-module-prototype.html 对齐 -->
   <div class="ins">
+    <!-- 容器查询边界：container-type 会让 fixed 弹窗改以本层为包含块，
+         因此只包裹页面主体，弹窗留在外层保持全屏遮罩 -->
+    <div class="ins-canvas">
     <!-- ===== 顶部 ===== -->
     <header v-if="screen === 'home'" class="ins-topbar">
       <div class="ins-topbar-main">
@@ -695,6 +698,7 @@
           </div>
         </div>
       </aside>
+    </div>
     </div>
 
     <!-- ===== 分析范围 ===== -->
@@ -2071,6 +2075,16 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 24px rgba(22, 32, 26, 0.06);
   overflow: hidden;
 }
+/* 容器查询边界：本页位于「全局侧栏 + 工作台二级导航」之后，可用宽度比视口少约 500px，
+   用 @media 判断视口会在多数屏幕上不触发，因此断点按这段内容区自身的宽度判断 */
+.ins-canvas {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  container-name: insight;
+}
 .ins-topbar {
   display: flex;
   align-items: flex-start;
@@ -2406,11 +2420,66 @@ blockquote { margin: 0 0 10px; padding: 11px 13px; border-left: 2px solid var(--
 .mask-field textarea:focus { border-color: var(--td-brand-color); }
 .mask-hint { margin: 10px 0 0; font-size: 10.5px; line-height: 1.7; color: var(--td-text-color-placeholder); }
 
-@media (max-width: 1100px) {
+/* 断点按内容区自身宽度判断（容器查询只对容器后代生效，弹窗不在此列） */
+@container insight (max-width: 1100px) {
   .theme-pane { width: 240px; }
   .ask-rail { width: 280px; }
   .overview-grid, .cross-grid { grid-template-columns: 1fr; }
   .layer-nav { grid-template-columns: repeat(4, 1fr); }
+  .run-aside { width: 220px; }
+  .detail-inner { padding: 20px 20px 36px; }
+}
+
+@container insight (max-width: 860px) {
+  /* 主题列表与详情改为纵向排列，避免固定栏把详情区挤到不可读 */
+  .home-grid { flex-direction: column; }
+  .theme-pane {
+    width: auto;
+    flex: none;
+    max-height: 240px;
+    border-right: 0;
+    border-bottom: 1px solid var(--td-component-stroke);
+  }
+  .report-layout { flex-direction: column; }
+  .ask-rail {
+    width: auto;
+    flex: none;
+    max-height: 320px;
+    border-left: 0;
+    border-top: 1px solid var(--td-component-stroke);
+  }
+  .report { padding: 22px 18px 48px; }
+  .run-body { flex-direction: column; padding: 20px; gap: 16px; }
+  .run-main { max-width: none; }
+  .run-aside { width: auto; }
+  .self-wrap { padding: 18px 16px 40px; }
+  .dim-row { grid-template-columns: 110px 1fr; }
+  .dim-row > :last-child { grid-column: 2; }
+  .score-row { grid-template-columns: 76px 1fr; }
+  .score-val { grid-column: 2; text-align: left; }
+  .layer-nav { grid-template-columns: repeat(2, 1fr); }
+  .ins-topbar { flex-wrap: wrap; padding: 14px 16px 12px; }
+  .ins-topbar-actions { flex-wrap: wrap; }
+}
+
+@container insight (max-width: 620px) {
+  .ins-topbar-actions { width: 100%; }
+  .meta-strip { flex-wrap: wrap; gap: 14px; }
+  .scope-card { flex-wrap: wrap; }
+  .table-search { width: 100%; }
+}
+
+/* 弹窗不在容器内，按视口宽度折叠内部网格 */
+@media (max-width: 1024px) {
   .mask-grid { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dim-edit { grid-template-columns: 1fr 1fr 24px; }
+  .dim-edit > :nth-child(3) { grid-column: 1 / 3; }
+}
+
+/* 容器自身不参与自身的容器查询，外边距压缩退化为视口断点 */
+@media (max-width: 820px) {
+  .ins { margin: var(--app-space-2); }
+  .modal, .modal.wide { width: 100%; }
 }
 </style>

@@ -18,6 +18,10 @@ services:
       # 项目配置 → 工作区根目录 里选它即可在资源管理器中直接看到运行产物。
       # 换盘符时改 SOP_WORKSPACES_HOST_DIR（如 E:/SOP），或直接在 compose 里写死。
       - ${SOP_WORKSPACES_HOST_DIR:-D:/SOP}:/sop-workspaces
+      # 会议实例（旧二进制）把工作区根解析为 <config目录>/data/sop-workspaces，
+      # 即 /config/data/sop-workspaces，运行记录里存的是这个路径。把同一宿主机目录
+      # 也挂到这里，主应用才能处理会议实例创建的运行的审批/重试。
+      - ${SOP_WORKSPACES_HOST_DIR:-D:/SOP}:/config/data/sop-workspaces
     environment:
       DOCKER_HOST: unix:///run/weknora-dockersock/docker.sock
     depends_on:
@@ -36,8 +40,36 @@ services:
       - weknora-dockersock:/run/weknora-dockersock
     restart: unless-stopped
 
+  # 会议后端是同一套后端二进制、共用同一个库；本实例 worker 已关闭，
+  # SOP 运行由主应用执行。工作区与沙箱挂载保留，用于共享工作区与后续启用。
+  # 若在 /config 下执行写操作会报 mkdir /config: permission denied，
+  # 因此仍需指向共享目录 /sop-workspaces。
+  meeting-app:
+    # 复用本地构建的主应用镜像：需要看到同一份音频并具备 ffmpeg/ffprobe
+    # （精简 debian 没有）；本实例不消费队列。
+    image: weknora-app:local
+    volumes:
+      - ${SOP_WORKSPACES_HOST_DIR:-D:/SOP}:/sop-workspaces
+      # 旧版会议二进制固定使用 /config/data/sop-workspaces 作为工作区根，
+      # 这里与共享目录合并，保证两个实例对同一运行都能读写。
+      - ${SOP_WORKSPACES_HOST_DIR:-D:/SOP}:/config/data/sop-workspaces
+      - weknora-dockersock:/run/weknora-dockersock
+    environment:
+      SOP_WORKSPACES_DIR: /sop-workspaces
+      DOCKER_HOST: unix:///run/weknora-dockersock/docker.sock
+      WEKNORA_SANDBOX_DOCKER_ENABLED: "true"
+    depends_on:
+      dockersock-relay:
+        condition: service_started
+
   frontend:
     image: weknora-ui:local
+    volumes:
+      # 前端产物直接挂宿主机目录：改完代码跑 scripts/quick-update.sh --frontend
+      # 重建 dist，浏览器刷新即生效，无需重建镜像。
+      # 注意：宿主机 frontend/dist 必须存在，否则 nginx 会因空目录返回 404；
+      # 首次使用脚本会自动生成（当前仓库已有该目录）。
+      - ./frontend/dist:/usr/share/nginx/html:ro
 
 volumes:
   weknora-dockersock:

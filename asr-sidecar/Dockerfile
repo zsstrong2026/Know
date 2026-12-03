@@ -13,9 +13,20 @@ RUN if [ -n "$APT_MIRROR" ]; then \
 
 WORKDIR /srv
 COPY requirements.txt .
-RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} \
-      --extra-index-url https://download.pytorch.org/whl/${TORCH_VARIANT} \
+# 本地二开：把 PyTorch 索引设为主索引、公共 PyPI 设为附加索引。
+# 原写法用 --extra-index-url 时主索引（国内镜像）优先级更高，会装上 CUDA 版 torch
+# 并连带下载数 GB nvidia-* 依赖；改为该顺序后可正确安装 +cpu 变体。
+RUN pip install --no-cache-dir \
+      --index-url https://download.pytorch.org/whl/${TORCH_VARIANT} \
+      --extra-index-url ${PIP_INDEX_URL} \
       -r requirements.txt
+
+# 修复：pip 解析多索引时可能把 torchaudio 装成 PyPI 的 CUDA wheel（其依赖 libtorch_cuda.so），
+# 与 +cpu 的 torch 不匹配导致 warmup 报 libtorch_cuda.so not found。
+# 必须 force-reinstall，否则 pip 认为 2.5.1 已满足而跳过；--no-deps 避免连带重装全部依赖。
+RUN pip install --no-cache-dir --force-reinstall --no-deps \
+      --index-url https://download.pytorch.org/whl/${TORCH_VARIANT} \
+      torch==2.5.1 torchaudio==2.5.1
 
 COPY app/ /srv/app/
 COPY tests/ /srv/tests/

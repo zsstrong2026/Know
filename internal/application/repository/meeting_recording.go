@@ -108,6 +108,24 @@ func (r *meetingRecordingRepository) ListRecordings(
 	return rows, err
 }
 
+// CountActiveTranscriptions 统计仍在转写链路里的录音数（跨租户、跨用户）。
+//
+// 只数真实占用 ASR 的状态：上传中/草稿还没进流水线，转写完成后也不再占用服务。
+// 软删的行不计入——worker 拿到它们会直接收尾，不会调用 sidecar。
+func (r *meetingRecordingRepository) CountActiveTranscriptions(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Model(&types.MeetingRecording{}).
+		Where("status IN ? AND deleted_at IS NULL", []string{
+			types.MeetingStatusQueued,
+			types.MeetingStatusPreprocessing,
+			types.MeetingStatusTranscribing,
+			types.MeetingStatusSummarizing,
+		}).
+		Count(&count).Error
+	return count, err
+}
+
 // ListByItem 反查某个工作台条目关联的录音（同一条目可重录多次），新的在前。
 func (r *meetingRecordingRepository) ListByItem(
 	ctx context.Context, tenantID uint64, ownerID, itemID string,

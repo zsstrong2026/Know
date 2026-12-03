@@ -9,8 +9,12 @@
 # 把 anydoc tag 重新构建覆盖。
 #
 # 用法（三份文件缺一不可，最后一份负责切换镜像）：
+#   make up-anydoc          # 推荐：构建并重建 app，三份文件已由脚本内置
 #   docker compose -f docker-compose.yml -f docker-compose.override.yml \
 #                  -f docker-compose.anydoc.yml up -d app
+#
+# 本地镜像刚重建过时用 `make up-anydoc ANYDOC_REFRESH_BASE=1`，同步刷新
+# 干净基底，避免 config/scripts 等非二进制文件停留在旧版本。
 #
 # 产物由 scripts/build-anydoc-image.sh 生成；只想编二进制做 docker cp 时用
 # `scripts/build-anydoc-image.sh --binary-only`，不动镜像。

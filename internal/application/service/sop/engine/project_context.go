@@ -161,7 +161,13 @@ func (e *Engine) projectContextFor(ctx context.Context, run *types.SopRun, ws *W
 		log.Printf("[sop-engine] 运行 %s 物化项目简报失败：%v", run.ID, err)
 	}
 	items, notes := e.projectSnapshot(ctx, run)
-	return BuildProjectContext(items, notes, briefPath)
+	contextText := BuildProjectContext(items, notes, briefPath)
+	// 沙箱快照重建后 inputs/project-brief.md 可能丢失，模型只拿到路径就会空转。
+	// 这里把简报正文直接内联进「项目现状」，保证输入文件失效时仍有素材。
+	if body := strings.TrimSpace(md); body != "" {
+		contextText += "\n### 项目简报全文\n\n" + body + "\n"
+	}
+	return contextText
 }
 
 // projectSnapshot 取「兄弟事项 + 黑板」用于项目现状（读取失败按空处理）。

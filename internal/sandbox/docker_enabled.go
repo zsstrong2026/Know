@@ -49,11 +49,18 @@ func ClearDockerBackendEnabledOverride() {
 // DockerBackendEnabled reports whether this process may run the Docker sandbox
 // backend. Empty or unparsable env values are false.
 func DockerBackendEnabled() bool {
+	envEnabled, envErr := strconv.ParseBool(strings.TrimSpace(os.Getenv(DockerBackendEnabledEnv)))
+	envOn := envErr == nil && envEnabled
 	if p := dockerBackendEnabledOverride.Load(); p != nil {
-		return *p
+		if *p {
+			return true
+		}
+		// DB 没有显式行时 preload 会把三层解析结果（env 读取异常/默认 false）
+		// 写进 override；部署者已显式设置 ENV=true 时要尊重其意愿，避免
+		// 解析时序把 Docker 后端误判为关闭。
+		return envOn
 	}
-	parsed, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(DockerBackendEnabledEnv)))
-	return err == nil && parsed
+	return envOn
 }
 
 // EnsureDockerBackendAllowed is the choke point for every path that would

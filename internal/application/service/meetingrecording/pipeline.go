@@ -617,7 +617,7 @@ func (s *Service) runFullPipeline(ctx context.Context, rec *types.MeetingRecordi
 
 	src, err := s.materializeAudio(ctx, rec, dir)
 	if err != nil {
-		return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, err.Error())
+		return s.failRecording(ctx, rec, meetingErrorCode(err), err.Error())
 	}
 
 	durationMs, err := probeDurationFn(ctx, src)
@@ -694,7 +694,12 @@ func (s *Service) materializeAudio(
 	}
 	reader, err := s.files.GetFile(ctx, rec.AudioPath)
 	if err != nil {
-		return "", fmt.Errorf("open audio: %w", err)
+		// 音频对象读不到是「本地前提不满足」，不是引擎故障：包成 RejectedError
+		// 让 meetingErrorCode 落成 local_file_unreadable。否则它会被兜底成
+		// engine_unavailable，前端显示「转写服务未启动」——用户会去重启 sidecar，
+		// 而真正的原因音频根本不在这个实例的存储上。
+		return "", fmt.Errorf("open audio: %w",
+			&asrclient.RejectedError{Code: types.MeetingErrLocalFileUnreadable, Message: err.Error()})
 	}
 	defer func() { _ = reader.Close() }()
 	out := dir + "/source" + audioExtension(rec.AudioPath)
@@ -1012,7 +1017,7 @@ func (s *Service) runSingleSlice(ctx context.Context, rec *types.MeetingRecordin
 
 	src, err := s.materializeAudio(ctx, rec, dir)
 	if err != nil {
-		return s.failRecording(ctx, rec, types.MeetingErrEngineUnavailable, err.Error())
+		return s.failRecording(ctx, rec, meetingErrorCode(err), err.Error())
 	}
 	norm, err := normalizeFn(ctx, src, dir)
 	if err != nil {

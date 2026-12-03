@@ -12,6 +12,7 @@
 # 用法：scripts/build-anydoc-image.sh [选项]
 #   --rebuild-lib    强制重建 Rust 归档（默认复用已有 libanydoc_go.a）
 #   --binary-only    只编出带 -tags anydoc 的 WeKnora 二进制并留在仓库根，不打镜像
+#   --refresh-base   用当前 BASE_IMAGE 刷新干净基底，让 config/scripts 等非二进制文件同步更新
 #   --restart        构建完成后重建 app 容器
 #   --keep-context   保留构建上下文目录，便于排查
 #   -h, --help       显示帮助
@@ -52,6 +53,7 @@ SQUASH=0
 RESTART=0
 KEEP_CONTEXT=0
 BINARY_ONLY=0
+REFRESH_BASE=0
 
 log()  { printf '\033[0;34m[anydoc-image]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[anydoc-image]\033[0m %s\n' "$*" >&2; }
@@ -65,6 +67,8 @@ usage() {
   --rebuild-lib    强制重建 Rust 归档（默认复用 third_party/anydoc-go/lib 下的产物）
   --binary-only    只编出带 -tags anydoc 的 WeKnora 二进制（留在仓库根），
                    供 docker cp 进运行中的容器做快速迭代；不打镜像
+  --refresh-base   用当前 BASE_IMAGE 刷新干净基底。本地镜像刚重建过时使用，
+                   让 config/scripts/dataset 等非二进制文件也随 anydoc 镜像更新
   --squash         构建后扁平化为单层镜像，消除历史二进制层（镜像约 3.3GB -> 2.5GB）
   --restart        构建完成后重建 app 容器并等待健康检查
   --keep-context   保留 .tmp/anydoc-image-context 便于排查
@@ -83,6 +87,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --rebuild-lib)  REBUILD_LIB=1 ;;
     --binary-only)  BINARY_ONLY=1 ;;
+    --refresh-base) REFRESH_BASE=1 ;;
     --squash)       SQUASH=1 ;;
     --restart)      RESTART=1 ;;
     --keep-context) KEEP_CONTEXT=1 ;;
@@ -122,6 +127,22 @@ require_docker() {
 require_base_image() {
   docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 ||
     die "基础镜像 $BASE_IMAGE 不存在。请先构建它，或用 BASE_IMAGE=<镜像> 指定已有镜像。"
+
+  # --refresh-base：本地镜像刚重建过，用新的 BASE_IMAGE 覆盖干净基底。
+  # 否则 clean-base 一旦生成就永久复用，config/scripts/dataset 等非二进制文件
+  # 会一直停留在首次固化时的版本，与本地镜像悄悄不一致。
+  if [ "$REFRESH_BASE" -eq 1 ]; then
+    if [ "$BASE_IMAGE" = "$CLEAN_BASE" ]; then
+      die "BASE_IMAGE 与 CLEAN_BASE 相同（$BASE_IMAGE），无法刷新干净基底"
+    fi
+    if [ "$(image_anydoc_label "$BASE_IMAGE")" = "true" ]; then
+      warn "基础镜像 $BASE_IMAGE 已带 anydoc 标记；刷新后基底会多一层旧二进制。"
+      warn "建议本地镜像用 WITH_ANYDOC=0 构建后再刷新。"
+    fi
+    docker tag "$BASE_IMAGE" "$CLEAN_BASE" ||
+      die "无法用 $BASE_IMAGE 刷新干净基底"
+    log "已用 $BASE_IMAGE 刷新干净基底：$CLEAN_BASE"
+  fi
 
   # 判定继承来源：优先用干净基底，避免在已烘过 anydoc 的镜像上反复叠层。
   # 干净基底在「当前镜像还没烘过 anydoc」时自动固化，因此首次运行会把
@@ -338,8 +359,8 @@ cleanup() {
 trap cleanup EXIT
 
 main() {
-  if [ "$BINARY_ONLY" -eq 1 ] && { [ "$RESTART" -eq 1 ] || [ "$SQUASH" -eq 1 ]; }; then
-    die "--binary-only 不再构建镜像，不能与 --restart / --squash 同用"
+  if [ "$BINARY_ONLY" -eq 1 ] && { [ "$RESTART" -eq 1 ] || [ "$SQUASH" -eq 1 ] || [ "$REFRESH_BASE" -eq 1 ]; }; then
+    die "--binary-only 不构建镜像，不能与 --restart / --squash / --refresh-base 同用"
   fi
 
   require_docker

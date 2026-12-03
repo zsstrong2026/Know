@@ -54,11 +54,11 @@ export function scopeToParams(
     case 'database':
       return { ...base, kind: 'database' }
     case 'favorites':
-      return { ...base, favorite: true }
+      return { ...base, favorite: true, exclude_kind: 'meeting' }
     case 'trash':
-      return { ...base, trashed: true }
+      return { ...base, trashed: true, exclude_kind: 'meeting' }
     case 'folder':
-      return { ...base, folder_id: options.folderId }
+      return { ...base, folder_id: options.folderId, exclude_kind: 'meeting' }
     default:
       // 最近：事项与会议都是全局单例视图，各自有导航入口，不是普通条目，
       // 一律不在这里出现。多值用逗号分隔（后端按 NOT IN 处理）。

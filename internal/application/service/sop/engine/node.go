@@ -583,7 +583,29 @@ func (e *Engine) executeNode(
 
 	execCtx, cancel := context.WithTimeout(ctx, nodeTimeout(node))
 	defer cancel()
-	res, err := provider.Execute(execCtx, tb, executor.ExecOptions{Emit: emit, SessionID: nr.SessionID})
+	res, err := provider.Execute(execCtx, tb, executor.ExecOptions{
+		Emit:      emit,
+		SessionID: nr.SessionID,
+		// 会话创建/复用后立即落库：执行中途中断（进程退出、超时）时，
+		// 下次重试仍能带着 session_id 走沙箱输入上传与产物回收。
+		OnSession: func(sessionID string) {
+			sessionID = strings.TrimSpace(sessionID)
+			if sessionID == "" || nr.SessionID == sessionID {
+				return
+			}
+			nr.SessionID = sessionID
+			nr.ResumeSessionID = sessionID
+			if uerr := e.deps.Runs.UpdateNodeRun(ctx, nr); uerr != nil {
+				log.Printf("[sop-engine] 节点 %s 提前落库会话失败：%v", node.ID, uerr)
+			}
+		},
+	})
+	// 无论成功失败都保留本轮会话：失败/返工后重跑时才能复用同一沙箱与上下文，
+	// 否则 session_id 为空会让输入上传与产物回收被整体跳过。
+	if res.SessionID != "" {
+		nr.SessionID = res.SessionID
+		nr.ResumeSessionID = res.ResumeSessionID
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

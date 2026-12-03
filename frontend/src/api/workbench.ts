@@ -663,16 +663,40 @@ export function getMeetingRecording(id: string): Promise<MeetingRecording> {
     .then((r) => r.data)
 }
 
+/** 一键安装的阶段标识，与后端 asrsupervisor.Stage 保持一致。 */
+export type MeetingASRInstallStage =
+  | 'check'
+  | 'pull-image'
+  | 'create-container'
+  | 'start-container'
+  | 'wait-engine'
+  | 'ready'
+
+/** 一键安装的进度快照。 */
+export interface MeetingASRInstallState {
+  /** idle / installing / done / failed */
+  state: 'idle' | 'installing' | 'done' | 'failed'
+  stage?: MeetingASRInstallStage
+  /** 阶段细节：镜像名、容器名等 */
+  detail?: string
+  /** 失败原因，仅 failed 时有值 */
+  error?: string
+}
+
 /** 语音转写（ASR sidecar）可用状态：enabled=部署是否启用，available=此刻能否转写。 */
 export interface MeetingASRStatus {
   enabled: boolean
   available: boolean
+  /** 容器是否已创建：false=未安装，true=装过（运行中或已关闭） */
+  installed?: boolean
+  /** 一键安装进度；老后端没有该字段时按 idle 处理 */
+  install?: MeetingASRInstallState
 }
 
 /**
  * 探测语音转写服务状态（后端 3 秒限时健康检查）。
  *
- * 前端只在「回声」里用它决定是否提示启动 sidecar：speech 服务默认不在
+ * 前端只在「回声」里用它决定是否提示安装/启动 sidecar：speech 服务默认不在
  * compose 里启动（profiles: meetings），没有这个探测就只能等转写失败再报错。
  */
 export function getMeetingASRStatus(): Promise<MeetingASRStatus> {
@@ -682,13 +706,26 @@ export function getMeetingASRStatus(): Promise<MeetingASRStatus> {
 }
 
 /**
- * 一键启动 ASR sidecar（后端调用本机 Docker 拉起固定容器）。
+ * 一键安装 ASR 服务（拉镜像 / 建容器 / 启动），后端立即返回。
  *
- * 部署没有容器控制能力时后端返回 501，调用方应退回到「复制命令」提示。
+ * 安装可能持续数分钟（首次拉几 GB 镜像），进度靠轮询 getMeetingASRStatus 的
+ * install 字段获取；部署没有容器控制能力时后端返回 501，调用方退回到「复制命令」。
  */
 export function startMeetingASRSidecar(): Promise<void> {
   return post<{ success: boolean }>(
     `${BASE}/meeting-recordings/asr-sidecar/start`,
+  ).then(() => undefined)
+}
+
+/**
+ * 关闭 ASR 服务（停容器、保留镜像与模型卷），下次开启无需重新下载。
+ *
+ * 后端在仍有转写任务时返回 409，调用方应提示「等待完成或先取消」。
+ * 仅管理员可用；普通成员调用会得到权限错误。
+ */
+export function stopMeetingASRSidecar(): Promise<void> {
+  return post<{ success: boolean }>(
+    `${BASE}/meeting-recordings/asr-sidecar/stop`,
   ).then(() => undefined)
 }
 

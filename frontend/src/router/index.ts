@@ -670,6 +670,13 @@ router.beforeEach(async (to, from, next) => {
   // workbench_enabled）。探测失败时放行，由后端 404 兜底——门禁不应该因为
   // 一次网络抖动把用户锁在登录页之外。
   if (to.meta.requiresWorkbench === true) {
+    // 会议实例（18083）显式关闭工作台：同步拦截，避免等 system/info 返回期间
+    // 直接访问 /platform/workbench 落到后端未注册路由。
+    if (typeof window !== 'undefined' && (window as any).__WEKNORA_WORKBENCH_DISABLED__ === true) {
+      MessagePlugin.warning(i18n.global.t('settings.capabilityUnavailable'))
+      next('/platform/knowledge-bases')
+      return
+    }
     const editorResources = useEditorResourcesStore()
     try {
       await editorResources.ensureSystemInfo()

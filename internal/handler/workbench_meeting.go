@@ -222,7 +222,9 @@ func (h *WorkbenchMeetingHandler) ASRStatus(c *gin.Context) {
 
 // StartASRSidecar POST /api/v1/workbench/meeting-recordings/asr-sidecar/start
 //
-// 一键拉起本机 ASR 容器；部署没有容器控制能力时返回 501，前端退回手动命令。
+// 触发一键安装（拉镜像 / 建容器 / 启动），立即返回 202，进度由 asr-status 轮询。
+// 安装可能持续数分钟（拉几 GB 镜像），不能占用一次 HTTP 请求等它完成。
+// 部署没有容器控制能力时返回 501，前端退回手动命令。
 func (h *WorkbenchMeetingHandler) StartASRSidecar(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
@@ -230,6 +232,27 @@ func (h *WorkbenchMeetingHandler) StartASRSidecar(c *gin.Context) {
 		status := http.StatusBadGateway
 		if errors.Is(err, meetingrecording.ErrASRSidecarUnsupported) {
 			status = http.StatusNotImplemented
+		}
+		c.JSON(status, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true})
+}
+
+// StopASRSidecar POST /api/v1/workbench/meeting-recordings/asr-sidecar/stop
+//
+// 关闭语音转写服务（停容器、保留镜像与模型卷），用于不再使用时释放内存与 CPU。
+// 仍有转写任务时返回 409，前端提示先等待完成或取消。
+func (h *WorkbenchMeetingHandler) StopASRSidecar(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+	if err := h.service.StopASRSidecar(ctx); err != nil {
+		status := http.StatusBadGateway
+		switch {
+		case errors.Is(err, meetingrecording.ErrASRSidecarUnsupported):
+			status = http.StatusNotImplemented
+		case errors.Is(err, meetingrecording.ErrASRTranscribingBusy):
+			status = http.StatusConflict
 		}
 		c.JSON(status, gin.H{"success": false, "error": err.Error()})
 		return

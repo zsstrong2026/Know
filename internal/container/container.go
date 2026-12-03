@@ -1350,8 +1350,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Extras: extras, Registry: registry, Resolver: resolver,
 			// 事项状态唯一写入口：引擎只经 ItemStatusUpdater 调 UpdateStatus。
 			ItemStatus: itemSvc,
-			// 工作区落在配置目录旁的 data/sop-workspaces（与运行时数据同盘）。
-			WorkspaceRoot: filepath.Join(config.ConfigDir(), "data", "sop-workspaces"),
+			// 工作区根目录：优先 SOP_WORKSPACES_DIR；容器部署内置了可写的
+			// /sop-workspaces 挂载点时直接使用它，避免默认写到只读的 /config。
+			WorkspaceRoot: sopWorkspaceRoot(),
 			Notify: func(ctx context.Context, tenantID uint64, kind, title, body, refID string) {
 				// 通知必须落到人身上（NotificationService 对空 UserID 直接丢弃）：
 				// 收件人取运行创建者，读不到就跳过，绝不广播。
@@ -1451,7 +1452,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	logger.Debugf(ctx, "[Container] Registering router and starting task server...")
 	must(container.Provide(router.NewRouter))
 	if redisAvailable {
-		must(container.Invoke(router.RunAsynqServer))
+		// WEKNORA_ASYNQ_WORKER=false 时本进程只保留 asynq.Client（入队）与 HTTP，
+		// 不注册 asynq 消费端，避免与主应用抢同一个队列（会议实例即用此模式）。
+		// 注意不能靠去掉 REDIS_ADDR 实现：那会降级成 Lite 模式，既无法入队自己的
+		// 转写/回音壁任务，又会在启动时按单机逻辑重置知识处理任务。
+		if asynqWorkerEnabled() {
+			must(container.Invoke(router.RunAsynqServer))
+		}
 	} else {
 		must(container.Invoke(router.RegisterSyncHandlers))
 	}
@@ -1611,6 +1618,31 @@ func registerLiteModelConcurrencyLimiter(ss interfaces.SystemSettingService) {
 	}
 	logger.Infof(context.Background(),
 		"[ModelLimiter] background model concurrency governed per-model, limit=%d (in-process, lite mode)", limit)
+}
+
+// asynqWorkerEnabled 报告本进程是否应消费 asynq 队列。
+//
+// 默认 true，只有显式设置 WEKNORA_ASYNQ_WORKER=false 才关闭。会议实例
+// （WeKnora-meeting）会设置它：它和主应用共用同一 Redis 与业务库，如果两个
+// 进程都消费 meeting 队列，同一条转写任务会随机落到任一实例上，日志与排障
+// 都被割裂。关掉后它仍保留 asynq.Client 可以入队，只是不再抢任务。
+//
+// 刻意不复用「去掉 REDIS_ADDR」这条路径：那会把实例降级成 Lite 模式
+// （进程内 SyncTaskExecutor），会议实例既无法入队自己的转写/回音壁任务，
+// 又会在启动时按单机逻辑重置知识处理任务，误伤主应用正在执行的任务。
+func asynqWorkerEnabled() bool {
+	raw := strings.TrimSpace(os.Getenv("WEKNORA_ASYNQ_WORKER"))
+	if raw == "" {
+		return true
+	}
+	switch strings.ToLower(raw) {
+	case "false", "0", "no", "off":
+		logger.Infof(context.Background(),
+			"[Asynq] worker disabled by WEKNORA_ASYNQ_WORKER=%s; this process only enqueues, never consumes", raw)
+		return false
+	default:
+		return true
+	}
 }
 
 func initRedisClient() (*redis.Client, error) {
@@ -3036,4 +3068,17 @@ func mcpEndpointBaseURL() string {
 		return v
 	}
 	return "http://127.0.0.1:8080/mcp"
+}
+
+// sopWorkspaceRoot 解析 SOP 运行工作区根目录。
+// 优先 SOP_WORKSPACES_DIR；容器内若存在可写的 /sop-workspaces 挂载点则直接使用，
+// 避免回落到只读的 /config 导致 mkdir 失败。
+func sopWorkspaceRoot() string {
+	if v := strings.TrimSpace(os.Getenv("SOP_WORKSPACES_DIR")); v != "" {
+		return v
+	}
+	if st, err := os.Stat("/sop-workspaces"); err == nil && st.IsDir() {
+		return "/sop-workspaces"
+	}
+	return filepath.Join(config.ConfigDir(), "data", "sop-workspaces")
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -121,6 +122,9 @@ func (b *soSandboxBridge) resolve(
 	ctx context.Context, tb executor.TaskBook, sessionID string,
 ) (sandbox.SessionFileStore, sandbox.WorkspaceLayout, error) {
 	if b == nil || strings.TrimSpace(sessionID) == "" {
+		// 会话为空意味着本次无法定位沙箱：输入上传与产物回收都会被跳过，
+		// 这里显式告警，避免再次出现“无日志、无产物”的静默失败。
+		log.Printf("[sop-sandbox] 节点 %s 会话为空，跳过沙箱输入与产物桥接", tb.NodeID)
 		return nil, sandbox.WorkspaceLayout{}, nil
 	}
 	tenantID, _ := types.TenantIDFromContext(ctx)

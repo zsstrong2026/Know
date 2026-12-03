@@ -708,11 +708,24 @@ func (m *SessionBoundManager) WriteSessionInputFile(
 func (m *SessionBoundManager) writeSessionInputOnHandle(
 	ctx context.Context, handle RemoteSandboxHandle, clean string, content []byte,
 ) error {
+	// 沙箱镜像由 root 预建 /workspace/input（root:root 775），普通执行账号
+	// (user) 对它没有写权限。输入暂存是平台侧动作，与产物写入一样按 root
+	// 身份落盘；否则上传会 Permission denied，模型侧看到的是空输入目录。
+	ctx = withMaintenanceFilesystem(ctx)
 	if err := ignoreExistingDir(m.client.MakeDir(ctx, handle, path.Dir(clean))); err != nil {
 		return fmt.Errorf("sandbox: create input directory: %w", err)
 	}
 	if err := m.client.WriteFile(ctx, handle, clean, content); err != nil {
 		return fmt.Errorf("sandbox: write session input %s: %w", clean, err)
+	}
+	// 写后校验：若容器内读不到刚写入的内容，说明写入没有落到会话正在使用的
+	// 容器（或落盘后被替换），这里显式暴露出来，避免静默丢输入。
+	if back, readErr := m.client.ReadFile(ctx, handle, clean); readErr != nil {
+		log.Printf("[sandbox-input] verify failed for %s in sandbox %s: %v", clean, handle.ID(), readErr)
+	} else if len(back) != len(content) {
+		log.Printf("[sandbox-input] verify size mismatch for %s in sandbox %s: wrote=%d read=%d", clean, handle.ID(), len(content), len(back))
+	} else {
+		log.Printf("[sandbox-input] staged %s (%d bytes) into sandbox %s verified", clean, len(content), handle.ID())
 	}
 	return nil
 }

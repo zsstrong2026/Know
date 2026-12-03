@@ -115,6 +115,10 @@ type SkillStager interface {
 type ExecOptions struct {
 	Emit      func(StreamEvent) // SSE 直播 sink（nil=丢弃）
 	SessionID string            // 平台智能体 per-node 会话（复用/新建由执行器决定）
+	// OnSession 在会话创建/复用后立即回调。引擎据此把 session_id 提前落库，
+	// 保证执行中断（进程退出、超时）后重跑仍能复用同一会话与沙箱；
+	// 沙箱桥接（PrepareNodeSandbox）依赖它拿到的会话 id，必须在调用前完成。
+	OnSession func(sessionID string)
 }
 
 // ExecResult 执行结果：摘要正文 + 门禁自评 + 产物 + 用量 + 会话续跑信息。

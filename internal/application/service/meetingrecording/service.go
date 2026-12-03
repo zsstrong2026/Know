@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,6 +60,11 @@ type Service struct {
 	itemAPI ItemGuard
 	sidecar SidecarStarter
 
+	// 一键安装（asr_status.go）的进度状态：由后台 goroutine 写入、
+	// asr-status 接口读取，必须走 installMu。
+	installMu sync.Mutex
+	install   ASRInstallState
+
 	// 回音壁：文章仓储 + 智能体读取 + 会话/AgentQA 通道。
 	// 三者都可能为 nil（未启用回音壁的环境），此时生成接口直接报不支持。
 	echoRepo interfaces.MeetingEchoArticleRepository
@@ -74,7 +80,11 @@ func NewService(
 	client *asrclient.Client,
 	cfg config.MeetingRecordingConfig,
 ) *Service {
-	return &Service{repo: repo, files: files, queue: queue, client: client, cfg: cfg}
+	return &Service{
+		repo: repo, files: files, queue: queue, client: client, cfg: cfg,
+		// 初始为 idle：没点过安装的部署不该显示「安装失败」。
+		install: ASRInstallState{State: installIdle},
+	}
 }
 
 // WithItemGuard 注入条目归属闸门，返回自身便于链式装配。
