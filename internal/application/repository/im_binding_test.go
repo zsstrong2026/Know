@@ -94,7 +94,7 @@ func TestIMBindingRepoRejectsConcurrentActiveBinding(t *testing.T) {
 
 	// The partial unique index from the migration rejects a second active row.
 	err := repo.CreateBinding(ctx, activeBinding("b2", "wx-1"))
-	require.Error(t, err)
+	require.ErrorContains(t, err, "UNIQUE")
 
 	// Once revoked, the same IM user may bind again.
 	require.NoError(t, repo.RevokeBinding(ctx, "b1", types.IMBindingRevokeManual, time.Now().UTC()))
