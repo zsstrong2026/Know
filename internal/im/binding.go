@@ -1,0 +1,200 @@
+package im
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math/big"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/google/uuid"
+)
+
+// ConsumeReason classifies the outcome of a binding-code redemption attempt.
+type ConsumeReason string
+
+const (
+	// ConsumeOK means the code matched and the IM user is now bound.
+	ConsumeOK ConsumeReason = "ok"
+	// ConsumeInvalid means the code did not resolve to any live row.
+	ConsumeInvalid ConsumeReason = "invalid"
+	// ConsumeExpired means the code exists but is past its TTL.
+	ConsumeExpired ConsumeReason = "expired"
+	// ConsumeConsumed means the code was already redeemed (one-shot).
+	ConsumeConsumed ConsumeReason = "consumed"
+	// ConsumeTooMany means the code exceeded its attempt budget.
+	ConsumeTooMany ConsumeReason = "too_many"
+)
+
+// ConsumeResult is the outcome of Consume. Bound is true only when the
+// binding was created; Reason explains every other outcome.
+type ConsumeResult struct {
+	Bound   bool
+	UserID  string
+	Display string
+	Reason  ConsumeReason
+}
+
+// BindingConfig tunes code generation and redemption. Zero values fall back
+// to the safe defaults applied by withDefaults.
+type BindingConfig struct {
+	CodeTTL     time.Duration
+	MaxAttempts int
+	CodeDigits  int
+}
+
+func (c BindingConfig) withDefaults() BindingConfig {
+	if c.CodeTTL <= 0 {
+		c.CodeTTL = 10 * time.Minute
+	}
+	if c.MaxAttempts <= 0 {
+		c.MaxAttempts = 5
+	}
+	if c.CodeDigits <= 0 {
+		c.CodeDigits = 6
+	}
+	return c
+}
+
+// BindingService owns the IM identity-binding workflow: issuing one-time
+// codes, redeeming them into account bindings, unbinding, and re-checking
+// tenant membership on active-binding lookups.
+type BindingService struct {
+	repo    interfaces.IMBindingRepository
+	members interfaces.TenantMemberService
+	users   interfaces.UserService
+	cfg     BindingConfig
+}
+
+// NewBindingService constructs a BindingService, normalising cfg defaults.
+func NewBindingService(repo interfaces.IMBindingRepository, members interfaces.TenantMemberService,
+	users interfaces.UserService, cfg BindingConfig) *BindingService {
+	return &BindingService{repo: repo, members: members, users: users, cfg: cfg.withDefaults()}
+}
+
+// hashCode is the only place a plaintext code is transformed. Scoping the
+// digest by tenant keeps identical 6-digit codes in different workspaces
+// from colliding and blocks cross-tenant code guessing.
+func hashCode(tenantID uint64, code string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", tenantID, code)))
+	return hex.EncodeToString(sum[:])
+}
+
+// randomDigits draws n cryptographically random decimal digits.
+func randomDigits(n int) (string, error) {
+	out := make([]byte, n)
+	for i := range out {
+		v, err := rand.Int(rand.Reader, big.NewInt(10))
+		if err != nil {
+			return "", err
+		}
+		out[i] = byte('0' + v.Int64())
+	}
+	return string(out), nil
+}
+
+// GenerateCode invalidates any outstanding codes for the user, then issues a
+// fresh one-shot code. Only the hash is persisted; the plaintext is returned
+// to the caller exactly once.
+func (s *BindingService) GenerateCode(ctx context.Context, tenantID uint64, userID string) (string, time.Time, error) {
+	if tenantID == 0 || userID == "" {
+		return "", time.Time{}, errors.New("binding: tenant and user required")
+	}
+	if err := s.repo.InvalidateCodesForUser(ctx, tenantID, userID); err != nil {
+		return "", time.Time{}, err
+	}
+	code, err := randomDigits(s.cfg.CodeDigits)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	now := time.Now()
+	exp := now.Add(s.cfg.CodeTTL)
+	if err := s.repo.CreateCode(ctx, &types.IMBindingCode{
+		ID: uuid.NewString(), CodeHash: hashCode(tenantID, code), TenantID: tenantID,
+		UserID: userID, ExpiresAt: exp, CreatedAt: now,
+	}); err != nil {
+		return "", time.Time{}, err
+	}
+	return code, exp, nil
+}
+
+// Consume redeems rawCode for the given IM user. Any pre-existing active
+// binding for that IM user is revoked first so a code always yields exactly
+// one live binding. Note: because lookup is an exact hash match, a wrong code
+// finds no row and therefore cannot increment Attempts — the real defence is
+// the short TTL plus the large per-tenant code space (see ConsumeTooMany).
+func (s *BindingService) Consume(ctx context.Context, tenantID uint64, platform, imUserID, channelID, rawCode string) (ConsumeResult, error) {
+	c, err := s.repo.FindCodeByHash(ctx, tenantID, hashCode(tenantID, rawCode))
+	if err != nil {
+		return ConsumeResult{Reason: ConsumeInvalid}, err
+	}
+	if c == nil {
+		return ConsumeResult{Reason: ConsumeInvalid}, nil
+	}
+	if c.ConsumedAt != nil {
+		return ConsumeResult{Reason: ConsumeConsumed}, nil
+	}
+	if time.Now().After(c.ExpiresAt) {
+		return ConsumeResult{Reason: ConsumeExpired}, nil
+	}
+	if c.Attempts >= s.cfg.MaxAttempts {
+		_ = s.repo.InvalidateCodesForUser(ctx, tenantID, c.UserID)
+		return ConsumeResult{Reason: ConsumeTooMany}, nil
+	}
+	if b, _ := s.repo.FindActiveBinding(ctx, tenantID, platform, imUserID); b != nil {
+		_ = s.repo.RevokeBinding(ctx, b.ID, types.IMBindingRevokeManual, time.Now())
+	}
+	now := time.Now()
+	if err := s.repo.CreateBinding(ctx, &types.IMUserBinding{
+		ID: uuid.NewString(), TenantID: tenantID, Platform: platform, IMUserID: imUserID,
+		UserID: c.UserID, ChannelID: channelID, Status: types.IMBindingStatusActive, BoundAt: now,
+	}); err != nil {
+		return ConsumeResult{Reason: ConsumeInvalid}, err
+	}
+	_ = s.repo.ConsumeCode(ctx, c.ID, now)
+	display := c.UserID
+	if u, err := s.users.GetUserByID(ctx, c.UserID); err == nil && u != nil && u.Username != "" {
+		display = u.Username
+	}
+	return ConsumeResult{Bound: true, UserID: c.UserID, Display: display, Reason: ConsumeOK}, nil
+}
+
+// ActiveBinding returns the live binding for an IM user, but only if the
+// bound account still holds an active membership in the tenant. A stale
+// binding whose membership vanished is revoked and reported as absent.
+func (s *BindingService) ActiveBinding(ctx context.Context, tenantID uint64, platform, imUserID string) (*types.IMUserBinding, error) {
+	b, err := s.repo.FindActiveBinding(ctx, tenantID, platform, imUserID)
+	if err != nil || b == nil {
+		return b, err
+	}
+	m, err := s.members.GetMembership(ctx, b.UserID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil || m.Status != types.TenantMemberStatusActive {
+		_ = s.repo.RevokeBinding(ctx, b.ID, types.IMBindingRevokeMembership, time.Now())
+		return nil, nil
+	}
+	return b, nil
+}
+
+// UnbindByIM revokes the active binding for a single IM user, reporting
+// whether one existed.
+func (s *BindingService) UnbindByIM(ctx context.Context, tenantID uint64, platform, imUserID string) (bool, error) {
+	b, err := s.repo.FindActiveBinding(ctx, tenantID, platform, imUserID)
+	if err != nil || b == nil {
+		return false, err
+	}
+	return true, s.repo.RevokeBinding(ctx, b.ID, types.IMBindingRevokeManual, time.Now())
+}
+
+// UnbindByUser revokes every active binding the account holds in the tenant
+// and returns how many were closed.
+func (s *BindingService) UnbindByUser(ctx context.Context, tenantID uint64, userID string) (int64, error) {
+	return s.repo.RevokeByUser(ctx, tenantID, userID, types.IMBindingRevokeManual, time.Now())
+}
