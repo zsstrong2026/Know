@@ -47,10 +47,6 @@ type CommandContext struct {
 	// ChannelOutputMode is the channel-level output mode configured by the admin
 	// ("stream" or "full").
 	ChannelOutputMode string
-	// Platform is the IM platform name (e.g. "wechat") the message arrived on.
-	Platform string
-	// ChannelID identifies the IM channel row that received the message.
-	ChannelID string
 }
 
 // Command is the interface every IM slash-command must implement.
