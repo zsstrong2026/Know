@@ -333,6 +333,11 @@ type Service struct {
 	storageResolver interfaces.StorageBackendResolver
 	resourceCatalog interfaces.ResourceCatalog
 
+	// binding resolves IM identity-binding codes and unbinds. May be nil when
+	// binding is not configured, in which case the binding commands politely
+	// report that the feature is disabled.
+	binding *BindingService
+
 	// cmdRegistry holds all registered slash-commands.
 	cmdRegistry *CommandRegistry
 
@@ -854,6 +859,14 @@ func resolveIMConfig(appCfg *config.Config) (workers, maxQueue, maxPerUser, glob
 		rlMax = im.RateLimitMax
 	}
 	return
+}
+
+// WithBindingService injects the identity-binding service. Kept out of
+// NewService's already-wide parameter list; the container wires it after
+// construction. A nil argument leaves binding commands disabled.
+func (s *Service) WithBindingService(b *BindingService) *Service {
+	s.binding = b
+	return s
 }
 
 // NewService creates a new IM service.
@@ -1753,6 +1766,15 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 			})
 			return nil
 		}
+	}
+
+	// Identity binding: `绑定 <code>` / `解绑` are plain-text commands (no
+	// leading slash) so they bypass the slash-command registry. They are
+	// answered before tenant resolution / withIMIdentity because binding itself
+	// must not require an already-bound identity.
+	if handled, reply := s.handleBindingText(ctx, msg, channel); handled {
+		_ = adapter.SendReply(ctx, msg, &ReplyMessage{Content: reply, IsFinal: true})
+		return nil
 	}
 
 	tenantID := channel.TenantID
