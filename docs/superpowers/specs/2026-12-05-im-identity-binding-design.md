@@ -230,9 +230,9 @@ IM 一轮 AgentQA/KnowledgeQA 完成后，以**绑定后的上下文**补调 `me
 
 ## 9. 对后续子项目的影响
 
-- **子项目 B（墨匣助手）**：本方案上线后，IM 用户已能通过 `callerScope` 写墨匣，B 只需新增 workbench 工具组与对话落 To-do 的抽取钩子。
-- **子项目 C（SOP 助手）**：绑定后 IM 用户具备真实身份，C 可新增 SOP 工具组（建事项/发起运行）并复用主动推送回传进度。
-- **需求 5 的画像管理入口**：统一记忆落地后，可直接复用现有记忆管理页；persona 层作为独立增强项另议。
+- **子项目 B（墨匣助手）**：[2026-12-05-im-workbench-assistant-design.md](2026-12-05-im-workbench-assistant-design.md)。本方案上线后，IM 用户已能通过 `callerScope` 写墨匣；但 To-do 是 Y.Doc（服务端不可解析），B 采用「服务端排队 + 前端应用」路线，并新增服务端→IM 推送桥。
+- **子项目 C（SOP 助手）**：[2026-12-05-im-sop-assistant-design.md](2026-12-05-im-sop-assistant-design.md)。绑定后 IM 用户具备真实身份，C 新增进程内 SOP 工具组（建事项/发起运行），复用 B 的推送桥回传进度。
+- **需求 5 的画像管理入口**：定位在**墨匣「洞察 → 自我洞悉」**（`frontend/src/views/workbench/InsightsView.vue`，后端 `internal/application/service/insight/self.go`）。该页已聚合「思维模式、价值观、思维陷阱、价值澄清、MBTI、主要矛盾」等内置主题生成一份「自我说明书」。画像将在此基础上扩展**健康、人际关系、职业、兴趣、梦想、性格**等维度，并接入统一记忆（本方案）作为输入源之一。**画像本身作为独立项目另行设计**，不并入 A/B/C。
 
 ---
 
