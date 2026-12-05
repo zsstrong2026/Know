@@ -164,4 +164,86 @@ func TestActiveBindingRevokesOnMembershipLoss(t *testing.T) {
 	b, err := svc2.ActiveBinding(context.Background(), 1, "wechat", "wx-1")
 	require.NoError(t, err)
 	require.Nil(t, b)
+
+	// The stale row must actually be revoked (not merely hidden): the fake
+	// keeps the *IMUserBinding pointer keyed by platform|imUserID.
+	stale := repo.bindings["wechat|wx-1"]
+	require.NotNil(t, stale)
+	require.Equal(t, types.IMBindingStatusRevoked, stale.Status)
+	require.Equal(t, types.IMBindingRevokeMembership, stale.RevokeReason)
+}
+
+func TestBindingCodeStoresOnlyHash(t *testing.T) {
+	svc, repo := newBinding(t, true)
+	code, _, err := svc.GenerateCode(context.Background(), 1, "user-a")
+	require.NoError(t, err)
+	require.Len(t, code, 6)
+
+	require.Len(t, repo.codes, 1)
+	var stored *types.IMBindingCode
+	for _, c := range repo.codes {
+		stored = c
+	}
+	require.NotNil(t, stored)
+
+	// Persisted row must carry a 64-char lowercase hex digest of the code.
+	require.Len(t, stored.CodeHash, 64)
+	for i := 0; i < len(stored.CodeHash); i++ {
+		ch := stored.CodeHash[i]
+		require.True(t, (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'), "non-hex char %q in CodeHash", ch)
+	}
+	require.NotEqual(t, code, stored.CodeHash)
+
+	// Plaintext must not leak into any of the struct's string fields
+	// (ID, CodeHash, UserID) — the whole string surface of IMBindingCode.
+	require.NotEqual(t, code, stored.ID)
+	require.NotEqual(t, code, stored.UserID)
+	require.NotContains(t, stored.ID, code)
+	require.NotContains(t, stored.CodeHash, code)
+	require.NotContains(t, stored.UserID, code)
+}
+
+func TestBindingCodeNotResolvableAcrossTenants(t *testing.T) {
+	svc, _ := newBinding(t, true)
+	code, _, err := svc.GenerateCode(context.Background(), 1, "user-a")
+	require.NoError(t, err)
+
+	// Same plaintext under another tenant must miss: the digest is salted
+	// with the tenant ID, so tenant 2 finds no live row for tenant 1's code.
+	res, err := svc.Consume(context.Background(), 2, "wechat", "wx-1", "ch-2", code)
+	require.NoError(t, err)
+	require.False(t, res.Bound)
+	require.Equal(t, ConsumeInvalid, res.Reason)
+
+	// Control: the code is still valid inside its issuing tenant.
+	ok, err := svc.Consume(context.Background(), 1, "wechat", "wx-1", "ch-1", code)
+	require.NoError(t, err)
+	require.True(t, ok.Bound)
+	require.Equal(t, "user-a", ok.UserID)
+}
+
+func TestBindingRegenerateInvalidatesFirstCode(t *testing.T) {
+	svc, _ := newBinding(t, true)
+	first, _, err := svc.GenerateCode(context.Background(), 1, "user-a")
+	require.NoError(t, err)
+	second, _, err := svc.GenerateCode(context.Background(), 1, "user-a")
+	require.NoError(t, err)
+	// Astronomically unlikely, but keep the test deterministic.
+	for second == first {
+		second, _, err = svc.GenerateCode(context.Background(), 1, "user-a")
+		require.NoError(t, err)
+	}
+
+	// GenerateCode invalidates outstanding codes for the user, so the first
+	// code's row is gone: a hash lookup misses and the reason is ConsumeInvalid.
+	res, err := svc.Consume(context.Background(), 1, "wechat", "wx-1", "ch-1", first)
+	require.NoError(t, err)
+	require.False(t, res.Bound)
+	require.Equal(t, ConsumeInvalid, res.Reason)
+
+	// Only the latest code binds.
+	ok, err := svc.Consume(context.Background(), 1, "wechat", "wx-1", "ch-1", second)
+	require.NoError(t, err)
+	require.True(t, ok.Bound)
+	require.Equal(t, "user-a", ok.UserID)
 }
