@@ -12,11 +12,11 @@ CREATE TABLE IF NOT EXISTS im_user_bindings (
     user_id       varchar(36)  NOT NULL,
     channel_id    varchar(36)  NOT NULL DEFAULT '',
     status        varchar(16)  NOT NULL DEFAULT 'active',
-    bound_at      datetime     NOT NULL,
+    bound_at      datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     revoked_at    datetime,
     revoke_reason varchar(32)  NOT NULL DEFAULT '',
-    created_at    datetime     NOT NULL,
-    updated_at    datetime     NOT NULL,
+    created_at    datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at    datetime
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_im_binding_active
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS im_binding_codes (
     expires_at  datetime    NOT NULL,
     attempts    int         NOT NULL DEFAULT 0,
     consumed_at datetime,
-    created_at  datetime    NOT NULL
+    created_at  datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_im_binding_code_lookup
     ON im_binding_codes (tenant_id, code_hash);
