@@ -1,20 +1,28 @@
-// 产物预览大弹窗：宽 min(1200px, 94vw)，正文独立滚动
+// 产物预览大弹窗：宽 min(1200px, 94vw)，固定高度占满视口（上下各留 24px），正文内部滚动
 .sop-doc-preview-dialog :deep(.t-dialog) {
   max-width: min(1200px, 94vw);
-  max-height: 84vh;
+  height: calc(100vh - 48px);
+  max-height: calc(100vh - 48px);
   padding: 0;
-}
-
-.sop-doc-preview-dialog :deep(.t-dialog__body) {
-  padding: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
-/* 弹窗按视口高度定高，头部/正文/提示条各自布局，正文单独滚动 */
+.sop-doc-preview-dialog :deep(.t-dialog__body) {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+/* 头部/正文/提示条同一列布局：正文撑满剩余高度并单独滚动 */
 .sop-doc {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: 84vh;
 }
 
 .sop-doc-head {

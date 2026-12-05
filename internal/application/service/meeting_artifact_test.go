@@ -111,28 +111,28 @@ func TestRequestArtifactMatrix(t *testing.T) {
 
 	t.Run("归档拒绝", func(t *testing.T) {
 		svc, _, arts, _ := artifactFixture(types.MeetingStatusArchived, false)
-		_, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeDocx, "报告", "")
+		_, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeDocx, "报告", "", "")
 		assert.Equal(t, ErrRoomArchived, err)
 		assert.Empty(t, arts.created)
 	})
 
 	t.Run("非法形态拒绝", func(t *testing.T) {
 		svc, _, _, engine := artifactFixture(types.MeetingStatusActive, false)
-		_, err := svc.RequestArtifact(ctx, 1, "r1", "u1", "pdf", "报告", "")
+		_, err := svc.RequestArtifact(ctx, 1, "r1", "u1", "pdf", "报告", "", "")
 		assert.Equal(t, ErrInvalidArtifactKind, err)
 		assert.Equal(t, int32(0), engine.genCall.Load())
 	})
 
 	t.Run("生成中 409", func(t *testing.T) {
 		svc, _, arts, _ := artifactFixture(types.MeetingStatusActive, true)
-		_, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeDocx, "报告", "")
+		_, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeDocx, "报告", "", "")
 		assert.Equal(t, ErrArtifactBusy, err)
 		assert.Empty(t, arts.created)
 	})
 
 	t.Run("正常入队 + 版本递增 + 缺省标题", func(t *testing.T) {
 		svc, _, _, engine := artifactFixture(types.MeetingStatusActive, false)
-		a, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeMinutes, "", "要含行动项")
+		a, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeMinutes, "", "要含行动项", "")
 		require.NoError(t, err)
 		assert.Equal(t, types.MeetingArtifactKindGenerated, a.Kind)
 		assert.Equal(t, types.MeetingArtifactTypeMinutes, a.KindType)
@@ -142,10 +142,40 @@ func TestRequestArtifactMatrix(t *testing.T) {
 		assert.Equal(t, 1, a.Version)
 		waitFor(t, func() bool { return engine.genCall.Load() == 1 }, "应异步触发一次生成")
 		// 第二次生成版本 +1（共用序列）
-		a2, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeTodoList, "清单", "")
+		a2, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeTodoList, "清单", "", "")
 		require.NoError(t, err)
 		assert.Equal(t, 2, a2.Version)
 	})
+
+	t.Run("指定参会智能体生成并署名", func(t *testing.T) {
+		svc, _, _, _ := artifactFixture(types.MeetingStatusActive, false)
+		svc.participantRepo = &fakeArtifactParticipantRepo{list: []*types.MeetingParticipant{
+			{Kind: types.ParticipantKindAgent, AgentID: "ag1", DisplayName: "技术专家"},
+		}}
+		a, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeMinutes, "纪要", "", "ag1")
+		require.NoError(t, err)
+		assert.Equal(t, "ag1", a.AgentID)
+		assert.Equal(t, "技术专家", a.AgentName)
+	})
+
+	t.Run("非参会智能体拒绝", func(t *testing.T) {
+		svc, _, arts, engine := artifactFixture(types.MeetingStatusActive, false)
+		svc.participantRepo = &fakeArtifactParticipantRepo{}
+		_, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeMinutes, "纪要", "", "ghost")
+		assert.Equal(t, ErrInvalidArtifactAgent, err)
+		assert.Empty(t, arts.created)
+		assert.Equal(t, int32(0), engine.genCall.Load())
+	})
+}
+
+// fakeArtifactParticipantRepo 仅实现产物链路校验需要的参会者列表查询
+type fakeArtifactParticipantRepo struct {
+	interfaces.MeetingParticipantRepository
+	list []*types.MeetingParticipant
+}
+
+func (f *fakeArtifactParticipantRepo) ListByRoom(context.Context, string) ([]*types.MeetingParticipant, error) {
+	return f.list, nil
 }
 
 func TestRegenerateArtifactMatrix(t *testing.T) {
@@ -283,7 +313,7 @@ func TestArtifactReturnIsolatesBackgroundMutation(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, engine := artifactFixture(types.MeetingStatusActive, false)
 
-	a, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeMinutes, "纪要", "")
+	a, err := svc.RequestArtifact(ctx, 1, "r1", "u1", types.MeetingArtifactTypeMinutes, "纪要", "", "")
 	require.NoError(t, err)
 	waitFor(t, func() bool { return engine.genCall.Load() == 1 }, "应异步触发一次生成")
 	assert.NotSame(t, a, engine.lastArtifact.Load(), "返回值应为快照，不与后台协程共享同一结构")

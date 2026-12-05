@@ -15,11 +15,12 @@ import (
 
 // ---- 三源 stub ----
 
-// aggRunRepo 只实现聚合用到的两个读方法。
+// aggRunRepo 只实现聚合用到的三个只读方法。
 type aggRunRepo struct {
-	runs  []types.SopRun
-	nodes map[string][]types.SopNodeRun
-	err   error
+	runs      []types.SopRun
+	nodes     map[string][]types.SopNodeRun
+	artifacts map[string][]types.SopArtifact
+	err       error
 }
 
 func (r aggRunRepo) ListRuns(
@@ -43,6 +44,10 @@ func (r aggRunRepo) ListRuns(
 
 func (r aggRunRepo) ListNodeRuns(_ context.Context, _ uint64, runID string) ([]types.SopNodeRun, error) {
 	return r.nodes[runID], nil
+}
+
+func (r aggRunRepo) ListArtifacts(_ context.Context, _ uint64, runID string) ([]types.SopArtifact, error) {
+	return r.artifacts[runID], nil
 }
 
 // aggProjectRepo 按 id 返回项目名。
@@ -341,4 +346,143 @@ func TestListPendingToolApprovalTitle(t *testing.T) {
 	titles := []string{entries[0].Title, entries[1].Title}
 	require.Contains(t, titles, "GitHub 调用待确认")
 	require.Contains(t, titles, "飞书 授权待确认")
+}
+
+// ---- 执行 / 产出 / 进度汇总 ----
+
+// newInsightTestService 组装一次带进度与产物的等待运行。
+func newInsightTestService() *ApprovalService {
+	now := time.Now()
+	started := now.Add(-42 * time.Minute)
+	def := types.SopDefinition{Nodes: []types.SopNode{
+		{ID: "n1", Name: "信息采集", Type: types.SopNodeTypeAgent},
+		{ID: "n2", Name: "方案生成", Type: types.SopNodeTypeAgent},
+		{ID: "n3", Name: "校验", Type: types.SopNodeTypeAgent},
+		{ID: "n4", Name: "验收关口", Type: types.SopNodeTypeApproval,
+			ArtifactOutputs: []types.SopArtifactOutput{
+				{Name: "验收报告", Path: "out/report.md", Required: true},
+				{Name: "索引清单", Path: "out/index.csv", Required: false},
+			}},
+	}}
+	return NewApprovalService(&stubApprover{}, nil).WithAggregateSources(AggregateDeps{
+		Runs: aggRunRepo{
+			runs: []types.SopRun{{
+				ID: "run1", TenantID: 1, Status: types.SopRunWaiting, ProjectID: "p1", ItemID: "i1",
+				WorkflowSnapshot: def, StartedAt: &started,
+			}},
+			nodes: map[string][]types.SopNodeRun{"run1": {
+				{TenantID: 1, RunID: "run1", NodeID: "n1", Status: types.SopNodeSucceeded},
+				{TenantID: 1, RunID: "run1", NodeID: "n2", Status: types.SopNodeSucceeded},
+				{TenantID: 1, RunID: "run1", NodeID: "n3", Status: types.SopNodeSucceeded},
+				{TenantID: 1, RunID: "run1", NodeID: "n4", Status: types.SopNodeWaitingApproval,
+					UpdatedAt: now.Add(-32 * time.Minute)},
+			}},
+			artifacts: map[string][]types.SopArtifact{"run1": {
+				{ID: "a1", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "调研摘要", Path: "./out/summary.md"},
+				{ID: "a2", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "索引", Path: "out/index.csv",
+					KnowledgeID: "k1"},
+			}},
+		},
+		Projects: aggProjectRepo{names: map[string]string{"p1": "核心项目"}},
+		Items:    aggItemRepo{titles: map[string]string{"i1": "登录改造"}},
+	})
+}
+
+// 单条待办要能自证：进度、产出件数、待入库数、缺失必需产物、运行时长。
+func TestListPendingCarriesRunInsight(t *testing.T) {
+	svc := newInsightTestService()
+	entries, err := svc.ListPending(context.Background(), 1)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	e := entries[0]
+	require.Equal(t, "n4", e.NodeID)
+	require.Equal(t, "验收关口", e.CurrentNode, "当前环节取等待节点名")
+	require.Equal(t, 4, e.ProgressTotal, "总节点数取快照")
+	require.Equal(t, 4, e.ProgressDone, "等待审批节点自身算已到达")
+	require.Equal(t, 2, e.ArtifactCount)
+	require.Equal(t, 1, e.PendingIngest, "只有未入库的那件计入待入库")
+	require.Equal(t, 1, e.MissingArtifact, "必需的 out/report.md 未产出")
+	require.NotNil(t, e.RunStartedAt)
+	require.GreaterOrEqual(t, e.RunDurationMinutes, 41, "已跑约 42 分钟")
+	require.Equal(t, "p1", e.ProjectID)
+	require.Equal(t, "i1", e.ItemID)
+}
+
+// 产物路径带 "./" 前缀时不能判成两份：缺失统计要看归一后的路径。
+func TestRunInsightNormalizesArtifactPath(t *testing.T) {
+	svc := newInsightTestService()
+	entries, err := svc.ListPending(context.Background(), 1)
+	require.NoError(t, err)
+	// out/index.csv 已用 "out/index.csv" 入库，若未归一，"./out/index.csv" 会被当成缺失
+	require.Equal(t, 1, entries[0].MissingArtifact,
+		"只有真的没产的 out/report.md 算缺失")
+}
+
+// 顶部汇总：口径必须与列表同源（条数一致、运行/事项/项目去重）。
+func TestSummarizeMatchesListPending(t *testing.T) {
+	svc := newInsightTestService()
+	entries, err := svc.ListPending(context.Background(), 1)
+	require.NoError(t, err)
+
+	sum, err := svc.Summarize(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, len(entries), sum.PendingTotal)
+	require.Equal(t, 1, sum.KindCounts[ApprovalKindSOP])
+	require.Equal(t, 1, sum.RunCount)
+	require.Equal(t, 1, sum.ItemCount)
+	require.Equal(t, 1, sum.ProjectCount)
+	require.Equal(t, 1, sum.WaitingNodeCount)
+	require.Equal(t, 2, sum.ArtifactTotal)
+	require.Equal(t, 1, sum.PendingIngest)
+	require.Equal(t, 1, sum.MissingArtifact)
+	require.Equal(t, 4, sum.ProgressDone)
+	require.Equal(t, 4, sum.ProgressTotal)
+	require.InDelta(t, 100.0, sum.ProgressPercent, 0.01)
+	require.GreaterOrEqual(t, sum.AvgRunMinutes, 41)
+	require.NotNil(t, sum.OldestWaitingSince)
+}
+
+// 同一次运行挂两个等待节点：汇总里的产出/进度不能重复计数。
+func TestSummarizeDedupesPerRun(t *testing.T) {
+	now := time.Now()
+	def := types.SopDefinition{Nodes: []types.SopNode{
+		{ID: "n1", Name: "确认 A", Type: types.SopNodeTypeApproval},
+		{ID: "n2", Name: "确认 B", Type: types.SopNodeTypeApproval},
+	}}
+	svc := NewApprovalService(&stubApprover{}, nil).WithAggregateSources(AggregateDeps{
+		Runs: aggRunRepo{
+			runs: []types.SopRun{{
+				ID: "run1", TenantID: 1, Status: types.SopRunWaiting, WorkflowSnapshot: def,
+			}},
+			nodes: map[string][]types.SopNodeRun{"run1": {
+				{TenantID: 1, RunID: "run1", NodeID: "n1", Status: types.SopNodeWaitingApproval, UpdatedAt: now},
+				{TenantID: 1, RunID: "run1", NodeID: "n2", Status: types.SopNodeWaitingApproval, UpdatedAt: now},
+			}},
+			artifacts: map[string][]types.SopArtifact{"run1": {
+				{ID: "a1", TenantID: 1, RunID: "run1", Name: "x", Path: "out/x.md"},
+			}},
+		},
+	})
+	entries, err := svc.ListPending(context.Background(), 1)
+	require.NoError(t, err)
+	require.Len(t, entries, 2, "两个关口各占一行")
+
+	sum, err := svc.Summarize(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, 2, sum.PendingTotal)
+	require.Equal(t, 1, sum.RunCount, "同一运行只算一次波及")
+	require.Equal(t, 1, sum.ArtifactTotal, "产物按运行只统计一次，不随节点数翻倍")
+	require.Equal(t, 2, sum.ProgressTotal, "进度按运行算一次")
+	require.Equal(t, 2, sum.WaitingNodeCount)
+}
+
+// 空待办：汇总返回零值而不是报错或 nil。
+func TestSummarizeEmpty(t *testing.T) {
+	svc := NewApprovalService(&stubApprover{}, nil)
+	sum, err := svc.Summarize(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, 0, sum.PendingTotal)
+	require.Nil(t, sum.OldestWaitingSince)
+	require.InDelta(t, 0.0, sum.ProgressPercent, 0.01)
 }

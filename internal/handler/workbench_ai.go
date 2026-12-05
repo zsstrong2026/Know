@@ -237,6 +237,25 @@ func (h *WorkbenchAIHandler) ExtractItems(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
 
+// Plan POST /api/v1/workbench/ai/plan
+//
+// 「AI 新建目标」：困境 → 多轮追问 → 目标 + 子事项 + 决策记录。
+// 非流式整包 JSON：两个阶段都要整卡渲染，半截 JSON 无法展示追问或预览方案。
+// 无状态多轮：历史由前端带回，服务端不落会话（与 SOP 的 session 方案不同）。
+func (h *WorkbenchAIHandler) Plan(c *gin.Context) {
+	var req types.WorkbenchAIPlanRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(apperrors.NewValidationError("Invalid request data").WithDetails(err.Error()))
+		return
+	}
+	result, err := h.service.Plan(c.Request.Context(), req)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}
+
 // writeInlineEvent 写一帧并 flush；返回 false 表示连接已断。
 func writeInlineEvent(c *gin.Context, event string, data gin.H) bool {
 	payload, err := json.Marshal(data)

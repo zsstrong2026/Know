@@ -8,6 +8,18 @@
   -->
   <Teleport v-if="mountTarget" :to="mountTarget">
     <div class="db-toolbar">
+      <!-- 甘特图入口：上游视图栏固定只有表格/看板/日历，工作台侧补一个入口；
+           打开后按钮变成「返回视图」，点击即关闭覆盖层 -->
+      <button
+        class="db-gantt-toggle"
+        :class="{ 'is-active': ganttOpen }"
+        type="button"
+        :aria-pressed="ganttOpen"
+        @click="emit('toggle-gantt')"
+      >
+        {{ ganttOpen ? $t('workbench.database.gantt.back') : $t('workbench.database.gantt.entry') }}
+      </button>
+
       <!-- Calendar 视图的层级说明（原型：「行级 · 数据来自截止日 · 不读工作台 journal_date」） -->
       <span v-if="isCalendarView" class="db-cal-hint">
         {{ $t('workbench.database.toolbar.calendarHint', { column: calendarColumnName }) }}
@@ -106,6 +118,17 @@
         </template>
       </t-input>
 
+      <!-- AI 新建目标：与「新建行」并列的主入口，只在事项库出现 -->
+      <button
+        v-if="goalEntryVisible"
+        class="db-goal-ai"
+        type="button"
+        :disabled="goalEntryDisabled"
+        @click="emit('goal-ai')"
+      >
+        ✧ {{ $t('workbench.goalAI.entry') }}
+      </button>
+
       <button class="db-new-row" type="button" @click="newRow">
         ＋ {{ $t('workbench.database.toolbar.newRow') }}
       </button>
@@ -170,6 +193,11 @@ const props = defineProps<{
   archivedVersion?: number
   /** 归档请求在飞（手动或自动同步），按钮显示「同步中」 */
   archiveBusy?: boolean
+  /** 是否显示「AI 新建目标」入口（AI 关闭 / 只读时由页面传 false） */
+  goalEntryVisible?: boolean
+  goalEntryDisabled?: boolean
+  /** 甘特图覆盖层是否已打开：入口按钮据此切换文案与高亮 */
+  ganttOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -178,6 +206,10 @@ const emit = defineEmits<{
   archive: [action: ArchiveBadgeAction]
   /** 新建行完成：页面据此切回第 1 页（新行插在第一行） */
   'new-row': []
+  /** 打开 AI 新建目标弹窗 */
+  'goal-ai': []
+  /** 打开 / 关闭甘特图覆盖层 */
+  'toggle-gantt': []
 }>()
 
 function onArchiveAction(action: ArchiveBadgeAction) {
@@ -457,9 +489,31 @@ function newRow() {
   border-bottom: 1px solid var(--td-component-stroke);
 }
 
-/* 原型 .filter-chip */
-.filter-chip {
+/* 甘特图入口：与筛选行同高的描边按钮，打开后按品牌色高亮 */
+.db-gantt-toggle {
   display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 4px;
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.db-gantt-toggle:hover {
+  color: var(--td-text-color-primary);
+  background: var(--td-bg-color-container-hover);
+}
+
+.db-gantt-toggle.is-active {
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color);
+}
+/* 原型 .filter-chip */
+.filter-chip {  display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 24px;
@@ -684,6 +738,28 @@ function newRow() {
 
 .db-new-row:hover {
   background: var(--td-brand-color-hover);
+}
+
+/* AI 新建目标：与「新建行」同高，用描边弱化，避免两个主按钮抢焦点 */
+.db-goal-ai {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--td-brand-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--td-brand-color);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.db-goal-ai:hover {
+  background: var(--td-brand-color-light);
+}
+
+.db-goal-ai:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* 原顶栏「…」的落点：与「新建行」同高的方按钮，沿用上面的浮层样式 */

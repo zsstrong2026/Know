@@ -71,66 +71,72 @@
           {{ $t('meeting.loadEarlier') }}
         </div>
 
-        <template v-for="m in store.messages" :key="m.id">
-          <!-- 系统消息：居中弱化胶囊 -->
-          <div v-if="m.sender_kind === 'system'" class="sys-msg">
-            <span>{{ m.content }}</span>
-          </div>
-
-          <!-- 用户消息：右对齐纯文本（不做 Markdown 解析，避免曲解输入） -->
-          <div v-else-if="m.sender_kind === 'user'" class="msg is-user">
-            <div class="msg-body">
-              <div class="sender is-user">{{ $t('meeting.senderMe') }}</div>
-              <div class="bubble is-plain">{{ m.content }}</div>
+        <template v-for="item in timeline" :key="item.key">
+          <!-- 消息：系统 / 用户 / 智能体与主持人 -->
+          <template v-if="item.type === 'message'">
+            <!-- 系统消息：居中弱化胶囊 -->
+            <div v-if="item.msg.sender_kind === 'system'" class="sys-msg">
+              <span>{{ item.msg.content }}</span>
             </div>
-          </div>
 
-          <!-- 智能体 / 主持人消息：左对齐头像 + Markdown 渲染（引用标签转 chip） -->
-          <div v-else class="msg">
-            <div class="avatar" :style="{ background: avatarColor(m.sender_id) }">{{ avatarText(m) }}</div>
+            <!-- 用户消息：右对齐纯文本（不做 Markdown 解析，避免曲解输入） -->
+            <div v-else-if="item.msg.sender_kind === 'user'" class="msg is-user">
+              <div class="msg-body">
+                <div class="sender is-user">{{ $t('meeting.senderMe') }}</div>
+                <div class="bubble is-plain">{{ item.msg.content }}</div>
+              </div>
+            </div>
+
+            <!-- 智能体 / 主持人消息：左对齐头像 + Markdown 渲染（引用标签转 chip） -->
+            <div v-else class="msg">
+              <div class="avatar" :style="{ background: avatarColor(item.msg.sender_id) }">{{ avatarText(item.msg) }}</div>
+              <div class="msg-body">
+                <div class="sender">
+                  <span class="sender-name">{{ senderLabel(item.msg) }}</span>
+                  <t-tag v-if="item.msg.is_solution" size="small" theme="primary" variant="light">
+                    {{ $t('meeting.solution') }} v{{ item.msg.solution_version }}
+                  </t-tag>
+                  <t-tag v-else-if="item.msg.is_consensus" size="small" theme="success" variant="light">
+                    {{ $t('meeting.consensus') }}
+                  </t-tag>
+                  <t-tag v-else-if="item.msg.sender_kind === 'agent'" size="small" variant="light">
+                    {{ $t('meeting.senderAgent') }}
+                  </t-tag>
+                </div>
+                <div class="bubble markdown-content"
+                  :class="{ 'is-solution': item.msg.is_solution, 'is-consensus': item.msg.is_consensus }"
+                  v-html="renderMarkdown(item.msg)" />
+              </div>
+            </div>
+          </template>
+
+          <!-- 产物交付：由生成它的智能体署名，按生成时刻插入对话流，不再固定在底部 -->
+          <div v-else-if="item.type === 'artifact'" class="msg artifact-inline" :data-artifact-id="item.artifact.id">
+            <div class="avatar artifact-avatar" :style="artifactAvatarStyle(item.artifact)">{{ artifactAvatarText(item.artifact) }}</div>
             <div class="msg-body">
               <div class="sender">
-                <span class="sender-name">{{ senderLabel(m) }}</span>
-                <t-tag v-if="m.is_solution" size="small" theme="primary" variant="light">
-                  {{ $t('meeting.solution') }} v{{ m.solution_version }}
-                </t-tag>
-                <t-tag v-else-if="m.is_consensus" size="small" theme="success" variant="light">
-                  {{ $t('meeting.consensus') }}
-                </t-tag>
-                <t-tag v-else-if="m.sender_kind === 'agent'" size="small" variant="light">
-                  {{ $t('meeting.senderAgent') }}
+                <span class="sender-name">{{ artifactSenderLabel(item.artifact) }}</span>
+                <t-tag size="small" theme="primary" variant="light">
+                  {{ $t('meeting.inlineArtifacts') }}
                 </t-tag>
               </div>
-              <div class="bubble markdown-content"
-                :class="{ 'is-solution': m.is_solution, 'is-consensus': m.is_consensus }"
-                v-html="renderMarkdown(m)" />
+              <div class="artifact-cards">
+                <div class="artifact-card">
+                  <div class="ac-main">
+                    <div class="ac-title" :title="inlineArtifactTitle(item.artifact)">{{ inlineArtifactTitle(item.artifact) }}</div>
+                    <div class="ac-meta">
+                      <span>{{ inlineArtifactKind(item.artifact) }}</span>
+                      <span v-if="item.artifact.file_size">· {{ inlineArtifactSize(item.artifact.file_size) }}</span>
+                    </div>
+                  </div>
+                  <t-button size="small" theme="primary" variant="text" @click="openInlineArtifact(item.artifact)">
+                    {{ item.artifact.file_name ? $t('meeting.download') : $t('meeting.exportMd') }}
+                  </t-button>
+                </div>
+              </div>
             </div>
           </div>
         </template>
-
-        <!-- 聊天流内产物：生成完成后直接出现在对话里，无需再打开右侧抽屉 -->
-        <div v-if="inlineArtifacts.length" class="msg artifact-inline">
-          <div class="avatar artifact-avatar"><t-icon name="file" /></div>
-          <div class="msg-body">
-            <div class="sender">
-              <span class="sender-name">{{ $t('meeting.inlineArtifacts') }}</span>
-            </div>
-            <div class="artifact-cards">
-              <div v-for="a in inlineArtifacts" :key="a.id" class="artifact-card">
-                <div class="ac-main">
-                  <div class="ac-title" :title="inlineArtifactTitle(a)">{{ inlineArtifactTitle(a) }}</div>
-                  <div class="ac-meta">
-                    <span>{{ inlineArtifactKind(a) }}</span>
-                    <span v-if="a.file_size">· {{ inlineArtifactSize(a.file_size) }}</span>
-                  </div>
-                </div>
-                <t-button size="small" theme="primary" variant="text" @click="openInlineArtifact(a)">
-                  {{ a.file_name ? $t('meeting.download') : $t('meeting.exportMd') }}
-                </t-button>
-              </div>
-            </div>
-          </div>
-        </div>
 
         <!-- 优先展示具体是谁在组织发言，否则退回通用的"讨论中" -->
         <div v-if="store.thinkingSpeaker" class="discussing">
@@ -339,9 +345,25 @@ let closeStream: (() => void) | null = null;
 const roomId = computed(() => (route.params.roomId as string) || '');
 
 // 聊天流内产物：只展示已就绪的生成类产物（方案已有专用气泡，避免重复展示）
-const inlineArtifacts = computed(() => store.artifacts
-  .filter((a) => a.kind !== 'solution' && a.kind_type !== 'solution' && a.status === 'ready')
-  .slice(-3));
+const streamArtifacts = computed(() => store.artifacts
+  .filter((a) => a.kind !== 'solution' && a.kind_type !== 'solution' && a.status === 'ready'));
+
+// 消息与产物统一成一条时间线：产物出现在其生成时刻对应的对话位置，而不是固定末尾
+type TimelineEntry =
+  | { type: 'message'; key: string; at: number; msg: MeetingMessage }
+  | { type: 'artifact'; key: string; at: number; artifact: MeetingArtifact };
+
+const timeline = computed<TimelineEntry[]>(() => {
+  const entries: TimelineEntry[] = store.messages.map((m) => ({
+    type: 'message', key: `m:${m.id}`, at: Date.parse(m.created_at) || 0, msg: m,
+  }));
+  for (const a of streamArtifacts.value) {
+    entries.push({ type: 'artifact', key: `a:${a.id}`, at: Date.parse(a.created_at) || 0, artifact: a });
+  }
+  // 同一时刻消息在前、产物紧随其后（对齐「智能体生成后立即交付」的语义）
+  return entries.sort((x, y) => x.at - y.at
+    || (x.type === y.type ? 0 : x.type === 'message' ? -1 : 1));
+});
 
 // 归档只读态：输入/发送/评审/生成方案全部禁用，SSE 仍保持接收（归档系统消息可推送到场）
 const isArchived = computed(() => store.currentRoom?.status === 'archived');
@@ -610,6 +632,27 @@ function scrollToBottom() {
 }
 
 // 聊天流内产物的展示与下载：文件走会话下载端点，纯文本形态走 .md 导出
+// 产物署名：优先生成智能体的展示名，历史产物无生成者时回退通用「会议产物」标签
+function artifactSenderLabel(a: MeetingArtifact): string {
+  if (a.agent_name) return a.agent_name;
+  if (a.agent_id) {
+    const p = store.currentRoom?.participants?.find(
+      (x) => x.kind === 'agent' && x.agent_id === a.agent_id);
+    if (p?.display_name) return p.display_name;
+  }
+  return t('meeting.inlineArtifacts');
+}
+
+// 生成者头像与讨论消息一致：按 agent_id 稳定取色；无生成者时用品牌色兜底
+function artifactAvatarStyle(a: MeetingArtifact): Record<string, string> | undefined {
+  return a.agent_id ? { background: avatarColor(a.agent_id) } : undefined;
+}
+
+function artifactAvatarText(a: MeetingArtifact): string {
+  const label = artifactSenderLabel(a).trim();
+  return label ? label.charAt(0).toUpperCase() : '产';
+}
+
 function inlineArtifactTitle(a: MeetingArtifact): string {
   return a.title || a.file_name || inlineArtifactKind(a);
 }
@@ -653,8 +696,15 @@ async function openInlineArtifact(a: MeetingArtifact) {
   }
 }
 
-// 产物就绪后自动滚到底部，保证新卡片出现在可视区
-watch(() => inlineArtifacts.value.length, () => nextTick(scrollToBottom));
+// 产物就绪后滚动到它所在的位置：产物按时间嵌在消息流中，不再固定末尾
+watch(() => streamArtifacts.value.map((a) => a.id).join(','), async (ids) => {
+  if (!ids) return;
+  await nextTick();
+  const last = streamArtifacts.value[streamArtifacts.value.length - 1];
+  if (!last) return;
+  scrollRef.value?.querySelector<HTMLElement>(`[data-artifact-id="${last.id}"]`)
+    ?.scrollIntoView({ block: 'nearest' });
+});
 
 // 统一错误提示：后端对归档房间的写操作返回 403（message 含 archived），映射为只读提示
 function toastError(e: unknown) {

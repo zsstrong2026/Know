@@ -843,27 +843,39 @@ export class AffineToolbarWidget extends WidgetComponent {
       const frame = viewport.parentElement
       const frameRect = frame?.getBoundingClientRect()
       const viewportRect = viewport.getBoundingClientRect()
-      // offsetTop 是相对定位父容器的布局偏移（工作台里就是顶栏的 52px）。
-      const bandBottom = frameRect ? frameRect.top + viewport.offsetTop : viewportRect.top
+      // 文档标题上方的工具条带子：存在时以它为准（工作台 Journeys 的新布局），否则走旧的预留高度。
+      const band =
+        frame?.parentElement?.querySelector<HTMLElement>('[data-wb-format-band]') ?? null
+      const bandRect = band?.getBoundingClientRect() ?? null
       // clientWidth 不含纵向滚动条，居中时才不会往右偏半个滚动条。
       const width = viewport.clientWidth || frame?.clientWidth || viewportRect.width
       let left = (frameRect?.left ?? viewportRect.left) + width / 2
-      let top = bandBottom
       // 先读高度再统一写入定位：offsetHeight 为 0 说明工具条还没渲染出来，用兜底值。
       const barHeight = toolbar.offsetHeight || PAGE_TEXT_TOOLBAR_FALLBACK_HEIGHT
-      top -= barHeight + PAGE_TEXT_TOOLBAR_GAP
+      let top: number
+      if (bandRect) {
+        // 带子内垂直居中：上下留白对称，工具条即成为编辑区最顶部的常驻栏。
+        top = bandRect.top + (bandRect.height - barHeight) / 2
+      } else {
+        // offsetTop 是相对定位父容器的布局偏移（旧布局里就是顶栏预留的 52px）。
+        const bandBottom = frameRect ? frameRect.top + viewport.offsetTop : viewportRect.top
+        top = bandBottom - (barHeight + PAGE_TEXT_TOOLBAR_GAP)
+      }
 
       // 画布控件层是 fixed 的包含块：页面模式没有这类祖先（顶层单位矩阵的 rect 是 0,0）。
       if (fixedContainingBlock === undefined) {
         fixedContainingBlock = findFixedContainingBlock(this)
       }
       /*
-       * 无限画布的 .widgets-container 带 contain: size layout，会成为 fixed 的
-       * 包含块。工具条被固定在编辑器上方 52px 的预留顶栏里，而编辑器挂载层
-       * .j-mount 带 overflow:hidden——留在画布子树里会被整体裁掉。
-       * 固定期间把工具条挂到 body，用视口坐标定位；退出固定再放回 shadow root。
+       * 以下情况都要把工具条挂到 body：
+       *   1) 无限画布的 .widgets-container 带 contain: size layout，会成为 fixed 的包含块；
+       *   2) 无限画布视口自身的 overflow:hidden 会裁掉 fixed 元素；
+       *   3) 工具条带子位于 .j-mount 之上，而 .j-mount 带 overflow:hidden，
+       *      留在编辑器子树里会被裁掉。
+       * 固定期间用视口坐标定位；退出固定再放回 shadow root。
        */
       const pinnedToBody =
+        Boolean(bandRect) ||
         Boolean(fixedContainingBlock) ||
         viewport.classList.contains('affine-edgeless-viewport')
       if (pinnedToBody) {

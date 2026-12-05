@@ -86,7 +86,6 @@
       </aside>
 
       <div
-        ref="flowWrapEl"
         class="sop-canvas"
         @dragover.prevent
         @drop="onCanvasDrop"
@@ -103,6 +102,7 @@
           :connect-on-click="false"
           :connection-radius="26"
           :fit-view-on-init="true"
+          :delete-key-code="null"
           @node-drag-stop="onNodeDragStop"
           @node-click="onNodeClick"
           @connect="onConnect"
@@ -200,15 +200,17 @@
         :readonly="readonly"
         :node-id="aiNodeId || undefined"
         :node-name="aiNodeName"
+        :auto-instruction="autoInstruction"
         @apply-definition="onAiApply"
         @exit-node-mode="aiNodeId = ''"
+        @auto-consumed="onAutoConsumed"
       />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -233,7 +235,7 @@ import {
   type SopNode,
   type SopTemplate,
 } from '@/api/sop';
-import { installedSkillOptions } from '@/api/sop/helpers';
+import { installedSkillOptions, applyNodeOps } from '@/api/sop/helpers';
 import { listAgents, type CustomAgent } from '@/api/agent';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import { useSopStore } from '@/stores/sop';
@@ -326,12 +328,16 @@ const publishing = ref(false);
 const zoom = ref(1);
 const minimap = ref(false);
 const pendingSource = ref<{ nodeId: string; kind: 'success' | 'reject' } | null>(null);
-const flowWrapEl = ref<HTMLElement | null>(null);
 const dragType = ref('');
 const selectedNodeId = ref('');
 const sidePanel = ref<'inspector' | 'ai'>('inspector');
+/**
+ * 新建模板时带入的 AI 编排提示词（列表页通过路由 query 传入）。
+ * 命中后自动切到 AI 面板并发起编排；消费一次即清空。
+ */
+const autoInstruction = ref('');
 
-const { fitView, setViewport, zoomTo, onViewportChange, viewport, dimensions, nodeLookup } =
+const { fitView, setViewport, zoomTo, onViewportChange, viewport, dimensions, nodeLookup, screenToFlowCoordinate } =
   useVueFlow();
 
 onViewportChange((viewport) => {
@@ -589,6 +595,9 @@ function addNode(type: string, position?: { x: number; y: number }) {
     ...definition.value,
     nodes: [...definition.value.nodes, node],
   });
+  // 新增（拖入或点击）后默认选中该节点，右侧直接展示它的配置
+  selectedNodeId.value = node.id;
+  sidePanel.value = 'inspector';
 }
 
 function onPaletteDragStart(type: string) {
@@ -597,13 +606,8 @@ function onPaletteDragStart(type: string) {
 
 function onCanvasDrop(event: DragEvent) {
   if (readonly.value || !dragType.value) return;
-  const rect = flowWrapEl.value?.getBoundingClientRect();
-  if (!rect) return;
-  // 近似换算：屏幕偏移 / 缩放 - 平移，足够把节点落在鼠标附近
-  const position = {
-    x: (event.clientX - rect.left) / zoom.value,
-    y: (event.clientY - rect.top) / zoom.value,
-  };
+  // 用 Vue Flow 自带的坐标换算，自动扣除画布平移(tx/ty)与缩放，避免平移后落点偏移
+  const position = screenToFlowCoordinate({ x: event.clientX, y: event.clientY });
   addNode(dragType.value, position);
   dragType.value = '';
 }
@@ -705,6 +709,44 @@ function onNodeClick(event: { node: Node }) {
   selectedNodeId.value = event.node.id;
 }
 
+/**
+ * 删除节点：复用 applyNodeOps 的 remove_node，一次性清掉引用它的边、
+ * 后续节点的 task_refs 与 reject_to，避免画布上留下悬空指向。
+ * 选中态由本组件维护（selectedNodeId），所以不能依赖 Vue Flow 自带删除。
+ */
+function deleteNode(nodeId: string) {
+  if (readonly.value || !nodeId) return;
+  if (!(definition.value.nodes || []).some((node) => node.id === nodeId)) return;
+  commit(applyNodeOps(definition.value, [{ op: 'remove_node', node_id: nodeId }]));
+  selectedNodeId.value = '';
+  pendingSource.value = null;
+}
+
+/**
+ * Backspace / Delete 删除选中节点。
+ * 输入框、文本域、下拉等可编辑元素里按键时不拦截，避免影响正常输入。
+ */
+function onKeydownDelete(event: KeyboardEvent) {
+  if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+  if (!selectedNodeId.value) return;
+  const el = event.target as HTMLElement | null;
+  const tag = (el?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return;
+  if (el?.closest?.('.t-input, .t-textarea, .t-select, [contenteditable="true"]')) return;
+  event.preventDefault();
+  deleteNode(selectedNodeId.value);
+}
+
+/** AI 面板消费完自动提示词：清状态并抹掉 URL 上的 ai 参数，避免刷新时重复编排。 */
+function onAutoConsumed() {
+  autoInstruction.value = '';
+  if (route.query.ai) {
+    const query = { ...route.query };
+    delete query.ai;
+    void router.replace({ query });
+  }
+}
+
 /** 检查器改字段：合并进定义并 push 历史（与拖拽/连线同一套撤销栈）。 */
 function onInspectorChange(fields: Partial<SopNode>) {
   if (!selectedNode.value) return;
@@ -784,6 +826,12 @@ async function load() {
     definition.value = JSON.parse(JSON.stringify(tpl.definition));
     history.reset();
     history.push(definition.value);
+    // 新建模板时填了 AI 提示词：加载完定义后切到 AI 面板自动编排一次
+    const ai = String(route.query.ai || '').trim();
+    if (ai && !readonly.value) {
+      autoInstruction.value = ai;
+      sidePanel.value = 'ai';
+    }
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('sop.tpl.loadFailed'));
   }
@@ -847,6 +895,12 @@ onMounted(() => {
   void loadCliInventory();
   // 技能目录拉取失败时下拉为空，不影响画布编辑
   void editorResources.ensureSkillCatalog();
+  // 删除键在 window 上监听：节点选中态未同步给 Vue Flow，无法用其内置删除
+  window.addEventListener('keydown', onKeydownDelete);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydownDelete);
 });
 </script>
 

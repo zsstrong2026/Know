@@ -42,8 +42,38 @@ func TestRenderTaskBookContextBlocks(t *testing.T) {
 	}
 }
 
-func TestRenderTaskBookLegacyPlaceholders(t *testing.T) {
+// 事项 AI 分析结论要注入每个节点的「事项背景」，作为节点智能体的共同上下文。
+func TestRenderTaskBookInjectsItemAIAnalysis(t *testing.T) {
 	in := TaskBookInput{
+		Node: types.SopNode{ID: "n2", Name: "实现", TaskPrompt: "按方案实现"},
+		Item: &types.SopItem{
+			Title:      "站点天气",
+			Description: "在站点详情页展示天气",
+			DomainData: map[string]any{"ai_analysis": "建议只做展示，不做推送；接口按城市聚合。"},
+		},
+	}
+	out := RenderTaskBook(in)
+	require.Contains(t, out, "事项 AI 分析结论")
+	require.Contains(t, out, "建议只做展示，不做推送")
+
+	// 没有分析结论时不出该行，避免给执行器空块干扰。
+	bare := RenderTaskBook(TaskBookInput{
+		Node: types.SopNode{ID: "n2", Name: "实现"},
+		Item: &types.SopItem{Title: "站点天气"},
+	})
+	require.NotContains(t, bare, "事项 AI 分析结论")
+
+	// 超长结论要截断，避免挤占执行器上下文。
+	long := strings.Repeat("很长的分析", 1000)
+	clipped := RenderTaskBook(TaskBookInput{
+		Node: types.SopNode{ID: "n3", Name: "实现"},
+		Item: &types.SopItem{Title: "T", DomainData: map[string]any{"ai_analysis": long}},
+	})
+	require.NotContains(t, clipped, long)
+	require.Contains(t, clipped, "事项 AI 分析结论")
+}
+
+func TestRenderTaskBookLegacyPlaceholders(t *testing.T) {	in := TaskBookInput{
 		Node:            types.SopNode{ID: "n1", TaskPrompt: "处理 {{input}}，参考 {{upstream}}，意见 {{feedback}}"},
 		Item:            &types.SopItem{Title: "T", Description: "D"},
 		UpstreamOutputs: map[string]string{"n0": "U"},

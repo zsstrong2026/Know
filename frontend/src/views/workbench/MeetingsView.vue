@@ -35,12 +35,32 @@
     </header>
 
     <div class="list-toolbar">
-      <!-- 前端过滤，不做服务端分页：列表一次最多 50 条 -->
+      <!-- 前端过滤，不做服务端分页与检索：列表一次最多 200 条 -->
       <t-radio-group v-model="filter" variant="default-filled" size="small">
         <t-radio-button value="all">{{ $t('workbench.meeting.filter.all') }}</t-radio-button>
         <t-radio-button value="active">{{ $t('workbench.meeting.filter.active') }}</t-radio-button>
         <t-radio-button value="ready">{{ $t('workbench.meeting.filter.ready') }}</t-radio-button>
       </t-radio-group>
+      <!-- 名称关键词：与状态筛选叠加生效，输入即过滤（数据已在前端） -->
+      <t-input
+        v-model="keyword"
+        class="list-search"
+        :placeholder="$t('workbench.meeting.search.placeholder')"
+        clearable
+      >
+        <template #prefix-icon><t-icon name="search" /></template>
+      </t-input>
+      <!-- 创建日期区间：按本地日期比较，起止都包含当天 -->
+      <t-date-range-picker
+        v-model="dateRange"
+        class="list-date"
+        value-type="YYYY-MM-DD"
+        clearable
+        :placeholder="[
+          $t('workbench.meeting.search.dateStart'),
+          $t('workbench.meeting.search.dateEnd'),
+        ]"
+      />
       <span class="spacer" />
       <span class="toolbar-meta">{{ $t('workbench.meeting.total', { count: visible.length }) }}</span>
     </div>
@@ -62,7 +82,7 @@
       <div class="empty-title">{{ $t('workbench.meeting.filterEmpty.title') }}</div>
       <div class="empty-sub">{{ $t('workbench.meeting.filterEmpty.hint') }}</div>
       <t-button size="small" variant="outline" @click="resetFilters">
-        {{ $t('workbench.meeting.filter.all') }}
+        {{ $t('workbench.meeting.resetFilters') }}
       </t-button>
     </div>
 
@@ -231,7 +251,7 @@
  * 路由切换时 Vue 会复用同一个实例：`onMounted` 只跑一次，所以必须监听
  * `recordingId` 自己收拾轮询与列表数据（见下面的 watch）。
  *
- * 列表接口一次最多 50 条且不含 segments/summary（体积大），筛选与搜索
+ * 列表接口一次最多 200 条且不含 segments/summary（体积大），筛选与检索
  * 都在前端做，不再引入分页状态。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -293,6 +313,10 @@ const itemFilter = computed(() => String(route.query.item ?? ''))
 const records = ref<MeetingRecording[]>([])
 const loading = ref(false)
 const filter = ref<'all' | 'active' | 'ready'>('all')
+/** 名称关键词：匹配标题（大小写不敏感），与状态、日期筛选同时生效。 */
+const keyword = ref('')
+/** 创建日期区间 [起, 止]，YYYY-MM-DD；空数组表示不限。 */
+const dateRange = ref<string[]>([])
 const drawerOpen = ref(false)
 /** 抽屉的续录对象：为空是新建模式，非空是打开这条草稿继续录。 */
 const draftForDrawer = ref<MeetingRecording | null>(null)
@@ -602,13 +626,31 @@ function isAlive(row: MeetingRecording): boolean {
 
 const visible = computed(() => {
   // `?item=` 是「只看这个会议条目」的入口（工作台列表跳过来的），优先于状态过滤。
-  const rows = itemFilter.value
+  let rows = itemFilter.value
     ? records.value.filter((row) => row.item_id === itemFilter.value)
     : records.value
   // 「进行中」按状态过滤（含上传中断的那条，它确实还没就绪）；
   // 只有「是否还该轮询」才需要排除它，见 hasRunning。
-  if (filter.value === 'active') return rows.filter((row) => !TERMINAL.has(row.status))
-  if (filter.value === 'ready') return rows.filter((row) => row.status === 'ready')
+  if (filter.value === 'active') rows = rows.filter((row) => !TERMINAL.has(row.status))
+  else if (filter.value === 'ready') rows = rows.filter((row) => row.status === 'ready')
+
+  // 名称关键词：标题里包含即可（忽略大小写与首尾空白）
+  const needle = keyword.value.trim().toLowerCase()
+  if (needle) {
+    rows = rows.filter((row) => (row.title || '').toLowerCase().includes(needle))
+  }
+
+  // 日期区间：按本地日期闭区间比较，避免用 UTC 截断导致跨时区错位一天
+  const [start, end] = dateRange.value ?? []
+  if (start || end) {
+    rows = rows.filter((row) => {
+      const day = localDate(row.created_at)
+      if (!day) return false
+      if (start && day < start) return false
+      if (end && day > end) return false
+      return true
+    })
+  }
   return rows
 })
 
@@ -671,7 +713,8 @@ async function load(silent = false) {
   const token = ++loadToken
   if (!silent) loading.value = true
   try {
-    const rows = await listMeetingRecordings()
+    // 取服务端硬上限（200）：检索在前端做，拉得越多，关键词/日期越能覆盖到更早的记录。
+    const rows = await listMeetingRecordings(200)
     // 已销毁 / 已切到详情 / 被更新的请求超越：丢弃这次结果
     if (token !== loadToken || disposed || props.recordingId) return
     // 先更新观测快照再替换 records：isAbandonedUploading 依赖快照判断「多久没变」
@@ -780,13 +823,15 @@ function confirmDelete(row: MeetingRecording) {
 }
 
 /**
- * 空态里的「查看全部」：同时清掉状态过滤与 `?item=`（会议条目过滤）。
+ * 空态里的「查看全部」：同时清掉状态过滤、检索词、日期区间与 `?item=`（会议条目过滤）。
  *
  * 只清 filter 不够：从工作台列表带 `?item=` 进来、而该条目没有录音时，用户点
  * 这个按钮会看到列表还是空的 —— 因为条目过滤仍在生效。
  */
 function resetFilters() {
   filter.value = 'all'
+  keyword.value = ''
+  dateRange.value = []
   if (itemFilter.value) {
     void router.replace({ name: 'workbenchMeetings' })
   }
@@ -881,6 +926,19 @@ function formatDate(raw: string): string {
   const time = new Date(raw)
   if (!Number.isFinite(time.getTime())) return ''
   return time.toLocaleDateString(locale.value, { month: 'numeric', day: 'numeric' })
+}
+
+/**
+ * 取本地日期 YYYY-MM-DD 用于区间比较。
+ *
+ * 不用 toISOString().slice(0,10)：那是 UTC 日期，东八区 08:00 之前的记录会被
+ * 算到前一天，用户在「今天」筛选里看不到刚建的记录。
+ */
+function localDate(raw: string): string {
+  const time = new Date(raw)
+  if (!Number.isFinite(time.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`
 }
 </script>
 
@@ -1080,6 +1138,17 @@ function formatDate(raw: string): string {
   align-items: center;
   gap: var(--app-space-3);
   margin-bottom: var(--app-space-4);
+}
+
+/* 检索控件与状态筛选同一行：搜索框可伸缩，日期区间只占固定宽度 */
+.list-search {
+  width: 220px;
+  flex: 0 1 220px;
+}
+
+.list-date {
+  width: 240px;
+  flex: 0 0 240px;
 }
 
 .toolbar-meta {

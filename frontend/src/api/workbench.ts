@@ -520,6 +520,63 @@ export function requestItemCandidates(payload: ItemExtractPayload): Promise<{
   }>(`${BASE}/ai/items`, payload).then((r) => r.data)
 }
 
+// ---- AI 新建目标 ----
+// 非流式整包 JSON：两个阶段（追问 / 方案）都要整卡渲染，半截 JSON 无法展示。
+// 无状态多轮：历史由前端带回，服务端不落会话，刷新后重来不会串台。
+
+export interface PlanAIRequest {
+  goal: string
+  history: Array<{ role: 'user' | 'assistant'; content: string }>
+  round: number
+  force_plan?: boolean
+  agent_id?: string
+  use_knowledge?: boolean
+  existing_titles?: string[]
+}
+
+export interface PlanAIQuestion {
+  question: string
+  guess?: string
+}
+
+export interface PlanAIGoal {
+  title: string
+  summary?: string
+  due?: string
+  priority?: string
+}
+
+export interface PlanAITask {
+  title: string
+  due?: string
+  priority?: string
+  note?: string
+}
+
+export interface PlanAIReference {
+  knowledge_id: string
+  knowledge_title: string
+  chunk_index: number
+  score: number
+}
+
+export interface PlanAICard {
+  phase: 'clarify' | 'plan'
+  round: number
+  questions?: PlanAIQuestion[]
+  goal?: PlanAIGoal
+  tasks?: PlanAITask[]
+  acceptance?: string
+  markdown?: string
+  references?: PlanAIReference[]
+  model_id?: string
+  agent_id?: string
+}
+
+export function requestPlanAI(payload: PlanAIRequest): Promise<PlanAICard> {
+  return post<{ success: boolean; data: PlanAICard }>(`${BASE}/ai/plan`, payload).then((r) => r.data)
+}
+
 // ---- 画布 AI（P2-6） ----
 // 与数据库 AI 同构：非流式整包补丁，前端预览确认后一次性写入。
 // 元素快照由前端带上，服务端不解析 Y.Doc。

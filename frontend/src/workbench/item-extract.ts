@@ -56,7 +56,9 @@ async function withThingsEditor<T>(
   const { mountEditor } = await import('@/workbench/editor/blocksuite')
   const { DatabaseBlockDataSource } = await import('@blocksuite/affine/blocks/database')
   const {
+    ensureWorkbenchGoalColumn,
     ensureWorkbenchSourceColumns,
+    ensureWorkbenchStartColumn,
     migrateLegacyTextColumns,
     removeLegacyTodoStatusOption,
     seedWorkbenchDatabase,
@@ -79,6 +81,10 @@ async function withThingsEditor<T>(
     // 老表可能还没有「来源 / 来源文档」两列：写入前先补齐，保证来源能落库。
     migrateLegacyTextColumns(handle.store)
     ensureWorkbenchSourceColumns(handle.store, labels)
+    // 所属目标列同样要在写入前补齐，否则子事项的目标关系会无声丢失。
+    ensureWorkbenchGoalColumn(handle.store, labels)
+    // 开始日列：甘特图依赖它画区间，离屏写入时一并补齐。
+    ensureWorkbenchStartColumn(handle.store, labels)
     // 离屏会话也要清理：归档同步可能在用户没打开事项表时发生。
     removeLegacyTodoStatusOption(handle.store)
     const databaseId = findDatabaseId(handle.store)
@@ -137,6 +143,8 @@ function buildSchema(dataSource: any, model: any, sourceTitle?: string): ItemWri
       : '',
     sourceDocColumnId: WORKBENCH_DB_COLUMNS.sourceDoc,
     sourceDocColumnName: byId.get(WORKBENCH_DB_COLUMNS.sourceDoc)?.name,
+    goalColumnId: WORKBENCH_DB_COLUMNS.goal,
+    goalColumnName: byId.get(WORKBENCH_DB_COLUMNS.goal)?.name,
     sourceDocTitle: sourceTitle,
   }
 }

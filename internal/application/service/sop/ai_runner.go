@@ -66,6 +66,22 @@ func NewQARunner(deps QADeps) *QARunner { return &QARunner{deps: deps} }
 // 无人值守（RunModeUnattended）：助手不弹提问卡片——它只需要一次成文的回答；
 // 需要追问时把问题写进正文，由前端转成澄清项或多轮对话。
 func (r *QARunner) Ask(ctx context.Context, req AIRequest) (string, string, error) {
+	return r.ask(ctx, req, nil)
+}
+
+// AskStream 与 Ask 语义一致，只是把回答增量实时回调给调用方（onDelta 可为 nil）。
+//
+// 应用场景：事项 AI 分析允许用户边看边随时停止，停止时已生成的部分要保留。
+func (r *QARunner) AskStream(
+	ctx context.Context, req AIRequest, onDelta func(StreamDelta),
+) (string, string, error) {
+	return r.ask(ctx, req, onDelta)
+}
+
+// ask 是 Ask / AskStream 的共同实现；onDelta 为 nil 时退化为纯阻塞收集。
+func (r *QARunner) ask(
+	ctx context.Context, req AIRequest, onDelta func(StreamDelta),
+) (string, string, error) {
 	if r == nil || r.deps.QA == nil || r.deps.Sessions == nil || r.deps.Messages == nil {
 		return "", "", errors.New("AI 助手未就绪：问答服务未注入")
 	}
@@ -110,6 +126,10 @@ func (r *QARunner) Ask(ctx context.Context, req AIRequest) (string, string, erro
 			mu.Lock()
 			out.WriteString(data.Content)
 			mu.Unlock()
+			// 实时增量：停止分析时前端已渲染的内容要能保留，所以逐块回调。
+			if onDelta != nil && !data.Done {
+				onDelta(StreamDelta{Content: data.Content})
+			}
 		}
 		return nil
 	})

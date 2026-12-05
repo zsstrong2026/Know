@@ -230,6 +230,15 @@ func IsSopItemStatus(s string) bool {
 	return ok
 }
 
+// IsSopItemTerminal 判断事项是否已进入终态（已完成/已关闭）。
+//
+// 终态事项不允许再发起运行：引擎只在事项恰好是 todo 时才联动到 in_progress，
+// 对终态事项发起运行会让「事项仍显示已闭环、底下却有一条在跑的运行」，且产物被覆盖。
+// 要重跑必须先经状态机重新打开（closed → todo）。
+func IsSopItemTerminal(status string) bool {
+	return status == SopItemStatusDone || status == SopItemStatusClosed
+}
+
 // DeriveExecState 执行情况五态口径（spec §3.2）：已闭环优先于运行态。
 func DeriveExecState(itemStatus, runStatus string, hasRun bool) string {
 	if itemStatus == SopItemStatusDone || itemStatus == SopItemStatusClosed {

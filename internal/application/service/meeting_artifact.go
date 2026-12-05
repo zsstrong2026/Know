@@ -14,11 +14,14 @@ var (
 	ErrInvalidArtifactKind = errors.New("meeting: invalid artifact kind_type")
 	// ErrNotRegenerable 仅 generated 产物支持重新生成（handler 判等映射 400）
 	ErrNotRegenerable = errors.New("meeting: only generated artifacts can be regenerated")
+	// ErrInvalidArtifactAgent 指定的生成智能体不是本会议参会智能体（handler 判等映射 400）
+	ErrInvalidArtifactAgent = errors.New("meeting: artifact generator is not a participant agent")
 )
 
 // RequestArtifact 发起产物生成：房间/形态校验 → 互斥预检 → 落 generating 行（version 共用序列）
 // → 广播 artifact.generating → 异步执行引擎链路。
-func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, roomID string, userID string, kindType, title, requirement string) (*types.MeetingArtifact, error) {
+// agentID 指定由哪位参会智能体生成并署名；为空时沿用内置产物生成器。
+func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, roomID string, userID string, kindType, title, requirement, agentID string) (*types.MeetingArtifact, error) {
 	room, err := s.roomRepo.GetByID(ctx, roomID, tenantID)
 	if err != nil {
 		return nil, err // 租户校验（仓储按 tenant+created_by 过滤）
@@ -38,6 +41,10 @@ func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, r
 	if title == "" {
 		title = defaultArtifactTitle(kindType)
 	}
+	agentName, err := s.resolveArtifactGenerator(ctx, room, agentID)
+	if err != nil {
+		return nil, err
+	}
 	running, err := s.engine.IsArtifactRunning(ctx, roomID)
 	if err != nil {
 		return nil, err
@@ -54,6 +61,7 @@ func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, r
 		MeetingRoomID: roomID, Version: version,
 		Kind: types.MeetingArtifactKindGenerated, KindType: kindType,
 		Title: title, Requirement: requirement,
+		AgentID: agentID, AgentName: agentName,
 		Status:    types.MeetingArtifactStatusGenerating,
 		CreatedBy: userID,
 	}
@@ -109,6 +117,38 @@ func (s *meetingService) RegenerateArtifact(ctx context.Context, tenantID uint64
 	snapshot := *a // 同 RequestArtifact：快照后再交后台，避免并发读写同一结构
 	s.spawnArtifactGeneration(ctx, room, a)
 	return &snapshot, nil
+}
+
+// resolveArtifactGenerator 校验并解析产物生成智能体：必须是本会议参会 agent。
+// agentID 为空时返回空（沿用内置产物生成器）；校验通过返回参会展示名，供聊天流署名。
+func (s *meetingService) resolveArtifactGenerator(ctx context.Context, room *types.MeetingRoom, agentID string) (string, error) {
+	if agentID == "" {
+		return "", nil
+	}
+	name := ""
+	matched := false
+	if s.participantRepo != nil {
+		ps, err := s.participantRepo.ListByRoom(ctx, room.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, p := range filterAgentParticipants(ps) {
+			if p.AgentID == agentID {
+				matched = true
+				name = p.DisplayName
+				break
+			}
+		}
+		if !matched {
+			return "", ErrInvalidArtifactAgent
+		}
+	}
+	if name == "" && s.agentRepo != nil {
+		if ag, err := s.agentRepo.GetAgentByID(ctx, agentID, room.TenantID); err == nil && ag != nil {
+			name = ag.Name
+		}
+	}
+	return name, nil
 }
 
 // spawnArtifactGeneration 后台执行产物生成（recover 兜底，失败态由引擎 failArtifact 落库）；

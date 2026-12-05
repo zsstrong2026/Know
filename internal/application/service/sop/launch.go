@@ -76,8 +76,12 @@ func (s *ItemService) ExpandLaunchTargets(
 	return targets, skipped, nil
 }
 
-// skipLaunch 判断单个事项是否跳过：正在推进/待介入，或没有可用模板。
+// skipLaunch 判断单个事项是否跳过：已完成/已关闭、正在推进/待介入，或没有可用模板。
 func (s *ItemService) skipLaunch(ctx context.Context, tenantID uint64, it *types.SopItem) bool {
+	// 终态事项不再发起运行（与单条触发同一口径），批量语义下走 skipped 而不是 failed。
+	if it == nil || types.IsSopItemTerminal(it.Status) {
+		return true
+	}
 	if s.launchTemplate(ctx, tenantID, it) == "" {
 		return true
 	}

@@ -107,9 +107,18 @@ const props = defineProps<{
   readonly: boolean;
   nodeId?: string;
   nodeName?: string;
+  /**
+   * 待自动发送的提示词：新建模板时用户填写的 AI 编排需求。
+   * 面板挂载后自动发一次，消费完 emit auto-consumed 清空，避免重挂载重复发送。
+   */
+  autoInstruction?: string;
 }>();
 
-const emit = defineEmits<{ 'apply-definition': [SopDefinition]; 'exit-node-mode': [] }>();
+const emit = defineEmits<{
+  'apply-definition': [SopDefinition];
+  'exit-node-mode': [];
+  'auto-consumed': [];
+}>();
 
 const { t } = useI18n();
 
@@ -149,6 +158,21 @@ async function scrollToBottom() {
 
 // 切回画布时恢复的历史记录直接滚到最新一条
 onMounted(scrollToBottom);
+
+/**
+ * 新建模板带入的提示词：面板一挂载就自动发一次编排。
+ * 只消费一次——发完立即通知父组件清空，避免切换侧栏导致面板重挂载时重复生成。
+ */
+watch(
+  () => props.autoInstruction,
+  (text) => {
+    if (!text || !text.trim()) return;
+    instruction.value = text;
+    emit('auto-consumed');
+    void send();
+  },
+  { immediate: true },
+);
 
 function pickScenario(key: string) {
   session.value.scenario = key;

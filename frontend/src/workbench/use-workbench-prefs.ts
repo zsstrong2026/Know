@@ -130,6 +130,11 @@ export function useWorkbenchPrefs() {
   }
 }
 
+/** 当前登录主体（租户 + 用户）：页面级视图偏好也用它做存储键前缀，避免跨账号串用。 */
+export function workbenchPrefsScope(): { tenantId: string; userId: string } {
+  return currentScope()
+}
+
 /** 供非组件场景（例如创建条目前的标题推导）同步读取当前偏好。 */
 export function currentEditorPrefs(): EditorPrefs {
   ensureLoaded()

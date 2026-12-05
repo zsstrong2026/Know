@@ -37,13 +37,64 @@ type ApprovalEntry struct {
 	NodeID    string `json:"node_id,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
 	// PromptID 仅自动化行使用：运行挂起的提示主键（前端回答时可直接定位）。
-	PromptID     string    `json:"prompt_id,omitempty"`
-	Title        string    `json:"title"`
-	ProjectName  string    `json:"project_name,omitempty"`
-	ItemTitle    string    `json:"item_title,omitempty"`
-	Reason       string    `json:"reason"`
+	PromptID    string `json:"prompt_id,omitempty"`
+	Title       string `json:"title"`
+	ProjectID   string `json:"project_id,omitempty"`
+	ProjectName string `json:"project_name,omitempty"`
+	ItemID      string `json:"item_id,omitempty"`
+	ItemTitle   string `json:"item_title,omitempty"`
+	Reason      string `json:"reason"`
+	// CurrentNode 当前等待的节点名（SOP 行）；非 SOP 行为空。
+	CurrentNode  string    `json:"current_node,omitempty"`
 	WaitingSince time.Time `json:"waiting_since"`
 	Actions      []string  `json:"actions"` // sop: approve|reject|rework|terminate|answer；automation: approve|reject；agent_prompt: answer
+
+	// 以下为「整体了解执行/产出/进度」的汇总字段：由运行快照与产物表现算，
+	// 避免前端逐条回查运行详情（N+1）。非 SOP 行保持零值。
+	ProgressDone   int `json:"progress_done"`
+	ProgressTotal  int `json:"progress_total"`
+	ArtifactCount  int `json:"artifact_count"`
+	PendingIngest  int `json:"pending_ingest"`
+	MissingArtifact int `json:"missing_artifact"`
+	// RunStartedAt/RunDurationMinutes 用于展示本轮运行已跑了多久。
+	RunStartedAt       *time.Time `json:"run_started_at,omitempty"`
+	RunDurationMinutes int        `json:"run_duration_minutes"`
+}
+
+// ApprovalSummary 是审批中心的顶部三维汇总（执行 / 产出 / 进度）。
+type ApprovalSummary struct {
+	// ---- 执行情况 ----
+	PendingTotal int            `json:"pending_total"`
+	KindCounts   map[string]int `json:"kind_counts"`
+	// OldestWaitingSince 等待最久的一条（无待办时为零值）。
+	OldestWaitingSince *time.Time `json:"oldest_waiting_since,omitempty"`
+	// RunCount/ItemCount/ProjectCount 是待办波及面（按 SOP 行去重统计）。
+	RunCount     int `json:"run_count"`
+	ItemCount    int `json:"item_count"`
+	ProjectCount int `json:"project_count"`
+
+	// ---- 产出情况 ----
+	ArtifactTotal   int `json:"artifact_total"`
+	PendingIngest   int `json:"pending_ingest"`
+	MissingArtifact int `json:"missing_artifact"`
+
+	// ---- 进度情况 ----
+	ProgressDone    int     `json:"progress_done"`
+	ProgressTotal   int     `json:"progress_total"`
+	ProgressPercent float64 `json:"progress_percent"`
+	AvgRunMinutes   int     `json:"avg_run_minutes"`
+	// WaitingNodeCount 卡在人工环节的节点数（= SOP 待办条数）。
+	WaitingNodeCount int `json:"waiting_node_count"`
+}
+
+// runInsight 是一次等待运行的进度与产出快照（单条待办与顶部汇总共用同一口径）。
+type runInsight struct {
+	ProgressDone    int
+	ProgressTotal   int
+	ArtifactCount   int
+	PendingIngest   int
+	MissingRequired int
+	DurationMinutes int
 }
 
 // 待办来源种类（与前端徽标一一对应）。
@@ -75,12 +126,14 @@ type PendingAutomation struct {
 
 // ApprovalRunSource 是聚合需要的运行读能力（真实实现 = repository.SopRunRepo）。
 //
-// 只声明两个方法：聚合不认领、不推进，也不读产物。
+// 只声明三个只读方法：聚合不认领、不推进，也不写产物。
 type ApprovalRunSource interface {
 	ListRuns(
 		ctx context.Context, tenantID uint64, f types.SopRunFilter, page, pageSize int,
 	) ([]types.SopRun, error)
 	ListNodeRuns(ctx context.Context, tenantID uint64, runID string) ([]types.SopNodeRun, error)
+	// ListArtifacts 只读产物清单：用于统计「本轮产出 / 待入库 / 缺失必需产物」。
+	ListArtifacts(ctx context.Context, tenantID uint64, runID string) ([]types.SopArtifact, error)
 }
 
 // OpenPromptLister 列某租户仍开放的智能体提示（真实实现见 NewOpenPromptLister）。
@@ -134,6 +187,78 @@ func (s *ApprovalService) ListPending(ctx context.Context, tenantID uint64) ([]A
 		return entries[i].WaitingSince.Before(entries[j].WaitingSince) // 时间越早=等得越久=越靠前
 	})
 	return entries, nil
+}
+
+// Summarize 在待办列表之上做一次三维汇总（执行 / 产出 / 进度）。
+//
+// 直接复用 ListPending 的结果，保证「顶部汇总」与「列表条数」永远同源，
+// 不会出现汇总说 5 条、列表只显示 4 条的口径分裂。
+func (s *ApprovalService) Summarize(ctx context.Context, tenantID uint64) (*ApprovalSummary, error) {
+	entries, err := s.ListPending(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	sum := &ApprovalSummary{
+		PendingTotal: len(entries),
+		KindCounts:   map[string]int{},
+	}
+	// 波及面按运行/事项/项目去重：同一次运行挂了两个关口只算一个。
+	runs := map[string]bool{}
+	items := map[string]bool{}
+	projects := map[string]bool{}
+	// 进度按运行去重累加：同一次运行的多个等待节点不能把进度重复计数。
+	seenRun := map[string]bool{}
+	runMinutes := 0
+	runMinutesCount := 0
+	for i := range entries {
+		e := &entries[i]
+		sum.KindCounts[e.Kind]++
+		if e.Kind == ApprovalKindSOP {
+			// SOP 关口/补信息才是「卡在人工环节的流程节点」；智能体追问是会话侧，不占节点。
+			sum.WaitingNodeCount++
+		}
+		if sum.OldestWaitingSince == nil || e.WaitingSince.Before(*sum.OldestWaitingSince) {
+			t := e.WaitingSince
+			sum.OldestWaitingSince = &t
+		}
+		if e.Kind != ApprovalKindSOP {
+			continue
+		}
+		if e.RunID != "" {
+			runs[e.RunID] = true
+		}
+		if e.ItemID != "" {
+			items[e.ItemID] = true
+		}
+		if e.ProjectID != "" {
+			projects[e.ProjectID] = true
+		}
+		if e.RunID != "" && seenRun[e.RunID] {
+			continue
+		}
+		if e.RunID != "" {
+			seenRun[e.RunID] = true
+		}
+		sum.ArtifactTotal += e.ArtifactCount
+		sum.PendingIngest += e.PendingIngest
+		sum.MissingArtifact += e.MissingArtifact
+		sum.ProgressDone += e.ProgressDone
+		sum.ProgressTotal += e.ProgressTotal
+		if e.RunDurationMinutes > 0 {
+			runMinutes += e.RunDurationMinutes
+			runMinutesCount++
+		}
+	}
+	sum.RunCount = len(runs)
+	sum.ItemCount = len(items)
+	sum.ProjectCount = len(projects)
+	if sum.ProgressTotal > 0 {
+		sum.ProgressPercent = float64(sum.ProgressDone) / float64(sum.ProgressTotal) * 100
+	}
+	if runMinutesCount > 0 {
+		sum.AvgRunMinutes = runMinutes / runMinutesCount
+	}
+	return sum, nil
 }
 
 // dedupeKeys 收集「已经以 sop / automation 身份出现」的提示：同一个 agent_prompts
@@ -190,11 +315,28 @@ func (s *ApprovalService) listSOPPending(ctx context.Context, tenantID uint64) [
 			logger.Warnf(ctx, "[sop-approval] 运行 %s 节点读取失败：%v", run.ID, err)
 			continue
 		}
+		// 进度/产出按运行算一次，多个等待节点共用（一次运行一张卡）。
+		insight := s.runInsight(ctx, run, nrs)
+		var waiting []*types.SopNodeRun
 		for j := range nrs {
 			nr := &nrs[j]
 			if nr.Status != types.SopNodeWaitingApproval && nr.Status != types.SopNodePendingInput {
 				continue
 			}
+			waiting = append(waiting, nr)
+		}
+		if len(waiting) == 0 {
+			continue
+		}
+		// 等待最久的节点代表这条运行的「当前环节」，避免同一运行并列多张卡时口径不一。
+		current := waiting[0]
+		for _, nr := range waiting[1:] {
+			if nr.UpdatedAt.Before(current.UpdatedAt) {
+				current = nr
+			}
+		}
+		startedAt := run.StartedAt
+		for _, nr := range waiting {
 			out = append(out, ApprovalEntry{
 				Kind:         ApprovalKindSOP,
 				RefID:        run.ID + "/" + nr.NodeID,
@@ -202,15 +344,91 @@ func (s *ApprovalService) listSOPPending(ctx context.Context, tenantID uint64) [
 				NodeID:       nr.NodeID,
 				SessionID:    nr.SessionID,
 				Title:        sopNodeTitle(run, nr.NodeID),
+				ProjectID:    run.ProjectID,
 				ProjectName:  project,
+				ItemID:       run.ItemID,
 				ItemTitle:    item,
 				Reason:       sopWaitingReason(nr),
+				CurrentNode:  sopNodeTitle(run, current.NodeID),
 				WaitingSince: nr.UpdatedAt,
 				Actions:      sopWaitingActions(nr.Status),
+
+				ProgressDone:      insight.ProgressDone,
+				ProgressTotal:     insight.ProgressTotal,
+				ArtifactCount:     insight.ArtifactCount,
+				PendingIngest:     insight.PendingIngest,
+				MissingArtifact:   insight.MissingRequired,
+				RunStartedAt:      startedAt,
+				RunDurationMinutes: insight.DurationMinutes,
 			})
 		}
 	}
 	return out
+}
+
+// runInsight 计算一次运行的进度与产出快照。
+//
+// 进度口径：除 pending/skipped 之外的节点都算「已完成或已到达」，这样待审批节点
+// 自身被计入已完成，进度条不会在等待人工时停在前一格，符合「已跑到这一步」的直觉。
+func (s *ApprovalService) runInsight(
+	ctx context.Context, run *types.SopRun, nrs []types.SopNodeRun,
+) runInsight {
+	out := runInsight{ProgressTotal: len(run.WorkflowSnapshot.Nodes)}
+	if out.ProgressTotal == 0 {
+		out.ProgressTotal = len(nrs)
+	}
+	for i := range nrs {
+		if nrs[i].Status != types.SopNodePending && nrs[i].Status != types.SopNodeSkipped {
+			out.ProgressDone++
+		}
+	}
+	if run.StartedAt != nil {
+		end := time.Now()
+		if run.FinishedAt != nil {
+			end = *run.FinishedAt
+		}
+		if d := end.Sub(*run.StartedAt); d > 0 {
+			out.DurationMinutes = int(d.Minutes())
+		}
+	}
+	// 产物读失败只影响产出数字，不影响审批本身。
+	if s.aggregates.Runs == nil {
+		return out
+	}
+	arts, err := s.aggregates.Runs.ListArtifacts(ctx, run.TenantID, run.ID)
+	if err != nil {
+		logger.Warnf(ctx, "[sop-approval] 运行 %s 产物读取失败：%v", run.ID, err)
+		return out
+	}
+	out.ArtifactCount = len(arts)
+	produced := make(map[string]bool, len(arts))
+	for i := range arts {
+		produced[normalizeArtifactPath(arts[i].Path)] = true
+		if arts[i].KnowledgeID == "" && arts[i].IngestedAt == nil {
+			out.PendingIngest++
+		}
+	}
+	// 缺失必需产物：以快照里各节点的 artifact_outputs 为准（只统计 required）。
+	for i := range run.WorkflowSnapshot.Nodes {
+		for _, want := range run.WorkflowSnapshot.Nodes[i].ArtifactOutputs {
+			if !want.Required {
+				continue
+			}
+			if p := normalizeArtifactPath(want.Path); p != "" && !produced[p] {
+				out.MissingRequired++
+			}
+		}
+	}
+	return out
+}
+
+// normalizeArtifactPath 归一产物路径，避免 "./out/x.md" 与 "out/x.md" 被判成两份。
+func normalizeArtifactPath(p string) string {
+	p = strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
+	for strings.HasPrefix(p, "./") {
+		p = strings.TrimPrefix(p, "./")
+	}
+	return strings.TrimPrefix(p, "/")
 }
 
 // sopNodeTitle 取节点名（快照里没有该节点时退化为节点 id）。

@@ -1,9 +1,14 @@
 // 节点卡（画布与运行详情共用）
+// 品牌色是绿色，进行中状态单独取蓝色，保证「完成绿 / 进行中蓝 / 失败红」三者可区分
+@state-running: #0052d9;
+
 .sop-node {
   position: relative;
   width: 220px;
   padding: var(--app-space-2) var(--app-space-3);
   border: 1px solid var(--td-component-stroke);
+  /* 边框色由运行状态变量决定，默认走中性描边 */
+  border-color: var(--sop-state-border, var(--td-component-stroke));
   border-radius: var(--app-radius-lg);
   background: var(--td-bg-color-container);
   box-shadow: var(--td-shadow-1);
@@ -22,6 +27,29 @@
     .sop-node-name {
       color: var(--td-brand-color);
     }
+  }
+
+  /* 运行详情（只读）：选中用外侧品牌色高亮环，边框继续表达运行状态 */
+  &.readonly.is-selected {
+    border-color: var(--sop-state-border, var(--td-component-stroke));
+    box-shadow: 0 0 0 2px var(--td-brand-color), var(--td-shadow-2);
+
+    .sop-node-name {
+      color: var(--td-text-color-primary);
+    }
+  }
+
+  /* 运行状态：完成绿 / 进行中蓝 / 失败红；用变量覆盖，选中态也能保留状态边框 */
+  &.is-state-succeeded {
+    --sop-state-border: var(--td-success-color);
+  }
+
+  &.is-state-running {
+    --sop-state-border: @state-running;
+  }
+
+  &.is-state-failed {
+    --sop-state-border: var(--td-error-color);
   }
 }
 
@@ -86,37 +114,6 @@
   &.is-human {
     background: var(--td-error-color-1);
     color: var(--td-error-color);
-  }
-}
-
-/* 运行状态徽标：颜色与运行详情页的状态色保持一致 */
-.sop-badge--state {
-  font-weight: 600;
-
-  &.is-running {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color);
-  }
-
-  &.is-succeeded {
-    background: var(--td-success-color-1);
-    color: var(--td-success-color);
-  }
-
-  &.is-failed,
-  &.is-cancelled {
-    background: var(--td-error-color-1);
-    color: var(--td-error-color);
-  }
-
-  &.is-waiting_approval {
-    background: var(--td-warning-color-1);
-    color: var(--td-warning-color);
-  }
-
-  &.is-pending_input {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color-3);
   }
 }
 

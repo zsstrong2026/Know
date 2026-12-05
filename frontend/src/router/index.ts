@@ -244,12 +244,6 @@ const router = createRouter({
               component: () => import("../views/sop/SopSettings.vue"),
               meta: { requiresInit: true, requiresAuth: true, sopTab: "items" },
             },
-            {
-              path: "archive",
-              name: "sopArchive",
-              component: () => import("../views/sop/PmArchive.vue"),
-              meta: { requiresInit: true, requiresAuth: true, sopTab: "items" },
-            },
           ],
         },
         {
@@ -707,6 +701,27 @@ router.afterEach((to) => {
   if (to.path === '/login') return
   if (!to.path.startsWith('/platform')) return
   sessionStorage.setItem(LITE_LAST_PATH_KEY, to.fullPath)
+})
+
+/**
+ * 懒加载 chunk 失败兜底。
+ *
+ * 前端重新部署后，仍停留在旧页面的浏览器持有旧的文件哈希，点击跳转懒加载路由
+ * （如运行详情）会因 chunk 404 被浏览器缓存为「加载失败」，表现为按钮点击无响应。
+ * 这里检测到动态导入失败就整页刷新一次，让 no-cache 的 index.html 重新拉取新哈希；
+ * 30 秒内只刷新一次，避免构建本身损坏时陷入刷新死循环。
+ */
+const CHUNK_RELOAD_AT_KEY = 'weknora_chunk_reload_at'
+router.onError((error) => {
+  const message = String((error as Error)?.message || error)
+  if (!/dynamically imported module|Importing a module script failed|Loading chunk/i.test(message)) return
+  const lastReloadAt = Number(sessionStorage.getItem(CHUNK_RELOAD_AT_KEY) || 0)
+  if (Date.now() - lastReloadAt < 30_000) {
+    console.error('[router] 懒加载资源加载失败，且刚刷新过，跳过自动刷新：', error)
+    return
+  }
+  sessionStorage.setItem(CHUNK_RELOAD_AT_KEY, String(Date.now()))
+  window.location.reload()
 })
 
 export default router

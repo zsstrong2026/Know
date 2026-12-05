@@ -3,7 +3,8 @@
 // 类型区逐字对齐后端 DTO（internal/types/sop_*.go、handler 内联结构、
 // service/sop/approval_aggregate.go）；字段名即前后端契约，不得改名。
 // 函数区返回**解包后的 data**（后端包络为 { success, data }）。
-import { del, get, patch, post, postUpload, put } from '@/utils/request';
+import { buildAuthHeaders, del, get, patch, post, postUpload, put } from '@/utils/request';
+import { getApiBaseUrl } from '@/utils/api-base';
 
 export const SOP_BASE = '/api/v1/sop';
 
@@ -546,11 +547,41 @@ export interface ApprovalEntry {
   session_id?: string;
   prompt_id?: string;
   title: string;
+  project_id?: string;
   project_name?: string;
+  item_id?: string;
   item_title?: string;
   reason: string;
+  /** 当前等待的节点名（SOP 行）；其他来源为空。 */
+  current_node?: string;
   waiting_since: string;
   actions: string[];
+  /** 以下为执行/产出/进度汇总字段，非 SOP 行为零值。 */
+  progress_done: number;
+  progress_total: number;
+  artifact_count: number;
+  pending_ingest: number;
+  missing_artifact: number;
+  run_started_at?: string | null;
+  run_duration_minutes: number;
+}
+
+/** 审批中心顶部三维汇总（执行 / 产出 / 进度），与列表同源聚合。 */
+export interface ApprovalSummary {
+  pending_total: number;
+  kind_counts: Record<string, number>;
+  oldest_waiting_since?: string | null;
+  run_count: number;
+  item_count: number;
+  project_count: number;
+  artifact_total: number;
+  pending_ingest: number;
+  missing_artifact: number;
+  progress_done: number;
+  progress_total: number;
+  progress_percent: number;
+  avg_run_minutes: number;
+  waiting_node_count: number;
 }
 
 // ---- 触发配置 ----
@@ -613,15 +644,6 @@ export interface CLIStatus {
   guidance?: string;
   /** 该 CLI 有内置安装源，展示「一键安装」按钮 */
   installable?: boolean;
-}
-
-// ---- PM 归档 ----
-
-export interface PMArchiveSummary {
-  projects: number;
-  items: number;
-  runs: number;
-  attachments: number;
 }
 
 // ---- AI 助手 ----
@@ -1106,6 +1128,146 @@ export async function analyzeItem(itemId: string): Promise<SopItemAnalysis> {
   ).then((r) => r.data);
 }
 
+/**
+ * AI 分析（流式）：逐块回调增量，用户可随时中止。
+ *
+ * 帧格式 `event: delta|done|error` + 单行 JSON data，与其他 SSE 车道一致；
+ * 不用 axios（会缓冲整个响应），改用 fetch + ReadableStream 逐帧解析。
+ * signal 中止时服务端 ctx 同步取消，已生成内容由后端落库并随 done 帧返回。
+ */
+export async function streamAnalyzeItem(
+  itemId: string,
+  onDelta: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<SopItemAnalysis> {
+  return streamItemAnalysis({ item_id: itemId }, onDelta, signal);
+}
+
+/**
+ * 追问（流式）：带 session_id 复用首轮上下文，同样支持随时中止。
+ * 与首轮分析的差异只在请求体（多 query / session_id），帧格式完全一致。
+ */
+export async function streamFollowUpItemAnalysis(
+  itemId: string,
+  sessionId: string,
+  query: string,
+  onDelta: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<SopItemAnalysis> {
+  return streamItemAnalysis(
+    { item_id: itemId, session_id: sessionId, query },
+    onDelta,
+    signal,
+  );
+}
+
+/** 首轮分析 / 追问共用的 SSE 请求与解析（请求体不同、帧格式相同）。 */
+async function streamItemAnalysis(
+  payload: { item_id: string; session_id?: string; query?: string },
+  onDelta: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<SopItemAnalysis> {
+  const response = await fetch(`${getApiBaseUrl()}${SOP_BASE}/ai/analyze-item`, {
+    method: 'POST',
+    headers: buildAuthHeaders({
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    }),
+    body: JSON.stringify({ ...payload, stream: true }),
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw new Error(await readSopStreamError(response));
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let result: SopItemAnalysis = { session_id: '', content: '' };
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      // SSE 帧以空行分隔；最后一段可能不完整，留在 buffer 里等下一个 chunk。
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const parsed = parseSopFrame(frame);
+        if (!parsed) continue;
+        if (parsed.event === 'delta') {
+          const chunk = String(parsed.data.text ?? '');
+          if (chunk) {
+            text += chunk;
+            onDelta(chunk);
+          }
+        } else if (parsed.event === 'done') {
+          result = {
+            session_id: String(parsed.data.session_id ?? ''),
+            content: String(parsed.data.content ?? text),
+          };
+        } else if (parsed.event === 'error') {
+          throw new Error(String(parsed.data.message ?? '分析失败，请稍后重试'));
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { ...result, content: result.content || text };
+}
+
+/** 解析单个 SSE 帧；无 data 行返回 null。 */
+function parseSopFrame(frame: string): { event: string; data: Record<string, unknown> } | null {
+  if (!frame.trim()) return null;
+  let event = 'message';
+  const dataLines: string[] = [];
+  for (const line of frame.split('\n')) {
+    if (line.startsWith('event:')) {
+      event = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trim());
+    }
+  }
+  if (!dataLines.length) return null;
+  try {
+    return { event, data: JSON.parse(dataLines.join('\n')) as Record<string, unknown> };
+  } catch {
+    return null;
+  }
+}
+
+/** 开流前的普通 HTTP 错误：尽量取出后端 message。 */
+async function readSopStreamError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as {
+      error?: { message?: string } | string;
+      message?: string;
+    };
+    if (typeof body?.error === 'string') return body.error;
+    return body?.error?.message || body?.message || response.statusText;
+  } catch {
+    return response.statusText || '分析失败，请稍后重试';
+  }
+}
+
+/**
+ * 在同一分析会话里继续追问：带 session_id 复用首轮上下文；
+ * 空 session_id 由后端退回完整事项上下文兜底。
+ */
+export async function continueItemAnalysis(
+  itemId: string,
+  sessionId: string,
+  query: string,
+): Promise<SopItemAnalysis> {
+  return post<{ data: SopItemAnalysis }>(
+    `${SOP_BASE}/ai/analyze-item`,
+    { item_id: itemId, session_id: sessionId, query },
+    { timeout: 3 * 60 * 1000 },
+  ).then((r) => r.data);
+}
+
 export async function generateClarifications(itemId: string): Promise<SopItemClarification[]> {
   return post<{ data: SopItemClarification[] }>(`${SOP_BASE}/ai/clarify-generate`, { item_id: itemId })
     .then((r) => r.data);
@@ -1119,6 +1281,10 @@ export async function orchestrate(input: SopOrchestrateInput): Promise<SopFlowDr
 
 export async function listApprovals(): Promise<ApprovalEntry[]> {
   return get<{ data: ApprovalEntry[] }>(`${SOP_BASE}/approvals`).then((r) => r.data);
+}
+
+export async function approvalSummary(): Promise<ApprovalSummary> {
+  return get<{ data: ApprovalSummary }>(`${SOP_BASE}/approvals/summary`).then((r) => r.data);
 }
 
 export async function getTriggerConfig(projectId: string): Promise<SopTriggerConfig> {
@@ -1161,8 +1327,4 @@ export async function installCLI(kind: string): Promise<{ kind: string; output: 
     // npm 全局安装通常 1–3 分钟，默认 30s 超时会导致刚点就报「请求超时」
     { timeout: 10 * 60 * 1000 },
   ).then((r) => r.data);
-}
-
-export async function pmArchiveSummary(): Promise<PMArchiveSummary> {
-  return get<{ data: PMArchiveSummary }>(`${SOP_BASE}/pm-archive/summary`).then((r) => r.data);
 }

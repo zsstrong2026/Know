@@ -45,6 +45,19 @@ type Runner interface {
 	Ask(ctx context.Context, req AIRequest) (text string, sessionID string, err error)
 }
 
+// StreamDelta 流式回答的一帧增量。
+type StreamDelta struct {
+	Content string
+}
+
+// StreamingRunner 是可选能力：支持逐块回调回答正文的执行器。
+//
+// 只有「事项分析」需要边生成边展示（用户可随时停止）；其余助手能力
+// （拆解/澄清/编排）仍走阻塞式 Ask，不必实现该接口。
+type StreamingRunner interface {
+	AskStream(ctx context.Context, req AIRequest, onDelta func(StreamDelta)) (text string, sessionID string, err error)
+}
+
 // AIRequest 一次 AI 助手的问答请求。
 type AIRequest struct {
 	TenantID  uint64
@@ -263,26 +276,56 @@ func normalizeCard(card *BreakdownCard) *BreakdownCard {
 // 正文同时回写事项 domain_data.ai_analysis：分析入口只开一次对话页、结论就散了，
 // 回写后用户回到事项详情仍能看到上一次结论。
 func (s *AIService) AnalyzeItem(ctx context.Context, tenantID uint64, itemID string) (*ItemAnalysis, error) {
+	return s.analyzeItem(ctx, tenantID, itemID, nil)
+}
+
+// AnalyzeItemStream 与 AnalyzeItem 相同，但把回答增量实时回调；ctx 取消（用户
+// 主动停止）时停止生成，并把已生成的部分作为结论返回并落库。
+func (s *AIService) AnalyzeItemStream(
+	ctx context.Context, tenantID uint64, itemID string, onDelta func(StreamDelta),
+) (*ItemAnalysis, error) {
+	return s.analyzeItem(ctx, tenantID, itemID, onDelta)
+}
+
+// analyzeItem 是首轮分析的共同实现；onDelta 非 nil 且执行器支持流式时边生成边回调。
+func (s *AIService) analyzeItem(
+	ctx context.Context, tenantID uint64, itemID string, onDelta func(StreamDelta),
+) (*ItemAnalysis, error) {
 	item, err := s.items.Get(ctx, tenantID, itemID)
 	if err != nil {
 		return nil, err
 	}
 	atts, _ := s.items.ListAttachments(ctx, tenantID, itemID)
 	prompt := buildItemContext(item, atts)
-	text, sessionID, err := s.runner.Ask(ctx, AIRequest{
+	req := AIRequest{
 		TenantID:  tenantID,
 		SessionID: "",
 		System: "你是 SOP 工作台的分析助手。基于下面的事项与附件回答用户追问；" +
 			"信息不足时先列 1–3 个最关键的问题，每个问题附上你的推测答案。",
 		Prompt:       prompt,
-		SessionLabel: itemAnalysisLabel(itemID),
 		SessionTitle: analysisSessionTitle(item),
-	})
-	if err != nil {
-		return nil, err
 	}
+	var (
+		text      string
+		sessionID string
+	)
+	if streamer, ok := s.runner.(StreamingRunner); ok && onDelta != nil {
+		req.SessionLabel = itemAnalysisLabel(itemID)
+		text, sessionID, err = streamer.AskStream(ctx, req, onDelta)
+	} else {
+		req.SessionLabel = itemAnalysisLabel(itemID)
+		text, sessionID, err = s.runner.Ask(ctx, req)
+	}
+	if err != nil {
+		// 用户主动停止：ctx 已取消且已拿到部分正文时按成功处理（保留已生成内容）。
+		if ctx.Err() == nil || strings.TrimSpace(text) == "" {
+			return nil, err
+		}
+	}
+	text = strings.TrimSpace(text)
 	// 正文已拿到：回写失败只影响详情页展示，不当作分析失败。
-	_ = s.saveAnalysis(ctx, tenantID, item, text)
+	// 用 WithoutCancel：用户停止时请求 ctx 已取消，但结论仍要落库。
+	_ = s.saveAnalysis(context.WithoutCancel(ctx), tenantID, item, text)
 	return &ItemAnalysis{SessionID: sessionID, Content: text}, nil
 }
 
@@ -290,6 +333,73 @@ func (s *AIService) AnalyzeItem(ctx context.Context, tenantID uint64, itemID str
 type ItemAnalysis struct {
 	SessionID string `json:"session_id"`
 	Content   string `json:"content"`
+}
+
+// FollowUpItemAnalysis 在同一分析会话里继续追问：模型能看到首轮结论与上下文。
+//
+// 追问不覆盖 domain_data.ai_analysis：卡片上保留的是最近一次「整段分析」，
+// 追问细节留在会话与弹窗里，避免把完整结论盖成一句补充。
+// 会话 id 为空（例如历史事项没跑过分析）时退回完整事项上下文，保证仍能回答。
+func (s *AIService) FollowUpItemAnalysis(
+	ctx context.Context, tenantID uint64, itemID, sessionID, query string,
+) (*ItemAnalysis, error) {
+	return s.followUpItemAnalysis(ctx, tenantID, itemID, sessionID, query, nil)
+}
+
+// FollowUpItemAnalysisStream 与 FollowUpItemAnalysis 相同，但把回答增量实时回调；
+// ctx 取消（用户主动停止）时停止生成，并返回已生成的部分正文。
+func (s *AIService) FollowUpItemAnalysisStream(
+	ctx context.Context, tenantID uint64, itemID, sessionID, query string, onDelta func(StreamDelta),
+) (*ItemAnalysis, error) {
+	return s.followUpItemAnalysis(ctx, tenantID, itemID, sessionID, query, onDelta)
+}
+
+// followUpItemAnalysis 是追问的共同实现；onDelta 非 nil 且执行器支持流式时边生成边回调。
+func (s *AIService) followUpItemAnalysis(
+	ctx context.Context, tenantID uint64, itemID, sessionID, query string,
+	onDelta func(StreamDelta),
+) (*ItemAnalysis, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errors.New("请输入要追问的内容")
+	}
+	item, err := s.items.Get(ctx, tenantID, itemID)
+	if err != nil {
+		return nil, err
+	}
+	prompt := query
+	label := ""
+	// 没有可复用会话时退回完整事项上下文，保证首轮结论仍可见。
+	if strings.TrimSpace(sessionID) == "" {
+		atts, _ := s.items.ListAttachments(ctx, tenantID, itemID)
+		prompt = buildItemContext(item, atts) + "\n\n" + query
+		label = itemAnalysisLabel(itemID)
+	}
+	req := AIRequest{
+		TenantID:  tenantID,
+		SessionID: strings.TrimSpace(sessionID),
+		System: "你是 SOP 工作台的分析助手。基于这段会话已有的分析结论继续回答用户追问；" +
+			"回答要具体、可执行，信息不足时明确指出缺什么。",
+		Prompt:       prompt,
+		SessionLabel: label,
+		SessionTitle: analysisSessionTitle(item),
+	}
+	var (
+		text string
+		sid  string
+	)
+	if streamer, ok := s.runner.(StreamingRunner); ok && onDelta != nil {
+		text, sid, err = streamer.AskStream(ctx, req, onDelta)
+	} else {
+		text, sid, err = s.runner.Ask(ctx, req)
+	}
+	if err != nil {
+		// 用户主动停止：ctx 已取消且已拿到部分正文时按成功返回（保留已生成内容）。
+		if ctx.Err() == nil || strings.TrimSpace(text) == "" {
+			return nil, err
+		}
+	}
+	return &ItemAnalysis{SessionID: sid, Content: strings.TrimSpace(text)}, nil
 }
 
 // analysisSessionTitle 分析会话标题：编号 + 标题，会话列表里一眼能认出来。

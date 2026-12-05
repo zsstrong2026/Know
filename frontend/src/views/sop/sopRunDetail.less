@@ -391,7 +391,6 @@
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-sm);
   line-height: 1.72;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -410,12 +409,17 @@
   }
 }
 
-/* 事件 tab：原始粒度行 */
+/* 事件 tab：与实时输出同一口径（合并正文 + 可折叠工具明细） */
 .sop-ev-line {
   display: flex;
   gap: 8px;
+  padding: 2px 0;
   font-size: var(--app-text-xs);
   line-height: 1.65;
+
+  & + .sop-ev-line {
+    border-top: 1px dashed var(--td-component-stroke);
+  }
 
   .tm {
     flex: 0 0 58px;
@@ -431,17 +435,113 @@
     overflow-wrap: anywhere;
   }
 
-  &.is-tool .tx,
-  &.is-tool_result .tx,
-  &.is-text .tx,
-  &.is-log .tx {
+  .op {
+    margin-right: 4px;
+    color: var(--td-brand-color);
+  }
+
+  .tool {
+    color: var(--td-text-color-secondary);
     font-family: var(--app-font-family-mono);
     font-size: var(--app-text-2xs);
+    font-weight: 600;
+  }
+
+  .repeat {
+    margin-left: 4px;
+    padding: 0 5px;
+    border-radius: var(--app-radius-pill);
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-placeholder);
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
+  }
+
+  /* 工具入参：默认单行省略，点开看完整（流式写入时入参可能很长） */
+  .payload {
+    max-width: 100%;
+    margin-left: 6px;
+    padding: 0 5px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: var(--app-radius-xs);
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-placeholder);
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: 1px;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--td-brand-color);
+      color: var(--td-brand-color);
+    }
+
+    &.open {
+      max-width: 100%;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+  }
+
+  /* 工具结果：短结果行内跟读；长结果折成 3 行，避免单条输出淹没上下文 */
+  .res-inline {
+    margin-left: 6px;
     color: var(--td-text-color-secondary);
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
+    overflow-wrap: anywhere;
+  }
+
+  .res {
+    margin-top: 2px;
+    padding: 4px 7px;
+    border-radius: var(--app-radius-xs);
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-secondary);
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    &.clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  }
+
+  .more {
+    margin-top: 2px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--td-brand-color);
+    font-size: var(--app-text-2xs);
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  /* 正文交给 Markdown 组件排版，这里只清掉等宽继承 */
+  .sop-ev-md {
+    font-size: var(--app-text-sm);
   }
 
   &.is-error .tx {
     color: var(--td-error-color);
+  }
+
+  &.is-log .tx {
+    color: var(--td-text-color-placeholder);
+    font-family: var(--app-font-family-mono);
+    font-size: var(--app-text-2xs);
   }
 }
 

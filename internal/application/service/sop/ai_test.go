@@ -2,6 +2,7 @@ package sop
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -368,6 +369,106 @@ func TestAnalyzeItemWithoutWriterStillReturnsContent(t *testing.T) {
 	res, err := svc.AnalyzeItem(context.Background(), 1, "i1")
 	require.NoError(t, err)
 	require.Equal(t, "正文", res.Content)
+}
+
+// 追问复用分析会话：只发用户问题，避免重复灌一遍事项上下文。
+func TestFollowUpItemAnalysisReusesSession(t *testing.T) {
+	runner := &stubRunner{texts: []string{"补充结论"}}
+	item := &types.SopItem{ID: "i1", No: "TP-1", Title: "登录改造"}
+	writer := &stubItemWriter{}
+	svc := NewAIService(runner, stubItemAPI{item: item}, &stubClarifications{}).WithItemWriter(writer)
+
+	res, err := svc.FollowUpItemAnalysis(context.Background(), 1, "i1", "sess-1", "验收标准怎么定？")
+	require.NoError(t, err)
+	require.Equal(t, "sess-1", res.SessionID)
+	require.Equal(t, "补充结论", res.Content)
+	require.Equal(t, "sess-1", runner.calls[0].SessionID, "追问必须复用同一会话")
+	require.Equal(t, "验收标准怎么定？", runner.calls[0].Prompt, "追问只发用户问题")
+	require.Equal(t, 0, writer.calls, "追问不回写整段分析结论")
+}
+
+// 会话 id 缺失时退回完整事项上下文，保证历史事项也能追问。
+func TestFollowUpItemAnalysisWithoutSessionFallsBackToContext(t *testing.T) {
+	runner := &stubRunner{texts: []string{"答复"}}
+	item := &types.SopItem{ID: "i1", No: "TP-1", Title: "登录改造", Description: "支持 SSO"}
+	svc := NewAIService(runner, stubItemAPI{item: item}, &stubClarifications{})
+
+	_, err := svc.FollowUpItemAnalysis(context.Background(), 1, "i1", "", "还要补充什么？")
+	require.NoError(t, err)
+	require.Contains(t, runner.calls[0].Prompt, "支持 SSO")
+	require.Contains(t, runner.calls[0].Prompt, "还要补充什么？")
+	require.Contains(t, runner.calls[0].SessionLabel, "item=i1")
+}
+
+// 空追问直接拒绝：不要让模型凭空生成一轮回答。
+func TestFollowUpItemAnalysisRejectsEmptyQuery(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	_, err := svc.FollowUpItemAnalysis(context.Background(), 1, "i1", "sess-1", "  ")
+	require.Error(t, err)
+}
+
+// 流式追问：增量逐块回调，最终正文与同步路径一致，且仍复用会话。
+func TestFollowUpItemAnalysisStreamEmitsDeltas(t *testing.T) {
+	runner := &streamStubRunner{chunks: []string{"补充", "结论"}}
+	item := &types.SopItem{ID: "i1", No: "TP-1", Title: "登录改造"}
+	svc := NewAIService(runner, stubItemAPI{item: item}, &stubClarifications{})
+
+	var got []string
+	res, err := svc.FollowUpItemAnalysisStream(
+		context.Background(), 1, "i1", "sess-1", "验收标准怎么定？",
+		func(d StreamDelta) { got = append(got, d.Content) })
+	require.NoError(t, err)
+	require.Equal(t, []string{"补充", "结论"}, got, "增量要逐块回调")
+	require.Equal(t, "补充结论", res.Content)
+	require.Equal(t, "sess-1", res.SessionID)
+	require.Equal(t, "sess-1", runner.req.SessionID, "流式追问同样复用会话")
+}
+
+// 流式分析被用户停止：ctx 已取消但已有部分正文时按成功返回并保留内容。
+func TestAnalyzeItemStreamKeepsPartialOnStop(t *testing.T) {
+	runner := &streamStubRunner{chunks: []string{"一半"}, cancel: true}
+	item := &types.SopItem{ID: "i1", No: "TP-1", Title: "登录改造"}
+	writer := &stubItemWriter{}
+	svc := NewAIService(runner, stubItemAPI{item: item}, &stubClarifications{}).WithItemWriter(writer)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	res, err := svc.AnalyzeItemStream(ctx, 1, "i1", func(d StreamDelta) {
+		if d.Content != "" {
+			cancel() // 模拟用户点「停止」
+		}
+	})
+	require.NoError(t, err, "停止不应报错")
+	require.Equal(t, "一半", res.Content, "已生成内容要保留")
+
+	// stubItemWriter 未实现真实落库；这里只确认内容已交给回写通道。
+	require.Equal(t, "一半", writer.content)
+}
+
+// streamStubRunner 模拟流式执行器：逐块回调后返回拼接正文；cancel 时返回 ctx 错误。
+type streamStubRunner struct {
+	chunks []string
+	cancel bool
+	req    AIRequest
+}
+
+func (r *streamStubRunner) Ask(_ context.Context, req AIRequest) (string, string, error) {
+	r.req = req
+	return strings.Join(r.chunks, ""), "sess-1", nil
+}
+
+func (r *streamStubRunner) AskStream(
+	ctx context.Context, req AIRequest, onDelta func(StreamDelta),
+) (string, string, error) {
+	r.req = req
+	var b strings.Builder
+	for _, chunk := range r.chunks {
+		b.WriteString(chunk)
+		onDelta(StreamDelta{Content: chunk})
+	}
+	if r.cancel {
+		return b.String(), "sess-1", context.Canceled
+	}
+	return b.String(), "sess-1", nil
 }
 
 // stubItemWriter 记录分析结论回写。

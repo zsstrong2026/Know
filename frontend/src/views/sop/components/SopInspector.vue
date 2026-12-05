@@ -232,7 +232,7 @@
       <div class="sop-cols2">
         <label class="sop-field">
           <span>{{ $t('sop.insp.approvalTimeout') }}</span>
-          <t-input-number :value="node.approval_timeout_hours || 0" :min="0" :disabled="readonly"
+          <t-input-number :model-value="node.approval_timeout_hours || 0" :min="0" :disabled="readonly"
             @update:model-value="update('approval_timeout_hours', Number($event) || 0)" />
         </label>
         <label class="sop-field">
@@ -332,7 +332,8 @@
         </div>
 
         <div class="sop-switchrow">
-          <t-switch :value="!!node.auto_ingest" :disabled="readonly" @update:model-value="update('auto_ingest', $event)" />
+          <!-- TDesign Switch 用 :value 时只发 update:value/change，不发 update:model-value，必须监听 change -->
+          <t-switch :value="!!node.auto_ingest" :disabled="readonly" @change="update('auto_ingest', $event)" />
           <span>{{ $t('sop.insp.autoIngest') }}</span>
         </div>
       </template>
@@ -363,7 +364,7 @@
       <div v-if="node.on_failure === 'loop' && node.type !== 'sop'" class="sop-cols2">
         <label class="sop-field">
           <span>{{ $t('sop.insp.maxAttempts') }}</span>
-          <t-input-number :value="node.max_attempts" :min="1" :max="10" :disabled="readonly"
+          <t-input-number :model-value="node.max_attempts" :min="1" :max="10" :disabled="readonly"
             @update:model-value="update('max_attempts', Number($event) || 3)" />
         </label>
       </div>
@@ -377,18 +378,18 @@
       <div class="sop-cols2">
         <label class="sop-field">
           <span>{{ $t('sop.insp.maxReworks') }}</span>
-          <t-input-number :value="node.max_reworks" :min="0" :max="10" :disabled="readonly"
+          <t-input-number :model-value="node.max_reworks" :min="0" :max="10" :disabled="readonly"
             @update:model-value="update('max_reworks', Number($event) || 0)" />
         </label>
         <label v-if="node.type !== 'sop'" class="sop-field">
           <span>{{ $t('sop.insp.timeout') }}</span>
-          <t-input-number :value="node.timeout_minutes" :min="1" :max="1440" :disabled="readonly"
+          <t-input-number :model-value="node.timeout_minutes" :min="1" :max="1440" :disabled="readonly"
             @update:model-value="update('timeout_minutes', Number($event) || 60)" />
         </label>
       </div>
 
       <div v-if="node.type === 'agent'" class="sop-switchrow">
-        <t-switch :value="!!node.carry_over" :disabled="readonly" @update:model-value="update('carry_over', $event)" />
+        <t-switch :value="!!node.carry_over" :disabled="readonly" @change="update('carry_over', $event)" />
         <span>{{ $t('sop.insp.carryOver') }}</span>
       </div>
     </section>

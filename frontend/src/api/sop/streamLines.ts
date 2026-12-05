@@ -23,6 +23,8 @@ export interface StreamLine {
   /** 工具入参（已序列化为字符串，超长截断）。 */
   payload?: string;
   at?: string;
+  /** 连续同工具调用被折叠时的次数（>1 表示这行代表多次调用）。 */
+  repeat?: number;
 }
 
 /** 后端 executor.StreamEvent 的前端形状。 */
@@ -37,6 +39,8 @@ export interface RawStreamEvent {
 }
 
 const MAX_PAYLOAD_CHARS = 400;
+/** 工具结果放宽到 2000 字：默认在 UI 里折成 3 行，需要时展开可读到完整结论。 */
+const MAX_RESULT_CHARS = 2000;
 
 function stringifyPayload(payload: unknown): string {
   if (payload === null || payload === undefined) return '';
@@ -75,7 +79,7 @@ export function eventToLine(
       return {
         ...base,
         kind: 'tool_result',
-        text: clip(String(ev.text || '')),
+        text: clip(String(ev.text || ''), MAX_RESULT_CHARS),
         toolName: String(ev.tool_name || ''),
       };
     case 'result':
@@ -90,6 +94,8 @@ export function eventToLine(
 /**
  * 追加一行，必要时与上一行合并：
  * - 同节点、同为 text 且都来自实时 delta → 拼接（流式输出读起来才连贯）；
+ * - 同节点、同工具的连续 tool_call → 折叠成一行并计数（写文件类工具会按行/按块
+ *   反复上报，一次运行几百条，逐条展示对阅读没有价值）；
  * - log 行不参与聚合（每行是独立日志）。
  */
 export function appendLine(lines: StreamLine[], line: StreamLine): StreamLine {
@@ -101,6 +107,18 @@ export function appendLine(lines: StreamLine[], line: StreamLine): StreamLine {
     last.nodeId === line.nodeId
   ) {
     last.text += line.text;
+    return last;
+  }
+  if (
+    last &&
+    last.kind === 'tool' &&
+    line.kind === 'tool' &&
+    last.nodeId === line.nodeId &&
+    last.toolName === line.toolName
+  ) {
+    last.repeat = (last.repeat || 1) + 1;
+    // 流式写入的入参是逐帧增长的预览，保留最新一份更完整
+    if (line.payload) last.payload = line.payload;
     return last;
   }
   lines.push(line);
@@ -138,10 +156,36 @@ export function parseLogEvents(raw: string, nodeId: string, startId = 1): Stream
   return out;
 }
 
-/** 把连续的同节点正文合并成一行（历史回放与实时流共用相同的展示口径）。 */
+/**
+ * 把连续的同节点正文合并成一行（历史回放与实时流共用相同的展示口径）。
+ *
+ * 另外在这里做一次「最终回答去重」：执行器的 result 事件携带的就是本轮流式输出的
+ * 完整正文，若已逐字流式展示过，再单列一条「步骤完成」只会让同一段内容出现两遍。
+ */
 export function mergeLines(lines: StreamLine[]): StreamLine[] {
   const out: StreamLine[] = [];
-  for (const line of lines) appendLine(out, { ...line });
+  const streamed = new Map<string, string>();
+  for (const line of lines) {
+    const copy = { ...line };
+    if (copy.kind === 'text') {
+      // 纯空白 delta：能并入上一段正文就并入（保留词间空格/换行），否则直接丢弃，
+      // 避免事件流里出现大量只有时间戳、没有内容的空行。
+      const last = out[out.length - 1];
+      const canMerge = last && last.kind === 'text' && last.nodeId === copy.nodeId;
+      if (!copy.text.trim() && !canMerge) continue;
+      appendLine(out, copy);
+      const merged = out[out.length - 1];
+      streamed.set(merged.nodeId, (streamed.get(merged.nodeId) || '') + copy.text);
+      continue;
+    }
+    if (copy.kind === 'result') {
+      if (!copy.text.trim()) continue;
+      const streamedText = (streamed.get(copy.nodeId) || '').trim();
+      // 只在内容完全一致时跳过；不一致（未流式输出、CLI 只报 result）仍要展示
+      if (streamedText && streamedText === copy.text.trim()) continue;
+    }
+    appendLine(out, copy);
+  }
   return out;
 }
 

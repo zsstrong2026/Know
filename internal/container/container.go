@@ -1295,12 +1295,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		})
 	}))
 	must(container.Provide(func(
-		projects interfaces.SopProjectRepository, items interfaces.SopItemRepository,
-		runs interfaces.SopRunRepository,
-	) *sop.PMMigrationService {
-		return sop.NewPMMigrationService(projects, items, runs)
-	}))
-	must(container.Provide(func(
 		runs interfaces.SopRunRepository, items interfaces.SopItemRepository,
 		projects interfaces.SopProjectRepository, knowledge interfaces.KnowledgeService,
 	) *sop.ArchiveService {
@@ -1416,7 +1410,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		ai *sop.AIService, aiRunner sop.Runner,
 		approvals *sop.ApprovalService, triggers interfaces.SopTriggerRepository,
 		creds interfaces.SopCredentialRepository, credSvc *sop.CredentialService,
-		archive *sop.PMMigrationService, trigger *sop.TriggerService,
+		trigger *sop.TriggerService,
 		ingest *sop.ArchiveService, notes *sop.NotesService, brief *sop.BriefService,
 		kbSvc interfaces.KnowledgeBaseService, modelSvc interfaces.ModelService,
 		agentSvc interfaces.CustomAgentService,
@@ -1425,7 +1419,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Projects: projects, Runs: runs, Items: items, Templates: templates,
 			RunSvc: runSvc, Engine: eng, Hub: hub, AIService: ai, AIRunner: aiRunner,
 			Approvals: approvals, Triggers: triggers, Creds: creds, CredSvc: credSvc,
-			Archive: archive, Trigger: trigger, Ingest: ingest,
+			Trigger: trigger, Ingest: ingest,
 			Notes: notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
 			CredDelete: func(ctx context.Context, tenantID uint64, id string) error {
 				return creds.Delete(ctx, tenantID, id)
@@ -1716,8 +1710,10 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 	switch os.Getenv("DB_DRIVER") {
 	case "postgres":
 		// DSN for GORM (key-value format)
+		// connect_timeout=5：容器内嵌 DNS（127.0.0.11）曾出现 UDP 解析超时，
+		// 无超时限制会让新建连接长时间挂起，进而拖垮依赖 DB 的所有接口。
 		gormDSN := fmt.Sprintf(
-			"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s TimeZone=UTC",
+			"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=5 TimeZone=UTC",
 			os.Getenv("DB_HOST"),
 			os.Getenv("DB_PORT"),
 			os.Getenv("DB_USER"),
@@ -1741,7 +1737,7 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 		logger.Infof(context.Background(), "Skip embedding: %s", skipEmbedding)
 
 		migrateDSN = fmt.Sprintf(
-			"postgres://%s:%s@%s:%s/%s?sslmode=disable&options=-c%%20app.skip_embedding=%s",
+			"postgres://%s:%s@%s:%s/%s?sslmode=disable&connect_timeout=5&options=-c%%20app.skip_embedding=%s",
 			os.Getenv("DB_USER"),
 			encodedPassword, // Use encoded password
 			os.Getenv("DB_HOST"),

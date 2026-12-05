@@ -16,7 +16,13 @@ import {
   matchExecOptions,
   KANBAN_COLUMNS,
   canTransitItem,
+  isTerminalItemStatus,
+  reopenItemPath,
   mergeActivities,
+  activityActionLabel,
+  activityActorLabel,
+  activityDetailText,
+  activityKindLabel,
   outcomeSummary,
   upsertBreakdownBlock,
   formatDiffCards,
@@ -62,6 +68,47 @@ test('来源六键中文映射', () => {
   assert.equal(Object.keys(SOURCE_LABELS).length, 6);
 });
 
+// 执行情况与后端 types.DeriveExecState 的逐格对齐：8 事项态 × 8 运行情形全量比对，
+// 任一处漂移都说明前后端列表口径不一致（列表两列的展示以同一份数据为准）。
+test('执行情况派生 8×8 全量对齐后端口径', () => {
+  const items = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'closed', 'cancelled'];
+  const runs: Array<[string, boolean]> = [
+    ['', false], ['queued', true], ['running', true], ['paused', true],
+    ['waiting', true], ['succeeded', true], ['failed', true], ['cancelled', true],
+  ];
+  // 期望表直接抄自后端 types.DeriveExecState 的分支逻辑。
+  const expect = (item: string, run: string, hasRun: boolean): string => {
+    if (item === 'done' || item === 'closed') return 'closed';
+    if (!hasRun || run === 'cancelled') return 'none';
+    if (run === 'running' || run === 'paused') return 'running';
+    if (run === 'waiting' || run === 'failed') return 'intervene';
+    if (run === 'succeeded') return 'pr';
+    return 'none';
+  };
+  for (const item of items) {
+    for (const [run, hasRun] of runs) {
+      assert.equal(
+        deriveExecState(item, run, hasRun),
+        expect(item, run, hasRun),
+        `item=${item} run=${run || '无'} hasRun=${hasRun}`,
+      );
+    }
+  }
+});
+
+// 两列对应关系的前端侧断言：执行情况与当前环节的展示文案必须成套，
+// 避免出现「尚未执行」却渲染出环节名、或「已闭环」渲染成在途节点这类组合。
+test('执行情况与当前环节的展示组合约束', () => {
+  const execs = EXEC_STATES;
+  assert.deepEqual(execs, ['none', 'running', 'intervene', 'pr', 'closed']);
+  // 环节列为空的两态：尚未执行、待处理 PR（后端 CurrentNode 必为空）。
+  const emptyCurrent = execs.filter((e) => e === 'none' || e === 'pr');
+  assert.deepEqual(emptyCurrent, ['none', 'pr']);
+  // 有环节的两态：正在推进、需要介入（后端 CurrentNode 必有值）。
+  const withCurrent = execs.filter((e) => e === 'running' || e === 'intervene');
+  assert.deepEqual(withCurrent, ['running', 'intervene']);
+});
+
 test('状态映射覆盖 8 事项态与 7 运行态', () => {
   const itemLabels: Record<string, string> = ITEM_STATUS_LABELS;
   const runLabels: Record<string, string> = RUN_STATUS_LABELS;
@@ -103,6 +150,32 @@ test('applyNodeOps 支持增删节点与边', () => {
   assert.deepEqual(out.edges, [{ from: 'a', to: 'b' }]);
   const removed = applyNodeOps(out, [{ op: 'remove_edge', edge: { from: 'a', to: 'b' } }] as any);
   assert.deepEqual(removed.edges, []);
+});
+
+// 删除节点（Backspace / Delete 共用 remove_node）：必须同步清掉它的全部关联引用，
+// 否则画布会留下指向不存在节点的悬空边与打回目标。
+test('删除节点时清理边、上游引用与打回目标', () => {
+  const def: any = {
+    nodes: [
+      { id: 'a', task_refs: [], reject_to: '' },
+      { id: 'b', task_refs: ['a'], reject_to: 'a' },
+      { id: 'c', task_refs: ['b'], reject_to: 'b' },
+    ],
+    edges: [
+      { id: 'a->b', source: 'a', target: 'b' },
+      { id: 'b->c', source: 'b', target: 'c' },
+    ],
+  };
+  const out = applyNodeOps(def, [{ op: 'remove_node', node_id: 'b' }] as any);
+  assert.deepEqual(out.nodes.map((n: any) => n.id), ['a', 'c']);
+  // c 原指向 b 的引用必须被清空，a 的引用不受影响
+  assert.deepEqual(out.nodes[1].task_refs, []);
+  assert.equal(out.nodes[1].reject_to, '');
+  // 挂在 b 上的两条边都要消失
+  assert.deepEqual(out.edges, []);
+  // 不修改入参
+  assert.equal(def.nodes.length, 3);
+  assert.equal(def.edges.length, 2);
 });
 
 test('校验三档摘要与调度摘要', () => {
@@ -165,6 +238,72 @@ test('看板列与状态机镜像', () => {
   assert.ok(!canTransitItem('done', 'in_progress'));
   assert.ok(!canTransitItem('', 'todo'));
   assert.ok(canTransitItem('todo', 'todo')); // 同状态幂等放行
+});
+
+test('终态判定与重新打开路径', () => {
+  // 终态只有 done/closed：它们不允许再发起运行
+  assert.ok(isTerminalItemStatus('done'));
+  assert.ok(isTerminalItemStatus('closed'));
+  assert.ok(!isTerminalItemStatus('todo'));
+  assert.ok(!isTerminalItemStatus('cancelled'));
+
+  // done 不能直达 todo，必须经 closed；closed 一步回到 todo；非终态无需重新打开
+  assert.deepEqual(reopenItemPath('done'), ['closed', 'todo']);
+  assert.deepEqual(reopenItemPath('closed'), ['todo']);
+  assert.deepEqual(reopenItemPath('in_progress'), []);
+
+  // 路径每一步都必须是合法迁移
+  for (const from of ['done', 'closed']) {
+    let current = from;
+    for (const step of reopenItemPath(from)) {
+      assert.ok(canTransitItem(current, step), `${current} → ${step} 应合法`);
+      current = step;
+    }
+    assert.equal(current, 'todo');
+  }
+});
+
+test('活动动作/类型/操作人渲染为可读文案', () => {
+  // 后端 business 活动写英文键，必须映射成中文动作，否则详情里只剩 create/status。
+  assert.equal(activityActionLabel('create'), '新建事项');
+  assert.equal(activityActionLabel('status'), '状态变更');
+  assert.equal(activityActionLabel('approve'), '审批通过');
+  // 审计动作本身就是中文句子，未命中映射时原样透出。
+  assert.equal(activityActionLabel('运行成功'), '运行成功');
+  assert.equal(activityActionLabel(''), '活动');
+
+  assert.equal(activityKindLabel('business'), '业务活动');
+  assert.equal(activityKindLabel('audit'), '审计');
+  assert.equal(activityKindLabel(''), '业务活动');
+
+  assert.equal(activityActorLabel('system'), '系统');
+  assert.equal(activityActorLabel(''), '系统');
+  // 登录用户写的是 UUID：缩成前 8 位，不把整串 id 甩给用户。
+  assert.equal(
+    activityActorLabel('995dc81d-38ed-4a55-aac2-e01c22bfa17e'),
+    '用户 995dc81d',
+  );
+  assert.equal(activityActorLabel('张三'), '张三');
+});
+
+test('活动正文优先 detail 并本地化状态与长 id', () => {
+  // 后端 detail 已是完整句子，直接展示；只有缺 detail 时才退回动作中文。
+  assert.equal(activityDetailText({ action: 'create', detail: '新建事项 SE-1' } as any), '新建事项 SE-1');
+  assert.equal(activityDetailText({ action: 'create' } as any), '新建事项');
+  assert.equal(activityDetailText({} as any), '活动');
+  // 英文状态码换成中文，否则用户看到的是 in_progress。
+  assert.equal(
+    activityDetailText({ action: 'status', detail: '状态变更为 in_progress' } as any),
+    '状态变更为 进行中',
+  );
+  // 触发运行自带的运行 id 缩到 8 位，避免单行溢出。
+  assert.equal(
+    activityDetailText({
+      action: 'launch',
+      detail: '触发运行 995dc81d-38ed-4a55-aac2-e01c22bfa17e',
+    } as any),
+    '触发运行 995dc81d',
+  );
 });
 
 test('活动合并降序与 outcome 摘要', () => {

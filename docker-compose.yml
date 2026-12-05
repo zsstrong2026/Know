@@ -674,7 +674,13 @@ services:
     networks:
       - WeKnora-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      # pg_isready 在崩溃恢复阶段会提前返回成功，导致 app 连上后收到
+      # "the database system is starting up" 而被迫重启；这里额外确认已退出恢复态。
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${DB_USER} -d ${DB_NAME} -q && psql -U ${DB_USER} -d ${DB_NAME} -tAc 'SELECT pg_is_in_recovery()' | grep -q f",
+        ]
       interval: 10s # 增加时间间隔
       timeout: 10s # 增加超时时间
       retries: 3 # 减少重试次数，让失败更快反馈

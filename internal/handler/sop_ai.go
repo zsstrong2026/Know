@@ -7,6 +7,8 @@
 package handler
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -47,18 +49,25 @@ func (h *SOPHandler) BreakdownItems(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
 }
 
-// AnalyzeSopItem 为事项跑一次分析并返回结论正文 + 会话 id。
+// sopAnalyzeItemRequest 事项分析请求（首轮分析与追问共用同一端点）。
+type sopAnalyzeItemRequest struct {
+	ItemID    string `json:"item_id"`
+	SessionID string `json:"session_id"`
+	Query     string `json:"query"`
+	Stream    bool   `json:"stream"`
+}
+
+// AnalyzeSopItem 为事项跑一次分析（或继续追问）并返回结论正文 + 会话 id。
 //
-// 与旧行为（只建会话、跳对话页）的区别：分析正文直接回前端内联展示，同时回写事项
-// domain_data.ai_analysis；session_id 仍返回，用户要追问时再去对话页续聊。
+// 请求带 query 时视为同一会话的追问（session_id 复用首轮上下文）；不带 query
+// 则是首轮分析，正文同时回写事项 domain_data.ai_analysis。
+// 带 stream=true 时走 AnalyzeSopItemStream（边生成边推送，可随时停止）。
 func (h *SOPHandler) AnalyzeSopItem(c *gin.Context) {
 	tenantID := sopTenantID(c)
 	if tenantID == 0 || h.ai == nil {
 		return
 	}
-	var req struct {
-		ItemID string `json:"item_id"`
-	}
+	var req sopAnalyzeItemRequest
 	if !sopBindJSON(c, &req) {
 		return
 	}
@@ -66,14 +75,79 @@ func (h *SOPHandler) AnalyzeSopItem(c *gin.Context) {
 		sopAbort(c, sopClientf("请选择要分析的事项"))
 		return
 	}
+	if req.Stream {
+		h.analyzeItemStream(c, tenantID, req)
+		return
+	}
 	// 分析是一次完整问答（含模型往返），用请求上下文但按需放宽超时由调用方决定；
 	// 这里保持与其它 AI 端点一致的 ctx 口径。
-	result, err := h.ai.AnalyzeItem(c.Request.Context(), tenantID, req.ItemID)
+	var (
+		result *sop.ItemAnalysis
+		err    error
+	)
+	if strings.TrimSpace(req.Query) != "" {
+		result, err = h.ai.FollowUpItemAnalysis(
+			c.Request.Context(), tenantID, req.ItemID, req.SessionID, req.Query)
+	} else {
+		result, err = h.ai.AnalyzeItem(c.Request.Context(), tenantID, req.ItemID)
+	}
 	if err != nil {
 		sopAbort(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}
+
+// analyzeItemStream 流式分析：先开流再跑模型，逐块推送 delta，结束推 done。
+//
+// 带 query 时是追问（复用 session_id 的上下文），不带是首轮分析。
+// 客户端断开（用户点「停止」）时 ctx 自动取消，模型停止生成；首轮分析会把
+// 已生成的部分作为结论回写事项，因此停止不会白跑。
+func (h *SOPHandler) analyzeItemStream(c *gin.Context, tenantID uint64, req sopAnalyzeItemRequest) {
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+
+	onDelta := func(delta sop.StreamDelta) {
+		if delta.Content != "" {
+			writeSOPEvent(c, "delta", gin.H{"text": delta.Content})
+		}
+	}
+	var (
+		result *sop.ItemAnalysis
+		err    error
+	)
+	if strings.TrimSpace(req.Query) != "" {
+		result, err = h.ai.FollowUpItemAnalysisStream(
+			c.Request.Context(), tenantID, req.ItemID, req.SessionID, req.Query, onDelta)
+	} else {
+		result, err = h.ai.AnalyzeItemStream(c.Request.Context(), tenantID, req.ItemID, onDelta)
+	}
+	if err != nil {
+		writeSOPEvent(c, "error", gin.H{"message": err.Error()})
+		return
+	}
+	writeSOPEvent(c, "done", gin.H{
+		"session_id": result.SessionID,
+		"content":    result.Content,
+	})
+}
+
+// writeSOPEvent 写一帧 SSE 并 flush；返回 false 表示连接已断（无需再写）。
+func writeSOPEvent(c *gin.Context, name string, data gin.H) bool {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return false
+	}
+	if _, err := fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", name, payload); err != nil {
+		return false
+	}
+	if f, ok := c.Writer.(http.Flusher); ok {
+		f.Flush()
+	}
+	return c.Request.Context().Err() == nil
 }
 
 // GenerateItemClarifications 让 AI 生成待澄清问题（落库 open/ai）。

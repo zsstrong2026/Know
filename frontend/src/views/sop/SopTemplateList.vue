@@ -5,7 +5,7 @@
         <h2 class="sop-tpls-title">{{ $t('sop.tpl.title') }}</h2>
         <p class="sop-tpls-desc">{{ $t('sop.tpl.desc') }}</p>
       </div>
-      <t-button theme="primary" :loading="creating" @click="createNew">
+      <t-button theme="primary" :loading="creating" @click="createOpen = true">
         ＋ {{ $t('sop.tpl.create') }}
       </t-button>
     </header>
@@ -53,6 +53,13 @@
         </div>
       </article>
     </div>
+
+    <!-- 新建模板：名称/描述/可选 AI 编排提示词 -->
+    <SopTemplateCreateDialog
+      v-model:visible="createOpen"
+      :creating="creating"
+      @submit="createNew"
+    />
 
     <!-- 版本历史 -->
     <t-drawer
@@ -113,6 +120,7 @@ import {
 } from '@/api/sop';
 import { useSopStore } from '@/stores/sop';
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
+import SopTemplateCreateDialog from './components/SopTemplateCreateDialog.vue';
 
 const router = useRouter();
 const { t } = useI18n();
@@ -123,6 +131,7 @@ const { currentProjectId } = storeToRefs(store);
 const templates = ref<SopTemplate[]>([]);
 const loading = ref(false);
 const creating = ref(false);
+const createOpen = ref(false);
 const publishing = ref('');
 const revisionsOpen = ref(false);
 const revisions = ref<SopTemplateRevision[]>([]);
@@ -160,21 +169,28 @@ async function load() {
   }
 }
 
-function openDesigner(tpl: SopTemplate) {
-  void router.push({ name: 'sopDesigner', params: { id: tpl.id } });
+function openDesigner(tpl: SopTemplate, aiPrompt?: string) {
+  void router.push({
+    name: 'sopDesigner',
+    params: { id: tpl.id },
+    // 只有用户改过提示词才带 query，避免普通新建时设计器多发一次编排
+    query: aiPrompt ? { ai: aiPrompt } : undefined,
+  });
 }
 
-async function createNew() {
+async function createNew(payload: { name: string; description: string; aiPrompt: string }) {
   creating.value = true;
   try {
     const tpl = await createTemplate({
       project_id: currentProjectId.value || undefined,
-      name: t('sop.tpl.newName'),
-      description: '',
+      name: payload.name || t('sop.tpl.newName'),
+      description: payload.description,
       definition: { nodes: [], edges: [], input_schema: [], on_success_item_status: '' },
     });
+    createOpen.value = false;
     await load();
-    openDesigner(tpl);
+    // 提示词有改动时进入设计器并自动发起一次 AI 编排（由设计器读路由 query 触发）
+    openDesigner(tpl, payload.aiPrompt);
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('sop.tpl.createFailed'));
   } finally {

@@ -138,6 +138,12 @@ type SopRunRepository interface {
 	// 清空计时与错误（started_at 置 NULL 后由认领重新打点），指定节点回 pending、
 	// Attempt 归零。拆成多次独立写入会在中途失败时留下「节点已重置、运行仍失败」。
 	ResetRunForRetry(ctx context.Context, tenantID uint64, runID string, nodeIDs []string) error
+	// DeleteRunsByItem 物理清理某事项关联的全部运行（含派生的子运行）及其节点运行与产物。
+	//
+	// 事项删除后运行记录失去归属（列表上「关联事项」为空），保留只会产生孤儿数据；
+	// 删除放在同一个事务里，返回实际删除的运行条数。itemID 为空时直接返回 0，
+	// 避免误删全表。
+	DeleteRunsByItem(ctx context.Context, tenantID uint64, itemID string) (int64, error)
 	CreateArtifact(ctx context.Context, a *types.SopArtifact) error
 	ListArtifacts(ctx context.Context, tenantID uint64, runID string) ([]types.SopArtifact, error)
 	GetArtifact(ctx context.Context, tenantID uint64, id string) (*types.SopArtifact, error)

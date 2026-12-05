@@ -44,6 +44,8 @@
           <span v-if="line.nodeId" class="sop-line-node">{{ nodeName(line.nodeId) }}</span>
           <template v-if="line.kind === 'tool'">
             <span class="sop-tool-name">→ {{ line.toolName }}</span>
+            <!-- 连续同工具调用已折叠：直接标明次数，避免几百条同类记录淹没有效信息 -->
+            <span v-if="(line.repeat || 1) > 1" class="sop-tool-repeat">×{{ line.repeat }}</span>
             <button
               v-if="line.payload"
               type="button"
@@ -59,6 +61,12 @@
             <span class="sop-tool-name">← {{ line.toolName }}</span>
             <span>{{ line.text }}</span>
           </template>
+          <!-- 正文按 Markdown 渲染：模型输出里的标题、列表、强调直接成型，不是裸源码 -->
+          <SopMarkdown
+            v-else-if="line.kind === 'text' || line.kind === 'result'"
+            class="sop-line-md"
+            :content="line.text"
+          />
           <template v-else>{{ line.text }}</template>
         </div>
       </div>
@@ -75,6 +83,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { StreamLine } from '@/api/sop/streamLines';
+import SopMarkdown from './SopMarkdown.vue';
 
 const props = defineProps<{
   lines: StreamLine[];

@@ -259,6 +259,66 @@ func buildMeetingArtifactAgent(tenantID uint64, modelID, sandboxConfigID string,
 	return agent
 }
 
+// buildArtifactExecutor 解析产物执行智能体：指定了生成智能体时复用其配置（谁生成谁署名），
+// 否则回退内置产物生成器。
+func (e *meetingEngine) buildArtifactExecutor(
+	ctx context.Context, room *types.MeetingRoom, a *types.MeetingArtifact,
+	modelID string, kbIDs []string, webSearch bool,
+) *types.CustomAgent {
+	fallback := buildMeetingArtifactAgent(
+		room.TenantID, modelID, e.meetingArtifactSandboxConfigID(ctx, room.TenantID),
+		kbIDs, e.meetingArtifactRerankModelID(ctx), webSearch,
+	)
+	if a.AgentID == "" || e.agentRepo == nil {
+		return fallback
+	}
+	agent, err := e.agentRepo.GetAgentByID(ctx, a.AgentID, room.TenantID)
+	if err != nil || agent == nil {
+		logger.Warnf(ctx, "meeting artifact generator agent unavailable, room=%s agent=%s err=%v", room.ID, a.AgentID, err)
+		return fallback
+	}
+	clone := *agent
+	cfg := agent.Config
+	// 产物生成是单次任务：关闭多轮，会议上下文由 query 注入
+	cfg.MultiTurnEnabled = false
+	cfg.HistoryTurns = 0
+	cfg.RetrieveKBOnlyWhenMentioned = false
+	if cfg.ModelID == "" {
+		cfg.ModelID = modelID
+	}
+	// 后台产物会话是真实会话行，可承载具名沙箱；智能体未配置时回退租户默认沙箱
+	if cfg.SandboxConfigID == "" {
+		cfg.SandboxConfigID = e.meetingArtifactSandboxConfigID(ctx, room.TenantID)
+	}
+	// 统一打开沙箱已装技能：文件形态依赖技能产出，避免智能体自身技能集缺失交付能力
+	cfg.SkillsSelectionMode = "all"
+	cfg.WebSearchEnabled = webSearch
+	if len(kbIDs) > 0 {
+		if cfg.RerankModelID == "" {
+			cfg.RerankModelID = e.meetingArtifactRerankModelID(ctx)
+		}
+		if cfg.RerankModelID != "" {
+			cfg.KBSelectionMode = "selected"
+			cfg.KnowledgeBases = kbIDs
+		} else {
+			cfg.KBSelectionMode = "none"
+			cfg.KnowledgeBases = nil
+		}
+	} else {
+		cfg.KBSelectionMode = "none"
+		cfg.KnowledgeBases = nil
+	}
+	// 文件形态需要「检索核验 + 写文件」多轮工具调用，给足迭代预算
+	if cfg.MaxIterations < 40 {
+		cfg.MaxIterations = 40
+	}
+	clone.Config = cfg
+	if a.AgentName != "" {
+		clone.Name = a.AgentName
+	}
+	return &clone
+}
+
 // buildMeetingArtifactResearchAgent 构造第一段「资料核验」智能体（合成、不落库）。
 // 与执行体的差异：不挂沙箱/技能，只开联网与知识库，产出纯文本事实清单；
 // 独立的小迭代预算（12 轮），核验失败时可整体退回单段生成。
@@ -554,10 +614,7 @@ func (e *meetingEngine) RunArtifactGeneration(ctx context.Context, room *types.M
 				"\n\n所有事实以【已核验资料】为准；不要再调用联网搜索，直接按执行要求生成文件。"
 		}
 	}
-	execAgent := buildMeetingArtifactAgent(
-		room.TenantID, modelID, e.meetingArtifactSandboxConfigID(ctx, room.TenantID),
-		kbIDs, e.meetingArtifactRerankModelID(ctx), room.WebSearchEnabled && factSheet == "",
-	)
+	execAgent := e.buildArtifactExecutor(ctx, room, a, modelID, kbIDs, room.WebSearchEnabled && factSheet == "")
 
 	// 先落占位 assistant 消息再执行：Message.BeforeCreate 会强制重新生成 UUID，
 	// 若拿本地 uuid 当 assistantMsgID，会与落库行失配（source_message_id 指向不存在的消息），

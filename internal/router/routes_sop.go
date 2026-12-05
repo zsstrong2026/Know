@@ -167,17 +167,17 @@ func RegisterSOPAIRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGuar
 	ai.POST("/ai/orchestrate", g.Contributor(), h.OrchestrateSop)
 }
 
-// RegisterSOPAdminRoutes 挂管理组：审批中心聚合、触发配置与历史、CLI 凭据、
-// PM 迁移归档摘要。（cli-status 与 run-now 由 T34/T35 追加，此处不注册。）
+// RegisterSOPAdminRoutes 挂管理组：审批中心聚合、触发配置与历史、CLI 凭据。
+// （cli-status 与 run-now 由 T34/T35 追加，此处不注册。）
 func RegisterSOPAdminRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGuards) {
 	admin := v1.Group("/sop")
 	read := g.apiKeyGroup(admin, apiKeyReadSOP(apiKeyFullAccess()))
 	manage := g.apiKeyGroup(admin, apiKeyManageSOP(apiKeyFullAccess()))
 
 	read.GET("/approvals", g.Viewer(), h.ListApprovals)
+	read.GET("/approvals/summary", g.Viewer(), h.ListApprovalSummary)
 	read.GET("/projects/:id/trigger-config", g.Viewer(), h.GetTriggerConfig)
 	read.GET("/projects/:id/trigger-logs", g.Viewer(), h.ListTriggerLogs)
-	read.GET("/pm-archive/summary", g.Viewer(), h.PMArchiveSummary)
 	// CLI 安装状态是只读探测（设置页展示），不需要管理权限。
 	read.GET("/cli-status", g.Viewer(), h.CLIStatus)
 

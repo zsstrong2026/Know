@@ -16,6 +16,11 @@
           </button>
         </div>
       </t-form-item>
+      <t-form-item :label="$t('meeting.artifactGenerator')">
+        <t-select v-model="form.agentId" :options="agentOptions"
+          :placeholder="agentOptions.length ? $t('meeting.artifactGeneratorPlaceholder') : $t('meeting.artifactGeneratorEmpty')"
+          :disabled="!agentOptions.length" />
+      </t-form-item>
       <t-form-item :label="$t('meeting.artifactTitle')">
         <t-input v-model="form.title" :maxlength="100"
           :placeholder="$t('meeting.artifactTitlePlaceholder')" />
@@ -29,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useMeetingStore } from '@/stores/meeting';
@@ -57,14 +62,21 @@ const KINDS: Array<{ value: ArtifactKindType; label: string }> = [
 
 const form = reactive({
   kindType: 'solution' as ArtifactKindType,
+  agentId: '',
   title: '',
   requirement: '',
 });
+
+// 生成智能体候选 = 本会议参会智能体；产物由所选智能体生成并在聊天流中署名
+const agentOptions = computed(() => (store.currentRoom?.participants ?? [])
+  .filter(p => p.kind === 'agent' && p.agent_id)
+  .map(p => ({ label: p.display_name || p.agent_id.slice(0, 8), value: p.agent_id })));
 
 // 每次打开重置表单，避免沿用上次残留；initialKind 让「生成方案」入口直达方案形态
 watch(() => props.visible, (v) => {
   if (v) {
     form.kindType = props.initialKind ?? 'solution';
+    form.agentId = agentOptions.value[0]?.value ?? '';
     form.title = '';
     form.requirement = '';
   }
@@ -73,7 +85,7 @@ watch(() => props.visible, (v) => {
 async function submit() {
   submitting.value = true;
   try {
-    await store.requestArtifact(form.kindType, form.title.trim(), form.requirement.trim());
+    await store.requestArtifact(form.kindType, form.title.trim(), form.requirement.trim(), form.agentId);
     emit('update:visible', false);
     emit('requested'); // 抽屉据此保持在列表态，观看 loading 卡片
   } catch (e) {

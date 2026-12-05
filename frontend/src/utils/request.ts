@@ -63,6 +63,19 @@ const instance = axios.create({
   },
 });
 
+// 只读请求（GET/HEAD）放宽超时：首屏聚合接口涉及多次查询，30s 在慢磁盘/网络抖动时偏紧
+const READ_TIMEOUT_MS = 60 * 1000;
+// 网络抖动兜底：仅对幂等只读请求重试，退避间隔逐次拉长
+const RETRY_MAX = 2;
+const RETRY_DELAYS_MS = [500, 1500];
+
+// 网络恢复后广播事件，页面可按需监听并重新拉取数据（不强制整页刷新）
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    window.dispatchEvent(new CustomEvent('weknora:network-restored'));
+  });
+}
+
 // 获取当前用户语言（用于 Accept-Language header）
 export function getCurrentLanguage(): string {
   return i18n.global.locale?.value || localStorage.getItem('locale') || 'zh-CN'
@@ -127,6 +140,11 @@ instance.interceptors.request.use(
     }
     
     config.headers["X-Request-ID"] = `${generateRandomString(12)}`;
+    // 只读请求未显式指定超时时，使用更宽松的读超时（写请求仍是 30s，避免重复提交误判）
+    const method = (config.method || 'get').toLowerCase();
+    if ((method === 'get' || method === 'head') && config.timeout === undefined) {
+      config.timeout = READ_TIMEOUT_MS;
+    }
     return config;
   },
   (error) => {
@@ -160,6 +178,20 @@ instance.interceptors.response.use(
     const originalRequest = error.config;
     
     if (!error.response) {
+      // 网络抖动（超时/转发层短暂失联）不应让整页失败：
+      // 仅对幂等只读请求重试，大文件下载（blob）不重试以免重复传输。
+      const method = (originalRequest?.method || 'get').toLowerCase();
+      const attempt = originalRequest?._retryCount || 0;
+      const canRetry =
+        (method === 'get' || method === 'head') &&
+        originalRequest?.responseType !== 'blob' &&
+        attempt < RETRY_MAX;
+      if (canRetry) {
+        originalRequest._retryCount = attempt + 1;
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt] || 1500));
+        return instance(originalRequest);
+      }
+
       // A timeout and an unreachable server both arrive without a response, but
       // telling someone whose upload timed out to "check your connection" sends
       // them after the wrong problem.

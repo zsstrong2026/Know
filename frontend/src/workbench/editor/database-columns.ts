@@ -12,6 +12,12 @@ export const WORKBENCH_DB_COLUMNS = {
   title: 'wb-col-title',
   status: 'wb-col-status',
   date: 'wb-col-date',
+  /**
+   * 开始日：甘特图的起点。
+   *
+   * 与截止日成对使用，老条目由 `ensureWorkbenchStartColumn` 幂等补齐。
+   */
+  start: 'wb-col-start',
   owner: 'wb-col-owner',
   priority: 'wb-col-priority',
   relation: 'wb-col-relation',
@@ -24,6 +30,12 @@ export const WORKBENCH_DB_COLUMNS = {
   source: 'wb-col-origin',
   /** 来源文档：抽取自哪篇文档（条目名快照，便于筛选与追溯） */
   sourceDoc: 'wb-col-origin-doc',
+  /**
+   * 所属目标：AI 新建目标时，子事项指向其目标事项的标题快照。
+   *
+   * 与来源两列一样是后加的列，老条目由 `ensureWorkbenchGoalColumn` 幂等补齐。
+   */
+  goal: 'wb-col-goal',
 } as const
 
 /** 来源列的选项 id（稳定契约：写入行时按 id 反查真实 value）。 */
@@ -38,3 +50,13 @@ export const WORKBENCH_DB_SOURCE_COLUMNS = [
   WORKBENCH_DB_COLUMNS.source,
   WORKBENCH_DB_COLUMNS.sourceDoc,
 ] as const
+
+/** 后加的「所属目标」列：与来源列同一批幂等补齐，同样不参与六列宽度归一。 */
+export const WORKBENCH_DB_GOAL_COLUMNS = [WORKBENCH_DB_COLUMNS.goal] as const
+
+/**
+ * 「开始日」列：甘特图需要「起 → 止」区间，只有截止日画不出跨天条。
+ *
+ * 与来源列同一套幂等补列逻辑，老条目打开事项表时自动补上。
+ */
+export const WORKBENCH_DB_START_COLUMNS = [WORKBENCH_DB_COLUMNS.start] as const

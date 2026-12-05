@@ -549,6 +549,89 @@ func (r *SopRunRepo) ResetRunForRetry(
 	})
 }
 
+// DeleteRunsByItem 物理删除某事项关联的全部运行（含派生子运行）及附属节点运行/产物。
+//
+// 事项删除后运行记录失去归属，页面上会显示「关联事项 —」且永远打不开事项；
+// 这里连同节点运行（无软删）与产物一起清掉，避免留下孤儿行。返回删除的运行条数。
+// itemID 为空直接返回 0：调用方漏传时绝不允许把整表运行清空。
+func (r *SopRunRepo) DeleteRunsByItem(
+	ctx context.Context, tenantID uint64, itemID string,
+) (int64, error) {
+	if itemID == "" {
+		return 0, nil
+	}
+	ids, err := r.collectItemRunIDs(ctx, tenantID, itemID)
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	var deleted int64
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND run_id IN ?", tenantID, ids).
+			Delete(&types.SopNodeRun{}).Error; err != nil {
+			return err
+		}
+		// 产物可能已被软删，Unscoped 确保旧行一并物理清理。
+		if err := tx.Unscoped().Where("tenant_id = ? AND run_id IN ?", tenantID, ids).
+			Delete(&types.SopArtifact{}).Error; err != nil {
+			return err
+		}
+		res := tx.Unscoped().Where("tenant_id = ? AND id IN ?", tenantID, ids).
+			Delete(&types.SopRun{})
+		if res.Error != nil {
+			return res.Error
+		}
+		deleted = res.RowsAffected
+		return nil
+	})
+	return deleted, err
+}
+
+// collectItemRunIDs 取事项关联的运行 id 及其派生子运行 id（BFS，兼容软删行）。
+//
+// 子运行的 item_id 通常为空、只靠 parent_run_id 挂在父运行下；只按 item_id 删会
+// 留下孤儿子运行，因此顺着 parent_run_id 继续收集。
+func (r *SopRunRepo) collectItemRunIDs(
+	ctx context.Context, tenantID uint64, itemID string,
+) ([]string, error) {
+	var seeded []string
+	if err := r.db.WithContext(ctx).Unscoped().Model(&types.SopRun{}).
+		Where("tenant_id = ? AND item_id = ?", tenantID, itemID).
+		Pluck("id", &seeded).Error; err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(seeded))
+	ids := make([]string, 0, len(seeded))
+	frontier := make([]string, 0, len(seeded))
+	for _, id := range seeded {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+			frontier = append(frontier, id)
+		}
+	}
+	for len(frontier) > 0 {
+		var kids []string
+		if err := r.db.WithContext(ctx).Unscoped().Model(&types.SopRun{}).
+			Where("tenant_id = ? AND parent_run_id IN ?", tenantID, frontier).
+			Pluck("id", &kids).Error; err != nil {
+			return nil, err
+		}
+		frontier = frontier[:0]
+		for _, id := range kids {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, id)
+			frontier = append(frontier, id)
+		}
+	}
+	return ids, nil
+}
+
 // CreateArtifact 插入产物记录（id/attempt=1 由模型 BeforeCreate 补齐）。
 func (r *SopRunRepo) CreateArtifact(ctx context.Context, a *types.SopArtifact) error {
 	return r.db.WithContext(ctx).Create(a).Error

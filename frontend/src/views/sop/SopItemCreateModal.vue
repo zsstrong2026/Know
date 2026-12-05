@@ -19,18 +19,6 @@
             <t-input v-model="form.title" :maxlength="200" :placeholder="$t('sop.create.titlePlaceholder')" />
           </label>
 
-          <label class="sop-field sop-field--idea">
-            <span>{{ $t('sop.create.idea') }}</span>
-            <textarea
-              v-model="form.description"
-              class="sop-textarea"
-              rows="10"
-              maxlength="2000"
-              :placeholder="$t('sop.create.ideaPlaceholder')"
-            />
-            <small class="sop-counter">{{ form.description.length }}/2000</small>
-          </label>
-
           <div class="sop-field-row">
             <label class="sop-field">
               <span>{{ $t('sop.items.colSource') }} *</span>
@@ -58,6 +46,19 @@
             </label>
           </div>
 
+          <!-- 初步想法：模板随上方「类型」切换，每个提示条件后留空行便于直接填写 -->
+          <label class="sop-field sop-field--idea">
+            <span>{{ $t('sop.create.idea') }}</span>
+            <textarea
+              v-model="form.description"
+              class="sop-textarea"
+              rows="10"
+              maxlength="2000"
+              :placeholder="$t('sop.create.ideaPlaceholder')"
+            />
+            <small class="sop-counter">{{ form.description.length }}/2000</small>
+          </label>
+
           <label class="sop-field">
             <span>{{ $t('sop.create.template') }}</span>
             <t-select v-model="form.template_id" :options="templateOptions" clearable
@@ -75,13 +76,37 @@
             <small class="sop-hint">{{ $t('sop.split.parentHint') }}</small>
           </label>
 
-          <label class="sop-field">
+          <div class="sop-field">
             <span>{{ $t('sop.create.attachments') }}</span>
-            <input type="file" multiple @change="onFilesPicked" />
-            <small v-if="attachments.length" class="sop-hint">
-              {{ $t('sop.create.attachmentsPending', { n: attachments.length }) }}
-            </small>
-          </label>
+            <!-- 原生 input 只做选择入口并隐藏：默认的「未选择任何文件」文案会和下方已选标签互相矛盾 -->
+            <input ref="fileInputEl" type="file" multiple class="sop-file-native" @change="onFilesPicked" />
+            <!-- 选择入口与「创建后自动上传」提示同一行：提示紧跟在按钮右侧 -->
+            <div class="sop-upload-bar">
+              <t-button size="small" variant="outline" @click="pickFiles">
+                {{ $t('sop.create.attachPick') }}
+              </t-button>
+              <small v-if="attachments.length" class="sop-hint">
+                {{ $t('sop.create.attachmentsPending', { n: attachments.length }) }}
+              </small>
+            </div>
+            <!-- 已选附件标签：文件名过长省略，右侧 ✕ 直接移除 -->
+            <div v-if="attachments.length" class="sop-file-row">
+              <span v-for="(file, index) in attachments" :key="file.id" class="sop-file-chip">
+                <t-icon name="file" size="14px" />
+                <span class="sop-file-name" :title="file.name">{{ file.name }}</span>
+                <span class="sop-file-size">{{ formatBytes(file.size) }}</span>
+                <button
+                  type="button"
+                  class="sop-file-remove"
+                  :aria-label="$t('sop.create.attachRemove')"
+                  :title="$t('sop.create.attachRemove')"
+                  @click="removeFile(index)"
+                >
+                  <t-icon name="close" size="12px" />
+                </button>
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -236,6 +261,7 @@ import {
   type SopItem,
 } from '@/api/sop';
 import {
+  formatBytes,
   KIND_LABELS,
   SOURCE_LABELS,
   upsertBreakdownBlock,
@@ -259,7 +285,7 @@ interface ChatMessage {
 const form = reactive({
   title: '',
   // 初步想法默认带一份可编辑的结构化模板，用户在此基础上补充即可
-  description: t('sop.create.ideaTemplate'),
+  description: t('sop.create.ideaTemplates.requirement'),
   source: 'internal',
   proposer: '',
   priority: 'P2',
@@ -268,7 +294,36 @@ const form = reactive({
   parent_id: '',
 });
 
-const attachments = ref<{ id: string; name: string }[]>([]);
+/** 各类型自带模板（KIND_LABELS 的每一项都有），用于识别「描述仍是模板原样」的未编辑状态。 */
+const IDEA_TEMPLATE_KINDS = Object.keys(KIND_LABELS);
+
+/** 当前类型对应的初步想法模板。 */
+const ideaTemplate = computed(() => t(`sop.create.ideaTemplates.${form.kind}`));
+
+/**
+ * 切换类型时套用新模板：仅当描述为空、或仍是某个类型的模板原样时才替换，
+ * 用户已经写进去的内容不覆盖，避免切换类型丢草稿。
+ */
+function applyIdeaTemplate() {
+  const untouched =
+    !form.description.trim() ||
+    IDEA_TEMPLATE_KINDS.some(
+      (kind) => form.description === t(`sop.create.ideaTemplates.${kind}`),
+    );
+  if (untouched) form.description = ideaTemplate.value;
+}
+
+watch(() => form.kind, applyIdeaTemplate);
+
+/** 待上传附件：id 为 objectURL，既是列表 key 也是 pendingFiles 的索引。 */
+interface PendingAttachment {
+  id: string;
+  name: string;
+  size: number;
+}
+
+const attachments = ref<PendingAttachment[]>([]);
+const fileInputEl = ref<HTMLInputElement | null>(null);
 const pickedSubs = ref(new Set<number>());
 const messages = ref<ChatMessage[]>([]);
 const card = ref<SopBreakdownCard | null>(null);
@@ -341,7 +396,7 @@ watch(
   (open) => {
     if (!open) return;
     form.title = '';
-    form.description = t('sop.create.ideaTemplate');
+    form.description = t('sop.create.ideaTemplates.requirement');
     form.source = 'internal';
     form.proposer = '';
     form.priority = 'P2';
@@ -349,7 +404,10 @@ watch(
     form.template_id = '';
     form.parent_id = '';
     pickedSubs.value = new Set();
+    // 关闭时释放上一轮选的附件 objectURL，避免内存泄漏
+    attachments.value.forEach((entry) => URL.revokeObjectURL(entry.id));
     attachments.value = [];
+    pendingFiles.clear();
     messages.value = [];
     card.value = null;
     pendingQuestions.value = [];
@@ -542,20 +600,35 @@ function writePickedToDescription() {
   if (pickedSubs.value.size) writeBreakdownToDescription([...pickedSubs.value]);
 }
 
+function pickFiles() {
+  fileInputEl.value?.click();
+}
+
 async function onFilesPicked(event: Event) {
   const input = event.target as HTMLInputElement;
   const files = Array.from(input.files || []);
+  // 清空值，用户才能重复选同一个文件
   input.value = '';
   if (!files.length) return;
   for (const file of files) {
     try {
-      // 附件必须挂在事项上：先记住文件，创建成功后再逐个上传
-      attachments.value.push({ id: URL.createObjectURL(file), name: file.name });
-      pendingFiles.set(URL.createObjectURL(file), file);
+      // 附件必须挂在事项上：先记住文件，创建成功后再逐个上传。
+      // objectURL 只生成一次：它是列表 key，也是 pendingFiles 的索引，重复生成会导致取不到文件。
+      const id = URL.createObjectURL(file);
+      attachments.value.push({ id, name: file.name, size: file.size });
+      pendingFiles.set(id, file);
     } catch {
       MessagePlugin.error(t('sop.create.attachmentFailed', { name: file.name }));
     }
   }
+}
+
+/** 删除已选附件：同步释放 objectURL 并从待上传表里移除，避免创建时被上传。 */
+function removeFile(index: number) {
+  const [removed] = attachments.value.splice(index, 1);
+  if (!removed) return;
+  pendingFiles.delete(removed.id);
+  URL.revokeObjectURL(removed.id);
 }
 
 const pendingFiles = new Map<string, File>();

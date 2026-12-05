@@ -159,7 +159,10 @@ func (p *WorkbenchAIItemsPayload) Validate(
 	return nil
 }
 
-// normalizeDueDate 只接受 YYYY-MM-DD；其它写法一律清空，避免写进日期列时解析失败。
+// normalizeDueDate 只接受合法的 YYYY-MM-DD；其它写法一律清空，避免写进日期列时解析失败。
+//
+// 除格式外还校验月/日范围：模型偶尔给出 `2026-13-40` 这类格式正确但不存在的时间，
+// 直接写进日期列会让前端解析成 Invalid Date。
 func normalizeDueDate(value string) string {
 	text := strings.TrimSpace(value)
 	if len(text) != 10 || text[4] != '-' || text[7] != '-' {
@@ -172,6 +175,11 @@ func normalizeDueDate(value string) string {
 		if r < '0' || r > '9' {
 			return ""
 		}
+	}
+	month := int(text[5]-'0')*10 + int(text[6]-'0')
+	day := int(text[8]-'0')*10 + int(text[9]-'0')
+	if month < 1 || month > 12 || day < 1 || day > 31 {
+		return ""
 	}
 	return text
 }

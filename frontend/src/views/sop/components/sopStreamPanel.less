@@ -204,6 +204,13 @@
     white-space: pre-wrap;
   }
 
+  /* Markdown 正文走正常排版：重置等宽与 pre-wrap，交给组件内部样式 */
+  &.is-text .sop-line-md,
+  &.is-result .sop-line-md {
+    font-family: var(--app-font-family);
+    white-space: normal;
+  }
+
   &.is-tool,
   &.is-tool_result {
     font-family: var(--app-font-family-mono);
@@ -235,6 +242,16 @@
   margin-right: 6px;
   color: var(--td-brand-color);
   font-weight: 600;
+}
+
+/* 折叠次数：弱化的计数徽标，说明这行代表多次同类调用 */
+.sop-tool-repeat {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-2xs);
 }
 
 .sop-tool-payload {

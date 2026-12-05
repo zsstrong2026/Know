@@ -27,6 +27,9 @@ var (
 	// ErrSopRunDefinitionInvalid 发布快照里的流程定义不合法（未知节点/校验类型等），
 	// 运行前就拒绝，避免执行到一半才在引擎里炸。
 	ErrSopRunDefinitionInvalid = errors.New("流程定义不合法")
+	// ErrSopItemTerminalRun 终态事项（已完成/已关闭）不能再发起运行，
+	// 必须先经状态机重新打开（closed → todo）。
+	ErrSopItemTerminalRun = errors.New("事项已完成或已关闭，请先重新打开再触发")
 )
 
 // CreateRunInput 创建运行的入参。
@@ -105,6 +108,11 @@ func (s *RunService) Create(
 		it, err := s.items.GetByID(ctx, tenantID, itemID)
 		if err != nil {
 			return nil, fmt.Errorf("事项不存在或无权访问")
+		}
+		// 终态事项一律拒绝：引擎不会把 done/closed 联动成 in_progress，
+		// 放行只会得到「事项已闭环、运行却还在跑」的矛盾状态。
+		if types.IsSopItemTerminal(it.Status) {
+			return nil, fmt.Errorf("%w（当前状态：%s）", ErrSopItemTerminalRun, it.Status)
 		}
 		item = it
 	}

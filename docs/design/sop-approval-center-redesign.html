@@ -1,0 +1,818 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SOP 工作台 · 审批中心改版原型</title>
+<!--
+  原型说明
+  1. 顶部概览新增「执行情况 / 产出情况 / 进度情况」三块汇总，解决审批列表只有条数、看不到整体推进的问题。
+  2. 列表改为「审批项 + 项目事项 + 进度 + 产出 + 运行」的分栏卡片，操作区统一右对齐。
+  3. 提供两种排版：方案 A 列表式（扫读优先）、方案 B 主从式（逐条处理优先），右上可切换。
+  4. 右侧琥珀色卡片为设计说明，悬停会高亮对应区域。
+  纯单文件、零外部依赖，直接用浏览器打开即可。
+-->
+<style>
+  :root{
+    --brand:#07c05f; --brand-1:#e9f8ec; --brand-2:#bcebdc; --brand-3:#078d5c;
+    --t1:#181818; --t2:#5e5e5e; --t3:#8f959e;
+    --stroke:#e7e7e7; --stroke-2:#eef0f2;
+    --bg:#f3f4f6; --card:#fff;
+    --error:#d54941; --error-1:#fdecee;
+    --warning:#e37318; --warning-1:#fff3e8;
+    --blue:#2f6bff; --blue-1:#eaf1ff;
+    --amber:#9a6b00; --amber-bg:#fffaf0; --amber-bd:#f1dcaa;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--t1); background:#e9ebef; padding:16px;
+  }
+  button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
+  input,select{font:inherit}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#d4d8dd;border-radius:4px}
+
+  /* ---------- 顶部说明条 ---------- */
+  .brief{
+    max-width:1510px;margin:0 auto 12px;padding:10px 16px;background:#fff;
+    border:1px solid var(--stroke);border-radius:12px;display:flex;align-items:center;
+    gap:8px 20px;flex-wrap:wrap;
+  }
+  .brief h1{font-size:14.5px;font-weight:700;white-space:nowrap}
+  .brief .item{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--t2)}
+  .brief .badge{width:18px;height:18px;border-radius:50%;background:var(--brand);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;flex:0 0 auto}
+  .brief .spacer{flex:1}
+  .seg{display:flex;align-items:center;gap:4px;background:#f3f4f6;border-radius:8px;padding:3px}
+  .seg em{font-size:11px;color:var(--t3);font-style:normal;padding:0 5px}
+  .seg button{padding:3px 10px;border-radius:6px;font-size:12px;color:var(--t2)}
+  .seg button.on{background:#fff;color:var(--brand-3);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+
+  /* ---------- 版面 ---------- */
+  .wrap{max-width:1510px;margin:0 auto;display:flex;gap:14px;height:calc(100vh - 106px);min-height:700px}
+  .stage{
+    flex:1;min-width:0;display:flex;background:var(--card);border:1px solid #dfe2e7;
+    border-radius:14px;overflow:hidden;box-shadow:0 8px 30px rgba(15,23,42,.08);
+  }
+
+  /* 左侧应用壳 */
+  .side{flex:0 0 188px;border-right:1px solid var(--stroke-2);padding:14px 10px;display:flex;flex-direction:column;background:#fff}
+  .logo{display:flex;align-items:center;gap:8px;padding:2px 6px 14px}
+  .logo-mark{width:26px;height:26px;border-radius:8px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+  .logo b{font-size:15px}
+  .nav a{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:7px;color:var(--t2);text-decoration:none;font-size:13px}
+  .nav a .ico{width:16px;text-align:center;color:var(--t3)}
+  .nav a.on{background:var(--brand-1);color:var(--brand);font-weight:600}
+  .nav a.on .ico{color:var(--brand)}
+  .side-foot{margin-top:auto;padding:10px 8px 2px;border-top:1px solid var(--stroke-2);display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t3)}
+  .avatar{width:26px;height:26px;border-radius:50%;background:var(--brand-2);color:var(--brand-3);display:grid;place-items:center;font-weight:700;font-size:12px}
+
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;background:#fbfbfc}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 16px;border-bottom:1px solid var(--stroke);background:#fff}
+  .tabs{display:inline-flex;gap:2px;padding:3px;background:var(--bg);border-radius:10px}
+  .tab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;font-size:13px;color:var(--t2);text-decoration:none;white-space:nowrap}
+  .tab.on{background:#fff;color:var(--brand);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  .tab .cnt{font-family:var(--mono);font-size:10.5px;line-height:15px;padding:0 5px;border-radius:999px;background:var(--error);color:#fff}
+  .top-actions{display:inline-flex;align-items:center;gap:8px}
+  .proj-trigger{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--stroke);border-radius:8px;background:#fff;font-size:13px;color:var(--t2)}
+  .proj-trigger .name{font-weight:600;color:var(--t1);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .more-btn{width:32px;height:32px;border-radius:8px;color:var(--t2);display:grid;place-items:center}
+  .more-btn:hover{background:var(--bg)}
+
+  .content{flex:1;min-height:0;overflow:auto;padding:16px 18px 22px}
+
+  /* ---------- 页头 ---------- */
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px}
+  .page-title{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700}
+  .page-title .badge{min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:var(--error);color:#fff;font-size:12px;line-height:22px;text-align:center;font-family:var(--mono)}
+  .page-desc{margin-top:4px;font-size:12.5px;color:var(--t3)}
+  .page-tools{display:flex;align-items:center;gap:8px}
+  .select-mini{height:30px;padding:0 10px;border:1px solid var(--stroke);border-radius:7px;background:#fff;font-size:12.5px;color:var(--t2)}
+  .icon-btn{width:30px;height:30px;border:1px solid var(--stroke);border-radius:7px;background:#fff;color:var(--t2);display:grid;place-items:center;font-size:14px}
+  .icon-btn:hover{border-color:var(--brand);color:var(--brand-3);background:var(--brand-1)}
+
+  /* ---------- 汇总区 ---------- */
+  .summary{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:10px;margin-bottom:12px}
+  .sum-card{border:1px solid var(--stroke);border-radius:12px;background:#fff;padding:11px 13px 10px;position:relative;min-width:0}
+  .sc-head{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--t1)}
+  .sc-head .dot{width:6px;height:6px;border-radius:50%;background:var(--brand)}
+  .sc-head .hint{margin-left:auto;font-size:11px;font-weight:400;color:var(--t3)}
+  .sc-main{display:flex;align-items:flex-end;gap:10px;margin-top:8px}
+  .sc-main .big{font-family:var(--mono);font-size:24px;font-weight:700;line-height:1.1}
+  .sc-main .unit{font-size:11.5px;color:var(--t3);padding-bottom:3px}
+  .sc-sub{margin-top:6px;font-size:11.5px;color:var(--t3);display:flex;flex-wrap:wrap;gap:3px 10px}
+  .sc-sub b{color:var(--t2);font-family:var(--mono);font-weight:600}
+  .sc-foot{margin-top:9px;padding-top:8px;border-top:1px dashed var(--stroke-2);display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:var(--t2)}
+  .sc-foot .warn{color:var(--warning)}
+  .sc-foot .danger{color:var(--error)}
+  .stack{display:flex;height:7px;border-radius:4px;overflow:hidden;margin-top:9px;gap:2px}
+  .stack i{display:block;height:100%}
+  .legend{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:6px;font-size:11px;color:var(--t3)}
+  .legend span{display:inline-flex;align-items:center;gap:4px}
+  .legend em{width:6px;height:6px;border-radius:2px;display:inline-block}
+  .bar{height:6px;border-radius:3px;background:#eceef1;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:3px;background:var(--brand)}
+  .sc-progress{margin-top:9px}
+  .sc-progress .lab{display:flex;justify-content:space-between;font-size:11px;color:var(--t3);margin-bottom:4px}
+  .sc-progress .lab b{font-family:var(--mono);color:var(--t2)}
+
+  /* ---------- 工具条 ---------- */
+  .toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+  .fchip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:1px solid var(--stroke);border-radius:999px;background:#fff;font-size:12px;color:var(--t2)}
+  .fchip b{font-family:var(--mono);font-size:11px;color:var(--t3);font-weight:600}
+  .fchip.on{border-color:var(--brand);background:var(--brand-1);color:var(--brand-3);font-weight:600}
+  .fchip.on b{color:var(--brand-3)}
+  .toolbar .spacer{flex:1}
+  .search{width:220px;height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--stroke);border-radius:7px;background:#fff;color:var(--t3);font-size:12.5px}
+  .search input{border:none;outline:none;flex:1;min-width:0;font-size:12.5px;color:var(--t1);background:transparent}
+
+  /* ---------- 方案 A：列表卡片 ---------- */
+  .alist{display:flex;flex-direction:column;gap:9px}
+  .ap{position:relative;display:flex;border:1px solid var(--stroke);border-radius:12px;background:#fff;overflow:hidden}
+  .ap:hover{border-color:#d7dbdf;box-shadow:0 2px 10px rgba(15,23,42,.05)}
+  .ap.hl{}
+  .ap-rail{flex:0 0 3px;background:var(--stroke)}
+  .ap[data-urgency="amber"] .ap-rail{background:var(--warning)}
+  .ap[data-urgency="red"] .ap-rail{background:var(--error)}
+  .ap-body{flex:1;min-width:0;padding:10px 12px 10px 13px}
+  .ap-r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .kind{flex:0 0 auto;padding:1px 8px;border-radius:999px;font-size:11px;background:var(--brand-1);color:var(--brand-3);white-space:nowrap}
+  .kind.agent{background:var(--warning-1);color:#b2600f}
+  .kind.auto{background:var(--bg);color:var(--t2)}
+  .kind.info{background:var(--blue-1);color:var(--blue)}
+  .ap-title{font-size:13.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ap-where{font-size:11.5px;color:var(--t3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ap-where b{color:var(--t2);font-weight:500}
+  .wait{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--t3);white-space:nowrap}
+  .wait::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.65}
+  .wait.amber{color:#b2600f}
+  .wait.red{color:var(--error);font-weight:600}
+  .ap-r2{display:flex;align-items:flex-start;gap:6px;margin-top:5px;font-size:12px;color:var(--t2);line-height:1.5}
+  .ap-r2 .ico{flex:0 0 auto;color:var(--t3);margin-top:1px}
+  .ap-r2 .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .ap-r2 .rid{margin-left:6px;font-family:var(--mono);font-size:11px;color:var(--t3);border-bottom:1px dashed #cfd4da;white-space:nowrap}
+  .ap-r2 .rid:hover{color:var(--brand-3);border-color:var(--brand-2)}
+
+  .metrics{display:grid;grid-template-columns:1.25fr 1.25fr 1fr;gap:10px;margin-top:8px;padding:8px 10px;background:#fafbfc;border:1px solid var(--stroke-2);border-radius:9px}
+  .metric{min-width:0;display:flex;flex-direction:column;gap:3px}
+  .metric .k{font-size:10.5px;color:var(--t3);letter-spacing:.2px}
+  .metric .v{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:var(--t2)}
+  .metric .v b{font-family:var(--mono);font-size:12.5px;color:var(--t1);font-weight:700}
+  .metric .v .sub{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .metric .bar{flex:1;min-width:44px}
+  .mini-pill{display:inline-flex;align-items:center;gap:4px;padding:0 6px;height:18px;border-radius:4px;font-size:10.5px;background:var(--bg);color:var(--t2);white-space:nowrap}
+  .mini-pill.green{background:var(--brand-1);color:var(--brand-3)}
+  .mini-pill.amber{background:var(--warning-1);color:#b2600f}
+  .mini-pill.blue{background:var(--blue-1);color:var(--blue)}
+  .file{display:inline-flex;align-items:center;gap:3px;max-width:110px;padding:0 5px;height:18px;border-radius:4px;background:#f1f2f4;font-size:10.5px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .file.more{background:transparent;border:1px dashed #d6d9dd;color:var(--t3)}
+
+  .ap-actions{display:flex;align-items:center;gap:6px;margin-top:9px;flex-wrap:wrap}
+  .cmt{flex:1 1 220px;min-width:150px;height:30px;padding:0 9px;border:1px solid var(--stroke);border-radius:7px;background:#fff;font-size:12px;color:var(--t1);outline:none}
+  .cmt:focus{border-color:var(--brand)}
+  .cmt::placeholder{color:#b6bcc4}
+  .btn{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 11px;border:1px solid #dcdcdc;border-radius:7px;background:#fff;font-size:12.5px;color:var(--t1);white-space:nowrap}
+  .btn:hover{border-color:var(--brand);color:var(--brand-3)}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .btn.primary:hover{background:#06ab54;color:#fff}
+  .btn.text{border-color:transparent;color:var(--t2);padding:0 7px}
+  .btn.text:hover{background:var(--bg);color:var(--t1)}
+  .btn.sm{height:26px;padding:0 8px;font-size:11.5px}
+  .btn.danger-ghost{color:var(--error);border-color:#f0cdcd}
+  .btn.danger-ghost:hover{background:var(--error-1);border-color:var(--error);color:var(--error)}
+  .reject-wrap{display:inline-flex;align-items:center;border:1px solid #dcdcdc;border-radius:7px;height:30px;overflow:hidden;background:#fff}
+  .reject-wrap select{border:none;outline:none;background:transparent;font-size:11.5px;color:var(--t2);padding:0 4px 0 8px;height:100%;max-width:132px}
+  .reject-wrap .btn{border:none;height:28px;border-left:1px solid var(--stroke)}
+  .more-acts{margin-left:2px}
+  .ctx-toggle{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--t3);padding:2px 4px}
+  .ctx-toggle:hover{color:var(--brand-3)}
+
+  /* 展开上下文 */
+  .ctx{margin-top:9px;border-top:1px dashed var(--stroke-2);padding-top:9px;display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+  .ctx h5{font-size:11px;color:var(--t3);font-weight:600;margin-bottom:6px;letter-spacing:.3px}
+  .tl{display:flex;flex-direction:column;gap:7px}
+  .tl .row{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--t2)}
+  .tl .dot{width:7px;height:7px;border-radius:50%;background:#cdd3da;flex:0 0 auto}
+  .tl .dot.ok{background:var(--brand)}
+  .tl .dot.wait{background:var(--warning);box-shadow:0 0 0 3px rgba(227,115,24,.14)}
+  .tl .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tl .st{font-size:10.5px;color:var(--t3);white-space:nowrap}
+  .art{display:flex;flex-direction:column;gap:5px}
+  .art .row{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--t2);min-width:0}
+  .art .fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:11px}
+  .art .sz{font-size:10.5px;color:var(--t3)}
+  .tag{font-size:10px;padding:0 5px;border-radius:4px;background:var(--bg);color:var(--t3);white-space:nowrap}
+  .tag.ok{background:var(--brand-1);color:var(--brand-3)}
+  .tag.wait{background:var(--warning-1);color:#b2600f}
+
+  /* ---------- 方案 B：主从式 ---------- */
+  .master{display:flex;gap:12px;min-height:520px;align-items:stretch}
+  .m-list{flex:0 0 300px;display:flex;flex-direction:column;gap:7px}
+  .m-item{text-align:left;border:1px solid var(--stroke);border-radius:10px;background:#fff;padding:9px 10px;position:relative}
+  .m-item:hover{border-color:#d0d6dc}
+  .m-item.on{border-color:var(--brand);background:var(--brand-1);box-shadow:0 0 0 2px rgba(7,192,95,.1)}
+  .m-item .r1{display:flex;align-items:center;gap:6px}
+  .m-item .ti{flex:1;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .m-item .meta{margin-top:4px;font-size:11px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .m-item .foot{display:flex;align-items:center;gap:6px;margin-top:6px}
+  .m-item .foot .bar{flex:1;height:4px}
+  .m-item .foot .p{font-family:var(--mono);font-size:10.5px;color:var(--t3)}
+  .m-item .wait{margin-left:0}
+
+  .m-detail{flex:1;min-width:0;border:1px solid var(--stroke);border-radius:12px;background:#fff;display:flex;flex-direction:column}
+  .md-head{padding:12px 14px 10px;border-bottom:1px solid var(--stroke-2)}
+  .md-head .r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .md-head h3{font-size:15px;font-weight:700}
+  .md-meta{margin-top:5px;font-size:12px;color:var(--t3);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .md-meta .rid{font-family:var(--mono);color:var(--t2);border-bottom:1px dashed #cfd4da}
+  .md-body{flex:1;min-height:0;overflow:auto;padding:12px 14px}
+  .md-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+  .kpi{border:1px solid var(--stroke-2);border-radius:9px;padding:8px 10px;background:#fafbfc}
+  .kpi .k{font-size:10.5px;color:var(--t3)}
+  .kpi .v{display:flex;align-items:baseline;gap:4px;margin-top:2px}
+  .kpi .v b{font-family:var(--mono);font-size:18px;font-weight:700;line-height:1.2}
+  .kpi .v span{font-size:10.5px;color:var(--t3)}
+  .md-sec{border-top:1px solid var(--stroke-2);padding-top:11px;margin-top:11px}
+  .md-sec:first-of-type{border-top:none;padding-top:0;margin-top:0}
+  .md-sec h4{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;margin-bottom:8px}
+  .md-sec h4 .hint{font-size:11px;color:var(--t3);font-weight:400}
+  .md-note{font-size:12px;color:var(--t2);background:#fafbfc;border:1px solid var(--stroke-2);border-radius:8px;padding:8px 10px;line-height:1.6}
+  .md-note.warn{background:var(--warning-1);border-color:#f6dfc4;color:#8a4b10}
+  .md-foot{border-top:1px solid var(--stroke);padding:10px 14px;display:flex;gap:7px;align-items:center;flex-wrap:wrap;background:#fff}
+  .md-foot .cmt{flex:1 1 200px}
+
+  /* ---------- 空态 ---------- */
+  .empty{padding:56px 20px;text-align:center;color:var(--t3);font-size:12.5px;border:1px dashed var(--stroke);border-radius:12px;display:none}
+
+  /* ---------- 设计说明 ---------- */
+  .notes{flex:0 0 266px;display:flex;flex-direction:column;gap:9px;overflow:auto;padding-right:2px}
+  .notes .nt-title{font-size:12.5px;font-weight:700;color:#8a5a00;padding:2px 2px 0}
+  .note{background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:10px;padding:9px 10px;font-size:11.5px;line-height:1.65;color:#6b4a00;cursor:default}
+  .note b{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--amber);color:#fff;font-size:10px;margin-right:5px;vertical-align:1px}
+  .note:hover{border-color:var(--amber);box-shadow:0 2px 10px rgba(154,107,0,.12)}
+  .hl{outline:2px dashed var(--warning);outline-offset:3px;border-radius:10px}
+
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,12px);background:#1f2329;color:#fff;font-size:12.5px;padding:7px 14px;border-radius:8px;opacity:0;transition:.18s;pointer-events:none;z-index:99}
+  .toast.on{opacity:.94;transform:translate(-50%,0)}
+
+  .hidden{display:none!important}
+  @media (max-width:1320px){
+    .notes{display:none}
+    .summary{grid-template-columns:1fr 1fr}
+  }
+</style>
+</head>
+<body>
+
+<div class="brief">
+  <h1>审批中心 · 列表重排 + 执行/产出/进度汇总</h1>
+  <div class="item"><span class="badge">1</span>顶部新增三维汇总</div>
+  <div class="item"><span class="badge">2</span>审批项拆分栏排版</div>
+  <div class="item"><span class="badge">3</span>单条内可见进度与产出</div>
+  <div class="item"><span class="badge">4</span>操作区右对齐收敛</div>
+  <div class="spacer"></div>
+  <div class="seg" id="layoutSeg">
+    <em>排版</em>
+    <button data-view="a" class="on">方案 A · 列表式</button>
+    <button data-view="b">方案 B · 主从式</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="stage">
+    <!-- 侧边栏 -->
+    <aside class="side">
+      <div class="logo"><div class="logo-mark">天</div><b>天禄</b></div>
+      <nav class="nav">
+        <a><span class="ico">✦</span>新对话</a>
+        <a><span class="ico">▤</span>知识库</a>
+        <a><span class="ico">◈</span>深度</a>
+        <a><span class="ico">◉</span>方案助手</a>
+        <a><span class="ico">▦</span>对话产物</a>
+        <a><span class="ico">✧</span>智能体</a>
+        <a class="on"><span class="ico">☰</span>SOP 工作台</a>
+        <a><span class="ico">⚡</span>自动化</a>
+        <a><span class="ico">🔧</span>工具</a>
+        <a><span class="ico">▣</span>共享空间</a>
+      </nav>
+      <div class="side-foot"><div class="avatar">雷</div><div>雷永台<br><span style="font-size:11px">demo@example.com</span></div></div>
+    </aside>
+
+    <main class="main">
+      <!-- 顶部 Tab -->
+      <header class="topbar">
+        <nav class="tabs">
+          <a class="tab">☰ 事项</a>
+          <a class="tab">▤ 流程模板</a>
+          <a class="tab">▶ 运行记录</a>
+          <a class="tab on">✓ 审批中心 <span class="cnt">5</span></a>
+          <a class="tab">◷ SOP 任务</a>
+        </nav>
+        <div class="top-actions">
+          <button class="proj-trigger"><span>项目</span><span class="name">测试</span><span style="color:var(--t3)">▾</span></button>
+          <button class="more-btn">⋯</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- 页头 -->
+        <div class="page-head">
+          <div>
+            <div class="page-title">审批中心 <span class="badge">5</span></div>
+            <div class="page-desc">SOP 关口、信息补充、智能体追问与自动化待审批的聚合待办 · 按等待时长排序</div>
+          </div>
+          <div class="page-tools">
+            <select class="select-mini">
+              <option>等待最久优先</option>
+              <option>最近提交优先</option>
+              <option>产出最多优先</option>
+            </select>
+            <button class="icon-btn" title="刷新">⟳</button>
+          </div>
+        </div>
+
+        <!-- ① 三维汇总 -->
+        <section class="summary" data-note="1">
+          <!-- 执行情况 -->
+          <div class="sum-card">
+            <div class="sc-head"><span class="dot"></span>执行情况<span class="hint">当前项目 · 刚刚更新</span></div>
+            <div class="sc-main">
+              <span class="big">5</span><span class="unit">条待审批</span>
+              <span class="mini-pill amber" style="margin-left:auto">最久 1 天 3 小时</span>
+            </div>
+            <div class="stack">
+              <i style="width:38%;background:var(--brand)"></i>
+              <i style="width:19%;background:var(--blue)"></i>
+              <i style="width:19%;background:var(--warning)"></i>
+              <i style="width:24%;background:#a9b0ba"></i>
+            </div>
+            <div class="legend">
+              <span><em style="background:var(--brand)"></em>关口 2</span>
+              <span><em style="background:var(--blue)"></em>补信息 1</span>
+              <span><em style="background:var(--warning)"></em>追问 1</span>
+              <span><em style="background:#a9b0ba"></em>自动化 1</span>
+            </div>
+            <div class="sc-foot"><span>涉及 <b>3</b> 次运行</span><span><b>4</b> 个事项</span><span><b>2</b> 个项目</span><span>近 7 天已处理 <b>18</b></span></div>
+          </div>
+
+          <!-- 产出情况 -->
+          <div class="sum-card">
+            <div class="sc-head"><span class="dot" style="background:var(--blue)"></span>产出情况<span class="hint">本轮运行</span></div>
+            <div class="sc-main">
+              <span class="big">4</span><span class="unit">件交付物</span>
+              <span class="mini-pill blue" style="margin-left:auto">2 件待入库</span>
+            </div>
+            <div class="sc-sub"><span>已入库 <b>2</b></span><span>待确认后入库 <b>2</b></span><span>缺失必需产物 <b style="color:var(--warning)">1</b></span></div>
+            <div class="sc-foot" style="border-top:none;padding-top:2px;margin-top:5px">
+              <span class="warn">⚠ 技术可行性验证缺少 feasibility.md</span>
+            </div>
+          </div>
+
+          <!-- 进度情况 -->
+          <div class="sum-card">
+            <div class="sc-head"><span class="dot" style="background:var(--warning)"></span>进度情况<span class="hint">按节点完成度</span></div>
+            <div class="sc-main"><span class="big">40%</span><span class="unit">平均完成</span><span class="mini-pill" style="margin-left:auto">4 个环节卡住</span></div>
+            <div class="sc-progress">
+              <div class="lab"><span>节点完成 13 / 32</span><b>最长运行 2h05m</b></div>
+              <div class="bar"><i style="width:40%"></i></div>
+            </div>
+            <div class="sc-foot"><span>平均运行 <b>48m</b></span><span>待审批环节 <b>4</b></span><span>已闭环 <b>1</b></span></div>
+          </div>
+        </section>
+
+        <!-- 筛选条 -->
+        <div class="toolbar" data-note="5">
+          <button class="fchip on" data-filter="all">全部 <b>5</b></button>
+          <button class="fchip" data-filter="sop">SOP 关口 <b>2</b></button>
+          <button class="fchip" data-filter="info">信息补充 <b>1</b></button>
+          <button class="fchip" data-filter="agent">智能体追问 <b>1</b></button>
+          <button class="fchip" data-filter="auto">自动化 <b>1</b></button>
+          <span class="spacer"></span>
+          <div class="search">🔍<input placeholder="搜索标题 / 事项 / 运行号"></div>
+        </div>
+
+        <!-- ========== 方案 A ========== -->
+        <div id="viewA">
+          <div class="alist" id="alist">
+            <!-- ① SOP 关口：验收关口 -->
+            <article class="ap" data-kind="sop" data-urgency="amber" data-note="2">
+              <span class="ap-rail"></span>
+              <div class="ap-body">
+                <div class="ap-r1">
+                  <span class="kind">SOP 关口</span>
+                  <span class="ap-title">验收关口</span>
+                  <span class="ap-where"><b>测试</b> · SEC1-18 AI知识库迭代</span>
+                  <span class="wait amber">已等待 32 分钟</span>
+                </div>
+                <div class="ap-r2">
+                  <span class="ico">ⓘ</span>
+                  <span class="txt">确认是否生成验收报告，通过后进入报告交付</span>
+                  <a class="rid">#5a5f24d2 →</a>
+                </div>
+
+                <div class="metrics">
+                  <div class="metric">
+                    <span class="k">执行进度 · 当前：验收关口</span>
+                    <div class="v"><div class="bar"><i style="width:62%"></i></div><b>5/8</b><span class="sub">节点</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">本轮产出</span>
+                    <div class="v"><b>3</b><span class="sub">件</span><span class="file">验收报告.md</span><span class="file more">+2</span><span class="mini-pill amber">1 待入库</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">运行情况</span>
+                    <div class="v"><span class="mini-pill blue">待审批</span><span class="sub">已跑 42 分钟</span></div>
+                  </div>
+                </div>
+
+                <div class="ap-actions" data-note="4">
+                  <button class="cmt" style="text-align:left;color:#b6bcc4">意见（会写进下一轮任务书）</button>
+                  <button class="btn">补充信息重跑</button>
+                  <div class="reject-wrap">
+                    <select><option>按节点默认打回</option></select>
+                    <button class="btn sm danger-ghost">打回上游</button>
+                  </div>
+                  <button class="btn primary">确认通过</button>
+                  <button class="btn text more-acts" title="终止 / 查看运行">⋯</button>
+                  <button class="ctx-toggle" data-ctx="1">展开上下文 ▾</button>
+                </div>
+
+                <div class="ctx hidden" id="ctx1">
+                  <div>
+                    <h5>执行上下文 · 最近节点</h5>
+                    <div class="tl">
+                      <div class="row"><i class="dot ok"></i><span class="nm">信息采集</span><span class="st">完成 · 3m12s</span></div>
+                      <div class="row"><i class="dot ok"></i><span class="nm">方案生成</span><span class="st">完成 · 12m04s</span></div>
+                      <div class="row"><i class="dot wait"></i><span class="nm">验收关口</span><span class="st">待审批 · 32m</span></div>
+                      <div class="row"><i class="dot"></i><span class="nm">报告组装</span><span class="st">未开始</span></div>
+                      <div class="row"><i class="dot"></i><span class="nm">归档入库</span><span class="st">未开始</span></div>
+                    </div>
+                  </div>
+                  <div>
+                    <h5>本轮产物</h5>
+                    <div class="art">
+                      <div class="row"><span class="fn">验收报告.md</span><span class="sz">42.1 KB</span><span class="tag wait">待入库</span></div>
+                      <div class="row"><span class="fn">索引清单.csv</span><span class="sz">18.4 KB</span><span class="tag ok">已入库</span></div>
+                      <div class="row"><span class="fn">关键截图.png</span><span class="sz">1.2 MB</span><span class="tag wait">待入库</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- ② SOP 关口：技术可行性验证（缺产物） -->
+            <article class="ap" data-kind="sop" data-note="2">
+              <span class="ap-rail"></span>
+              <div class="ap-body">
+                <div class="ap-r1">
+                  <span class="kind">SOP 关口</span>
+                  <span class="ap-title">技术可行性验证</span>
+                  <span class="ap-where"><b>测试</b> · SEC1-18 AI知识库迭代</span>
+                  <span class="wait">已等待 12 分钟</span>
+                </div>
+                <div class="ap-r2">
+                  <span class="ico" style="color:var(--warning)">⚠</span>
+                  <span class="txt" style="color:#8a4b10">缺少必需产物：out/verify/feasibility.md、out/verify/req_feasibility.md</span>
+                  <a class="rid">#91c3ab77 →</a>
+                </div>
+                <div class="metrics">
+                  <div class="metric">
+                    <span class="k">执行进度 · 当前：技术可行性验证</span>
+                    <div class="v"><div class="bar"><i style="width:25%;background:var(--warning)"></i></div><b>2/8</b><span class="sub">节点</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">本轮产出</span>
+                    <div class="v"><b>1</b><span class="sub">件</span><span class="file">调研摘要.md</span><span class="mini-pill amber">缺 2 件</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">运行情况</span>
+                    <div class="v"><span class="mini-pill amber">待补充</span><span class="sub">已跑 18 分钟</span></div>
+                  </div>
+                </div>
+                <div class="ap-actions">
+                  <button class="cmt" style="text-align:left;color:#b6bcc4">意见（会写进下一轮任务书）</button>
+                  <button class="btn">补充信息重跑</button>
+                  <div class="reject-wrap">
+                    <select><option>按节点默认打回</option></select>
+                    <button class="btn sm danger-ghost">打回上游</button>
+                  </div>
+                  <button class="btn primary">确认通过</button>
+                  <button class="btn text more-acts" title="终止 / 查看运行">⋯</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- ③ 信息补充 -->
+            <article class="ap" data-kind="info" data-urgency="amber">
+              <span class="ap-rail"></span>
+              <div class="ap-body">
+                <div class="ap-r1">
+                  <span class="kind info">信息补充</span>
+                  <span class="ap-title">需求澄清</span>
+                  <span class="ap-where"><b>测试</b> · 验收材料准备</span>
+                  <span class="wait amber">已等待 2 小时 5 分</span>
+                </div>
+                <div class="ap-r2">
+                  <span class="ico">ⓘ</span>
+                  <span class="txt">需要补充验收标准，回答后当前节点会带着新信息重跑</span>
+                  <a class="rid">#77de20a1 →</a>
+                </div>
+                <div class="metrics">
+                  <div class="metric">
+                    <span class="k">执行进度 · 当前：需求澄清</span>
+                    <div class="v"><div class="bar"><i style="width:33%;background:var(--blue)"></i></div><b>3/9</b><span class="sub">节点</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">本轮产出</span>
+                    <div class="v"><b>0</b><span class="sub">件</span><span class="mini-pill">尚未产出</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">运行情况</span>
+                    <div class="v"><span class="mini-pill blue">待补充</span><span class="sub">已跑 2 小时 5 分</span></div>
+                  </div>
+                </div>
+                <div class="ap-actions">
+                  <button class="cmt" style="text-align:left;color:#b6bcc4">输入补充信息（会写进下一轮任务书）</button>
+                  <button class="btn primary">提交并继续</button>
+                  <button class="btn">终止</button>
+                  <button class="btn text">查看运行</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- ④ 智能体追问 -->
+            <article class="ap" data-kind="agent">
+              <span class="ap-rail"></span>
+              <div class="ap-body">
+                <div class="ap-r1">
+                  <span class="kind agent">智能体追问</span>
+                  <span class="ap-title">确认报告受众与篇幅</span>
+                  <span class="ap-where"><b>测试</b> · 验收材料准备</span>
+                  <span class="wait">已等待 8 分钟</span>
+                </div>
+                <div class="ap-r2">
+                  <span class="ico">ⓘ</span>
+                  <span class="txt">智能体在生成验收方案前需要确认阅读对象，以便选择详版或摘要版</span>
+                  <a class="rid">会话 #c81f02 →</a>
+                </div>
+                <div class="metrics">
+                  <div class="metric">
+                    <span class="k">会话情况</span>
+                    <div class="v"><span class="mini-pill green">进行中</span><span class="sub">已进行 12 轮</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">关联产出</span>
+                    <div class="v"><b>0</b><span class="sub">件</span><span class="sub">等待回答后生成</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">最近活动</span>
+                    <div class="v"><span class="sub">8 分钟前追问</span></div>
+                  </div>
+                </div>
+                <div class="ap-actions">
+                  <button class="cmt" style="text-align:left;color:#b6bcc4">输入回答</button>
+                  <button class="btn primary">提交回答</button>
+                  <button class="btn">打开会话</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- ⑤ 自动化审批 -->
+            <article class="ap" data-kind="auto" data-urgency="red">
+              <span class="ap-rail"></span>
+              <div class="ap-body">
+                <div class="ap-r1">
+                  <span class="kind auto">自动化审批</span>
+                  <span class="ap-title">日报汇总发布</span>
+                  <span class="ap-where"><b>运营</b> · 定时任务 · 每日 09:00</span>
+                  <span class="wait red">已等待 1 天 3 小时</span>
+                </div>
+                <div class="ap-r2">
+                  <span class="ico">ⓘ</span>
+                  <span class="txt">发布前需要人工确认内容，超时未处理会阻塞后续 3 个自动化任务</span>
+                </div>
+                <div class="metrics">
+                  <div class="metric">
+                    <span class="k">触发方式</span>
+                    <div class="v"><span class="mini-pill">定时 · 每日 09:00</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">上次执行</span>
+                    <div class="v"><span class="mini-pill green">成功</span><span class="sub">耗时 2 分钟</span></div>
+                  </div>
+                  <div class="metric">
+                    <span class="k">影响范围</span>
+                    <div class="v"><b>3</b><span class="sub">个自动化任务</span></div>
+                  </div>
+                </div>
+                <div class="ap-actions">
+                  <button class="btn">前往自动化审批</button>
+                  <button class="btn text">查看任务配置</button>
+                </div>
+              </div>
+            </article>
+          </div>
+          <div class="empty" id="emptyA">当前筛选下没有待审批事项</div>
+        </div>
+
+        <!-- ========== 方案 B ========== -->
+        <div id="viewB" class="hidden">
+          <div class="master">
+            <div class="m-list" data-note="2">
+              <button class="m-item on" data-kind="sop">
+                <div class="r1"><span class="kind">SOP 关口</span><span class="ti">验收关口</span></div>
+                <div class="meta">测试 · SEC1-18 AI知识库迭代</div>
+                <div class="foot"><div class="bar"><i style="width:62%"></i></div><span class="p">5/8</span><span class="wait amber">32 分钟</span></div>
+              </button>
+              <button class="m-item" data-kind="sop">
+                <div class="r1"><span class="kind">SOP 关口</span><span class="ti">技术可行性验证</span></div>
+                <div class="meta">测试 · SEC1-18 AI知识库迭代</div>
+                <div class="foot"><div class="bar"><i style="width:25%;background:var(--warning)"></i></div><span class="p">2/8</span><span class="wait">12 分钟</span></div>
+              </button>
+              <button class="m-item" data-kind="info">
+                <div class="r1"><span class="kind info">信息补充</span><span class="ti">需求澄清</span></div>
+                <div class="meta">测试 · 验收材料准备</div>
+                <div class="foot"><div class="bar"><i style="width:33%;background:var(--blue)"></i></div><span class="p">3/9</span><span class="wait amber">2 小时 5 分</span></div>
+              </button>
+              <button class="m-item" data-kind="agent">
+                <div class="r1"><span class="kind agent">智能体追问</span><span class="ti">确认报告受众与篇幅</span></div>
+                <div class="meta">测试 · 验收材料准备</div>
+                <div class="foot"><span class="p" style="flex:1">会话进行中 · 12 轮</span><span class="wait">8 分钟</span></div>
+              </button>
+              <button class="m-item" data-kind="auto">
+                <div class="r1"><span class="kind auto">自动化审批</span><span class="ti">日报汇总发布</span></div>
+                <div class="meta">运营 · 定时任务 · 每日 09:00</div>
+                <div class="foot"><span class="p" style="flex:1">影响 3 个自动化任务</span><span class="wait red">1 天 3 小时</span></div>
+              </button>
+            </div>
+
+            <div class="m-detail" data-note="3">
+              <div class="md-head">
+                <div class="r1">
+                  <span class="kind">SOP 关口</span>
+                  <h3>验收关口</h3>
+                  <span class="wait amber" style="margin-left:auto">已等待 32 分钟</span>
+                </div>
+                <div class="md-meta">
+                  <span>测试 · SEC1-18 AI知识库迭代</span><span>·</span>
+                  <a class="rid">运行 #5a5f24d2 →</a><span>·</span><span>手动触发</span><span>·</span><span>12-04 15:20 开始</span>
+                </div>
+              </div>
+              <div class="md-body">
+                <div class="md-kpis">
+                  <div class="kpi"><div class="k">执行进度</div><div class="v"><b>5/8</b><span>节点 · 62%</span></div></div>
+                  <div class="kpi"><div class="k">本轮产出</div><div class="v"><b>3</b><span>件 · 1 待入库</span></div></div>
+                  <div class="kpi"><div class="k">运行时长</div><div class="v"><b>42</b><span>分钟</span></div></div>
+                  <div class="kpi"><div class="k">审批等待</div><div class="v"><b>32</b><span>分钟</span></div></div>
+                </div>
+
+                <div class="md-sec">
+                  <h4>等待原因 <span class="hint">通过后进入报告交付</span></h4>
+                  <div class="md-note">确认是否生成验收报告；若通过，将按当前产物组装正式报告并归档到项目知识库。</div>
+                </div>
+
+                <div class="md-sec">
+                  <h4>执行进度 <span class="hint">5 完成 · 1 等待 · 2 未开始</span></h4>
+                  <div class="tl">
+                    <div class="row"><i class="dot ok"></i><span class="nm">信息采集</span><span class="st">完成 · 3m12s · 命中 27 条材料</span></div>
+                    <div class="row"><i class="dot ok"></i><span class="nm">方案生成</span><span class="st">完成 · 12m04s · 产出 2 件</span></div>
+                    <div class="row"><i class="dot ok"></i><span class="nm">内容校验</span><span class="st">完成 · 6m40s</span></div>
+                    <div class="row"><i class="dot ok"></i><span class="nm">格式排版</span><span class="st">完成 · 9m20s</span></div>
+                    <div class="row"><i class="dot ok"></i><span class="nm">截图归档</span><span class="st">完成 · 10m44s</span></div>
+                    <div class="row"><i class="dot wait"></i><span class="nm">验收关口</span><span class="st">待审批 · 32m</span></div>
+                    <div class="row"><i class="dot"></i><span class="nm">报告组装</span><span class="st">未开始</span></div>
+                    <div class="row"><i class="dot"></i><span class="nm">归档入库</span><span class="st">未开始</span></div>
+                  </div>
+                </div>
+
+                <div class="md-sec">
+                  <h4>产出情况 <span class="hint">共 3 件 · 2 件待入库</span></h4>
+                  <div class="art">
+                    <div class="row"><span class="fn">out/report/验收报告.md</span><span class="sz">42.1 KB</span><span class="tag wait">待入库</span><button class="btn sm">预览</button></div>
+                    <div class="row"><span class="fn">out/report/索引清单.csv</span><span class="sz">18.4 KB</span><span class="tag ok">已入库</span><button class="btn sm">预览</button></div>
+                    <div class="row"><span class="fn">out/report/关键截图.png</span><span class="sz">1.2 MB</span><span class="tag wait">待入库</span><button class="btn sm">预览</button></div>
+                  </div>
+                </div>
+
+                <div class="md-sec">
+                  <h4>决策记录 <span class="hint">最近 2 条</span></h4>
+                  <div class="md-note" style="margin-bottom:6px">12-03 18:20 · 人工通过「方案确认」：按现有 4 家竞品口径继续。</div>
+                  <div class="md-note warn">12-03 17:05 · 打回「信息采集」：补充近半年政策原文后再生成。</div>
+                </div>
+              </div>
+              <div class="md-foot" data-note="4">
+                <button class="cmt" style="text-align:left;color:#b6bcc4">意见（会写进下一轮任务书）</button>
+                <button class="btn">补充信息重跑</button>
+                <div class="reject-wrap"><select><option>按节点默认打回</option></select><button class="btn sm danger-ghost">打回上游</button></div>
+                <button class="btn primary">确认通过</button>
+                <button class="btn text">⋯</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 设计说明 -->
+  <aside class="notes">
+    <div class="nt-title">设计说明（悬停高亮区域）</div>
+    <div class="note" data-note="1"><b>1</b>顶部汇总补齐「执行 / 产出 / 进度」三块：待审批不再只是一个数字，能看到积压影响面（涉及运行、事项、项目）、交付物产出与入库状态、节点平均完成度。</div>
+    <div class="note" data-note="2"><b>2</b>每条待办拆成四行：身份行（类型/标题/项目事项/等待时长）、原因行、指标行（进度条 + 产物 + 运行状态）、操作行。扫读时横向对齐，不再是一段文字堆叠。</div>
+    <div class="note" data-note="3"><b>3</b>方案 B 主从式：左侧紧凑列表快速定位，右侧详情一次看到进度时间线、产物清单、决策记录，适合审批量大、需要逐条处理的场景。</div>
+    <div class="note" data-note="4"><b>4</b>主操作「确认通过」固定最右；破坏性操作（打回/终止）降级为描边按钮，暂停、查看运行收进「⋯」，降低误触。</div>
+    <div class="note" data-note="5"><b>5</b>筛选从纯文本下拉改为带计数的胶囊，先按类型收敛范围；排序默认「等待最久优先」，等待超 1 小时琥珀、超 24 小时红色。</div>
+    <div class="note"><b>6</b>数据来源建议：审批接口补充 progress_done / progress_total、artifact_count / pending_ingest、run_started_at、run_status 四个字段，避免前端逐条拉运行详情造成 N+1。</div>
+    <div class="note"><b>7</b>方案 A 适合日常扫读与快速批量处理；方案 B 适合长流程、产物多的项目。两套共用同一份数据与操作逻辑，后续可按项目配置默认视图。</div>
+  </aside>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  (function () {
+    var toast = document.getElementById('toast');
+    var toastTimer = null;
+    function showToast(text) {
+      toast.textContent = text;
+      toast.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toast.classList.remove('on'); }, 1800);
+    }
+
+    // 排版切换
+    var viewA = document.getElementById('viewA');
+    var viewB = document.getElementById('viewB');
+    document.querySelectorAll('#layoutSeg button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('#layoutSeg button').forEach(function (b) { b.classList.remove('on'); });
+        btn.classList.add('on');
+        var isA = btn.getAttribute('data-view') === 'a';
+        viewA.classList.toggle('hidden', !isA);
+        viewB.classList.toggle('hidden', isA);
+      });
+    });
+
+    // 类型筛选
+    document.querySelectorAll('.fchip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        document.querySelectorAll('.fchip').forEach(function (c) { c.classList.remove('on'); });
+        chip.classList.add('on');
+        var filter = chip.getAttribute('data-filter');
+        var visible = 0;
+        document.querySelectorAll('#alist .ap').forEach(function (card) {
+          var match = filter === 'all' || card.getAttribute('data-kind') === filter;
+          card.classList.toggle('hidden', !match);
+          if (match) visible++;
+        });
+        document.querySelectorAll('#viewB .m-item').forEach(function (item) {
+          var match = filter === 'all' || item.getAttribute('data-kind') === filter;
+          item.classList.toggle('hidden', !match);
+        });
+        document.getElementById('emptyA').style.display = visible ? 'none' : 'block';
+      });
+    });
+
+    // 展开上下文
+    document.querySelectorAll('.ctx-toggle').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var ctx = document.getElementById('ctx' + btn.getAttribute('data-ctx'));
+        var open = !ctx.classList.contains('hidden');
+        ctx.classList.toggle('hidden', open);
+        btn.textContent = open ? '展开上下文 ▾' : '收起上下文 ▴';
+      });
+    });
+
+    // 方案 B 选中项
+    document.querySelectorAll('.m-item').forEach(function (item) {
+      item.addEventListener('click', function () {
+        document.querySelectorAll('.m-item').forEach(function (i) { i.classList.remove('on'); });
+        item.classList.add('on');
+        showToast('已切换：' + item.querySelector('.ti').textContent);
+      });
+    });
+
+    // 操作按钮演示
+    document.querySelectorAll('.btn.primary').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        showToast('原型演示：' + btn.textContent.trim());
+      });
+    });
+
+    // 设计说明联动高亮
+    document.querySelectorAll('.note[data-note]').forEach(function (note) {
+      var key = note.getAttribute('data-note');
+      note.addEventListener('mouseenter', function () {
+        document.querySelectorAll('[data-note="' + key + '"]').forEach(function (el) {
+          if (el !== note) el.classList.add('hl');
+        });
+      });
+      note.addEventListener('mouseleave', function () {
+        document.querySelectorAll('.hl').forEach(function (el) { el.classList.remove('hl'); });
+      });
+    });
+  })();
+</script>
+</body>
+</html>

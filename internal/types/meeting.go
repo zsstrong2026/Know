@@ -328,6 +328,9 @@ type MeetingArtifact struct {
 	SourceMessageID string    `gorm:"type:varchar(36)" json:"source_message_id"` // 生成产物的后台会话消息 ID
 	CreatedBy       string    `gorm:"type:varchar(36)" json:"created_by"`
 	CreatedAt       time.Time `json:"created_at"`
+	// ---- 生成者（迁移 000186）：指定参会智能体生成时记录其 ID 与展示名 ----
+	AgentID   string `gorm:"type:varchar(36)" json:"agent_id"`
+	AgentName string `gorm:"type:varchar(128)" json:"agent_name"`
 }
 
 func (MeetingArtifact) TableName() string { return "meeting_artifacts" }

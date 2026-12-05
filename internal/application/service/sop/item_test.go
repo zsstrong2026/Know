@@ -38,7 +38,7 @@ func newItemTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&types.SopProject{}, &types.SopItem{}, &types.SopItemAttachment{},
 		&types.SopItemClarification{}, &types.SopItemActivity{},
-		&types.SopRun{}, &types.SopNodeRun{},
+		&types.SopRun{}, &types.SopNodeRun{}, &types.SopArtifact{},
 	))
 	require.NoError(t, db.Exec(
 		"CREATE UNIQUE INDEX IF NOT EXISTS ux_sop_node_runs_run_node ON sop_node_runs(run_id, node_id)",
@@ -488,6 +488,46 @@ func TestUpdateStatusConflictTranslated(t *testing.T) {
 	)
 	err := svc.UpdateStatus(context.Background(), 1, "i1", types.SopItemStatusTodo)
 	require.ErrorIs(t, err, ErrSopStatusChangedByOther)
+}
+
+// 删除事项（含子项）时必须级联清理对应的运行记录：事项删掉后运行失去归属，
+// 会以「关联事项 —」的形式留在运行列表里；其它事项的运行不得被误删。
+func TestDeleteCascadesItemRuns(t *testing.T) {
+	svc, db := newItemTestService(t)
+	ctx := context.Background()
+	parent := seedItem(t, db, types.SopItemStatusBacklog)
+	child := &types.SopItem{
+		TenantID: 1, ProjectID: parent.ProjectID, No: "TP-2", Title: "子事项",
+		Status: types.SopItemStatusBacklog, ParentID: parent.ID,
+	}
+	require.NoError(t, repository.NewSopItemRepo(db).Create(ctx, child))
+
+	runs := []*types.SopRun{
+		{TenantID: 1, ProjectID: parent.ProjectID, ItemID: parent.ID, TemplateID: "t1"},
+		{TenantID: 1, ProjectID: parent.ProjectID, ItemID: child.ID, TemplateID: "t1"},
+		{TenantID: 1, ProjectID: parent.ProjectID, ItemID: "other-item", TemplateID: "t1"},
+	}
+	for _, r := range runs {
+		require.NoError(t, repository.NewSopRunRepo(db).CreateRun(ctx, r))
+	}
+	require.NoError(t, repository.NewSopRunRepo(db).CreateNodeRun(ctx, &types.SopNodeRun{
+		TenantID: 1, RunID: runs[0].ID, NodeID: "n1",
+	}))
+
+	require.NoError(t, svc.Delete(ctx, 1, "u1", parent.ID))
+
+	countByRun := func(runID string) int64 {
+		var n int64
+		require.NoError(t, db.Model(&types.SopRun{}).Where("id = ?", runID).Count(&n).Error)
+		return n
+	}
+	require.Zero(t, countByRun(runs[0].ID), "父项运行应随事项删除")
+	require.Zero(t, countByRun(runs[1].ID), "子项运行应随大项级联删除")
+	require.EqualValues(t, 1, countByRun(runs[2].ID), "不得误删其它事项的运行")
+
+	var nodeRuns int64
+	require.NoError(t, db.Model(&types.SopNodeRun{}).Where("run_id = ?", runs[0].ID).Count(&nodeRuns).Error)
+	require.Zero(t, nodeRuns, "节点运行应一并清理")
 }
 
 // ---- 最小桩：只覆盖 UpdateStatus 路径用到的读与写 ----

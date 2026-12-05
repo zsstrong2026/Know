@@ -88,10 +88,10 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { useWorkbenchStore } from '@/stores/workbench'
 import { useUploadTasksStore } from '@/stores/uploadTasks'
 import { formatFileSize } from '@/utils/files'
+import { MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB } from '@/utils'
 import {
   ATTACHMENT_MAX_BYTES,
   IMPORT_ACCEPT,
-  IMPORT_MAX_BYTES,
   collectAttachments,
   createImportTasks,
   failedCount,
@@ -145,11 +145,12 @@ const hint = computed(() =>
     : t('workbench.import.hint.kb'),
 )
 
-/** 附件路径的上限是 20MB，提示文案要跟着路径变，否则用户会以为挑错了文件。 */
+/** 附着路径上限 20MB，知识库路径跟随部署期 MAX_FILE_SIZE_MB；文案随路径切换。 */
+const kbMaxBytes = MAX_FILE_SIZE_BYTES
 const pickHint = computed(() =>
   target.value === 'attachment'
     ? t('workbench.import.pickHintAttachment')
-    : t('workbench.import.pickHint'),
+    : t('workbench.import.pickHint', { size: MAX_FILE_SIZE_MB }),
 )
 
 watch(
@@ -174,7 +175,7 @@ function onFileChange(event: Event) {
   input.value = ''
   if (picked.length === 0) return
   // 附件路径走条目资产接口，上限比知识库上传更小（与后端常量同口径）
-  const maxBytes = target.value === 'attachment' ? ATTACHMENT_MAX_BYTES : IMPORT_MAX_BYTES
+  const maxBytes = target.value === 'attachment' ? ATTACHMENT_MAX_BYTES : kbMaxBytes
   const { accepted, rejected: invalid } = pickImportFiles(picked, maxBytes)
   rejected.value = invalid
   // 追加而不是替换：允许分几次挑文件再一起导入

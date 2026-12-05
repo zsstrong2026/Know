@@ -29,7 +29,8 @@ import { applyDatabasePatch, buildDatabaseContext } from './database-ai'
 import type { DatabaseAIContext, DatabasePatchOutcome } from './database-ai'
 import type { ResolvedPatch } from '../ai/database-patch'
 import { buildExistingFingerprints, type ItemWriteSchema } from '../ai/item-candidates'
-import { monthRange, timestampToDateOnly } from './database-dates'
+import { dateOnlyToTimestamp, monthRange, timestampToDateOnly } from './database-dates'
+import type { GanttRowInput } from './database-gantt'
 import {
   PROTOTYPE_CARD_PROPERTIES,
   defaultColumnWidth,
@@ -602,6 +603,29 @@ export class DatabaseToolbarController {
   }
 
   /**
+   * 写回甘特拖拽后的起止日期。
+   *
+   * 只写有值的字段：拖单日胶囊时不把空的一端补成日期。
+   * date 属性的存储格式是毫秒时间戳（与上游日期单元格一致），
+   * 因此走 `dateOnlyToTimestamp` 而不是直接写字符串。
+   */
+  updateRowRange(rowId: string, range: { startIso: string; dueIso: string }): boolean {
+    if (!this.ensureBound() || this.state.readonly) return false
+    const existing = columnsFromModel(this.dbModel, this.dataSource)
+    const ids = new Set(existing.map((column) => column.id))
+    if (!ids.has(WORKBENCH_DB_COLUMNS.start) || !ids.has(WORKBENCH_DB_COLUMNS.date)) return false
+    const write = (columnId: string, iso: string) => {
+      const stamp = dateOnlyToTimestamp(iso)
+      // 解析不出真实日历日就不写，避免把行改成脏值。
+      if (stamp === null) return
+      this.dataSource.cellValueChange(rowId, columnId, stamp)
+    }
+    write(WORKBENCH_DB_COLUMNS.start, range.startIso)
+    write(WORKBENCH_DB_COLUMNS.date, range.dueIso)
+    return true
+  }
+
+  /**
    * 新行补默认状态「待开始」。
    *
    * 状态是看板的分组列：没有状态的行会落进上游的「未分组」桶，
@@ -755,6 +779,51 @@ export class DatabaseToolbarController {
     return { value: text.trim(), ...(link ? { link } : {}) }
   }
 
+  /**
+   * 甘特图行数据：只取甘特需要的字段，顺序沿用当前视图（已筛选 / 排序）。
+   *
+   * 与表格共用同一个 dataSource，不复制状态；行顺序用 `viewRowIds()`，
+   * 这样甘特与表格看到的集合完全一致。
+   */
+  ganttRows(): GanttRowInput[] {
+    if (!this.ensureBound()) return []
+    const columns = columnsFromModel(this.dbModel, this.dataSource)
+    const byId = new Map(columns.map((column) => [column.id, column]))
+    const titleColumn = byId.get(WORKBENCH_DB_COLUMNS.title)
+    const statusColumn = byId.get(WORKBENCH_DB_COLUMNS.status)
+    const ownerColumn = byId.get(WORKBENCH_DB_COLUMNS.owner)
+    const statusOptions = statusColumn ? optionsOf(statusColumn) : []
+    // 状态选项 id 是稳定契约：按 id 反查语义档位，用户改名也能正确着色。
+    const TONES: Record<string, GanttRowInput['statusTone']> = {
+      'wb-opt-todo': 'todo',
+      'wb-opt-doing': 'doing',
+      'wb-opt-done': 'done',
+    }
+    const cellText = (rowId: string, columnId: string): string => {
+      const raw = this.dataSource.cellValueGet(rowId, columnId)
+      if (raw == null) return ''
+      return typeof raw?.toString === 'function' ? String(raw.toString()).trim() : String(raw).trim()
+    }
+    const cellDate = (rowId: string, columnId: string): string => {
+      const column = byId.get(columnId)
+      if (!column) return ''
+      return timestampToDateOnly(this.dataSource.cellValueGet(rowId, columnId))
+    }
+    return this.viewRowIds().map((rowId) => {
+      const statusId = statusColumn ? String(this.dataSource.cellValueGet(rowId, statusColumn.id) ?? '') : ''
+      const statusOption = statusOptions.find((option) => option.id === statusId)
+      return {
+        rowId,
+        title: titleColumn ? cellText(rowId, titleColumn.id) : '',
+        owner: ownerColumn ? cellText(rowId, ownerColumn.id) : '',
+        statusLabel: statusOption?.value ?? '',
+        statusTone: TONES[statusId] ?? '',
+        startIso: cellDate(rowId, WORKBENCH_DB_COLUMNS.start),
+        dueIso: cellDate(rowId, WORKBENCH_DB_COLUMNS.date),
+      }
+    })
+  }
+
   /** 导出当前全部行（不受筛选影响）：往返不丢列是 P3-4 的硬约束。 */
   exportCsv(): { filename: string; content: string } | null {
     if (!this.ensureBound()) return null
@@ -882,6 +951,8 @@ export class DatabaseToolbarController {
       sourceColumnName: byId.get(WORKBENCH_DB_COLUMNS.source)?.name,
       sourceDocColumnId: WORKBENCH_DB_COLUMNS.sourceDoc,
       sourceDocColumnName: byId.get(WORKBENCH_DB_COLUMNS.sourceDoc)?.name,
+      goalColumnId: WORKBENCH_DB_COLUMNS.goal,
+      goalColumnName: byId.get(WORKBENCH_DB_COLUMNS.goal)?.name,
       sourceDocTitle,
     }
   }

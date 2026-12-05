@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   appendLine,
   eventToLine,
+  mergeLines,
   nextLineId,
   parseLogLines,
   trimLines,
@@ -72,4 +73,52 @@ test('nextLineId 在最大值基础上递增，trimLines 保留尾部', () => {
   const trimmed = trimLines(lines, 1);
   assert.equal(trimmed.length, 1);
   assert.equal(trimmed[0].id, 9);
+});
+
+test('连续同工具调用折叠成一行并计数，入参保留最新一帧', () => {
+  const lines: StreamLine[] = [];
+  for (let i = 1; i <= 50; i += 1) {
+    appendLine(
+      lines,
+      makeLine({ id: i, kind: 'tool', toolName: 'write_sandbox_file', payload: `第${i}行` }),
+    );
+  }
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].repeat, 50);
+  assert.equal(lines[0].payload, '第50行');
+});
+
+test('工具名不同则不折叠', () => {
+  const lines: StreamLine[] = [];
+  appendLine(lines, makeLine({ id: 1, kind: 'tool', toolName: 'read_document' }));
+  appendLine(lines, makeLine({ id: 2, kind: 'tool', toolName: 'write_sandbox_file' }));
+  assert.equal(lines.length, 2);
+});
+
+test('result 与已流式展示的正文完全一致时不重复成行', () => {
+  const merged = mergeLines([
+    makeLine({ id: 1, kind: 'text', text: '结论：' }),
+    makeLine({ id: 2, kind: 'text', text: '可以提交' }),
+    makeLine({ id: 3, kind: 'result', text: '结论：可以提交' }),
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].kind, 'text');
+});
+
+test('未流式输出时 result 仍展示', () => {
+  const merged = mergeLines([makeLine({ id: 1, kind: 'result', text: '完成' })]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].kind, 'result');
+});
+
+test('纯空白正文碎片不单独成行，并入上一段时保留空白', () => {
+  const merged = mergeLines([
+    makeLine({ id: 1, kind: 'text', text: '   ' }),
+    makeLine({ id: 2, kind: 'text', text: '结论' }),
+    makeLine({ id: 3, kind: 'text', text: '\n' }),
+    makeLine({ id: 4, kind: 'text', text: '可行' }),
+    makeLine({ id: 5, kind: 'result', text: '  ' }),
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].text, '结论\n可行');
 });

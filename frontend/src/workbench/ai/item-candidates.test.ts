@@ -111,6 +111,26 @@ test('buildItemPatch：写入来源与来源文档', () => {
   assert.equal(cells['c-date'], '2026-11-06')
 })
 
+test('buildItemPatch：写入所属目标列', () => {
+  const schema: ItemWriteSchema = {
+    ...SCHEMA,
+    goalColumnId: 'c-goal',
+    goalColumnName: '所属目标',
+  }
+  const patch = buildItemPatch(
+    [
+      { title: '上线内部工具' },
+      { title: '梳理需求', goal: '上线内部工具' },
+    ],
+    schema,
+  )
+  const goalCells = (patch.ops[1] as { cells: Array<{ columnId: string; value: string }> }).cells
+  assert.equal(goalCells.find((cell) => cell.columnId === 'c-goal')?.value, '上线内部工具')
+  // 目标事项自身没有所属目标，不写空单元格。
+  const firstCells = (patch.ops[0] as { cells: Array<{ columnId: string }> }).cells
+  assert.equal(firstCells.some((cell) => cell.columnId === 'c-goal'), false)
+})
+
 test('buildItemPatch：关联文档解析到文档时写入链接', () => {
   const schema: ItemWriteSchema = {
     ...SCHEMA,

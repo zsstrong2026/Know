@@ -34,6 +34,8 @@ export interface ItemCandidate {
   confidence?: number
   /** 规则路径专用：正文待办已勾选，写入时用「已完成」而不是「待开始」 */
   done?: boolean
+  /** 所属目标：AI 新建目标时子事项记录的目标事项标题 */
+  goal?: string
 }
 
 /** 候选来源：手动识别 / 归档自动抽取 / 规则路径（正文待办）。 */
@@ -123,6 +125,9 @@ export interface ItemWriteSchema {
   sourceDocColumnName?: string
   /** 来源文档标题；写入「来源文档」列 */
   sourceDocTitle?: string
+  /** 所属目标列：AI 新建目标时，子事项在这里记录目标事项标题 */
+  goalColumnId?: string
+  goalColumnName?: string
 }
 
 /**
@@ -174,6 +179,7 @@ export function buildItemPatch(candidates: ItemCandidate[], schema: ItemWriteSch
       'rich-text',
       schema.sourceDocTitle,
     )
+    push(schema.goalColumnId, schema.goalColumnName, 'rich-text', candidate.goal)
     ops.push({ kind: 'add_row', title: candidate.title, cells })
   }
   return { ops, overwriteCount: 0, errors: [] }

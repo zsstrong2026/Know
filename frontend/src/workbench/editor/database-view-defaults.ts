@@ -13,7 +13,7 @@
  *
  * 两个函数都返回 `null` 表示「不需要动」，调用方据此跳过写入，避免每次挂载都产生脏数据。
  */
-import { WORKBENCH_DB_COLUMNS, WORKBENCH_DB_SOURCE_COLUMNS } from './database-columns'
+import { WORKBENCH_DB_COLUMNS, WORKBENCH_DB_GOAL_COLUMNS, WORKBENCH_DB_SOURCE_COLUMNS } from './database-columns'
 
 /**
  * 原型里六列的宽度（px）。
@@ -51,13 +51,24 @@ const PROTOTYPE_RATIOS: Record<string, number> = {
   [WORKBENCH_DB_COLUMNS.relation]: 0.12,
 }
 
+/** 后加的「所属目标」列宽度：与来源列同档，长标题靠省略号截断。 */
+export const GOAL_COLUMN_WIDTH = 140
+
+/** 「开始日」列宽度：与截止日同档（都是 YYYY-MM-DD）。 */
+export const START_COLUMN_WIDTH = 128
+
 /** 该列在「用户没动过」状态下应有的默认宽度。 */
 export function defaultColumnWidth(id: string): number {
   return (
     PROTOTYPE_COLUMN_WIDTHS[id] ??
-    ((WORKBENCH_DB_SOURCE_COLUMNS as readonly string[]).includes(id)
-      ? SOURCE_COLUMN_WIDTH
-      : SEED_COLUMN_WIDTH)
+    // 开始日与截止日成对出现，宽度也保持一致。
+    (id === WORKBENCH_DB_COLUMNS.start
+      ? START_COLUMN_WIDTH
+      : (WORKBENCH_DB_SOURCE_COLUMNS as readonly string[]).includes(id)
+        ? SOURCE_COLUMN_WIDTH
+        : (WORKBENCH_DB_GOAL_COLUMNS as readonly string[]).includes(id)
+          ? GOAL_COLUMN_WIDTH
+          : SEED_COLUMN_WIDTH)
   )
 }
 

@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Journals · 文档标题 + 信息栏改造原型</title>
+<style>
+  /* ========== 设计稿页面基础 ========== */
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: #16201a;
+    background:
+      radial-gradient(900px 420px at 8% -6%, rgba(7, 192, 95, .10), transparent 62%),
+      radial-gradient(700px 380px at 96% 4%, rgba(9, 244, 121, .07), transparent 60%),
+      #f1f3f1;
+  }
+  .doc { max-width: 1260px; margin: 0 auto; padding: 54px 28px 88px; }
+
+  .doc-head { margin-bottom: 30px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11px; font-weight: 600; letter-spacing: .16em;
+    color: #04813b; text-transform: uppercase;
+  }
+  .eyebrow::before { content: ""; width: 22px; height: 1px; background: #07c05f; }
+  h1 { margin: 14px 0 0; font-size: 36px; line-height: 1.2; letter-spacing: -.02em; font-weight: 650; }
+  h1 em { font-style: normal; color: #07a94f; }
+  .lead { margin: 14px 0 0; max-width: 820px; font-size: 13.5px; line-height: 1.85; color: rgba(22, 32, 26, .62); }
+  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
+  .fact {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 30px; padding: 0 12px;
+    border: 1px solid rgba(18, 40, 26, .10); border-radius: 999px;
+    background: rgba(255, 255, 255, .7);
+    font-size: 11.5px; color: rgba(22, 32, 26, .66);
+  }
+  .fact .dot { width: 7px; height: 7px; border-radius: 50%; background: #07c05f; box-shadow: 0 0 0 3px rgba(7, 192, 95, .14); }
+
+  /* ========== 方案卡 ========== */
+  .proposal {
+    margin-top: 24px; padding: 24px 24px 20px;
+    border: 1px solid rgba(18, 40, 26, .09); border-radius: 22px;
+    background: rgba(255, 255, 255, .78);
+    box-shadow: 0 1px 2px rgba(18, 40, 26, .03), 0 18px 40px -30px rgba(18, 40, 26, .28);
+  }
+  .proposal-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; margin-bottom: 16px; }
+  .proposal-title { display: flex; align-items: center; gap: 9px; }
+  .proposal-title h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+  .badge {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 9px;
+    border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    background: rgba(18, 40, 26, .06); color: rgba(22, 32, 26, .62);
+  }
+  .badge.rec { background: #e9f8ec; color: #04813b; }
+  .proposal-desc { flex-basis: 100%; margin: 0; max-width: 900px; font-size: 12.5px; line-height: 1.8; color: rgba(22, 32, 26, .58); }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .tag {
+    height: 22px; display: inline-flex; align-items: center; padding: 0 9px;
+    border-radius: 999px; font-size: 10.5px; color: rgba(22, 32, 26, .56);
+    background: rgba(18, 40, 26, .045);
+  }
+  .tag.good { color: #047a3a; background: #edf9f0; }
+
+  .mock { overflow-x: auto; padding-bottom: 2px; }
+
+  /* ========== Mock 主题变量 ========== */
+  .window {
+    --m-page: #eef0ee;
+    --m-sidebar: #f9f9f9;
+    --m-container: #ffffff;
+    --m-subtle: #f3f5f3;
+    --m-line: #e7e9e7;
+    --m-text: rgba(0, 0, 0, .90);
+    --m-text-2: rgba(0, 0, 0, .60);
+    --m-text-3: rgba(0, 0, 0, .40);
+    --m-brand: #07c05f;
+    --m-brand-strong: #049b38;
+    --m-brand-soft: #e9f8ec;
+    --m-shadow: 0 18px 44px rgba(20, 35, 25, .10);
+    width: 1180px; min-width: 1180px;
+    border: 1px solid rgba(18, 40, 26, .12); border-radius: 16px;
+    overflow: hidden; background: var(--m-container);
+    box-shadow: 0 30px 60px -34px rgba(18, 40, 26, .38), 0 2px 4px rgba(18, 40, 26, .04);
+  }
+  .window-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 34px; padding: 0 14px;
+    background: var(--m-sidebar); border-bottom: 1px solid var(--m-line);
+    color: var(--m-text-3); font-size: 11px;
+  }
+  .traffic { display: inline-flex; gap: 5px; }
+  .traffic i { width: 9px; height: 9px; border-radius: 50%; background: var(--m-line); }
+  .traffic i:first-child { background: #f0b8b5; }
+  .traffic i:nth-child(2) { background: #f3d9a4; }
+  .traffic i:nth-child(3) { background: #b9e1c6; }
+  .window-title { color: var(--m-text-2); }
+  .window-dim { margin-left: auto; }
+
+  .app { display: flex; height: 742px; background: var(--m-page); color: var(--m-text); overflow: hidden; }
+  .ic { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.xs { width: 11px; height: 11px; }
+  .grow { flex: 1; min-width: 0; }
+
+  /* ========== 左侧导航（示意，非本次改动） ========== */
+  .nav {
+    width: 196px; flex: none; display: flex; flex-direction: column; gap: 2px;
+    padding: 12px 9px 10px; background: var(--m-sidebar);
+    border-right: 1px solid var(--m-line);
+  }
+  .nav-head { display: flex; align-items: center; gap: 7px; padding: 2px 6px 12px; }
+  .nav-mark {
+    width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #07c05f, #049b38); color: #fff; font-size: 12px; font-weight: 700;
+  }
+  .nav-word { font-size: 14px; font-weight: 650; }
+  .nav-word small { margin-left: 4px; font-size: 8.5px; font-weight: 700; letter-spacing: .05em; color: var(--m-brand-strong); }
+  .nav-new {
+    height: 34px; margin: 0 1px 8px; display: flex; align-items: center; gap: 7px;
+    padding: 0 11px; border: 1px solid var(--m-line); border-radius: 999px;
+    background: var(--m-container); font-size: 12px; color: var(--m-text);
+  }
+  .nav-new .ic { color: var(--m-brand-strong); }
+  .nav-item {
+    height: 32px; display: flex; align-items: center; gap: 9px;
+    padding: 0 11px; border-radius: 999px;
+    font-size: 12px; color: var(--m-text-2); background: transparent;
+  }
+  .nav-item .ic { width: 14px; height: 14px; color: var(--m-text-3); }
+  .nav-item.is-active {
+    background: linear-gradient(135deg, #07c05f 0%, #049b38 100%);
+    color: #fff; font-weight: 500;
+    box-shadow: 0 8px 18px rgba(7, 192, 95, .26);
+  }
+  .nav-item.is-active .ic { color: #fff; }
+  .nav-divider { margin: 9px 4px; border-top: 1px solid var(--m-line); }
+  .nav-label { padding: 0 11px 5px; font-size: 10px; letter-spacing: .05em; color: var(--m-text-3); }
+  .nav-sub { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 11px; border-radius: 7px; font-size: 11.5px; color: var(--m-text-2); }
+  .nav-sub .ic { width: 12px; height: 12px; color: var(--m-text-3); }
+  .nav-user {
+    margin-top: auto; display: flex; align-items: center; gap: 8px;
+    padding: 7px; border-top: 1px solid var(--m-line);
+  }
+  .nav-avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--m-brand-soft); color: var(--m-brand-strong); font-size: 11px; font-weight: 600; }
+  .nav-meta { display: flex; flex-direction: column; line-height: 1.3; }
+  .nav-meta b { font-size: 11.5px; font-weight: 600; }
+  .nav-meta small { font-size: 9.5px; color: var(--m-text-3); }
+
+  /* ========== 主区 ========== */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--m-container); }
+  .j-head {
+    height: 46px; flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 0 14px; border-bottom: 1px solid var(--m-line);
+  }
+  .icon-btn {
+    width: 26px; height: 26px; border: 0; border-radius: 6px; display: grid; place-items: center;
+    background: transparent; color: var(--m-text-2); cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--m-subtle); color: var(--m-text); }
+  .crumb { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--m-text-3); }
+  .crumb .sep { opacity: .6; }
+  .save-badge { font-size: 10.5px; color: var(--m-text-3); }
+  .save-badge.is-pending { color: #b7791f; }
+  .head-btn {
+    height: 26px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px;
+    border: 0; border-radius: 6px; background: transparent;
+    font-size: 11px; color: var(--m-text-2);
+  }
+  .head-btn .ic { width: 12px; height: 12px; }
+  .head-btn.is-on { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+  .seg { display: inline-flex; padding: 2px; border: 1px solid var(--m-line); border-radius: 6px; }
+  .seg button {
+    height: 22px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
+    border: 0; border-radius: 4px; background: transparent;
+    font-size: 10px; color: var(--m-text-2);
+  }
+  .seg button .ic { width: 11px; height: 11px; }
+  .seg button.is-active { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+
+  /* 七日条 */
+  .strip {
+    height: 60px; flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 6px 18px; border-bottom: 1px solid var(--m-line);
+  }
+  .strip-arrow { width: 20px; height: 34px; border: 0; background: transparent; color: var(--m-text-3); display: grid; place-items: center; }
+  .strip-arrow .ic { width: 13px; height: 13px; }
+  .strip-days { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .strip-day {
+    height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 6px; font-size: 9.5px; color: var(--m-text-2);
+  }
+  .strip-day b { font-size: 13px; font-weight: 600; color: var(--m-text); font-variant-numeric: tabular-nums; }
+  .strip-day.is-today b { color: var(--m-brand-strong); }
+  .strip-day.is-selected { background: var(--m-brand); color: #fff; }
+  .strip-day.is-selected b { color: #fff; }
+  .strip-today { height: 26px; padding: 0 9px; border: 1px solid var(--m-line); border-radius: 5px; background: transparent; font-size: 10.5px; color: var(--m-text-2); }
+
+  /* ========== 新增：文档标题区 ========== */
+  .col { width: min(720px, calc(100% - 88px)); margin: 0 auto; }
+  .anchor { position: relative; }
+  .anchor > .pin { position: absolute; right: -34px; top: 50%; transform: translateY(-50%); }
+  .pin {
+    width: 17px; height: 17px; border-radius: 50%; flex: none;
+    display: grid; place-items: center;
+    background: #17251c; color: #fff; font-size: 9.5px; font-weight: 600;
+    box-shadow: 0 2px 6px rgba(18, 40, 26, .22);
+    z-index: 3;
+  }
+  .pin.light { background: #fff; color: #17251c; border: 1px solid #17251c; box-shadow: none; }
+
+  .doc-title-block { padding: 24px 0 6px; border-bottom: 1px solid transparent; transition: border-color .16s ease; }
+  .doc-title-block:hover { border-bottom-color: var(--m-line); }
+  .doc-title-block:focus-within { border-bottom-color: var(--m-brand); }
+  .doc-title-row { display: flex; align-items: center; gap: 12px; }
+  .doc-title {
+    flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent;
+    font-family: inherit; font-size: 26px; font-weight: 650; line-height: 1.35; letter-spacing: -.015em;
+    color: var(--m-text);
+  }
+  .doc-title::placeholder { color: var(--m-text-3); }
+  .title-hint {
+    flex: none; font-size: 10px; color: var(--m-text-3);
+    opacity: 0; transition: opacity .16s ease;
+  }
+  .doc-title-block:hover .title-hint,
+  .doc-title-block:focus-within .title-hint { opacity: 1; }
+
+  /* ========== 新增：信息栏 ========== */
+  .info-bar { border-bottom: 1px solid var(--m-line); background: var(--m-container); }
+  .info-row { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 0; }
+  .info-trigger {
+    flex: none; display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 0; border: 0; background: transparent; cursor: pointer;
+    font-family: inherit; font-size: 11.5px; font-weight: 600; color: var(--m-text);
+  }
+  .info-trigger .ic { width: 11px; height: 11px; color: var(--m-text-3); transition: transform .18s ease; }
+  .info-bar:not(.is-collapsed) .info-trigger .ic { transform: rotate(180deg); }
+  .info-chips { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
+  .chip {
+    height: 21px; flex: none; display: inline-flex; align-items: center; gap: 4px;
+    padding: 0 8px; border-radius: 999px;
+    background: var(--m-subtle); font-size: 10px; color: var(--m-text-2); white-space: nowrap;
+  }
+  .chip .ic { width: 9px; height: 9px; }
+  .chip-ok { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+  .chip-tag { background: #fff; border: 1px solid var(--m-line); color: var(--m-text-2); }
+  .chip-more { background: transparent; border: 1px dashed var(--m-line); color: var(--m-text-3); }
+  .info-more { flex: none; margin-left: auto; font-size: 10px; color: var(--m-text-3); }
+
+  /* 收起时只留一行；展开时露出详情网格 */
+  .info-body {
+    display: none;
+    padding: 10px 0 12px; border-top: 1px dashed var(--m-line);
+    grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 18px;
+  }
+  .info-bar:not(.is-collapsed) .info-body { display: grid; }
+  .info-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .info-cell .k { font-size: 9.5px; color: var(--m-text-3); }
+  .info-cell .v { font-size: 11.5px; color: var(--m-text); }
+  .info-cell .v.link { color: var(--m-brand-strong); }
+
+  /* ========== 编辑区 ========== */
+  .editor { flex: 1; min-height: 0; overflow: hidden; padding: 20px 0 0; }
+  .editor .col { font-size: 13px; line-height: 1.95; color: var(--m-text); }
+  .editor p { margin: 0 0 12px; }
+  .editor h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 650; }
+  .editor .muted { color: var(--m-text-3); }
+  .editor-caret { display: inline-block; width: 1.5px; height: 15px; margin-left: 2px; vertical-align: -2px; background: var(--m-brand); }
+  .slash-tip {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 24px; padding: 0 9px; border: 1px solid var(--m-line); border-radius: 6px;
+    background: #fff; font-size: 10.5px; color: var(--m-text-3);
+    box-shadow: 0 6px 16px rgba(20, 35, 25, .06);
+  }
+
+  /* ========== 右侧日历 ========== */
+  .side { width: 300px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--m-line); background: var(--m-container); }
+  .side-head { display: flex; align-items: center; padding: 12px 14px 8px; }
+  .side-title { font-size: 13px; font-weight: 650; }
+  .side-nav { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+  .side-nav button { height: 22px; min-width: 22px; padding: 0 6px; border: 0; background: transparent; border-radius: 5px; font-size: 10.5px; color: var(--m-text-2); }
+  .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 0 12px 8px; }
+  .month-grid .wd { height: 20px; display: grid; place-items: center; font-size: 9px; color: var(--m-text-3); }
+  .month-grid .day {
+    height: 24px; display: grid; place-items: center; border-radius: 5px;
+    font-size: 10.5px; color: var(--m-text-2); font-variant-numeric: tabular-nums;
+  }
+  .month-grid .day.is-dim { color: var(--m-text-3); opacity: .5; }
+  .month-grid .day.is-selected { background: var(--m-brand); color: #fff; font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 4px 14px 10px; font-size: 9px; color: var(--m-text-3); }
+  .legend i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; margin-right: 3px; }
+  .side-counts { display: flex; justify-content: space-between; padding: 8px 14px 4px; border-top: 1px solid var(--m-line); font-size: 10px; color: var(--m-text-3); }
+  .side-sub { padding: 0 14px 8px; font-size: 10px; color: var(--m-text-3); }
+  .side-list { flex: 1; min-height: 0; padding: 0 10px; overflow: hidden; }
+  .side-row {
+    display: flex; gap: 8px; padding: 8px 8px; border-radius: 8px;
+    border: 1px solid transparent;
+  }
+  .side-row.is-active { border-color: #bfe9cf; background: #f0fbf4; }
+  .side-row .d { flex: none; width: 34px; font-size: 9.5px; color: var(--m-text-3); font-variant-numeric: tabular-nums; }
+  .side-row .b { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .side-row .t { font-size: 11.5px; color: var(--m-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-row .m { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: var(--m-text-3); }
+  .side-row .m i { width: 5px; height: 5px; border-radius: 50%; background: var(--m-brand); }
+  .side-row.is-active .t { font-weight: 600; }
+  .side-foot { padding: 10px 12px 12px; border-top: 1px solid var(--m-line); }
+  .side-new {
+    width: 100%; height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    border: 0; border-radius: 7px; background: var(--m-brand); color: #fff;
+    font-size: 12px; font-weight: 500; font-family: inherit;
+    box-shadow: 0 6px 14px rgba(7, 192, 95, .22);
+  }
+  .side-note { margin: 6px 0 0; text-align: center; font-size: 9px; color: var(--m-text-3); }
+
+  /* ========== 标注图例 ========== */
+  .legend-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .legend-item {
+    display: flex; gap: 9px; padding: 11px 12px;
+    border: 1px solid rgba(18, 40, 26, .08); border-radius: 12px; background: rgba(255, 255, 255, .7);
+  }
+  .legend-item .n {
+    width: 18px; height: 18px; flex: none; border-radius: 50%;
+    display: grid; place-items: center; background: #17251c; color: #fff; font-size: 10px; font-weight: 600;
+  }
+  .legend-item b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .legend-item span { font-size: 11px; line-height: 1.65; color: rgba(22, 32, 26, .56); }
+
+  /* ========== 状态小卡 ========== */
+  .variants { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .variant {
+    border: 1px solid rgba(18, 40, 26, .09); border-radius: 14px;
+    background: #fff; padding: 14px 16px 16px;
+  }
+  .variant-head { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; }
+  .variant-head b { font-size: 12px; }
+  .variant-head span { font-size: 10px; color: rgba(22, 32, 26, .45); }
+  .mini-title {
+    padding: 2px 0 6px; border-bottom: 1px solid transparent;
+    font-size: 18px; font-weight: 650; letter-spacing: -.01em;
+  }
+  .mini-title.is-empty { color: rgba(0, 0, 0, .32); }
+  .mini-title.is-focus { border-bottom-color: #07c05f; }
+  .mini-hint { margin-top: 4px; font-size: 9.5px; color: rgba(0, 0, 0, .38); }
+  .mini-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 7px 0; border-bottom: 1px solid #e7e9e7; }
+  .mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; padding: 9px 0; border-bottom: 1px solid #e7e9e7; }
+  .mini-cell { display: flex; flex-direction: column; gap: 2px; }
+  .mini-cell .k { font-size: 8.5px; color: rgba(0, 0, 0, .38); }
+  .mini-cell .v { font-size: 10.5px; color: rgba(0, 0, 0, .82); }
+  .mini-body { padding-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .ln { height: 6px; border-radius: 3px; background: #eef0ee; }
+  .ln.w92 { width: 92%; } .ln.w80 { width: 80%; } .ln.w64 { width: 64%; } .ln.w48 { width: 48%; }
+
+  /* ========== 同日多篇对比 ========== */
+  .split { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+  .pane { border: 1px solid rgba(18, 40, 26, .09); border-radius: 14px; background: #fff; padding: 14px 16px; }
+  .pane-label { font-size: 10px; letter-spacing: .04em; color: rgba(22, 32, 26, .45); margin-bottom: 10px; }
+  .pane .mini-title { font-size: 20px; }
+  .pane .side-row { padding: 9px 8px; }
+  .pane .side-row .d { width: 38px; }
+
+  /* ========== 规则表 ========== */
+  table.rules { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.rules th, table.rules td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(18, 40, 26, .07); vertical-align: top; }
+  table.rules th { font-size: 10.5px; letter-spacing: .04em; color: rgba(22, 32, 26, .45); font-weight: 600; }
+  table.rules td:first-child { width: 150px; font-weight: 600; color: #16201a; }
+  table.rules td { color: rgba(22, 32, 26, .68); line-height: 1.7; }
+  code {
+    padding: 1px 5px; border-radius: 4px; background: rgba(18, 40, 26, .055);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px;
+  }
+
+  .open-list { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.9; color: rgba(22, 32, 26, .68); }
+  .open-list li { margin-bottom: 6px; }
+  .open-list b { color: #16201a; }
+  .open-list em { font-style: normal; color: #04813b; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <header class="doc-head">
+    <span class="eyebrow">墨匣 · Journals · 编辑区改造</span>
+    <h1>文档标题上移到正文之上，<em>信息栏</em>收进一条可展开的横条</h1>
+    <p class="lead">
+      现在 Journals 的标题只在顶栏以只读形式显示，同一天新建的多篇文档标题完全一样，右侧列表里无法区分。
+      本次把标题做成正文上方的可编辑输入框，默认填当天日期；信息栏紧随其后，默认收起但保留信息标签；
+      编辑区排在信息栏之下。顶栏不再重复标题，只留位置与保存状态。
+    </p>
+    <div class="facts">
+      <span class="fact"><i class="dot"></i>标题默认「2026 年 12 月 5 日」·可直接改名</span>
+      <span class="fact"><i class="dot"></i>信息栏默认收起 · 收起态展示标签</span>
+      <span class="fact"><i class="dot"></i>顺序：标题 → 信息栏 → 编辑区</span>
+    </div>
+  </header>
+
+  <!-- ============ 主方案 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title">
+        <h2>主方案：三段式编辑区头部</h2>
+        <span class="badge rec">推荐</span>
+      </div>
+      <p class="proposal-desc">
+        标题与信息栏都固定在编辑区上方（不随正文滚走），长文写作时始终能看到当前是哪一篇、有多少字。
+        信息栏收起时只占 38px，展示更新时间、字数、可见性、归档与标签；点击「信息」才展开详情。
+      </p>
+      <div class="tags">
+        <span class="tag good">默认标题=当天日期</span>
+        <span class="tag">信息栏默认收起</span>
+        <span class="tag">顶栏去重</span>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="window">
+        <div class="window-bar">
+          <span class="traffic"><i></i><i></i><i></i></span>
+          <span class="window-title">墨匣</span>
+          <span class="window-dim">1024 × 742</span>
+        </div>
+        <div class="app">
+          <!-- 左侧导航 -->
+          <aside class="nav">
+            <div class="nav-head">
+              <span class="nav-mark">墨</span>
+              <span class="nav-word">工作台<small>BETA</small></span>
+            </div>
+            <div class="nav-new">
+              <svg class="ic"><use href="#i-plus"/></svg>新对话
+            </div>
+            <div class="nav-item"><svg class="ic"><use href="#i-home"/></svg>知识库</div>
+            <div class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>最近</div>
+            <div class="nav-item is-active"><svg class="ic"><use href="#i-book"/></svg>Journal</div>
+            <div class="nav-item"><svg class="ic"><use href="#i-table"/></svg>事项</div>
+            <div class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>自动化</div>
+            <div class="nav-divider"></div>
+            <div class="nav-label">文件夹</div>
+            <div class="nav-sub"><svg class="ic"><use href="#i-folder"/></svg>工作日志</div>
+            <div class="nav-sub"><svg class="ic"><use href="#i-folder"/></svg>会议记录</div>
+            <div class="nav-user">
+              <span class="nav-avatar">墨</span>
+              <span class="nav-meta"><b>个人知识库</b><small>共 128 篇</small></span>
+            </div>
+          </aside>
+
+          <!-- 主区 -->
+          <div class="main">
+            <div class="j-head">
+              <button class="icon-btn" type="button" aria-label="返回">
+                <svg class="ic"><use href="#i-left"/></svg>
+              </button>
+              <div class="crumb">
+                <span>墨匣</span><span class="sep">/</span><span>Journals</span><span class="sep">/</span><span>2026 年 12 月 5 日</span>
+              </div>
+              <span class="save-badge" id="saveState">已保存</span>
+              <span class="grow"></span>
+              <button class="head-btn" type="button"><svg class="ic"><use href="#i-link"/></svg>智能关联</button>
+              <button class="head-btn" type="button">识别事项</button>
+              <button class="head-btn is-on" type="button"><svg class="ic"><use href="#i-calendar"/></svg>日历 / AI</button>
+              <div class="seg">
+                <button class="is-active" type="button"><svg class="ic"><use href="#i-file"/></svg>文档</button>
+                <button type="button"><svg class="ic"><use href="#i-board"/></svg>无限画布</button>
+              </div>
+            </div>
+
+            <div class="strip">
+              <button class="strip-arrow" type="button"><svg class="ic"><use href="#i-left"/></svg></button>
+              <div class="strip-days">
+                <div class="strip-day"><span>周一</span><b>29</b></div>
+                <div class="strip-day"><span>周二</span><b>30</b></div>
+                <div class="strip-day"><span>周三</span><b>1</b></div>
+                <div class="strip-day"><span>周四</span><b>2</b></div>
+                <div class="strip-day"><span>周五</span><b>3</b></div>
+                <div class="strip-day is-today"><span>周六</span><b>4</b></div>
+                <div class="strip-day is-selected"><span>周日</span><b>5</b></div>
+              </div>
+              <button class="strip-arrow" type="button"><svg class="ic"><use href="#i-right"/></svg></button>
+              <button class="strip-today" type="button">今天</button>
+            </div>
+
+            <!-- ① 文档标题：默认当天日期，可编辑 -->
+            <div class="doc-title-block anchor">
+              <span class="pin">1</span>
+              <div class="col">
+                <div class="doc-title-row">
+                  <input
+                    class="doc-title"
+                    id="docTitle"
+                    value="2026 年 12 月 5 日"
+                    placeholder="2026 年 12 月 5 日"
+                    spellcheck="false"
+                    aria-label="文档标题"
+                  >
+                  <span class="title-hint">Enter 保存 · 留空恢复默认日期</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- ② 信息栏：默认收起，收起态仍展示信息标签 -->
+            <div class="info-bar is-collapsed anchor" id="infoBar">
+              <span class="pin">2</span>
+              <div class="col">
+                <div class="info-row">
+                  <button class="info-trigger" id="infoToggle" type="button" aria-expanded="false">
+                    信息
+                    <svg class="ic"><use href="#i-chev"/></svg>
+                  </button>
+                  <div class="info-chips">
+                    <span class="chip">更新于 14:32</span>
+                    <span class="chip">1,203 字</span>
+                    <span class="chip"><svg class="ic"><use href="#i-lock"/></svg>仅自己可见</span>
+                    <span class="chip chip-ok">未归档</span>
+                    <span class="chip chip-tag"># 复盘</span>
+                    <span class="chip chip-tag"># 周计划</span>
+                    <span class="chip chip-more">+2</span>
+                  </div>
+                  <span class="info-more">点击展开</span>
+                </div>
+                <div class="info-body">
+                  <div class="info-cell"><span class="k">更新时间</span><span class="v">今天 14:32</span></div>
+                  <div class="info-cell"><span class="k">字数</span><span class="v">1,203 字</span></div>
+                  <div class="info-cell"><span class="k">可见性</span><span class="v">仅自己可见</span></div>
+                  <div class="info-cell"><span class="k">归档</span><span class="v">未归档</span></div>
+                  <div class="info-cell"><span class="k">所属日期</span><span class="v">2026-12-05</span></div>
+                  <div class="info-cell"><span class="k">标签</span><span class="v">复盘 · 周计划 · 上午 · 晚间</span></div>
+                  <div class="info-cell"><span class="k">双向链接</span><span class="v link">3 条引用 · 查看</span></div>
+                  <div class="info-cell"><span class="k">形态</span><span class="v">文档</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ③ 编辑区：信息栏之下 -->
+            <div class="editor anchor">
+              <span class="pin">3</span>
+              <div class="col">
+                <p>今天把 Journals 的编辑区结构重新理了一遍：标题不再只挂在顶栏，而是放到正文正上方，默认就是当天日期。</p>
+                <p class="muted">同一天开了第二篇、第三篇时，直接在标题上改成「晨间复盘」「晚间整理」就能区分，右侧列表也会同步。</p>
+                <h4>上午 · 三个问题</h4>
+                <p>默认标题、同日区分、信息栏收起态要展示什么。结论是标题可以改，信息栏只留一行标签。</p>
+                <p class="muted">下午继续调顶栏，把标题让给正文<span class="editor-caret"></span></p>
+                <div class="slash-tip">输入 <b>/</b> 使用命令</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右侧日历 -->
+          <aside class="side">
+            <div class="side-head">
+              <span class="side-title">2026 年 12 月</span>
+              <div class="side-nav">
+                <button type="button">‹</button>
+                <button type="button">今天</button>
+                <button type="button">›</button>
+              </div>
+            </div>
+            <div class="month-grid">
+              <span class="wd">一</span><span class="wd">二</span><span class="wd">三</span><span class="wd">四</span><span class="wd">五</span><span class="wd">六</span><span class="wd">日</span>
+              <span class="day is-dim">30</span><span class="day">1</span><span class="day">2</span><span class="day">3</span><span class="day">4</span><span class="day">5</span><span class="day">6</span>
+              <span class="day">7</span><span class="day">8</span><span class="day">9</span><span class="day">10</span><span class="day">11</span><span class="day">12</span><span class="day">13</span>
+              <span class="day">14</span><span class="day">15</span><span class="day">16</span><span class="day">17</span><span class="day">18</span><span class="day">19</span><span class="day">20</span>
+              <span class="day">21</span><span class="day">22</span><span class="day">23</span><span class="day">24</span><span class="day">25</span><span class="day">26</span><span class="day">27</span>
+              <span class="day">28</span><span class="day">29</span><span class="day">30</span><span class="day">31</span><span class="day is-dim">1</span><span class="day is-dim">2</span><span class="day is-dim">3</span>
+            </div>
+            <div class="legend">
+              <span><i style="background:#07c05f"></i>已归档</span>
+              <span><i style="background:#0052d9"></i>进行中</span>
+              <span><i style="background:#e37318"></i>待更新</span>
+              <span><i style="background:#d54941"></i>部分失败</span>
+            </div>
+            <div class="side-counts"><span>12 月 5 日 · 3 条</span><span>本月 12 条</span></div>
+            <div class="side-sub">选中日 3 条 · 已加载 12 条</div>
+            <div class="side-list">
+              <div class="side-row is-active">
+                <span class="d">12-05</span>
+                <span class="b">
+                  <span class="t">2026 年 12 月 5 日</span>
+                  <span class="m"><i></i>未归档 · 文档</span>
+                </span>
+              </div>
+              <div class="side-row">
+                <span class="d">12-05</span>
+                <span class="b">
+                  <span class="t">晨间复盘</span>
+                  <span class="m"><i></i>未归档 · 文档</span>
+                </span>
+              </div>
+              <div class="side-row">
+                <span class="d">12-05</span>
+                <span class="b">
+                  <span class="t">晚间整理</span>
+                  <span class="m"><i style="background:#0052d9"></i>进行中 · 无限画布</span>
+                </span>
+              </div>
+            </div>
+            <div class="side-foot">
+              <button class="side-new" type="button"><svg class="ic"><use href="#i-plus"/></svg>新建 Journal</button>
+              <p class="side-note">当前选中日创建 · 文档 / 画布共用内容</p>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+
+    <div class="legend-list">
+      <div class="legend-item">
+        <span class="n">1</span>
+        <div><b>文档标题</b><span>默认「YYYY 年 M 月 D 日」，点击即改；失焦或 Enter 保存，清空后回落到当天日期。右侧列表、顶栏面包屑同步。</span></div>
+      </div>
+      <div class="legend-item">
+        <span class="n">2</span>
+        <div><b>信息栏</b><span>默认收起为一行：更新时间、字数、可见性、归档、标签。点「信息」展开详情网格，状态按用户记忆。</span></div>
+      </div>
+      <div class="legend-item">
+        <span class="n">3</span>
+        <div><b>编辑区</b><span>排在信息栏之下，宽度仍对齐 720px 正文列；标题与信息栏固定在滚动区之外，不随长文滚走。</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 状态 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title"><h2>四种状态</h2></div>
+      <p class="proposal-desc">收起是默认态；展开与聚焦都不改变正文位置，只向下推。空标题不会存空串，保存时自动回落到当天日期。</p>
+    </div>
+    <div class="variants">
+      <div class="variant">
+        <div class="variant-head"><b>默认 · 信息栏收起</b><span>进入即此态</span></div>
+        <div class="mini-title">2026 年 12 月 5 日</div>
+        <div class="mini-info">
+          <span class="chip">更新于 14:32</span>
+          <span class="chip">1,203 字</span>
+          <span class="chip"><svg class="ic"><use href="#i-lock"/></svg>仅自己可见</span>
+          <span class="chip chip-ok">未归档</span>
+          <span class="chip chip-tag"># 复盘</span>
+          <span class="chip chip-more">+2</span>
+        </div>
+        <div class="mini-body">
+          <span class="ln w92"></span><span class="ln w80"></span><span class="ln w64"></span>
+        </div>
+      </div>
+
+      <div class="variant">
+        <div class="variant-head"><b>信息栏展开</b><span>点「信息」切换</span></div>
+        <div class="mini-title">2026 年 12 月 5 日</div>
+        <div class="mini-info">
+          <span class="chip">更新于 14:32</span>
+          <span class="chip">1,203 字</span>
+          <span class="chip chip-ok">未归档</span>
+        </div>
+        <div class="mini-grid">
+          <div class="mini-cell"><span class="k">更新时间</span><span class="v">今天 14:32</span></div>
+          <div class="mini-cell"><span class="k">字数</span><span class="v">1,203 字</span></div>
+          <div class="mini-cell"><span class="k">可见性</span><span class="v">仅自己可见</span></div>
+          <div class="mini-cell"><span class="k">双向链接</span><span class="v" style="color:#049b38">3 条引用</span></div>
+          <div class="mini-cell"><span class="k">标签</span><span class="v">复盘 · 周计划</span></div>
+          <div class="mini-cell"><span class="k">所属日期</span><span class="v">2026-12-05</span></div>
+        </div>
+        <div class="mini-body">
+          <span class="ln w92"></span><span class="ln w64"></span>
+        </div>
+      </div>
+
+      <div class="variant">
+        <div class="variant-head"><b>标题编辑中</b><span>已改名 · 暂存中</span></div>
+        <div class="mini-title is-focus">晨间复盘</div>
+        <div class="mini-hint">Enter 保存 · Esc 取消 · 留空恢复默认日期</div>
+        <div class="mini-info">
+          <span class="chip">更新于 14:32</span>
+          <span class="chip">1,203 字</span>
+          <span class="chip chip-tag"># 复盘</span>
+        </div>
+        <div class="mini-body">
+          <span class="ln w92"></span><span class="ln w80"></span><span class="ln w48"></span>
+        </div>
+      </div>
+
+      <div class="variant">
+        <div class="variant-head"><b>标题为空</b><span>失焦自动回落</span></div>
+        <div class="mini-title is-empty">2026 年 12 月 5 日</div>
+        <div class="mini-hint">留空保存 → 恢复为当天日期，不会产生无标题文档</div>
+        <div class="mini-info">
+          <span class="chip">更新于 14:32</span>
+          <span class="chip">0 字</span>
+          <span class="chip"><svg class="ic"><use href="#i-lock"/></svg>仅自己可见</span>
+          <span class="chip chip-ok">未归档</span>
+        </div>
+        <div class="mini-body">
+          <span class="ln w80"></span><span class="ln w48"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 同日多篇 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title"><h2>同日多篇：靠标题区分</h2></div>
+      <p class="proposal-desc">
+        新建时标题仍然默认当天日期，不引入序号后缀；需要区分时在正文标题上直接改名即可。
+        改完标题，右侧当天列表与顶栏面包屑同时更新，不需要回列表重命名。
+      </p>
+    </div>
+    <div class="split">
+      <div class="pane">
+        <div class="pane-label">编辑区 · 已改名为「晨间复盘」</div>
+        <div class="mini-title">晨间复盘</div>
+        <div class="mini-info">
+          <span class="chip">更新于 14:32</span>
+          <span class="chip">1,203 字</span>
+          <span class="chip chip-ok">未归档</span>
+          <span class="chip chip-tag"># 复盘</span>
+        </div>
+        <div class="mini-body">
+          <span class="ln w92"></span><span class="ln w80"></span><span class="ln w64"></span><span class="ln w48"></span>
+        </div>
+      </div>
+      <div class="pane">
+        <div class="pane-label">右侧面板 · 当天 3 条</div>
+        <div class="side-row is-active">
+          <span class="d">12-05</span>
+          <span class="b"><span class="t">晨间复盘</span><span class="m"><i></i>未归档 · 文档</span></span>
+        </div>
+        <div class="side-row">
+          <span class="d">12-05</span>
+          <span class="b"><span class="t">2026 年 12 月 5 日</span><span class="m"><i></i>未归档 · 文档</span></span>
+        </div>
+        <div class="side-row">
+          <span class="d">12-05</span>
+          <span class="b"><span class="t">晚间整理</span><span class="m"><i style="background:#0052d9"></i>进行中 · 无限画布</span></span>
+        </div>
+        <p class="mini-hint" style="margin-top:10px">未改名的仍保留默认日期，需要时再改，不做强制校验。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 规则 ============ -->
+  <section class="proposal">
+    <div class="proposal-head"><div class="proposal-title"><h2>行为规则</h2></div></div>
+    <table class="rules">
+      <thead>
+        <tr><th>场景</th><th>行为</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>新建 Journal</td>
+          <td>标题默认 <code>formatJournalTitle(date)</code>，即「2026 年 12 月 5 日」；打开即选中标题，可直接覆盖输入。</td>
+        </tr>
+        <tr>
+          <td>同日多篇</td>
+          <td>默认标题相同但都可编辑，改名后右侧列表、月历、顶栏面包屑同步；不自动加「（2）」序号。</td>
+        </tr>
+        <tr>
+          <td>标题保存</td>
+          <td>Enter / 失焦触发，复用条目页的 <code>updateWorkbenchItem({ title })</code>；空值回落当天日期，保存中在顶栏显示暂存状态。</td>
+        </tr>
+        <tr>
+          <td>顶栏</td>
+          <td>去掉重复的只读标题，只保留面包屑（含当前标题）+ 保存状态 + 操作按钮，避免一屏两个标题。</td>
+        </tr>
+        <tr>
+          <td>信息栏收起态</td>
+          <td>固定一行 38px，展示更新于 / 字数 / 可见性 / 归档 / 标签，超出用 <code>+N</code>；编辑器正文从这一行之下开始。</td>
+        </tr>
+        <tr>
+          <td>信息栏展开态</td>
+          <td>向下展开详情网格（时间、字数、可见性、归档、所属日期、标签、双向链接、形态），不遮挡正文。</td>
+        </tr>
+        <tr>
+          <td>状态记忆</td>
+          <td>展开 / 收起是个人偏好，记在本地，下次进入沿用；不做成每篇文档独立状态。</td>
+        </tr>
+        <tr>
+          <td>滚动</td>
+          <td>标题与信息栏固定在滚动区之外，只有正文滚动；无限画布形态同样固定，不随画布缩放。</td>
+        </tr>
+        <tr>
+          <td>空白页起始区</td>
+          <td>原底部「信息」块移到顶部后，底部只保留「开始」与「双向链接」，不再重复出现信息。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ============ 待确认 ============ -->
+  <section class="proposal">
+    <div class="proposal-head"><div class="proposal-title"><h2>待确认</h2></div></div>
+    <ol class="open-list">
+      <li><b>信息栏收起态展示哪些标签？</b>现在按「更新时间、字数、可见性、归档 + 2 个标签」排，超出折叠为 <em>+N</em>；也可以只留 3 个最关键的。</li>
+      <li><b>标题是否要吸顶？</b>当前方案是标题与信息栏一起固定在编辑区顶部；如果希望长文滚动时标题也滚走，可改成和正文一起滚。</li>
+      <li><b>同日多篇要不要自动加序号？</b>倾向不加，默认日期保持干净，靠改名区分；若希望列表里一眼可分，可在第二篇起默认「2026 年 12 月 5 日（2）」。</li>
+      <li><b>顶栏标题是否彻底移除？</b>现在保留面包屑里的当前标题；若觉得重复，面包屑只留「墨匣 / Journals」。</li>
+      <li><b>信息栏是否加入标签编辑？</b>当前只读展示；需要的话可以接现有的标签弹窗，在展开态里加「+ 添加标签」。</li>
+    </ol>
+  </section>
+</div>
+
+<!-- ========== 图标 ========== -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 1.8"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 0-3 3z"/><path d="M5 4v16"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 10h17M9.5 10v9"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.9 9l5.6 2-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H9l2 2.5h7.5A1.5 1.5 0 0 1 20 10v7.5A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 6 9 12l5.5 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 6 15 12l-5.5 6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9.5 12 15l6-5.5"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M3.5 10.5h17"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 4h7L18 8.5V20H6.5z"/><path d="M13.5 4v4.5H18"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 14.5 14.5 9.5"/><path d="M10.5 7.5 12 6a3.5 3.5 0 0 1 5 5l-1.5 1.5"/><path d="M13.5 16.5 12 18a3.5 3.5 0 0 1-5-5l1.5-1.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+</svg>
+
+<script>
+  // 信息栏展开 / 收起：默认收起，点击「信息」切换
+  const bar = document.getElementById('infoBar')
+  const toggle = document.getElementById('infoToggle')
+  toggle.addEventListener('click', () => {
+    bar.classList.toggle('is-collapsed')
+    toggle.setAttribute('aria-expanded', String(!bar.classList.contains('is-collapsed')))
+  })
+
+  // 标题：输入显示暂存，失焦后清空则回落当天日期
+  const title = document.getElementById('docTitle')
+  const saveState = document.getElementById('saveState')
+  const defaultTitle = '2026 年 12 月 5 日'
+  let timer = null
+  title.addEventListener('input', () => {
+    saveState.textContent = '草稿暂存中…'
+    saveState.classList.add('is-pending')
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      saveState.textContent = title.value.trim() ? '已保存' : '将恢复默认标题'
+      saveState.classList.remove('is-pending')
+    }, 900)
+  })
+  title.addEventListener('blur', () => {
+    if (!title.value.trim()) {
+      title.value = defaultTitle
+      saveState.textContent = '已保存'
+      saveState.classList.remove('is-pending')
+    }
+  })
+  title.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') title.blur()
+  })
+</script>
+</body>
+</html>

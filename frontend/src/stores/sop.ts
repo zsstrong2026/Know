@@ -5,6 +5,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import {
+  approvalSummary,
   cliStatus,
   createProject as apiCreateProject,
   getTriggerConfig,
@@ -15,6 +16,7 @@ import {
   listRuns,
   listTemplates,
   type ApprovalEntry,
+  type ApprovalSummary,
   type CLICredentialMasked,
   type CLIStatus,
   type ExecState,
@@ -40,6 +42,24 @@ export interface SopItemStats {
 }
 
 const emptyStats = (): SopItemStats => ({ total: 0, none: 0, running: 0, intervene: 0, pr: 0, closed: 0 });
+
+/** 审批汇总的空值：后端不可用时汇总区显示 0 而不是报错。 */
+export const emptyApprovalSummary = (): ApprovalSummary => ({
+  pending_total: 0,
+  kind_counts: {},
+  oldest_waiting_since: null,
+  run_count: 0,
+  item_count: 0,
+  project_count: 0,
+  artifact_total: 0,
+  pending_ingest: 0,
+  missing_artifact: 0,
+  progress_done: 0,
+  progress_total: 0,
+  progress_percent: 0,
+  avg_run_minutes: 0,
+  waiting_node_count: 0,
+});
 
 const loadStoredProject = (): string => {
   try {
@@ -116,6 +136,8 @@ export const useSopStore = defineStore('sop', () => {
   const loadingRuns = ref(false);
 
   const approvals = ref<ApprovalEntry[]>([]);
+  // 审批中心顶部三维汇总；与 approvals 同源，失败时归零（不影响列表可用）。
+  const approvalStat = ref<ApprovalSummary>(emptyApprovalSummary());
   const triggerConfig = ref<SopTriggerConfig | null>(null);
   const cliStatuses = ref<CLIStatus[]>([]);
   const credentials = ref<CLICredentialMasked[]>([]);
@@ -192,6 +214,20 @@ export const useSopStore = defineStore('sop', () => {
     approvals.value = await listApprovals();
   }
 
+  /** 单独拉汇总：某个端点失败不应该让整个审批中心空白。 */
+  async function loadApprovalStat(): Promise<void> {
+    try {
+      approvalStat.value = await approvalSummary();
+    } catch {
+      approvalStat.value = emptyApprovalSummary();
+    }
+  }
+
+  /** 列表 + 汇总一起刷（审批中心轮询与操作后刷新都走这里）。 */
+  async function refreshApprovals(): Promise<void> {
+    await Promise.all([loadApprovals(), loadApprovalStat()]);
+  }
+
   async function loadTriggerConfig(): Promise<void> {
     const projectId = currentProjectId.value;
     triggerConfig.value = projectId ? await getTriggerConfig(projectId) : null;
@@ -220,7 +256,7 @@ export const useSopStore = defineStore('sop', () => {
       soft(loadItems(), undefined),
       soft(loadStats(), undefined),
       soft(loadRuns(), undefined),
-      soft(loadApprovals(), undefined),
+      soft(refreshApprovals(), undefined),
       soft(loadTriggerConfig(), undefined),
     ]);
   }
@@ -255,6 +291,7 @@ export const useSopStore = defineStore('sop', () => {
     runFilter,
     loadingRuns,
     approvals,
+    approvalStat,
     triggerConfig,
     cliStatuses,
     credentials,
@@ -266,6 +303,8 @@ export const useSopStore = defineStore('sop', () => {
     loadTemplates,
     loadRuns,
     loadApprovals,
+    loadApprovalStat,
+    refreshApprovals,
     loadTriggerConfig,
     loadCliStatus,
     loadCredentials,

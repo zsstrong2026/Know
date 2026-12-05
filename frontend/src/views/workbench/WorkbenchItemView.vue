@@ -172,6 +172,11 @@
       @action="onToolbarAction"
       @archive="onArchiveAction"
       @new-row="onNewRow"
+      :goal-entry-visible="isDatabase && canUseAI && !dbState.readonly"
+      :goal-entry-disabled="aiDisabled || !dbState.ready"
+      :gantt-open="ganttOpen"
+      @goal-ai="goalAIOpen = true"
+      @toggle-gantt="toggleGantt"
     />
 
     <!-- 行详情抽屉：自研只读版，数据来自同一个 dataSource（原型 .db-drawer） -->
@@ -219,9 +224,18 @@
         :view="relationView"
         @open="openRelatedItem"
       />
+      <!-- 甘特图覆盖层：从工具条下沿开始铺满编辑区，入口按钮始终可点（文案变「返回视图」） -->
+      <GanttView
+        v-if="isDatabase && ganttOpen"
+        :style="{ top: `${ganttTop}px` }"
+        :rows="ganttRows"
+        :readonly="dbState.readonly"
+        @open="openRowDrawer"
+        @resize-range="applyGanttRange"
+      />
       <!-- 事项表格分页：默认每页 20 条；非当前页的行在视图层隐藏 -->
       <div
-        v-if="isDatabase && ready && dbState.currentViewMode === 'table' && dbRowTotal > DB_PAGE_SIZE"
+        v-if="isDatabase && ready && dbState.currentViewMode === 'table' && dbRowTotal > DB_PAGE_SIZE && !ganttOpen"
         class="db-pager"
       >
         <t-pagination
@@ -336,6 +350,15 @@
       @attach="onImportedAttachments"
     />
 
+    <!-- AI 新建目标：困境 → 多轮追问 → 方案预览 → 落库（文档 + 目标 + 子事项） -->
+    <GoalAIDialog
+      v-if="isDatabase && canUseAI"
+      :visible="goalAIOpen"
+      :agent-id="aiPrefs.defaultAgentId"
+      @cancel="goalAIOpen = false"
+      @confirm="onGoalAIConfirm"
+    />
+
     <!-- 识别事项：AI 识别（不可用时降级为正文待办规则路径）→ 预览勾选 → 确认后同步到「事项」库 -->
     <CollectDialog
       v-model:visible="collectOpen"
@@ -368,6 +391,7 @@ import SaveTemplateDialog from './components/SaveTemplateDialog.vue'
 import ModeSwitch from './components/ModeSwitch.vue'
 import DatabaseToolbar from './components/DatabaseToolbar.vue'
 import DatabaseRowDrawer from './components/DatabaseRowDrawer.vue'
+import GanttView from './components/GanttView.vue'
 import NoteDetailDrawer from './components/NoteDetailDrawer.vue'
 import DatabaseAIDialog from './components/DatabaseAIDialog.vue'
 import CanvasAIDialog from './components/CanvasAIDialog.vue'
@@ -377,6 +401,7 @@ import ItemTagDialog from './components/ItemTagDialog.vue'
 import BacklinksDialog from './components/BacklinksDialog.vue'
 import ImportMaterialDialog from './components/ImportMaterialDialog.vue'
 import CollectDialog from './components/CollectDialog.vue'
+import GoalAIDialog from './components/GoalAIDialog.vue'
 import {
   createArchive,
   createWorkbenchTemplate,
@@ -408,7 +433,9 @@ import type { ArchiveStatus, WorkbenchItem } from '@/types/workbench'
 import type { ItemCandidate, ItemCandidateOrigin } from '@/workbench/ai/item-candidates'
 import { buildItemPatch, dedupeCandidates } from '@/workbench/ai/item-candidates'
 import { attachRelationLinks, resolveWorkbenchDocId, workbenchDocIdFromHref } from '@/workbench/doc-link'
+import { applyGoalPlan } from '@/workbench/ai/goal-apply'
 import type { DatabaseToolbarController } from '@/workbench/editor/database-session'
+import type { GanttRowInput } from '@/workbench/editor/database-gantt'
 import type { DatabaseRowDetail } from '@/workbench/editor/database-session'
 import type { DatabaseToolbarState } from '@/workbench/editor/database-state'
 import { EMPTY_DATABASE_STATE } from '@/workbench/editor/database-state'
@@ -447,6 +474,79 @@ const versionDialog = ref<{ open: () => void; setRestoring: (version: number) =>
 // 首屏 chunk，违背「只在真正打开内容时才加载编辑器」的约定。
 const dbController = shallowRef<DatabaseToolbarController | null>(null)
 const dbState = shallowRef<DatabaseToolbarState>(EMPTY_DATABASE_STATE)
+
+// ---- 甘特图（工作台自绘视图） ----
+// 打开时覆盖数据视图区域；行数据从控制器按当前视图顺序取，不复制数据库状态。
+const ganttOpen = ref(false)
+const ganttRows = ref<GanttRowInput[]>([])
+/**
+ * 甘特图覆盖层的顶边（px）。
+ *
+ * 数据库工具条被 Teleport 进上游视图头部，必须保持可见（入口按钮就是「返回视图」），
+ * 因此覆盖层从工具条下沿开始；高度随筛选 chip 换行变化，用实测值而不是常量。
+ */
+const ganttTop = ref(0)
+/** 工具条在宿主内的下边界；量不到时退回 0（铺满整个编辑区）。 */
+function measureGanttTop() {
+  const host = hostRef.value
+  if (!host) return
+  const bar = host.querySelector<HTMLElement>('.db-toolbar')
+  if (!bar) return
+  const hostRect = host.getBoundingClientRect()
+  const barRect = bar.getBoundingClientRect()
+  ganttTop.value = Math.max(0, Math.round(barRect.bottom - hostRect.top))
+}
+
+/** 打开/关闭甘特图：打开前先量工具条下沿，再按当前视图（含筛选/排序）取行数据。 */
+function toggleGantt() {
+  if (ganttOpen.value) {
+    ganttOpen.value = false
+    return
+  }
+  measureGanttTop()
+  refreshGanttRows()
+  ganttOpen.value = true
+  // 入口按钮文案从「甘特图」变成「返回视图」，工具条可能换行改变高度：挂载后再量一次。
+  requestAnimationFrame(measureGanttTop)
+}
+
+function refreshGanttRows() {
+  ganttRows.value = dbController.value?.ganttRows() ?? []
+}
+
+/** 甘特拖拽松手：写回数据库后立刻刷新行数据，避免依赖下次视图信号。 */
+function applyGanttRange(payload: { rowId: string; startIso: string; dueIso: string }) {
+  const controller = dbController.value
+  if (!controller) return
+  const ok = controller.updateRowRange(payload.rowId, {
+    startIso: payload.startIso,
+    dueIso: payload.dueIso,
+  })
+  if (!ok) return
+  refreshGanttRows()
+}
+
+// 行数据随视图（筛选 / 排序 / 编辑）变化：只在甘特图打开时同步，避免无谓计算。
+// 工具条高度也会因筛选 chip 换行而变，一并重新量顶边。
+watch(dbState, () => {
+  if (!ganttOpen.value) return
+  refreshGanttRows()
+  measureGanttTop()
+})
+
+// 切到表格 / 看板 / 日历就退出甘特：否则视图 Tab 点了没反应（被覆盖层挡住）。
+watch(
+  () => dbState.value.currentViewMode,
+  () => {
+    if (ganttOpen.value) ganttOpen.value = false
+  },
+)
+
+// 切换条目时收起甘特图：覆盖层属于上一个条目的视图，不能带到新条目上。
+watch(itemId, () => {
+  ganttOpen.value = false
+  ganttRows.value = []
+})
 
 // ---- 事项表格分页 ----
 // Blocksuite 表格没有分页能力，这里只在视图层切页：按视图行顺序（已排序/筛选）
@@ -534,6 +634,9 @@ const collectOpen = ref(false)
 const collectCandidates = ref<ItemCandidate[]>([])
 const collectLoading = ref(false)
 const collectOrigin = ref<ItemCandidateOrigin>('ai')
+/** AI 新建目标：弹窗开关（落库由 applyGoalPlan 统一执行） */
+const goalAIOpen = ref(false)
+const goalAIApplying = ref(false)
 const isDatabase = computed(() => item.value?.kind === 'database')
 /** 跨月拖拽的清理函数：挂在编辑器宿主上，销毁时解除。 */
 let stopEdgeFlip: (() => void) | null = null
@@ -2098,6 +2201,35 @@ async function setupDatabaseTools(handle: NonNullable<typeof session.editor.valu
   stopRowDetailTrigger = installRowDetailTrigger(host)
   // 上游自己的行详情抽屉（行菜单 / 看板卡片 / 日历事项 / 新建行）也补上删除入口。
   stopPeekDelete = installPeekDetailDelete()
+}
+
+/**
+ * 确认「AI 新建目标」：先建决策文档并归档，再把目标与子事项写进事项表。
+ *
+ * 文档是这次决策的正本，失败即整体中止（此时事项也还没写，不会有孤儿行）；
+ * 归档失败不回滚，只提示用户到文档页手动补归档。
+ */
+async function onGoalAIConfirm(payload: {
+  goal: ItemCandidate
+  tasks: ItemCandidate[]
+  title: string
+  markdown: string
+}) {
+  const controller = dbController.value
+  if (!controller || goalAIApplying.value) return
+  goalAIApplying.value = true
+  try {
+    const result = await applyGoalPlan(controller, payload)
+    goalAIOpen.value = false
+    MessagePlugin.success(t('workbench.goalAI.applied', { count: result.rows }))
+    if (result.archiveFailed) {
+      MessagePlugin.warning(t('workbench.goalAI.archiveFailed'))
+    }
+  } catch {
+    MessagePlugin.error(t('workbench.goalAI.applyFailed'))
+  } finally {
+    goalAIApplying.value = false
+  }
 }
 
 /**

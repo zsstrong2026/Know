@@ -53,7 +53,6 @@ type SOPHandler struct {
 	// credSvc 是凭据业务服务（T34）：与仓储二选一，优先用它。
 	credSvc *sop.CredentialService
 	trigger *sop.TriggerService
-	archive *sop.PMMigrationService
 	ingest  *sop.ArchiveService
 	// notes/brief 是项目黑板与简报（T62）；kbSvc 供项目建库/改绑使用。
 	notes    *sop.NotesService
@@ -83,7 +82,6 @@ type SOPHandlerDeps struct {
 	CredSvc *sop.CredentialService
 	// Trigger 是触发服务（T35）：立即运行端点用它。
 	Trigger *sop.TriggerService
-	Archive *sop.PMMigrationService
 	// Ingest 是产物归档服务（T36）。
 	Ingest *sop.ArchiveService
 	// Notes/Brief 是项目黑板与简报（T62）。
@@ -106,7 +104,7 @@ func NewSOPHandler(d SOPHandlerDeps) *SOPHandler {
 		ai: d.AIService, airunner: d.AIRunner,
 		approvals: d.Approvals, triggers: d.Triggers, creds: d.Creds, credSvc: d.CredSvc,
 		trigger: d.Trigger,
-		archive: d.Archive, credDelete: d.CredDelete, ingest: d.Ingest,
+		credDelete: d.CredDelete, ingest: d.Ingest,
 		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc, agents: d.Agents,
 	}
 }
@@ -160,7 +158,7 @@ var sopSentinels = []error{
 	sop.ErrSopStatusChangedByOther, sop.ErrSopItemCannotClose,
 	sop.ErrSopTemplateReadonly, sop.ErrSopTemplateInvalid, sop.ErrSopTemplateNameRequired,
 	sop.ErrSopTemplateUnpublished, sop.ErrSopRunInputMissing,
-	sop.ErrSopRunDefinitionInvalid,
+	sop.ErrSopRunDefinitionInvalid, sop.ErrSopItemTerminalRun,
 	sop.ErrSopAIModeInvalid, sop.ErrSopAIOutputInvalid, sop.ErrSopAINoModel,
 	sop.ErrSopAIAgentUnavailable,
 	sop.ErrSopItemSplitTooDeep, sop.ErrSopItemSplitEmpty, sop.ErrSopItemSplitTooMany,

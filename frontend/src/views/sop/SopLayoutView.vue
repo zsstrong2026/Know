@@ -82,7 +82,6 @@ const activeTab = computed(() => (route.meta.sopTab as string) || 'items');
 const moreOptions = computed(() => [
   { content: t('sop.settings.projectTitle'), value: 'project' },
   { content: t('sop.shell.executorSettings'), value: 'settings' },
-  { content: t('sop.shell.pmArchive'), value: 'archive' },
 ]);
 
 onMounted(async () => {
@@ -118,10 +117,6 @@ function onMoreAction(data: { value?: string | number }) {
   }
   if (data.value === 'settings') {
     void router.push({ name: 'sopSettings' });
-    return;
-  }
-  if (data.value === 'archive') {
-    void router.push({ name: 'sopArchive' });
   }
 }
 

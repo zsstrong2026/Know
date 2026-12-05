@@ -49,8 +49,24 @@
                 <t-button size="small" variant="outline" @click="openRunDetail(latestRun.id)">
                   {{ $t('sop.drawer.investigate') }}
                 </t-button>
-                <t-button size="small" variant="outline" :loading="busy" @click="relaunch">
+                <!-- 终态事项不再提供「整条重触发」：先重新打开才符合状态机语义 -->
+                <t-button
+                  v-if="!isTerminalStatus(item.status)"
+                  size="small"
+                  variant="outline"
+                  :loading="busy"
+                  @click="relaunch"
+                >
                   {{ $t('sop.drawer.relaunch') }}
+                </t-button>
+                <t-button
+                  v-else
+                  size="small"
+                  variant="outline"
+                  :loading="busy"
+                  @click="reopenCurrent"
+                >
+                  {{ $t('sop.items.actionReopen') }}
                 </t-button>
               </div>
             </template>
@@ -78,9 +94,69 @@
           </div>
         </div>
 
-        <!-- 字段：两列网格，标签在上、值在下 -->
+        <!-- 字段：未执行时可编辑，执行后只读（口径已冻结进运行快照） -->
         <div class="sop-sec">
-          <div class="sop-fields">
+          <div class="sop-sec-h">
+            <h4>{{ $t('sop.drawer.fields') }}</h4>
+            <template v-if="editingOverview">
+              <t-button size="small" variant="text" style="margin-left: auto" @click="editingOverview = false">
+                {{ $t('common.cancel') }}
+              </t-button>
+              <t-button size="small" theme="primary" :loading="busy" @click="saveOverview">
+                {{ $t('common.save') }}
+              </t-button>
+            </template>
+            <t-button
+              v-else-if="canEditOverview"
+              size="small"
+              variant="text"
+              style="margin-left: auto"
+              @click="startEditingOverview"
+            >
+              {{ $t('sop.drawer.editOverview') }}
+            </t-button>
+          </div>
+
+          <!-- 编辑态：标题/来源/提出人/优先级/类型/模板/描述 -->
+          <div v-if="editingOverview" class="sop-fields">
+            <div class="sop-fld sop-fld--wide">
+              <span class="k">{{ $t('sop.items.colTitle') }}</span>
+              <t-input v-model="overviewDraft.title" size="small" :placeholder="$t('sop.create.titlePlaceholder')" />
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.items.colSource') }}</span>
+              <t-select v-model="overviewDraft.source" size="small" :options="sourceOptions" />
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.drawer.proposer') }}</span>
+              <t-input v-model="overviewDraft.proposer" size="small" />
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.items.colPriority') }}</span>
+              <t-select v-model="overviewDraft.priority" size="small" :options="priorityOptions" />
+            </div>
+            <div class="sop-fld">
+              <span class="k">{{ $t('sop.drawer.kind') }}</span>
+              <t-select v-model="overviewDraft.kind" size="small" :options="kindOptions" />
+            </div>
+            <div class="sop-fld sop-fld--wide">
+              <span class="k">{{ $t('sop.items.colTemplate') }}</span>
+              <t-select
+                v-model="overviewDraft.template_id"
+                class="sop-template-select"
+                size="small"
+                :options="templateOptions"
+                clearable
+                :placeholder="$t('sop.items.templateUnbound')"
+              />
+            </div>
+            <div class="sop-fld sop-fld--wide">
+              <span class="k">{{ $t('sop.drawer.description') }}</span>
+              <textarea v-model="overviewDraft.description" class="sop-textarea" rows="8" />
+            </div>
+          </div>
+
+          <div v-else class="sop-fields">
             <div class="sop-fld">
               <span class="k">{{ $t('sop.items.colSource') }}</span>
               <span class="v">{{ SOURCE_LABELS[item.source] || item.source }}</span>
@@ -167,9 +243,9 @@
           <template v-if="aiAnalysis">
             <div v-show="!aiCollapsed" class="sop-sec-b">
               <PmMarkdown :content="aiAnalysis" />
-              <div v-if="analysisSessionId" class="sop-sec-actions">
-                <t-button size="small" variant="outline" @click="openSession(analysisSessionId)">
-                  {{ $t('sop.drawer.openAnalysisChat') }}
+              <div class="sop-sec-actions">
+                <t-button size="small" variant="outline" @click="openAnalysisDialog(false)">
+                  {{ $t('sop.drawer.continueAnalysis') }}
                 </t-button>
               </div>
             </div>
@@ -177,8 +253,8 @@
           <p v-else class="sop-muted">{{ $t('sop.drawer.noAiAnalysis') }}</p>
         </div>
 
-        <!-- 描述 -->
-        <div class="sop-sec">
+        <!-- 描述（编辑态统一收进字段表单，这里只看不写） -->
+        <div v-if="!editingOverview" class="sop-sec">
           <div class="sop-sec-h">
             <h4>{{ $t('sop.drawer.description') }}</h4>
             <button v-if="item.description" type="button" class="sop-fold" @click="descCollapsed = !descCollapsed">
@@ -289,8 +365,23 @@
                   <t-button size="small" variant="text" @click="openItemById(kid.id)">
                     {{ $t('sop.split.openChild') }}
                   </t-button>
-                  <t-button size="small" variant="text" :loading="launchingChildId === kid.id" @click="launchChild(kid)">
+                  <t-button
+                    v-if="!isTerminalStatus(kid.status)"
+                    size="small"
+                    variant="text"
+                    :loading="launchingChildId === kid.id"
+                    @click="launchChild(kid)"
+                  >
                     {{ $t('sop.items.actionLaunch') }}
+                  </t-button>
+                  <t-button
+                    v-else
+                    size="small"
+                    variant="text"
+                    :loading="reopeningChildId === kid.id"
+                    @click="reopenChild(kid)"
+                  >
+                    {{ $t('sop.items.actionReopen') }}
                   </t-button>
                   <t-button size="small" variant="text" theme="danger" @click="askDetach(kid)">
                     {{ $t('sop.split.detach') }}
@@ -385,16 +476,20 @@
       <!-- 活动 -->
       <section v-if="activeTab === 'activity'" class="sop-pane">
         <div class="sop-pane-head">
+          <span class="sop-muted">{{ activityList.length }}</span>
           <t-button size="small" variant="outline" style="margin-left: auto" @click="mergedView = !mergedView">
             {{ mergedView ? $t('sop.drawer.businessOnly') : $t('sop.drawer.mergedView') }}
           </t-button>
         </div>
-        <ul class="sop-list">
+        <div v-if="!activityList.length" class="sop-empty">{{ $t('sop.drawer.noActivity') }}</div>
+        <ul v-else class="sop-list">
           <li v-for="(entry, index) in activityList" :key="index">
             <span class="sop-list-time">{{ formatTime(activityTime(entry)) }}</span>
-            <span class="sop-pill sop-pill--gray">{{ entry.kind || 'business' }}</span>
-            <span class="sop-list-text">{{ entry.text || entry.action || entry.detail }}</span>
-            <span v-if="entry.actor" class="sop-muted">· {{ entry.actor }}</span>
+            <span class="sop-pill" :class="entry.kind === 'audit' ? 'sop-pill--gray' : 'sop-pill--blue'">
+              {{ activityKindLabel(String(entry.kind || '')) }}
+            </span>
+            <span class="sop-list-text">{{ activityDetailText(entry) }}</span>
+            <span class="sop-muted">{{ activityActorLabel(String(entry.actor || '')) }}</span>
           </li>
         </ul>
       </section>
@@ -404,8 +499,8 @@
         <ul class="sop-list">
           <li v-for="(entry, index) in auditActivities" :key="index">
             <span class="sop-list-time">{{ formatTime(activityTime(entry)) }}</span>
-            <span class="sop-list-text">{{ entry.action || entry.detail }}</span>
-            <span v-if="entry.actor" class="sop-muted">· {{ entry.actor }}</span>
+            <span class="sop-list-text">{{ activityDetailText(entry) }}</span>
+            <span class="sop-muted">{{ activityActorLabel(String(entry.actor || '')) }}</span>
           </li>
         </ul>
         <div v-if="!auditActivities.length" class="sop-empty">{{ $t('sop.drawer.noAudit') }}</div>
@@ -417,12 +512,21 @@
         :knowledge-allowed="!!projectKbId"
         @ingested="onDocIngested"
       />
+      <SopAiAnalysisDialog
+        v-model:visible="analysisVisible"
+        :item-id="item.id"
+        :item-label="`${item.no} ${item.title}`"
+        :initial-content="aiAnalysis"
+        :initial-session-id="analysisSessionId"
+        :auto-start="analysisAutoStart"
+        @updated="onAnalysisUpdated"
+      />
     </div>
 
     <!-- 底部常驻动作条：滚动时始终可达 -->
     <template #footer>
       <div v-if="item" class="sop-drawer-foot">
-        <t-button size="small" theme="primary" :loading="busy" @click="runAiAnalysis">
+        <t-button size="small" theme="primary" @click="openAnalysisDialog(true)">
           ✦ {{ $t('sop.drawer.aiAnalyze') }}
         </t-button>
         <t-button size="small" variant="outline" @click="activeTab = 'clarify'">
@@ -430,8 +534,12 @@
           <span v-if="openClarifications" class="sop-foot-badge">{{ openClarifications }}</span>
         </t-button>
         <span class="sop-spacer" />
-        <t-button size="small" variant="outline" :loading="busy" @click="closeItem">
+        <!-- 终态事项已关闭：底部动作从「关闭事项」换成「重新打开」，避免无效操作 -->
+        <t-button v-if="!isTerminalStatus(item.status)" size="small" variant="outline" :loading="busy" @click="closeItem">
           {{ $t('sop.drawer.closeItem') }}
+        </t-button>
+        <t-button v-else size="small" variant="outline" :loading="busy" @click="reopenCurrent">
+          {{ $t('sop.items.actionReopen') }}
         </t-button>
         <t-button size="small" variant="text" theme="danger" @click="askDelete">
           {{ $t('common.delete') }}
@@ -448,7 +556,6 @@ import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import {
   addHumanContext,
-  analyzeItem,
   answerClarification,
   bulkLaunchItems,
   closeItem as apiCloseItem,
@@ -464,6 +571,7 @@ import {
   listClarifications,
   listItemSessions,
   listRuns,
+  setItemStatus,
   setOutcome as apiSetOutcome,
   updateItem,
   type SopArtifact,
@@ -481,12 +589,17 @@ import {
   NODE_STATUS_LABELS,
   RUN_STATUS_LABELS,
   SOURCE_LABELS,
+  activityActorLabel,
+  activityDetailText,
+  activityKindLabel,
   childProgressText,
   deriveParentExecState,
   formatBytes,
+  isTerminalItemStatus,
   mergeActivities,
   outcomeSummary,
   progressText,
+  reopenItemPath,
   shortSha,
   type MergeableActivity,
 } from '@/api/sop/helpers';
@@ -494,6 +607,7 @@ import PmMarkdown from '@/views/pm/components/PmMarkdown.vue';
 import { useSopStore } from '@/stores/sop';
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
 import SopDocPreview from './components/SopDocPreview.vue';
+import SopAiAnalysisDialog from './components/SopAiAnalysisDialog.vue';
 
 type DrawerTab =
   | 'overview'
@@ -533,6 +647,8 @@ const answerDrafts = reactive<Record<string, string>>({});
 const children = ref<SopItemWithDerived[]>([]);
 const parentItem = ref<SopItem | null>(null);
 const launchingChildId = ref('');
+/** 正在重新打开的子事项 id：按钮 loading，避免重复提交 */
+const reopeningChildId = ref('');
 const outcomeForm = reactive({ value_achieved: '', summary: '' });
 const sessions = ref<SopItemSession[]>([]);
 // 分析会话 id：本次分析刚建的那条，或从会话清单里取最新的分析会话。
@@ -540,6 +656,42 @@ const analysisSessionId = ref('');
 // 概览的分区折叠：结论与描述都偏长，默认展开、可一键收起。
 const aiCollapsed = ref(false);
 const descCollapsed = ref(false);
+// 概览编辑：只有未执行的事项可以改口径（含描述），执行后字段冻结进运行快照。
+const editingOverview = ref(false);
+const overviewDraft = reactive({
+  title: '',
+  description: '',
+  source: '',
+  proposer: '',
+  priority: '',
+  kind: '',
+  template_id: '',
+});
+// AI 分析对话弹窗：autoStart 用于底部「AI 分析」入口直接跑一轮。
+const analysisVisible = ref(false);
+const analysisAutoStart = ref(false);
+
+/** 是否允许编辑概览：未执行（且非终态）时可改口径；执行后字段已冻结进运行快照。 */
+const canEditOverview = computed(() => {
+  const it = item.value;
+  if (!it) return false;
+  if (isTerminalItemStatus(it.status)) return false;
+  const state = it.exec_state;
+  if (state) return state === 'none';
+  return !latestRunId.value;
+});
+
+const sourceOptions = computed(() =>
+  Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label })),
+);
+
+const priorityOptions = computed(() =>
+  ['P0', 'P1', 'P2', 'P3'].map((value) => ({ value, label: value })),
+);
+
+const kindOptions = computed(() =>
+  Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label })),
+);
 
 const latestRun = computed(() =>
   latestRunId.value ? { id: latestRunId.value, status: latestRunStatus.value } : null,
@@ -796,7 +948,14 @@ function openItemById(id: string) {
 /** 大项批量触发：走后端 bulk-launch 一次请求，子项模板与跳过口径都由后端判定。 */
 async function launchChildren() {
   if (!item.value) return;
-  const ids = children.value.map((kid) => kid.id);
+  // 终态子事项不参与批量触发（需先重新打开），提前提示避免误解为「运行中跳过」
+  const terminal = children.value.filter((kid) => isTerminalItemStatus(kid.status));
+  if (terminal.length) {
+    MessagePlugin.info(t('sop.items.bulkSkippedTerminal', { n: terminal.length }));
+  }
+  const ids = children.value
+    .filter((kid) => !isTerminalItemStatus(kid.status))
+    .map((kid) => kid.id);
   if (!ids.length) return;
   busy.value = true;
   try {
@@ -834,6 +993,26 @@ async function launchChild(kid: SopItemWithDerived) {
   }
 }
 
+/** 终态子事项（已完成/已关闭）不能直接触发，需先重新打开。 */
+const isTerminalStatus = isTerminalItemStatus;
+
+/** 重新打开子事项：按状态机最短路径回到 todo（done 需先经 closed）。 */
+async function reopenChild(kid: SopItemWithDerived) {
+  reopeningChildId.value = kid.id;
+  try {
+    for (const step of reopenItemPath(kid.status)) {
+      await setItemStatus(kid.id, step);
+    }
+    MessagePlugin.success(t('sop.items.reopenStarted', { no: kid.no || kid.title }));
+    await load();
+    emit('changed');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.items.reopenFailed'));
+  } finally {
+    reopeningChildId.value = '';
+  }
+}
+
 function askDetach(kid: SopItemWithDerived) {
   if (!item.value) return;
   confirmDanger({
@@ -861,6 +1040,8 @@ watch(
     retryContext.value = '';
     aiCollapsed.value = false;
     descCollapsed.value = false;
+    editingOverview.value = false;
+    analysisVisible.value = false;
     if (id) await load();
     else item.value = null;
   },
@@ -868,32 +1049,70 @@ watch(
 );
 
 /**
- * AI 分析：就地跑一次分析，结论直接渲染在「AI 分析」卡片里。
- *
- * 旧实现只建会话然后跳对话页——抽屉被关掉、结论留在另一个页面，用户会以为
- * 「分析没生效」。现在后端把正文一并返回并回写事项 domain_data，这里只负责展示；
- * 要追问时再点「继续追问」进现有对话页。
+ * AI 分析：统一走内嵌对话弹窗（首轮分析 + 多轮追问），不再跳到平台通用对话页。
+ * autoStart=true 时弹窗打开即重跑一轮分析（底部「AI 分析」入口）。
  */
-async function runAiAnalysis() {
+function openAnalysisDialog(autoStart: boolean) {
+  analysisAutoStart.value = autoStart;
+  analysisVisible.value = true;
+}
+
+/** 弹窗首轮分析已回写事项：同步卡片结论并刷新会话清单。 */
+function onAnalysisUpdated(content: string) {
   if (!item.value) return;
+  item.value = {
+    ...item.value,
+    domain_data: { ...(item.value.domain_data || {}), ai_analysis: content },
+  };
+  emit('changed');
+  void listItemSessions(item.value.id)
+    .then((list) => {
+      sessions.value = list;
+      analysisSessionId.value = list.find((entry) => entry.kind === 'analysis')?.id || analysisSessionId.value;
+    })
+    .catch(() => undefined);
+}
+
+/** 进入概览编辑：把当前值灌进草稿，取消时原值不受影响。 */
+function startEditingOverview() {
+  const it = item.value;
+  if (!it) return;
+  overviewDraft.title = it.title || '';
+  overviewDraft.description = it.description || '';
+  overviewDraft.source = it.source || '';
+  overviewDraft.proposer = it.proposer || '';
+  overviewDraft.priority = it.priority || '';
+  overviewDraft.kind = it.kind || '';
+  overviewDraft.template_id = it.template_id || '';
+  editingOverview.value = true;
+}
+
+/** 保存概览字段：一次 PATCH 提交，成功后以服务端回包为准刷新。 */
+async function saveOverview() {
+  const it = item.value;
+  if (!it) return;
+  const title = overviewDraft.title.trim();
+  if (!title) {
+    MessagePlugin.warning(t('sop.create.titleRequired'));
+    return;
+  }
   busy.value = true;
   try {
-    const result = await analyzeItem(item.value.id);
-    analysisSessionId.value = result.session_id || '';
-    // 本地先落到 item 上，避免整页重载后才能看到新结论。
-    item.value = {
-      ...item.value,
-      domain_data: {
-        ...(item.value.domain_data || {}),
-        ai_analysis: result.content,
-      },
-    };
-    MessagePlugin.success(t('sop.drawer.aiAnalyzeDone'));
+    const updated = await updateItem(it.id, {
+      title,
+      description: overviewDraft.description,
+      source: overviewDraft.source,
+      proposer: overviewDraft.proposer.trim(),
+      priority: overviewDraft.priority,
+      kind: overviewDraft.kind,
+      template_id: overviewDraft.template_id,
+    });
+    item.value = { ...it, ...updated };
+    editingOverview.value = false;
+    MessagePlugin.success(t('sop.drawer.overviewSaved'));
     emit('changed');
-    // 会话清单刷新（新分析会话要出现在「会话」tab）。
-    sessions.value = await listItemSessions(item.value.id).catch(() => sessions.value);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || t('sop.drawer.aiAnalyzeFailed'));
+    MessagePlugin.error(error?.message || t('sop.drawer.overviewSaveFailed'));
   } finally {
     busy.value = false;
   }
@@ -931,9 +1150,32 @@ async function retryLatestRun() {
   }
 }
 
+/** 重新打开当前事项（终态 → todo），成功后即可再次触发。 */
+async function reopenCurrent() {
+  if (!item.value) return;
+  busy.value = true;
+  try {
+    for (const step of reopenItemPath(item.value.status)) {
+      await setItemStatus(item.value.id, step);
+    }
+    MessagePlugin.success(t('sop.items.reopenStarted', { no: item.value.no || item.value.title }));
+    await load();
+    emit('changed');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.items.reopenFailed'));
+  } finally {
+    busy.value = false;
+  }
+}
+
 /** 整条重触发：新 run 冻结新快照，旧 run 保留为历史。大项由后端 400 拦截。 */
 async function relaunch() {
   if (!item.value) return;
+  // 终态事项不能直接重触发（后端同样会拒绝），先引导重新打开
+  if (isTerminalStatus(item.value.status)) {
+    MessagePlugin.warning(t('sop.items.reopenFirst'));
+    return;
+  }
   if (!item.value.template_id) {
     MessagePlugin.warning(t('sop.items.noTemplate'));
     return;

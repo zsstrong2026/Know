@@ -311,6 +311,26 @@ export function canTransitItem(from: string, to: string): boolean {
   return (ITEM_TRANSITIONS[from] || []).includes(to);
 }
 
+/**
+ * 终态事项（已完成/已关闭）不能再发起运行。
+ *
+ * 引擎只在事项恰好是 todo 时才联动到 in_progress，对终态事项放行运行会得到
+ * 「事项仍显示已闭环、底下却有一条在跑的运行」的矛盾状态，且产物被覆盖。
+ */
+export function isTerminalItemStatus(status: string): boolean {
+  return status === 'done' || status === 'closed';
+}
+
+/**
+ * 终态事项重新打开的最短合法路径（done 不能直达 todo，需先经 closed）。
+ * 非终态返回空数组，调用方据此判断是否需要重新打开。
+ */
+export function reopenItemPath(from: string): ItemStatus[] {
+  if (from === 'done') return ['closed', 'todo'];
+  if (from === 'closed') return ['todo'];
+  return [];
+}
+
 /** 活动条目（business/audit 两源合并视图共用；at 兼容后端 at/created_at）。 */
 export interface MergeableActivity {
   at?: string;
@@ -325,6 +345,79 @@ export interface MergeableActivity {
 
 function activityTime(entry: MergeableActivity): string {
   return String(entry.at || entry.created_at || '');
+}
+
+/**
+ * 活动动作中文名：后端 business 活动写的是英文键（create/status/launch…），
+ * 直接展示会让用户看不出发生了什么；audit 动作本身是中文句子，未命中时原样透出。
+ */
+export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
+  create: '新建事项',
+  update: '修改事项',
+  delete: '删除事项',
+  status: '状态变更',
+  close: '关闭事项',
+  launch: '触发运行',
+  attachment: '上传附件',
+  clarify: '答复澄清',
+  split: '拆分事项',
+  detach: '移出大项',
+  auto_done: '自动完成',
+  approve: '审批通过',
+  reject: '打回',
+  rework: '补充重跑',
+  terminate: '终止运行',
+  retry: '重试运行',
+  human_context: '人工补充',
+};
+
+/** 动作中文名（空动作给「活动」，未知动作原样返回）。 */
+export function activityActionLabel(action: string): string {
+  const key = String(action || '').trim();
+  if (!key) return '活动';
+  return ACTIVITY_ACTION_LABELS[key] || key;
+}
+
+/** 活动类型中文名（kind 只有 business/audit 两种，未知按业务活动）。 */
+export function activityKindLabel(kind: string): string {
+  return String(kind || '') === 'audit' ? '审计' : '业务活动';
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 活动操作人可读名：后端对系统动作用 system/user，登录用户写的是 user id，
+ * 直接展示会看到 UUID。UUID 取前 8 位做稳定短标识（完整值可在用户管理里查）。
+ */
+export function activityActorLabel(actor: string): string {
+  const value = String(actor || '').trim();
+  if (!value || value === 'system') return '系统';
+  if (value === 'user') return '用户';
+  if (UUID_RE.test(value)) return `用户 ${value.slice(0, 8)}`;
+  return value;
+}
+
+/** 活动正文：优先 text/detail（后端已拼好完整句子），为空才退回动作中文。 */
+export function activityDetailText(entry: MergeableActivity): string {
+  const detail = String(entry.text || entry.detail || '').trim();
+  const text = detail || activityActionLabel(String(entry.action || ''));
+  return shortenActivityIds(localizeStatusTokens(text));
+}
+
+/** 正文里的英文状态码换成中文：「状态变更为 in_progress」→「状态变更为 进行中」。 */
+function localizeStatusTokens(text: string): string {
+  return text.replace(
+    /\b(backlog|todo|in_progress|in_review|blocked|done|closed|cancelled)\b/g,
+    (code) => (ITEM_STATUS_LABELS as Record<string, string>)[code] || code,
+  );
+}
+
+/** 正文里的长 UUID（运行/事项 id）缩到 8 位，避免撑爆单行宽度。 */
+function shortenActivityIds(text: string): string {
+  return text.replace(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+    (id) => id.slice(0, 8),
+  );
 }
 
 /** 业务活动与审计日志按时间降序合并（同刻保持 business 在前）。 */

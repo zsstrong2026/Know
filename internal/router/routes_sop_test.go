@@ -222,9 +222,9 @@ func TestSOPAdminRoutesDeclareCapabilities(t *testing.T) {
 
 	reads := []string{
 		"GET /api/v1/sop/approvals",
+		"GET /api/v1/sop/approvals/summary",
 		"GET /api/v1/sop/projects/:id/trigger-config",
 		"GET /api/v1/sop/projects/:id/trigger-logs",
-		"GET /api/v1/sop/pm-archive/summary",
 	}
 	manages := []string{
 		"PUT /api/v1/sop/projects/:id/trigger-config",

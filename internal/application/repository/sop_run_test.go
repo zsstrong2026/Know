@@ -717,3 +717,54 @@ func TestListChildRuns(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, list)
 }
+
+// DeleteRunsByItem 清掉事项关联的运行、其派生子运行以及节点运行/产物，
+// 同时不误删其它事项或其它租户的数据；itemID 为空时不得动全表。
+func TestDeleteRunsByItem(t *testing.T) {
+	db := newSopRunTestDB(t)
+	repo := NewSopRunRepo(db)
+	ctx := context.Background()
+
+	parent := &types.SopRun{TenantID: 1, ItemID: "item-1"}
+	require.NoError(t, repo.CreateRun(ctx, parent))
+	child := &types.SopRun{TenantID: 1, ParentRunID: parent.ID, TriggerKind: types.SopRunTriggerChildRun}
+	otherItem := &types.SopRun{TenantID: 1, ItemID: "item-2"}
+	otherTenant := &types.SopRun{TenantID: 2, ItemID: "item-1"}
+	for _, r := range []*types.SopRun{child, otherItem, otherTenant} {
+		require.NoError(t, repo.CreateRun(ctx, r))
+	}
+	require.NoError(t, repo.CreateNodeRun(ctx, &types.SopNodeRun{
+		TenantID: 1, RunID: parent.ID, NodeID: "n1",
+	}))
+	require.NoError(t, repo.CreateNodeRun(ctx, &types.SopNodeRun{
+		TenantID: 1, RunID: otherItem.ID, NodeID: "n1",
+	}))
+	art := &types.SopArtifact{TenantID: 1, RunID: parent.ID, NodeID: "n1", Name: "a", Path: "out/a.md"}
+	require.NoError(t, repo.CreateArtifact(ctx, art))
+
+	n, err := repo.DeleteRunsByItem(ctx, 1, "item-1")
+	require.NoError(t, err)
+	require.EqualValues(t, 2, n, "父运行与派生子运行一并删除")
+
+	exists := func(runID string) bool {
+		var cnt int64
+		require.NoError(t, db.Model(&types.SopRun{}).Where("id = ?", runID).Count(&cnt).Error)
+		return cnt > 0
+	}
+	require.False(t, exists(parent.ID))
+	require.False(t, exists(child.ID))
+	require.True(t, exists(otherItem.ID))
+	require.True(t, exists(otherTenant.ID), "租户隔离")
+
+	var nodeRuns, artifacts int64
+	require.NoError(t, db.Model(&types.SopNodeRun{}).Where("run_id = ?", parent.ID).Count(&nodeRuns).Error)
+	require.Zero(t, nodeRuns)
+	require.NoError(t, db.Unscoped().Model(&types.SopArtifact{}).Where("run_id = ?", parent.ID).Count(&artifacts).Error)
+	require.Zero(t, artifacts)
+
+	// 空 itemID 不允许清全表。
+	n, err = repo.DeleteRunsByItem(ctx, 1, "")
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.True(t, exists(otherItem.ID))
+}

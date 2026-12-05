@@ -14,12 +14,13 @@ import { Text } from '@blocksuite/store'
 import type { EditorSeedContext } from './blocksuite'
 import {
   WORKBENCH_DB_COLUMNS,
+  WORKBENCH_DB_GOAL_COLUMNS,
   WORKBENCH_DB_SOURCE_COLUMNS,
+  WORKBENCH_DB_START_COLUMNS,
   WORKBENCH_SOURCE_OPTIONS,
 } from './database-columns'
 import {
   PROTOTYPE_CARD_PROPERTIES,
-  SOURCE_COLUMN_WIDTH,
   defaultColumnWidth,
 } from './database-view-defaults'
 
@@ -37,6 +38,8 @@ export interface DatabaseSeedLabels {
   titleColumn: string
   statusColumn: string
   dateColumn: string
+  /** 开始日列：与截止日成对，甘特条的起点 */
+  startColumn: string
   ownerColumn: string
   priorityColumn: string
   relationColumn: string
@@ -44,6 +47,8 @@ export interface DatabaseSeedLabels {
   sourceColumn: string
   /** 来源文档列：抽取自哪篇文档的条目名快照 */
   sourceDocColumn: string
+  /** 所属目标列：AI 新建目标时子事项记录的目标事项标题 */
+  goalColumn: string
   /** 来源列的三个选项；顺序固定为 手动 → AI 识别 → 文档归档 */
   sourceOptions: [string, string, string]
   /** 数据库块标题：上游默认渲染英文 “Untitled”，这里跟条目名保持一致 */
@@ -95,6 +100,8 @@ function buildWorkbenchColumns(labels: DatabaseSeedLabels) {
     },
     { id: WORKBENCH_DB_COLUMNS.owner, type: 'rich-text', name: labels.ownerColumn, data: {} },
     { id: WORKBENCH_DB_COLUMNS.date, type: 'date', name: labels.dateColumn, data: {} },
+    // 开始日：甘特图的区间起点。与截止日相邻，方便对照填写。
+    { id: WORKBENCH_DB_COLUMNS.start, type: 'date', name: labels.startColumn, data: {} },
     // 优先级只做展示与筛选；上游没有 person / relation 类型，负责人与关联项都用富文本承载。
     // 注意类型名必须是 `rich-text`：上游没有 `text` 这个属性类型，写成 text 的列
     // 拿不到属性元信息，读不到值也渲染不出内容（表现为「写了但表里看不到」）。
@@ -114,6 +121,8 @@ function buildWorkbenchColumns(labels: DatabaseSeedLabels) {
       },
     },
     { id: WORKBENCH_DB_COLUMNS.sourceDoc, type: 'rich-text', name: labels.sourceDocColumn, data: {} },
+    // 所属目标：后加的第九列，放在来源之后；与来源列一样只做展示与筛选。
+    { id: WORKBENCH_DB_COLUMNS.goal, type: 'rich-text', name: labels.goalColumn, data: {} },
   ]
 }
 
@@ -130,6 +139,44 @@ export function ensureWorkbenchSourceColumns(
   store: BsStore,
   labels: DatabaseSeedLabels,
 ): boolean {
+  return appendWorkbenchColumns(store, labels, WORKBENCH_DB_SOURCE_COLUMNS)
+}
+
+/**
+ * 老条目补齐「所属目标」列（幂等）。
+ *
+ * 与来源列同一套补列逻辑：只追加不重排，已存在时直接返回 false。
+ */
+export function ensureWorkbenchGoalColumn(
+  store: BsStore,
+  labels: DatabaseSeedLabels,
+): boolean {
+  return appendWorkbenchColumns(store, labels, WORKBENCH_DB_GOAL_COLUMNS)
+}
+
+/**
+ * 老条目补齐「开始日」列（幂等）。
+ *
+ * 甘特图需要区间起点：只有截止日时画不出跨天条，因此与来源列同一时机补齐。
+ */
+export function ensureWorkbenchStartColumn(
+  store: BsStore,
+  labels: DatabaseSeedLabels,
+): boolean {
+  return appendWorkbenchColumns(store, labels, WORKBENCH_DB_START_COLUMNS)
+}
+
+/**
+ * 按列 id 追加缺失的后加列，并补进表格视图（幂等）。
+ *
+ * 只处理传入的 id：用户主动删掉的列不应该被「复活」，
+ * 因此调用方各自的清单互不影响。
+ */
+function appendWorkbenchColumns(
+  store: BsStore,
+  labels: DatabaseSeedLabels,
+  columnIds: readonly string[],
+): boolean {
   const databaseId = findDatabaseId(store)
   if (!databaseId) return false
   const model = store.getModelById(databaseId)
@@ -137,11 +184,8 @@ export function ensureWorkbenchSourceColumns(
   if (!model || !current.length) return false
 
   const existing = new Set(current.map((column) => column?.id))
-  // 只补来源两列：其余列即使用户删掉也不应该被「复活」。
   const missing = buildWorkbenchColumns(labels).filter(
-    (column) =>
-      WORKBENCH_DB_SOURCE_COLUMNS.includes(column.id as (typeof WORKBENCH_DB_SOURCE_COLUMNS)[number]) &&
-      !existing.has(column.id),
+    (column) => columnIds.includes(column.id) && !existing.has(column.id),
   )
   if (!missing.length) return false
 
@@ -159,7 +203,8 @@ export function ensureWorkbenchSourceColumns(
     const present = new Set(columns.map((column) => column.id))
     const appended = missing
       .filter((column) => !present.has(column.id))
-      .map((column) => ({ id: column.id, width: SOURCE_COLUMN_WIDTH }))
+      // 宽度按列自己的默认值取：来源列 112、所属目标列 140。
+      .map((column) => ({ id: column.id, width: defaultColumnWidth(column.id) }))
     if (!appended.length) continue
     dataSource.viewDataUpdate(viewId, (viewData: any) => ({
       ...viewData,
@@ -169,7 +214,7 @@ export function ensureWorkbenchSourceColumns(
   return true
 }
 
-/** 来源两列在表格视图里的默认宽度见 `database-view-defaults.ts` 的 SOURCE_COLUMN_WIDTH。 */
+/** 来源两列的默认宽度见 `database-view-defaults.ts` 的 SOURCE_COLUMN_WIDTH。 */
 
 /**
  * 早期版本把「负责人 / 关联文档 / 来源文档」建成了 `text` 类型。

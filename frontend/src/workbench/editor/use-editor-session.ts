@@ -16,7 +16,9 @@ import {
 import { projectMarkdown } from './projection'
 import { noteStyleSeedFromPrefs } from './prefs'
 import {
+  ensureWorkbenchGoalColumn,
   ensureWorkbenchSourceColumns,
+  ensureWorkbenchStartColumn,
   migrateLegacyTextColumns,
   removeLegacyTodoStatusOption,
   removeObsoleteWorkbenchColumns,
@@ -173,11 +175,13 @@ export function editorSeedLabels(): DatabaseSeedLabels {
     titleColumn: i18n.global.t('workbench.database.columns.title'),
     statusColumn: i18n.global.t('workbench.database.columns.status'),
     dateColumn: i18n.global.t('workbench.database.columns.date'),
+    startColumn: i18n.global.t('workbench.database.columns.start'),
     ownerColumn: i18n.global.t('workbench.database.columns.owner'),
     priorityColumn: i18n.global.t('workbench.database.columns.priority'),
     relationColumn: i18n.global.t('workbench.database.columns.relation'),
     sourceColumn: i18n.global.t('workbench.database.columns.source'),
     sourceDocColumn: i18n.global.t('workbench.database.columns.sourceDoc'),
+    goalColumn: i18n.global.t('workbench.database.columns.goal'),
     sourceOptions: [
       i18n.global.t('workbench.database.source.manual'),
       i18n.global.t('workbench.database.source.ai'),
@@ -351,6 +355,10 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
       migrateLegacyTextColumns(editor.value.store)
       // 「来源 / 来源文档」是后加的两列：老步骤要在同一时机补齐，否则用户看不到来源。
       ensureWorkbenchSourceColumns(editor.value.store, seedLabels)
+      // 「所属目标」是 AI 新建目标用的后加列：与来源列同一时机补齐。
+      ensureWorkbenchGoalColumn(editor.value.store, seedLabels)
+      // 「开始日」是甘特图用的后加列：补齐后老条目也能画出跨天条。
+      ensureWorkbenchStartColumn(editor.value.store, seedLabels)
       // 识别事项早期写入自动建出的「待办」状态选项：迁回「待开始」并删掉。
       removeLegacyTodoStatusOption(editor.value.store)
     }

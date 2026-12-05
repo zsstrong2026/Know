@@ -132,6 +132,46 @@ func TestSopAIAnalyzeItemReturnsSession(t *testing.T) {
 		sopDoJSON(t, r, "POST", "/api/v1/sop/ai/analyze-item", `{}`).Code)
 }
 
+// 流式分析：先推 delta 帧再推 done 帧，正文照常回写事项。
+func TestSopAIAnalyzeItemStreamEmitsFrames(t *testing.T) {
+	r, _ := newSOPAITestRouter(t, "流式结论")
+	db := lastSOPTestDB
+	it := &types.SopItem{TenantID: 1, ProjectID: "p1", No: "TP-1", Title: "需求", Status: "todo"}
+	require.NoError(t, repository.NewSopItemRepo(db).Create(context.Background(), it))
+
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/ai/analyze-item",
+		`{"item_id":"`+it.ID+`","stream":true}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Header().Get("Content-Type"), "text/event-stream")
+	body := w.Body.String()
+	require.Contains(t, body, "event: done")
+	require.Contains(t, body, "流式结论")
+
+	got, err := repository.NewSopItemRepo(db).GetByID(context.Background(), 1, it.ID)
+	require.NoError(t, err)
+	require.Equal(t, "流式结论", got.DomainData["ai_analysis"])
+}
+
+// 流式追问：同一端点带 query 时复用会话，同样返回 SSE done 帧。
+func TestSopAIAnalyzeItemStreamFollowUp(t *testing.T) {
+	r, _ := newSOPAITestRouter(t, "追问回答")
+	db := lastSOPTestDB
+	it := &types.SopItem{TenantID: 1, ProjectID: "p1", No: "TP-1", Title: "需求", Status: "todo"}
+	require.NoError(t, repository.NewSopItemRepo(db).Create(context.Background(), it))
+
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/ai/analyze-item",
+		`{"item_id":"`+it.ID+`","session_id":"sess-1","query":"验收标准？","stream":true}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Header().Get("Content-Type"), "text/event-stream")
+	require.Contains(t, w.Body.String(), "event: done")
+	require.Contains(t, w.Body.String(), "追问回答")
+
+	// 追问不覆盖已落库的整段分析结论。
+	got, err := repository.NewSopItemRepo(db).GetByID(context.Background(), 1, it.ID)
+	require.NoError(t, err)
+	require.Nil(t, got.DomainData["ai_analysis"], "追问不应改写分析结论")
+}
+
 // 澄清生成：落库 open 且返回清单。
 func TestSopAIClarifyGeneratePersists(t *testing.T) {
 	r, _ := newSOPAITestRouter(t, `[{"question":"目标用户？","guess":"内部"}]`)

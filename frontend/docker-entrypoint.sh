@@ -13,7 +13,10 @@ case "${MCP_BASE_URL:-}" in
   http://?*|https://?*) RUNTIME_MCP_BASE_URL="${MCP_BASE_URL}" ;;
 esac
 
-# 生成运行时配置文件，注入环境变量到前端
+# 生成运行时配置文件，注入环境变量到前端。
+# 写到独立目录而不是 /usr/share/nginx/html：本地二开用 docker-compose.override.yml
+# 把 html 以只读方式挂载宿主机 dist，直接写 html 会失败并静默沿用构建期默认值。
+# nginx.conf 里用精确 location /config.js 指向这里。
 FILE_MB=${MAX_FILE_SIZE_MB:-50}
 SKILL_MB=${MAX_SKILL_BUNDLE_SIZE_MB:-256}
 if [ "$SKILL_MB" -lt "$FILE_MB" ] 2>/dev/null; then
@@ -23,7 +26,10 @@ if [ "$SKILL_MB" -gt 512 ] 2>/dev/null; then
   SKILL_MB=512
 fi
 
-cat > /usr/share/nginx/html/config.js << EOF
+RUNTIME_DIR=/usr/share/nginx/runtime
+mkdir -p "$RUNTIME_DIR"
+
+cat > "$RUNTIME_DIR/config.js" << EOF
 window.__RUNTIME_CONFIG__ = {
   MAX_FILE_SIZE_MB: ${FILE_MB},
   MAX_SKILL_BUNDLE_SIZE_MB: ${SKILL_MB},

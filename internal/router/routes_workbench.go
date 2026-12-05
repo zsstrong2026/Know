@@ -124,6 +124,8 @@ func RegisterWorkbenchRoutes(
 		group.POST("/ai/database", g.Viewer(), aiHandler.Database)
 		// 事项识别：文档正文 → 事项候选，前端确认后写入（归档自动抽取复用同一端点）。
 		group.POST("/ai/items", g.Viewer(), aiHandler.ExtractItems)
+		// AI 新建目标：困境 → 多轮追问 → 目标 + 子事项 + 决策记录（无状态多轮）。
+		group.POST("/ai/plan", g.Viewer(), aiHandler.Plan)
 		// 画布 AI（P2-6）：自然语言 → 分组/平移补丁，同样先预览后写入。
 		group.POST("/ai/canvas", g.Viewer(), aiHandler.Canvas)
 		// 画布智能关联：混合召回 + 模型精判，返回关联文档与双方原句，不写画布。

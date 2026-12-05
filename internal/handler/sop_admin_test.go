@@ -53,21 +53,19 @@ func newSOPAdminTestRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 				repository.NewSopProjectRepo(db), repository.NewSopItemRepo(db)),
 			Templates: repository.NewSopTemplateRepo(db),
 		}),
-		Archive: sop.NewPMMigrationService(repository.NewSopProjectRepo(db),
-			repository.NewSopItemRepo(db), repository.NewSopRunRepo(db)),
 	})
 	// newSOPTestRouterWith 已挂项目组与事项组；这里只补管理组。
 	r := newSOPTestRouterWith(t, h)
 	admin := r.Group("/api/v1/sop")
 	{
 		admin.GET("/approvals", h.ListApprovals)
+		admin.GET("/approvals/summary", h.ListApprovalSummary)
 		admin.GET("/projects/:id/trigger-config", h.GetTriggerConfig)
 		admin.PUT("/projects/:id/trigger-config", h.PutTriggerConfig)
 		admin.GET("/projects/:id/trigger-logs", h.ListTriggerLogs)
 		admin.GET("/cli-credentials", h.ListCredentials)
 		admin.PUT("/cli-credentials/:kind", h.PutCredential)
 		admin.DELETE("/cli-credentials/:kind", h.DeleteCredential)
-		admin.GET("/pm-archive/summary", h.PMArchiveSummary)
 		admin.GET("/cli-status", h.CLIStatus)
 		admin.POST("/projects/:id/trigger-config/run-now", h.RunNowTrigger)
 	}
@@ -163,36 +161,6 @@ func TestApprovalsEndpointAggregates(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"kind":"sop"`)
 	require.Contains(t, w.Body.String(), "确认")
 	require.Contains(t, w.Body.String(), "P", "项目名联查")
-}
-
-// PM 归档摘要：只统计带 pm_source_id 的事项。
-func TestPMArchiveSummaryCountsMigrated(t *testing.T) {
-	r, db := newSOPAdminTestRouter(t)
-	ctx := context.Background()
-	proj := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
-	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, proj))
-	migrated := &types.SopItem{
-		TenantID: 1, ProjectID: proj.ID, No: "TP-1", Title: "迁移来的", Status: "todo",
-		DomainData: map[string]any{"pm_source_id": "pm-1"},
-	}
-	require.NoError(t, repository.NewSopItemRepo(db).Create(ctx, migrated))
-	fresh := &types.SopItem{
-		TenantID: 1, ProjectID: proj.ID, No: "TP-2", Title: "新建的", Status: "todo",
-	}
-	require.NoError(t, repository.NewSopItemRepo(db).Create(ctx, fresh))
-	require.NoError(t, repository.NewSopRunRepo(db).CreateRun(ctx, &types.SopRun{
-		TenantID: 1, ProjectID: proj.ID, ItemID: migrated.ID, Status: types.SopRunSucceeded,
-	}))
-
-	w := sopDoJSON(t, r, "GET", "/api/v1/sop/pm-archive/summary", "")
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var resp struct {
-		Data sop.PMArchiveCounts
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	require.Equal(t, 1, resp.Data.Projects)
-	require.Equal(t, 1, resp.Data.Items, "只统计迁移事项")
-	require.Equal(t, 1, resp.Data.Runs)
 }
 
 // containsAny 判断响应体是否包含任一关键词。

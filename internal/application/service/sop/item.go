@@ -305,7 +305,34 @@ func (s *ItemService) Delete(ctx context.Context, tenantID uint64, userID, id st
 	if err := s.items.Delete(ctx, tenantID, id); err != nil {
 		return err
 	}
+	// 运行记录跟随事项一起清理：事项已删，运行失去归属（列表上「关联事项」为空），
+	// 留着只会产生孤儿数据。子项与父项都要清，父项历史上也可能有运行。
+	s.deleteItemRuns(ctx, tenantID, append(childrenIDs(children), id)...)
 	return nil
+}
+
+// childrenIDs 取子项 id 列表（Delete 级联清理运行记录用）。
+func childrenIDs(children []types.SopItemWithDerived) []string {
+	ids := make([]string, 0, len(children))
+	for _, kid := range children {
+		ids = append(ids, kid.ID)
+	}
+	return ids
+}
+
+// deleteItemRuns 逐个事项清理运行记录（含节点运行与产物）。
+//
+// 失败只记日志：事项已经删除，运行清理属于伴随动作，不应该让删除操作在
+// 用户侧变成「失败但事项已消失」的异常态。
+func (s *ItemService) deleteItemRuns(ctx context.Context, tenantID uint64, itemIDs ...string) {
+	if s.runs == nil {
+		return
+	}
+	for _, itemID := range itemIDs {
+		if _, err := s.runs.DeleteRunsByItem(ctx, tenantID, itemID); err != nil {
+			log.Printf("[sop-item] 清理事项 %s 的运行记录失败：%v", itemID, err)
+		}
+	}
 }
 
 // UpdateStatus 状态迁移（引擎与 HTTP 共用同一入口）。

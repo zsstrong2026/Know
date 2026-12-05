@@ -6,12 +6,14 @@
         <t-button variant="text" shape="square" :aria-label="$t('workbench.journals.back')" @click="goBack">
           <t-icon name="chevron-left" size="16px" />
         </t-button>
+        <!-- 顶栏不再重复标题：当前标题只出现在面包屑末级，避免一屏两个标题 -->
         <div class="j-crumb">
           <span>{{ $t('workbench.nav.title') }}</span>
           <span class="sep">/</span>
           <span>{{ $t('workbench.nav.journals') }}</span>
+          <span class="sep">/</span>
+          <span class="j-crumb-title">{{ currentEntry?.title ?? dateLabel(selectedDate) }}</span>
         </div>
-        <span class="j-title">{{ currentEntry?.title ?? dateLabel(selectedDate) }}</span>
         <span v-if="currentEntry" class="j-save-state" :class="`is-${saveState}`">{{ saveLabel }}</span>
         <span class="spacer" />
         <!-- 智能关联：与条目页画布同一套入口，发现结果只显示角标，绝不自动改画布 -->
@@ -119,104 +121,184 @@
         </t-button>
       </div>
 
-      <div v-else class="j-editor has-format-bar" :class="{ 'is-typeset': formatActive }">
-        <div
-          ref="hostRef"
-          class="j-mount"
-          :class="[
-            { 'is-hidden': !ready, 'is-scrolling': editorScrolling },
-            mode === 'page' ? 'affine-page-viewport' : 'affine-edgeless-viewport',
-          ]"
-          @scroll.passive="onEditorScroll"
-        />
-        <div v-if="!ready" class="j-loading">{{ $t('workbench.editor.loading') }}</div>
+      <div v-else class="j-doc">
+        <!--
+          常驻格式工具条带子：置于文档标题之上。
+          工具条本体由 BlockSuite 固定定位到这条带子里，这里只负责占位与分隔线。
+        -->
+        <div class="j-format-band" data-wb-format-band aria-hidden="true" />
 
         <!--
-          关联卡片文字层：画布上只建了空 frame，文字在这里画。
-          定位基准与画布视口一致，必须放在 .j-editor 内、盖住 .j-mount。
+          文档标题与信息栏只在文档形态显示。
+          无限画布是可自由摆放的画布，顶部再压一条标题/信息栏会挤占画布空间，
+          且画布本身已有卡片标题；切到画布即整块隐藏。
         -->
-        <RelationCardLayer
-          v-if="showRelationLayer"
-          :cards="relationState?.cards ?? []"
-          :rects="relationRects"
-          :view="relationView"
-          @open="openRelatedItem"
-        />
-
-        <!--
-          空白页起始区（参考 AFFiNE 空白文档）：
-          信息 → 开始（以 AI / 模板 / 无界）→ 双向链接，整体贴在编辑区底部。
-          只在空白文档的文档形态出现，用户开始输入或套用模板后自动消失。
-        -->
-        <div v-if="showBlankStart" class="j-blank">
-          <div class="jb-inner jb-body">
-            <section class="jb-info">
-              <button
-                class="jb-info-head"
-                type="button"
-                :aria-expanded="infoOpen"
-                :aria-label="infoOpen ? t('workbench.journals.blank.collapse') : t('workbench.journals.blank.expand')"
-                @click="infoOpen = !infoOpen"
-              >
-                <span>{{ t('workbench.journals.blank.info') }}</span>
-                <t-icon :name="infoOpen ? 'chevron-up' : 'chevron-down'" size="12px" />
-              </button>
-              <div v-if="infoOpen" class="jb-info-body">
-                <span>{{ t('workbench.journals.blank.updated', { time: updatedLabel }) }}</span>
-                <span class="jb-dot">·</span>
-                <span>{{ t('workbench.journals.blank.words', { count: wordCount }) }}</span>
-                <span class="jb-dot">·</span>
-                <span class="jb-private"><t-icon name="lock-on" size="10px" />{{ t('workbench.journals.blank.private') }}</span>
-              </div>
-            </section>
-
-            <div class="jb-start">
-              <span class="jb-start-label">{{ t('workbench.journals.blank.start') }}</span>
-              <button v-if="canUseAI" class="jb-chip" type="button" @click="openAiPanel">
-                {{ t('workbench.journals.blank.withAi') }}
-                <t-icon name="star" size="12px" />
-              </button>
-              <button v-if="templateEnabled" class="jb-chip" type="button" @click="openTemplatePicker">
-                {{ t('workbench.journals.blank.template') }}
-                <t-icon name="bulb" size="12px" />
-              </button>
-              <button class="jb-chip" type="button" @click="switchMode('edgeless')">
-                {{ t('workbench.journals.blank.edgeless') }}
-                <t-icon name="artboard" size="12px" />
-              </button>
-            </div>
-
-            <div class="jb-links">
-              <span>{{ t('workbench.journals.blank.backlinks') }}</span>
-              <button class="jb-show" type="button" @click="backlinksOpen = true">
-                {{ t('workbench.journals.blank.show') }}
-              </button>
+        <template v-if="mode === 'page'">
+          <!-- 文档标题：默认当天日期，可直接改名；同一天多篇靠它区分 -->
+          <div class="j-doc-head">
+            <div class="j-doc-title-row">
+              <input
+                class="j-doc-title"
+                :value="titleDraft"
+                :placeholder="defaultTitle"
+                :aria-label="t('workbench.journals.doc.titleLabel')"
+                spellcheck="false"
+                @input="onTitleInput"
+                @blur="commitTitle"
+                @keydown.enter.prevent="onTitleEnter"
+                @keydown.esc="onTitleEscape"
+              />
+              <span class="j-doc-title-hint">{{ t('workbench.journals.doc.titleHint') }}</span>
             </div>
           </div>
+
+          <!-- 信息栏：默认收起，收起态只留一行标签；展开后是详情网格 -->
+          <section class="j-info-bar">
+            <div class="j-info-inner">
+              <div class="j-info-row">
+                <button
+                  class="j-info-trigger"
+                  type="button"
+                  :aria-expanded="infoOpen"
+                  @click="toggleInfo"
+                >
+                  {{ t('workbench.journals.doc.info') }}
+                  <t-icon :name="infoOpen ? 'chevron-up' : 'chevron-down'" size="12px" />
+                </button>
+                <div class="j-info-chips">
+                  <span v-if="updatedLabel" class="j-chip">
+                    {{ t('workbench.journals.doc.updated', { time: updatedLabel }) }}
+                  </span>
+                  <span class="j-chip">{{ t('workbench.journals.doc.words', { count: wordCount }) }}</span>
+                  <span class="j-chip">
+                    <t-icon name="lock-on" size="10px" />
+                    {{ visibilityLabel }}
+                  </span>
+                  <span
+                    v-for="tag in visibleTags"
+                    :key="tag.id"
+                    class="j-chip j-chip-tag"
+                  >{{ tag.name }}</span>
+                  <span v-if="hiddenTagCount > 0" class="j-chip j-chip-more">+{{ hiddenTagCount }}</span>
+                </div>
+              </div>
+              <div v-if="infoOpen" class="j-info-grid">
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.updatedLabel') }}</span>
+                  <span class="v">{{ updatedLabel || '—' }}</span>
+                </div>
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.wordsLabel') }}</span>
+                  <span class="v">{{ t('workbench.journals.doc.words', { count: wordCount }) }}</span>
+                </div>
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.visibility') }}</span>
+                  <span class="v">{{ visibilityLabel }}</span>
+                </div>
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.archive') }}</span>
+                  <span class="v">{{ archiveLabel }}</span>
+                </div>
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.date') }}</span>
+                  <span class="v">{{ currentEntry?.journal_date || selectedDate }}</span>
+                </div>
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.mode') }}</span>
+                  <span class="v">{{ t(`workbench.journals.mode.${mode}`) }}</span>
+                </div>
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.tags') }}</span>
+                  <span class="v">{{ itemTags.length ? itemTags.map((tag) => tag.name).join(' · ') : t('workbench.journals.doc.noTags') }}</span>
+                </div>
+                <div class="j-info-cell">
+                  <span class="k">{{ t('workbench.journals.doc.backlinks') }}</span>
+                  <button class="j-info-link" type="button" @click="backlinksOpen = true">
+                    {{ t('workbench.journals.doc.backlinksView') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </template>
+        <div class="j-editor" :class="{ 'is-typeset': formatActive }">
+          <div
+            ref="hostRef"
+            class="j-mount"
+            :class="[
+              { 'is-hidden': !ready, 'is-scrolling': editorScrolling },
+              mode === 'page' ? 'affine-page-viewport' : 'affine-edgeless-viewport',
+            ]"
+            @scroll.passive="onEditorScroll"
+          />
+          <div v-if="!ready" class="j-loading">{{ $t('workbench.editor.loading') }}</div>
+
+          <!--
+            关联卡片文字层：画布上只建了空 frame，文字在这里画。
+            定位基准与画布视口一致，必须放在 .j-editor 内、盖住 .j-mount。
+          -->
+          <RelationCardLayer
+            v-if="showRelationLayer"
+            :cards="relationState?.cards ?? []"
+            :rects="relationRects"
+            :view="relationView"
+            @open="openRelatedItem"
+          />
+
+          <!--
+            空白页起始区（参考 AFFiNE 空白文档）：开始（以 AI / 模板 / 无界）→ 双向链接，贴在编辑区底部。
+            信息块已移到文档标题下方，这里不再重复；用户开始输入或套用模板后整块消失。
+          -->
+          <div v-if="showBlankStart" class="j-blank">
+            <div class="jb-inner jb-body">
+              <div class="jb-start">
+                <span class="jb-start-label">{{ t('workbench.journals.blank.start') }}</span>
+                <button v-if="canUseAI" class="jb-chip" type="button" @click="openAiPanel">
+                  {{ t('workbench.journals.blank.withAi') }}
+                  <t-icon name="star" size="12px" />
+                </button>
+                <button v-if="templateEnabled" class="jb-chip" type="button" @click="openTemplatePicker">
+                  {{ t('workbench.journals.blank.template') }}
+                  <t-icon name="bulb" size="12px" />
+                </button>
+                <button class="jb-chip" type="button" @click="switchMode('edgeless')">
+                  {{ t('workbench.journals.blank.edgeless') }}
+                  <t-icon name="artboard" size="12px" />
+                </button>
+              </div>
+
+              <div class="jb-links">
+                <span>{{ t('workbench.journals.blank.backlinks') }}</span>
+                <button class="jb-show" type="button" @click="backlinksOpen = true">
+                  {{ t('workbench.journals.blank.show') }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Page AI：与条目页共用同一条流式管线，开合由右侧面板的标签控制 -->
+          <PageAILayer
+            v-if="ready && canUseAI && currentEntry"
+            ref="aiLayer"
+            :adapter="aiAdapter"
+            :item-id="currentItemId"
+            :editable="true"
+            :agent-id="aiPrefs.defaultAgentId"
+            :confirm-insert="aiPrefs.confirmInsert"
+            :initial-open="false"
+            :show-launcher="false"
+            :panel-target="aiHostRef"
+            @panel-change="onAiPanelChange"
+          />
+
+          <!-- 模板选择器：只在空白页由「模板」模块打开；关闭只是取消套用，不动当天条目 -->
+          <TemplatePicker
+            v-if="pickerOpen"
+            @apply="onTemplateApply"
+            @blank="closeTemplatePicker"
+            @cancel="closeTemplatePicker"
+          />
         </div>
-
-        <!-- Page AI：与条目页共用同一条流式管线，开合由右侧面板的标签控制 -->
-        <PageAILayer
-          v-if="ready && canUseAI && currentEntry"
-          ref="aiLayer"
-          :adapter="aiAdapter"
-          :item-id="currentItemId"
-          :editable="true"
-          :agent-id="aiPrefs.defaultAgentId"
-          :confirm-insert="aiPrefs.confirmInsert"
-          :initial-open="false"
-          :show-launcher="false"
-          :panel-target="aiHostRef"
-          @panel-change="onAiPanelChange"
-        />
-
-        <!-- 模板选择器：只在空白页由「模板」模块打开；关闭只是取消套用，不动当天条目 -->
-        <TemplatePicker
-          v-if="pickerOpen"
-          @apply="onTemplateApply"
-          @blank="closeTemplatePicker"
-          @cancel="closeTemplatePicker"
-        />
       </div>
     </div>
 
@@ -345,6 +427,7 @@ import CollectDialog from './components/CollectDialog.vue'
 import {
   createArchive,
   getWorkbenchItem,
+  listWorkbenchItemTags,
   refreshArchive,
   requestItemCandidates,
   requestWorkbenchRelations,
@@ -360,16 +443,16 @@ import { useEditorSession } from '@/workbench/editor/use-editor-session'
 import { useAutoHideScroll } from '@/composables/useAutoHideScroll'
 import { WB_NOTE_DETAIL_EVENT, noteCardTitle } from '@/workbench/editor/note-events'
 import { createPageAIAdapter, type PageAIAdapterOptions } from '@/workbench/ai/editor-adapter'
-import { useWorkbenchPrefs } from '@/workbench/use-workbench-prefs'
+import { useWorkbenchPrefs, workbenchPrefsScope } from '@/workbench/use-workbench-prefs'
 import { type ArchiveBadgeAction } from '@/workbench/archive-status'
 import { groupByDate } from '@/workbench/journals/month-cells'
-import { addDays, currentMonth, shiftMonth, todayISO } from '@/workbench/journals/date-only'
+import { addDays, currentMonth, formatJournalTitle, shiftMonth, todayISO } from '@/workbench/journals/date-only'
 import { dedupeCandidates, type ItemCandidate, type ItemCandidateOrigin } from '@/workbench/ai/item-candidates'
 import type { RelationCardState, RelationRect, RelationsState } from '@/workbench/editor/canvas-relations'
 import type { CanvasViewState, EditorMode } from '@/workbench/editor/blocksuite'
 import type { PreparedTemplateSnapshot } from '@/workbench/templates/apply'
 import type { TemplateCardItem } from '@/workbench/templates/picker'
-import type { WorkbenchItem } from '@/types/workbench'
+import type { WorkbenchItem, WorkbenchTag } from '@/types/workbench'
 
 const props = defineProps<{ date?: string }>()
 
@@ -505,8 +588,103 @@ const aiLayer = ref<InstanceType<typeof PageAILayer> | null>(null)
 const aiHostRef = ref<HTMLElement | null>(null)
 
 const pickerOpen = ref(false)
-const infoOpen = ref(false)
 const backlinksOpen = ref(false)
+
+// ---- 文档标题 + 信息栏 ----
+/** 新建 Journal 的默认标题：当天日期，清空标题时也回落到它 */
+const defaultTitle = computed(() => formatJournalTitle(selectedDate.value))
+/** 标题输入草稿：只有在提交时才写回服务端，避免逐字触发保存 */
+const titleDraft = ref('')
+
+/** 标题与条目不同步时（切 Journal / 外部改名）用服务端值覆盖草稿。 */
+watch(
+  () => currentEntry.value?.title,
+  (value) => {
+    titleDraft.value = value ?? ''
+  },
+  { immediate: true },
+)
+
+function onTitleInput(event: Event) {
+  titleDraft.value = (event.target as HTMLInputElement).value
+}
+
+function onTitleEnter(event: KeyboardEvent) {
+  ;(event.target as HTMLInputElement).blur()
+}
+
+/** Esc 放弃本次输入，恢复为条目当前标题。 */
+function onTitleEscape() {
+  titleDraft.value = currentEntry.value?.title ?? ''
+}
+
+/**
+ * 提交标题。
+ *
+ * 空值回落到当天日期而不是空串：后端只校验非空，留空会得到一篇无标题文档。
+ * 与条目页共用 updateWorkbenchItem({ title })，成功后同步月历条目与画布卡片标题。
+ */
+async function commitTitle() {
+  const entry = currentEntry.value
+  if (!entry) return
+  const id = entry.id
+  const next = titleDraft.value.trim() || defaultTitle.value
+  titleDraft.value = next
+  if (next === entry.title) return
+  try {
+    const updated = await updateWorkbenchItem(id, { title: next })
+    // 请求期间可能已切到别的 Journal：只更新月历行，不回写当前正文的条目
+    const row = store.journals.find((item) => item.id === id)
+    if (row) row.title = updated.title
+    if (currentItemId.value === id) currentEntry.value = { ...entry, ...updated }
+  } catch {
+    if (currentItemId.value === id) titleDraft.value = entry.title
+    MessagePlugin.error(t('workbench.item.renameFailed'))
+  }
+}
+
+/** 信息栏开合：记在本地偏好里，下次进入沿用 */
+const INFO_OPEN_KEY = 'know.workbench.journals.info-open.v1'
+function infoOpenStorageKey(): string {
+  const { tenantId, userId } = workbenchPrefsScope()
+  return tenantId && userId ? `${INFO_OPEN_KEY}:${tenantId}:${userId}` : ''
+}
+function loadInfoOpen(): boolean {
+  try {
+    const key = infoOpenStorageKey()
+    return key ? localStorage.getItem(key) === '1' : false
+  } catch {
+    return false
+  }
+}
+const infoOpen = ref(loadInfoOpen())
+function toggleInfo() {
+  infoOpen.value = !infoOpen.value
+  try {
+    const key = infoOpenStorageKey()
+    if (key) localStorage.setItem(key, infoOpen.value ? '1' : '0')
+  } catch {
+    // 隐私模式写不进去只影响下次默认态
+  }
+}
+
+/** 条目标签：详情接口不带 tags，切条目后单独拉一次 */
+const itemTags = ref<WorkbenchTag[]>([])
+const MAX_VISIBLE_TAGS = 2
+const visibleTags = computed(() => itemTags.value.slice(0, MAX_VISIBLE_TAGS))
+const hiddenTagCount = computed(() => Math.max(0, itemTags.value.length - MAX_VISIBLE_TAGS))
+
+/** 可见性徽标：条目当前只有 private / workspace 两种 */
+const visibilityLabel = computed(() =>
+  currentEntry.value?.visibility === 'workspace'
+    ? t('workbench.journals.doc.workspaceVisible')
+    : t('workbench.journals.doc.private'),
+)
+
+/** 归档态徽标文案复用全局状态表，未归档时也给出明确文字 */
+const archiveLabel = computed(() =>
+  t(`workbench.archive.status.${currentEntry.value?.archive_status ?? 'none'}`),
+)
 
 // ---- 画布文档卡片详情（右侧抽屉） ----
 const noteDrawerOpen = ref(false)
@@ -1048,11 +1226,28 @@ async function openEntry(id: string) {
     session.destroy()
     await nextTick()
     await session.mount()
+    void loadItemTags(id)
   } catch (error) {
     loadError.value = workbenchErrorCode(error) !== WORKBENCH_ERROR.notFound
     currentEntry.value = null
   }
   await syncQuery()
+}
+
+/**
+ * 拉条目标签。
+ *
+ * 详情接口不带 tags，信息栏收起态要展示标签就得单独请求一次；
+ * 失败只静默降级为空列表，不影响正文与信息栏其它字段。
+ */
+async function loadItemTags(id: string) {
+  try {
+    const tags = id ? await listWorkbenchItemTags(id) : []
+    // 请求期间可能已切到别的 Journal：只接受当前条目的结果
+    if (currentItemId.value === id) itemTags.value = tags
+  } catch {
+    if (currentItemId.value === id) itemTags.value = []
+  }
 }
 
 /** 形态切换只重建视图层，不动 Y.Doc，也不产生新版本（§7.10）。 */
@@ -1238,6 +1433,11 @@ watch(
   },
 )
 
+/** 切到空态（同日多条不擅自选）时把标签一并清掉，避免信息栏残留上一篇的标签 */
+watch(currentItemId, (id) => {
+  if (!id) itemTags.value = []
+})
+
 /**
  * 关联覆盖层的三路订阅（与条目页一致）。
  *
@@ -1343,6 +1543,11 @@ void (async () => {
 }
 
 .j-crumb {
+  /* 窗口很窄时优先让面包屑收缩，避免挤压右侧操作按钮 */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: var(--app-space-1);
@@ -1354,11 +1559,12 @@ void (async () => {
   }
 }
 
-.j-title {
-  max-width: 230px;
+/* 面包屑末级：当前文档标题，超长省略；不再单独占一行标题 */
+.j-crumb-title {
+  min-width: 0;
+  max-width: 260px;
   overflow: hidden;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
+  color: var(--td-text-color-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1405,27 +1611,220 @@ void (async () => {
   }
 }
 
+/* ===== 文档标题 + 信息栏 + 编辑区（自上而下：格式工具条 → 标题 → 信息栏 → 正文） ===== */
+.j-doc {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /*
+   * 工具条已挪到标题之上，不再占用编辑区内部空间。
+   * 这里把条目页沿用的占位变量归零：AI 条、关联卡片层等按它偏移的浮层
+   * 才会贴合编辑区本身，而不是凭空下移 52px。
+   */
+  --workbench-format-bar-height: 0px;
+}
+
+/*
+ * 格式工具条带子：位于文档标题之上。
+ * 工具条由 BlockSuite 以 fixed 定位落在这条带子的下沿（见 toolbar.ts 的固定逻辑），
+ * 这里只负责占高度、托底色并画一条分隔线，避免工具条像气泡浮在正文上。
+ */
+.j-format-band {
+  flex: none;
+  height: 52px;
+  background: var(--td-bg-color-container);
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+
+/* 标题区：与正文列同宽，仅底部一条极淡的悬停分隔线 */
+.j-doc-head {
+  flex: none;
+  padding: var(--app-space-5) 0 0;
+}
+
+.j-doc-title-row {
+  /* 与上游 page-root-block-container 同宽同留白：标题左缘与正文首字对齐 */
+  box-sizing: border-box;
+  width: min(var(--affine-editor-width, 720px), 100%);
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+}
+
+.j-doc-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  outline: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--app-text-4xl);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--td-text-color-primary);
+  transition: border-color var(--app-motion-fast) ease;
+
+  &::placeholder {
+    color: var(--td-text-color-placeholder);
+  }
+
+  &:hover {
+    border-bottom-color: var(--td-component-stroke);
+  }
+
+  &:focus {
+    border-bottom-color: var(--td-brand-color);
+  }
+}
+
+/* 提示常隐，悬停或聚焦时才出现，避免抢标题的注意力；窄窗口下不占位 */
+.j-doc-title-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--app-motion-fast) ease;
+
+  .j-doc-title-row:hover &,
+  .j-doc-title:focus ~ & {
+    opacity: 1;
+  }
+}
+
+/* 信息栏：默认收起一行，展开后在标题下方长出一片详情网格 */
+.j-info-bar {
+  flex: none;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+
+.j-info-inner {
+  /* 与标题行一致：同一列宽与 24px 内边距 */
+  box-sizing: border-box;
+  width: min(var(--affine-editor-width, 720px), 100%);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.j-info-row {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+.j-info-trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  padding: var(--app-space-1) 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--td-brand-color);
+  }
+}
+
+/* 标签行：单行不换行，超出部分被裁掉（用 +N 提示还有多少） */
+.j-info-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  overflow: hidden;
+}
+
+.j-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 21px;
+  padding: 0 var(--app-space-2);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-secondarycontainer);
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-secondary);
+  white-space: nowrap;
+}
+
+.j-chip-tag {
+  border: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-container);
+}
+
+.j-chip-more {
+  border: 1px dashed var(--td-component-stroke);
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 展开态详情：四列网格，与标题列为同一宽度 */
+.j-info-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--app-space-2) var(--app-space-4);
+  padding: var(--app-space-2) 0 var(--app-space-3);
+  border-top: 1px dashed var(--td-component-stroke);
+}
+
+.j-info-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  .k {
+    font-size: var(--app-text-2xs);
+    color: var(--td-text-color-placeholder);
+  }
+
+  .v {
+    font-size: var(--app-text-sm);
+    color: var(--td-text-color-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.j-info-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--app-text-sm);
+  color: var(--td-brand-color);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
 .j-editor {
   position: relative;
   flex: 1;
   min-height: 0;
   overflow: hidden;
-}
-
-/* 常驻格式工具条占位高度：编辑器、空白页起始区、AI 条都据此下移 */
-.j-editor.has-format-bar {
-  --workbench-format-bar-height: 52px;
-}
-
-/* 预留的顶部带子画成真实顶栏，工具条不再像浮在正文上的气泡 */
-.j-editor.has-format-bar::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: var(--workbench-format-bar-height);
-  background: var(--td-bg-color-container);
-  border-bottom: 1px solid var(--td-component-stroke);
-  pointer-events: none;
 }
 
 /* 一键排版后的阅读版式：与条目页同一组变量，回退时移除类名即复原 */
@@ -1442,7 +1841,6 @@ void (async () => {
 .j-mount {
   position: absolute;
   inset: 0;
-  top: var(--workbench-format-bar-height, 0px);
   overflow: hidden;
 
   &.is-hidden {
@@ -1564,11 +1962,11 @@ void (async () => {
   display: flex;
 }
 
-/* ===== 空白页起始区（信息 / 开始 / 双向链接，贴在编辑区底部） ===== */
+/* ===== 空白页起始区（开始 / 双向链接，贴在编辑区底部；信息块已上移） ===== */
 .j-blank {
   position: absolute;
-  /* 顶部让出常驻格式工具条，起始区不再被压住 */
-  inset: var(--workbench-format-bar-height, 0px) 0 0 0;
+  /* 工具条带子已移到标题之上，编辑区内不再需要让位 */
+  inset: 0;
   z-index: 4;
   display: flex;
   flex-direction: column;
@@ -1583,49 +1981,12 @@ void (async () => {
 }
 
 .jb-body {
-  /* 信息 / 开始 / 双向链接整体贴底，顶部留给正文书写 */
+  /* 开始 / 双向链接整体贴底，顶部留给正文书写 */
   margin-top: auto;
   margin-bottom: 24px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.jb-info {
-  border-bottom: 1px solid var(--td-component-stroke);
-  padding-bottom: 4px;
-}
-
-.jb-info-head {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 0;
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.jb-info-body {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0 4px;
-  font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
-}
-
-.jb-private {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.jb-dot {
-  color: var(--td-component-stroke);
 }
 
 .jb-start {

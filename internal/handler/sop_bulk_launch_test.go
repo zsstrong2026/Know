@@ -101,3 +101,24 @@ func TestBulkLaunchRejectsEmpty(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code)
 	require.Contains(t, w.Body.String(), "请选择")
 }
+
+// 终态事项在批量触发里走 skipped（不是 failed），不建运行。
+func TestBulkLaunchSkipsTerminalItems(t *testing.T) {
+	r, db := newSOPBulkLaunchTestRouter(t)
+	tpl := seedRunTemplate(t, db, nil)
+	pid := createTestProject(t, r)
+	closedItem := createTestItem(t, r, pid, fmt.Sprintf(`{"title":"已关闭","template_id":%q}`, tpl.ID))
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/items/"+closedItem+"/close", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = sopDoJSON(t, r, "POST", "/api/v1/sop/items/bulk-launch",
+		fmt.Sprintf(`{"ids":[%q]}`, closedItem))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp struct {
+		Data sop.LaunchResult
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.Empty(t, resp.Data.Started, "终态事项不应建运行")
+	require.Equal(t, []string{closedItem}, resp.Data.Skipped)
+	require.Empty(t, resp.Data.Failed)
+}

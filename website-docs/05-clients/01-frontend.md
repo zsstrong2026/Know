@@ -343,7 +343,7 @@ RAG 流水线的可视化进度（`views/chat/components/RagPipelineProgress.vue
 
 `frontend/docker-entrypoint.sh`（运行时配置注入）：
 
-1. 生成 `/usr/share/nginx/html/config.js`，把 `MAX_FILE_SIZE_MB`、`MAX_SKILL_BUNDLE_SIZE_MB`、`DEFAULT_LOCALE` 与 `MCP_BASE_URL` 写入 `window.__RUNTIME_CONFIG__` 供前端运行时读取；
+1. 生成 `/usr/share/nginx/runtime/config.js`（nginx 用精确 location `= /config.js` 指向该目录；不放 html 目录是因为本地开发会把宿主 `dist` 只读挂载到 html），把 `MAX_FILE_SIZE_MB`、`MAX_SKILL_BUNDLE_SIZE_MB`、`DEFAULT_LOCALE` 与 `MCP_BASE_URL` 写入 `window.__RUNTIME_CONFIG__` 供前端运行时读取；
 2. 用 `envsubst` 渲染 nginx 模板；
 3. 前台启动 nginx。
 

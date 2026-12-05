@@ -120,6 +120,22 @@ func TestCreateRunValidatesInput(t *testing.T) {
 	require.Contains(t, w.Body.String(), "repo_url")
 }
 
+// 终态事项（已关闭）不能再建运行：否则会出现「事项已闭环、运行还在跑」的矛盾状态。
+func TestCreateRunRejectsTerminalItem(t *testing.T) {
+	r, db, _ := newSOPRunTestRouter(t)
+	tpl := seedRunTemplate(t, db, nil)
+	pid := createTestProject(t, r)
+	item := createTestItem(t, r, pid, `{"title":"已关闭事项"}`)
+
+	closed := sopDoJSON(t, r, "POST", "/api/v1/sop/items/"+item+"/close", "")
+	require.Equal(t, http.StatusOK, closed.Code, closed.Body.String())
+
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/runs",
+		fmt.Sprintf(`{"template_id":%q,"item_id":%q}`, tpl.ID, item))
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "重新打开")
+}
+
 func TestRunEventsSSEStreams(t *testing.T) {
 	r, db, hub := newSOPRunTestRouter(t)
 	ctx := context.Background()

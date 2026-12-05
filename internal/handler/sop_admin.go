@@ -36,6 +36,22 @@ func (h *SOPHandler) ListApprovals(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": entries})
 }
 
+// ListApprovalSummary 审批中心顶部三维汇总（执行 / 产出 / 进度）。
+//
+// 与列表同源聚合：汇总口径 = ListPending 的同一份结果，保证条数一致。
+func (h *SOPHandler) ListApprovalSummary(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 || h.approvals == nil {
+		return
+	}
+	sum, err := h.approvals.Summarize(c.Request.Context(), tenantID)
+	if err != nil {
+		sopAbort(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": sum})
+}
+
 // ---- 触发配置 ----
 
 // GetTriggerConfig 取项目的触发配置（未配置时返回默认体，前端表单直接可编辑）。
@@ -260,20 +276,4 @@ func (h *SOPHandler) RunNowTrigger(c *gin.Context) {
 		}
 	}()
 	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": gin.H{"started": true}})
-}
-
-// ---- PM 归档摘要 ----
-
-// PMArchiveSummary PM→SOP 迁移的归档计数（项目/事项/运行/附件）。
-func (h *SOPHandler) PMArchiveSummary(c *gin.Context) {
-	tenantID := sopTenantID(c)
-	if tenantID == 0 || h.archive == nil {
-		return
-	}
-	summary, err := h.archive.Summary(c.Request.Context(), tenantID)
-	if err != nil {
-		sopAbort(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": summary})
 }

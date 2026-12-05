@@ -32,20 +32,16 @@
   display: flex;
   flex-direction: column;
 
-  /* 其余字段按内容高度排列，只有「初步想法」占满剩余高度 */
+  /* 字段按内容高度排列，整列一起滚动 */
   > * {
     flex: 0 0 auto;
   }
 }
 
-/* 初步想法：文本域吃掉剩余空间，下方字段自然下移且不出现滚动条 */
+/* 初步想法：位于类型之后，按内容高度排列（下方仍有模板/附件字段，不抢占剩余空间） */
 .sop-create-fields > .sop-field--idea {
-  flex: 1 1 auto;
-  min-height: 0;
-
   .sop-textarea {
-    flex: 1 1 auto;
-    min-height: 180px;
+    min-height: 200px;
   }
 }
 
@@ -208,6 +204,73 @@
 .sop-hint {
   color: var(--td-text-color-placeholder);
   font-size: var(--app-text-xs);
+}
+
+/* 原生 file input 只作为选择入口，隐藏掉浏览器自带的「未选择任何文件」文案 */
+.sop-file-native {
+  display: none;
+}
+
+/* 选择按钮与「创建后自动上传」提示同一行 */
+.sop-upload-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 已选附件标签行：标签多时自动换行 */
+.sop-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sop-file-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-xs);
+}
+
+.sop-file-name {
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sop-file-size {
+  flex: none;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-2xs);
+}
+
+.sop-file-remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--td-bg-color-container-hover);
+    color: var(--td-error-color);
+  }
 }
 
 .sop-create-actions {

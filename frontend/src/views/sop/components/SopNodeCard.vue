@@ -1,6 +1,9 @@
 <template>
   <!-- 节点卡：标题 + 徽标 + 双出口（成功/失败打回）端口 -->
-  <div class="sop-node" :class="{ readonly, 'is-pending': !!pendingSource, 'is-selected': selected }">
+  <div
+    class="sop-node"
+    :class="[state ? `is-state-${state}` : '', { readonly, 'is-pending': !!pendingSource, 'is-selected': selected }]"
+  >
     <!-- 入端口 id 必须与边上的 targetHandle="in" 一致，否则 Vue Flow 找不到锚点、边不渲染 -->
     <Handle id="in" type="target" :position="Position.Left" class="sop-handle sop-handle--in" />
 
@@ -19,10 +22,7 @@
     </div>
 
     <div class="sop-node-badges">
-      <!-- 运行详情传入节点运行状态；模板设计时不传，保持原卡片外观 -->
-      <span v-if="stateLabel" class="sop-badge sop-badge--state" :class="`is-${state}`">
-        {{ stateLabel }}
-      </span>
+      <!-- 运行状态改用卡片边框颜色区分，不再显示状态徽标 -->
       <span class="sop-badge" :title="executorLabel">{{ executorLabel }}</span>
       <span v-if="artifactCount" class="sop-badge">{{ $t('sop.designer.artifacts', { n: artifactCount }) }}</span>
       <span v-if="showFailure" class="sop-badge" :class="`is-${node.on_failure}`">{{ failureLabel }}</span>
@@ -64,10 +64,8 @@ const props = defineProps<{
   pendingSource: { nodeId: string; kind: string } | null;
   /** 是否为当前选中节点（画布中高亮）。 */
   selected?: boolean;
-  /** 节点运行状态（运行详情用）：pending/running/succeeded/failed 等。 */
+  /** 节点运行状态（运行详情用）：pending/running/succeeded/failed 等，仅用于边框配色。 */
   state?: string;
-  /** 节点运行状态文案；不传则不展示状态徽标（模板设计态）。 */
-  stateLabel?: string;
   /** 平台智能体的显示名（由设计器用智能体清单解析后传入）。 */
   agentName?: string;
   /** 打回目标节点的显示名（由设计器解析后传入，避免卡片自己查全图）。 */

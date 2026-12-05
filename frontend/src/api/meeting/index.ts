@@ -162,6 +162,9 @@ export interface MeetingArtifact {
   error: string;
   // generated 产物的后台会话消息 ID（下载/详情寻址）
   source_message_id: string;
+  // 生成该产物的参会智能体（为空表示使用内置产物生成器）
+  agent_id: string;
+  agent_name: string;
   content: string;
 }
 
@@ -427,10 +430,13 @@ export async function exportArtifact(roomId: string, artifactId: string): Promis
 }
 
 // 发起产物生成（后端 202 异步；终态经 SSE artifact.created / artifact.failed 推送）
-export async function requestArtifact(roomId: string, kindType: ArtifactKindType, title: string, requirement: string) {
+// agentId 指定由哪位参会智能体生成并署名；为空时后端沿用内置产物生成器
+export async function requestArtifact(
+  roomId: string, kindType: ArtifactKindType, title: string, requirement: string, agentId = '',
+) {
   const { post } = await loadRequest();
   return post<{ data: MeetingArtifact }>(`/api/v1/meetings/${roomId}/artifacts`, {
-    kind_type: kindType, title, requirement,
+    kind_type: kindType, title, requirement, agent_id: agentId,
   }).then((r) => r.data);
 }
 

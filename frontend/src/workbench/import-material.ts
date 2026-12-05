@@ -9,7 +9,7 @@
  * 这里刻意不依赖 Vue / axios，便于用 `tsx --test` 直接验证校验与重试口径。
  */
 
-/** 与后端 MAX_FILE_SIZE_MB 默认值一致；超过时前端先拦，避免白传一遍。 */
+/** 知识库路径的默认上限：与后端 MAX_FILE_SIZE_MB 默认值一致；调用方可用运行时值覆盖。 */
 export const IMPORT_MAX_BYTES = 50 * 1024 * 1024
 
 /** 附件路径的上限：与后端 types.WorkbenchMaxAssetBytes（20MB）保持同一口径。 */

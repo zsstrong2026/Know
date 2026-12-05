@@ -261,6 +261,16 @@
                   {{ $t('sop.split.addChild') }}
                 </t-button>
               </t-tooltip>
+              <!-- 已完成/已关闭是终态，排在运行态之前：先重新打开（closed → todo）才能再触发 -->
+              <t-button
+                v-else-if="isTerminal(row.item)"
+                size="small"
+                variant="outline"
+                :loading="reopeningId === row.item.id"
+                @click="reopenItem(row.item)"
+              >
+                {{ $t('sop.items.actionReopen') }}
+              </t-button>
               <t-button
                 v-else-if="row.item.exec_state === 'intervene'"
                 size="small"
@@ -349,7 +359,9 @@ import {
   SOURCE_LABELS,
   canTransitItem,
   childProgressText,
+  isTerminalItemStatus,
   progressText,
+  reopenItemPath,
 } from '@/api/sop/helpers';
 import type { ExecState } from '@/api/sop';
 import { listKnowledgeBases } from '@/api/knowledge-base';
@@ -374,6 +386,8 @@ const createVisible = ref(false);
 const draggingId = ref('');
 const dragOver = ref<ItemStatus | ''>('');
 const launchingId = ref('');
+/** 正在重新打开的事项 id：按钮 loading，避免重复提交 */
+const reopeningId = ref('');
 const bulkBusy = ref(false);
 const briefPanelVisible = ref(false);
 // 展开的大项（折叠状态只影响列表展示，不影响筛选与统计）
@@ -638,6 +652,29 @@ function resolveTemplateId(item: SopItemWithDerived): string {
   return item.template_id || store.currentProject?.default_template_id || '';
 }
 
+/**
+ * 终态事项（已完成/已关闭）不能再直接触发：引擎不会把它们联动到进行中，
+ * 放行只会让「事项仍显示已闭环、运行却在跑」的状态同时存在。
+ */
+const isTerminal = (item: SopItemWithDerived) => isTerminalItemStatus(item.status);
+
+/** 重新打开：终态事项回到 todo（状态机 done/closed → todo 唯一合法出口）后可再触发。 */
+async function reopenItem(item: SopItemWithDerived) {
+  if (reopeningId.value) return;
+  reopeningId.value = item.id;
+  try {
+    for (const step of reopenItemPath(item.status)) {
+      await setItemStatus(item.id, step);
+    }
+    MessagePlugin.success(t('sop.items.reopenStarted', { no: item.no || item.title }));
+    await refreshAll();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.items.reopenFailed'));
+  } finally {
+    reopeningId.value = '';
+  }
+}
+
 async function launchItem(item: SopItemWithDerived) {
   const templateId = resolveTemplateId(item);
   if (!templateId) {
@@ -658,15 +695,24 @@ async function launchItem(item: SopItemWithDerived) {
 
 /**
  * 批量触发：走后端 bulk-launch 一次请求完成。
- * 父项由后端展开为子项，运行中/待介入与无模板的事项进 skipped，
+ * 父项由后端展开为子项，运行中/待介入、已完成/已关闭与无模板的事项进 skipped，
  * 前端只负责按结果给出三组提示并刷新。
  */
 async function bulkLaunch() {
   const ids = [...selected.value];
   if (!ids.length) return;
+  // 终态事项不参与批量触发（要重跑必须先重新打开），提前提示避免误解为失败
+  const terminalIds = store.items.filter(
+    (item) => selected.value.has(item.id) && isTerminal(item),
+  ).map((item) => item.id);
+  const launchIds = ids.filter((id) => !terminalIds.includes(id));
+  if (terminalIds.length) {
+    MessagePlugin.info(t('sop.items.bulkSkippedTerminal', { n: terminalIds.length }));
+  }
+  if (!launchIds.length) return;
   bulkBusy.value = true;
   try {
-    const result = await bulkLaunchItems(ids);
+    const result = await bulkLaunchItems(launchIds);
     if (result.started.length) {
       MessagePlugin.success(t('sop.items.bulkStarted', { n: result.started.length }));
     }

@@ -181,9 +181,10 @@ export const useMeetingStore = defineStore('meetingStore', () => {
   }
 
   // 发起产物生成：HTTP 202 返回 generating 行，本地立即插入 loading 占位卡片
-  async function requestArtifact(kindType: ArtifactKindType, title: string, requirement: string) {
+  // agentId：由哪位参会智能体生成并署名；为空时后端沿用内置产物生成器
+  async function requestArtifact(kindType: ArtifactKindType, title: string, requirement: string, agentId = '') {
     if (!currentRoom.value) return;
-    const a = await apiRequestArtifact(currentRoom.value.id, kindType, title, requirement);
+    const a = await apiRequestArtifact(currentRoom.value.id, kindType, title, requirement, agentId);
     upsertArtifact(a);
     consensusNotice.value = null; // 已进入生成，下一步决策坞随之收起
   }

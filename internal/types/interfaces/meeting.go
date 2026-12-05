@@ -105,7 +105,7 @@ type MeetingService interface {
 	// ExportArtifact 导出方案为 .md，返回文件名与正文（只读操作，归档房间允许导出；T6.3 实现）
 	ExportArtifact(ctx context.Context, tenantID uint64, roomID string, artifactID string) (string, string, error)
 	// RequestArtifact 发起产物生成（202 异步）：校验 + 落 generating 行 + 委托引擎后台执行
-	RequestArtifact(ctx context.Context, tenantID uint64, roomID string, userID string, kindType, title, requirement string) (*types.MeetingArtifact, error)
+	RequestArtifact(ctx context.Context, tenantID uint64, roomID string, userID string, kindType, title, requirement, agentID string) (*types.MeetingArtifact, error)
 	// RegenerateArtifact 按原参数重新生成指定 generated 产物（202 异步，沿用原行与版本号）
 	RegenerateArtifact(ctx context.Context, tenantID uint64, roomID string, userID string, artifactID string) (*types.MeetingArtifact, error)
 	// GetArtifactDetail 产物详情（solution 联查会议消息正文；generated 联查后台会话消息正文）

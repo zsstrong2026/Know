@@ -62,7 +62,7 @@
               :pan-on-drag="[1, 2]"
               :nodes-draggable="false"
               :nodes-connectable="false"
-              :fit-view-on-init="true"
+              :fit-view-on-init="false"
               @node-click="onNodeClick"
             >
               <template #node-sop="{ id, data }">
@@ -72,7 +72,6 @@
                   :pending-source="null"
                   :selected="id === selectedNodeId"
                   :state="data.state"
-                  :state-label="data.stateLabel"
                   :agent-name="data.agentName"
                   :reject-target-name="data.rejectTargetName"
                 />
@@ -158,12 +157,17 @@
                     {{ folded.project ? $t('sop.runDetailPage.expand') : $t('sop.runDetailPage.collapse') }}
                   </button>
                 </div>
-                <div v-show="!folded.project" class="sop-md">{{ projectContextText }}</div>
+                <div v-show="!folded.project" class="sop-md">
+                  <SopMarkdown :content="projectContextText" />
+                </div>
               </div>
 
               <div class="sop-sec">
                 <div class="sop-sec-head"><h4>{{ $t('sop.runDetailPage.tbRework') }}</h4></div>
-                <div class="sop-md">{{ selected.nr?.feedback || '—' }}</div>
+                <div class="sop-md">
+                  <SopMarkdown v-if="selected.nr?.feedback" :content="selected.nr.feedback" />
+                  <template v-else>—</template>
+                </div>
               </div>
 
               <div class="sop-sec">
@@ -181,18 +185,52 @@
 
               <div class="sop-sec">
                 <div class="sop-sec-head"><h4>{{ $t('sop.runDetailPage.tbOutputs') }}</h4></div>
-                <div class="sop-md">{{ taskPromptOf(selected.node) || '—' }}</div>
+                <div class="sop-md">
+                  <SopMarkdown v-if="taskPromptOf(selected.node)" :content="taskPromptOf(selected.node)" />
+                  <template v-else>—</template>
+                </div>
               </div>
             </div>
 
             <div v-else-if="nodeTab === 'events'" class="sop-node-body">
               <div v-for="line in selectedLines" :key="line.id" class="sop-ev-line" :class="`is-${line.kind}`">
                 <span v-if="line.at" class="tm">{{ shortTime(line.at) }}</span>
-                <span class="tx">
-                  <template v-if="line.kind === 'tool'">→ {{ line.toolName }} {{ line.payload }}</template>
-                  <template v-else-if="line.kind === 'tool_result'">← {{ line.toolName }} {{ line.text }}</template>
+                <div class="tx">
+                  <!-- 正文按 Markdown 渲染：合并后的完整段落，不再是逐 token 的碎片 -->
+                  <SopMarkdown
+                    v-if="line.kind === 'text' || line.kind === 'result'"
+                    class="sop-ev-md"
+                    :content="line.text"
+                  />
+                  <template v-else-if="line.kind === 'tool'">
+                    <span class="op">→</span>
+                    <span class="tool">{{ line.toolName || '—' }}</span>
+                    <span v-if="(line.repeat || 1) > 1" class="repeat">×{{ line.repeat }}</span>
+                    <button
+                      v-if="line.payload"
+                      type="button"
+                      class="payload"
+                      :class="{ open: expandedEvents.has(line.id) }"
+                      :title="line.payload"
+                      @click="toggleEventExpand(line.id)"
+                    >
+                      {{ line.payload }}
+                    </button>
+                  </template>
+                  <template v-else-if="line.kind === 'tool_result'">
+                    <span class="op">←</span>
+                    <span class="tool">{{ line.toolName || '—' }}</span>
+                    <!-- 短结果直接跟在工具名后；长结果进折叠块，避免整栏被一条输出占满 -->
+                    <span v-if="!isLongEventText(line.text)" class="res-inline">{{ line.text }}</span>
+                    <template v-else>
+                      <div class="res" :class="{ clamped: !expandedEvents.has(line.id) }">{{ line.text }}</div>
+                      <button type="button" class="more" @click="toggleEventExpand(line.id)">
+                        {{ expandedEvents.has(line.id) ? $t('sop.runDetailPage.collapse') : $t('sop.runDetailPage.expand') }}
+                      </button>
+                    </template>
+                  </template>
                   <template v-else>{{ line.text }}</template>
-                </span>
+                </div>
               </div>
               <div v-if="!selectedLines.length" class="sop-muted">{{ $t('sop.runDetailPage.noEvents') }}</div>
               <p class="sop-ev-tip">{{ $t('sop.runDetailPage.eventsTip') }}</p>
@@ -388,6 +426,7 @@ import SopNodeCard from './components/SopNodeCard.vue';
 import SopRejectEdge from './components/SopRejectEdge.vue';
 import SopCanvasToolbar from './components/SopCanvasToolbar.vue';
 import SopStreamPanel from './components/SopStreamPanel.vue';
+import SopMarkdown from './components/SopMarkdown.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -409,11 +448,28 @@ const answerText = ref('');
 const humanText = ref('');
 const nodeTab = ref('taskbook');
 const backfilledCount = ref(0);
+/** 事件流 tab 中已展开的「长工具结果 / 入参」行 id。 */
+const expandedEvents = ref(new Set<number>());
 
-/** 画布高度与折叠：默认 260px，给下方工作区留出主要空间。 */
+function toggleEventExpand(id: number) {
+  const next = new Set(expandedEvents.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  expandedEvents.value = next;
+}
+
+/** 超过该长度的工具结果默认折叠，避免一条输出撑满整栏。 */
+const EVENT_TEXT_CLAMP = 240;
+
+function isLongEventText(text: string): boolean {
+  return (text || '').length > EVENT_TEXT_CLAMP;
+}
+
+/** 画布高度与折叠：默认 352px（含表头），与运行详情设计稿一致；用户仍可拖拽调整。 */
 const canvasCollapsed = ref(false);
-const canvasHeight = ref('260px');
-const panelWidth = ref('460px');
+const canvasHeight = ref('352px');
+/** 右侧信息采集面板默认宽度：与设计稿一致（500px），可拖拽在 360–720px 间调整。 */
+const panelWidth = ref('500px');
 const metaCollapsed = ref(true);
 const folded = ref<Record<string, boolean>>({});
 
@@ -423,9 +479,18 @@ function toggleSection(key: string) {
 
 /** 画布缩放：与模板设计器同一套工具条口径（0.2–1.6）。 */
 const zoom = ref(1);
-const { fitView, zoomTo, onViewportChange } = useVueFlow();
+const { fitView, zoomTo, onViewportChange, onNodesInitialized } = useVueFlow();
 onViewportChange((viewport) => {
   zoom.value = viewport.zoom;
+});
+
+/** 默认按 100% 居中展示：用 fitView 的缩放上下界锁死为 1，只计算居中平移。 */
+let defaultViewportApplied = false;
+onNodesInitialized(() => {
+  if (defaultViewportApplied) return;
+  if (!flowNodes.value.length) return;
+  defaultViewportApplied = true;
+  void fitView({ minZoom: 1, maxZoom: 1, padding: 0.12 });
 });
 
 /** 围绕画布中心缩放，避免视角跳回原点。 */
@@ -443,7 +508,7 @@ function resetView() {
 function startCanvasResize(event: PointerEvent) {
   const target = event.currentTarget as HTMLElement;
   const startY = event.clientY;
-  const startH = target.parentElement?.getBoundingClientRect().height || 260;
+  const startH = target.parentElement?.getBoundingClientRect().height || 352;
   const move = (ev: PointerEvent) => {
     const next = Math.min(window.innerHeight * 0.55, Math.max(150, startH + (ev.clientY - startY)));
     canvasHeight.value = `${Math.round(next)}px`;
@@ -461,7 +526,7 @@ function startCanvasResize(event: PointerEvent) {
 function startPanelResize(event: PointerEvent) {
   const target = event.currentTarget as HTMLElement;
   const startX = event.clientX;
-  const startW = target.nextElementSibling?.getBoundingClientRect().width || 460;
+  const startW = target.nextElementSibling?.getBoundingClientRect().width || 500;
   const move = (ev: PointerEvent) => {
     const next = Math.min(720, Math.max(360, startW - (ev.clientX - startX)));
     panelWidth.value = `${Math.round(next)}px`;
@@ -491,9 +556,8 @@ const nodeNames = computed<Record<string, string>>(() => {
 });
 
 const nodeTabs = computed(() => {
-  const evCount = selectedNodeId.value
-    ? rawLines.value.filter((line) => line.nodeId === selectedNodeId.value).length
-    : 0;
+  // 计数与展示口径一致：按合并后的可见行数，而不是逐 token 的原始事件数
+  const evCount = selectedLines.value.length;
   return [
     { key: 'taskbook', label: t('sop.runDetailPage.tabTaskbook'), count: 0 },
     { key: 'events', label: t('sop.runDetailPage.tabEvents'), count: evCount },
@@ -582,7 +646,6 @@ const flowNodes = computed<Node[]>(() => {
       data: {
         node,
         state: nr?.status || 'pending',
-        stateLabel: nodeStatusLabel(nr?.status || 'pending'),
         // 与设计器同口径：取不到智能体名时回退 agent_id
         agentName: node.executor?.agent_id
           ? agentNames.value.get(node.executor.agent_id) || node.executor.agent_id
@@ -654,8 +717,9 @@ watch(
 const selectedLines = computed(() => {
   const id = selectedNodeId.value;
   if (!id) return [];
-  // 节点事件 tab 展示原始粒度（不合并），便于逐条排查
-  return rawLines.value.filter((line) => line.nodeId === id);
+  // 先按节点过滤再合并：并行节点的事件交错在原始流里，先合并会被别的节点打断，
+  // 合并后才是该节点可读的完整段落。
+  return mergeLines(rawLines.value.filter((line) => line.nodeId === id));
 });
 
 const selectedArtifacts = computed(() =>
@@ -836,7 +900,8 @@ async function backfillLogs() {
   const merged = results.flat();
   if (!merged.length) return;
   rawLines.value = trimLines(merged.map((line, index) => ({ ...line, id: index + 1 })));
-  backfilledCount.value = merged.length;
+  // 提示按「展示行数」计数：折叠后的实时输出里，用户看到的就是这些行
+  backfilledCount.value = mergeLines(rawLines.value).length;
 }
 
 async function load() {
@@ -1062,6 +1127,10 @@ watch(
     selectedNodeId.value = '';
     rawLines.value = [];
     backfilledCount.value = 0;
+    // 行 id 重新从 1 开始，展开状态必须清空，否则会误展开同号的新行
+    expandedEvents.value = new Set();
+    // 切换运行时重新按 100% 定位，避免沿用上一个运行的视角
+    defaultViewportApplied = false;
     void load();
   },
 );

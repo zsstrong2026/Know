@@ -34,6 +34,9 @@ const (
 	taskBookOutputClipRunes = 2000
 	// taskBookFullOutputClipRunes task_refs 指定步骤完整输出的字符上限。
 	taskBookFullOutputClipRunes = 8000
+	// taskBookAnalysisClipRunes 事项 AI 分析结论注入的字符上限。
+	// 分析结论常是整段方案，过长会挤占执行器上下文；超出截断并附省略。
+	taskBookAnalysisClipRunes = 4000
 )
 
 // TaskBookInput 组装一份任务书所需的全部输入。字段由引擎在节点执行前填好，
@@ -192,6 +195,13 @@ func writeItemContext(b *strings.Builder, in TaskBookInput) {
 			b.WriteString(indentBlock(desc, "  "))
 			b.WriteString("\n")
 		}
+		// 事项 AI 分析结论：用户在详情页跑过的分析，作为所有节点的共同上下文。
+		// 结论可能很长（整段方案），截断后注入，避免挤占执行器上下文。
+		if analysis := itemAIAnalysis(in.Item); analysis != "" {
+			b.WriteString("- 事项 AI 分析结论（人工确认过的需求理解，优先遵循）：\n")
+			b.WriteString(indentBlock(clipBlock(analysis, taskBookAnalysisClipRunes), "  "))
+			b.WriteString("\n")
+		}
 	}
 	for _, a := range in.AttachmentsText {
 		if t := strings.TrimSpace(a); t != "" {
@@ -204,6 +214,18 @@ func writeItemContext(b *strings.Builder, in TaskBookInput) {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
+}
+
+// itemAIAnalysis 读事项 domain_data.ai_analysis（用户跑过的分析结论）。
+func itemAIAnalysis(item *types.SopItem) string {
+	if item == nil || item.DomainData == nil {
+		return ""
+	}
+	value, ok := item.DomainData["ai_analysis"].(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
 }
 
 // writeProjectContext 项目现状：项目共享的决策/进度/简报位置（空则整节省略）。
