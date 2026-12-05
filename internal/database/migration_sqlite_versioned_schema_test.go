@@ -25,6 +25,7 @@ import (
 // 000073 sop_cli_credentials / sop_trigger_configs / sop_trigger_logs /
 // sop_dispatch_reservations。
 // 000079 meeting_recordings / meeting_recording_chunks（会议记录）。
+// 000086 im_user_bindings / im_binding_codes（IM 身份绑定）。
 var versionedSQLiteTables = []string{
 	"memory_extraction_sessions",
 	"task_pending_ops",
@@ -83,6 +84,8 @@ var versionedSQLiteTables = []string{
 	"meeting_recording_chunks",
 	"meeting_recording_parts",
 	"meeting_echo_articles",
+	"im_user_bindings", // 000086（对应 PG 000187）
+	"im_binding_codes", // 000086（对应 PG 000187）
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -145,8 +148,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 000080/000081/000082（录音段、回音壁文章、历史占位标题清理，对应 PG 000180-000182）推到 82；
 // 000083（回音壁文章的后台会话 id，对应 PG 000183）推到 83；
 // 000084（项目默认拆解智能体，对应 PG 000184）推到 84；
-// 000085（清理关联事项为空的 SOP 运行记录，对应 PG 000185）推到 85。
-const expectedSQLiteMigrationVersion = 85
+// 000085（清理关联事项为空的 SOP 运行记录，对应 PG 000185）推到 85；
+// 000086（IM 身份绑定 im_user_bindings / im_binding_codes，对应 PG 000187）推到 86。
+const expectedSQLiteMigrationVersion = 86
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)
