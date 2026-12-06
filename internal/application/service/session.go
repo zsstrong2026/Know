@@ -82,6 +82,12 @@ func runtimeMayBypassAdminConsoleRead(
 		// scope in repo.Get already confines it to that single row.
 		ownerID := types.SessionOwnerIDFromContext(ctx)
 		return session.UserID == ownerID
+	case types.PrincipalWebUser:
+		// A bound IM user runs as the real account but still owns the IM channel
+		// session under the synthetic empty-owner row; let it read its own channel
+		// session (the owner-scoped repo.Get already confines the row).
+		return strings.HasPrefix(types.ActingViaFromContext(ctx), "im:") &&
+			strings.TrimSpace(imPlatform) != ""
 	default:
 		return false
 	}

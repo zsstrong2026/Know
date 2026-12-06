@@ -33,11 +33,15 @@ func TestWithIMIdentityBoundInjectsRealUser(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, types.PrincipalWebUser, p.Type)
 	require.Equal(t, "user-a", p.ID)
+	require.Equal(t, "im:ch-1", p.ActingVia)
 
 	caller := types.CallerFromContext(ctx)
 	require.Equal(t, uint64(42), caller.TenantID)
 	require.Equal(t, "user-a", caller.UserID)
 	require.Equal(t, types.TenantRoleContributor, caller.Role)
+
+	require.True(t, types.IsMCPOAuthNonInteractive(ctx))
+	require.Equal(t, types.TenantRoleContributor, types.TenantRoleFromContext(ctx))
 
 	require.Equal(t, "im:ch-1", types.ActingViaFromContext(ctx))
 }

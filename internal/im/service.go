@@ -481,7 +481,9 @@ func (s *Service) withIMIdentity(ctx context.Context, channel *IMChannel, msg *I
 			ctx = context.WithValue(ctx, types.UserIDContextKey, b.UserID)
 			ctx = context.WithValue(ctx, types.TenantRoleContextKey, role)
 			ctx = types.WithCaller(ctx, types.Caller{TenantID: tenantID, UserID: b.UserID, Role: role})
-			ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: b.UserID})
+			ctx = types.WithPrincipal(ctx, types.Principal{
+				Type: types.PrincipalWebUser, ID: b.UserID, ActingVia: "im:" + channel.ID,
+			})
 			ctx = types.WithPrincipalAuthSource(ctx, types.AuthSourceIM)
 			ctx = types.WithAuditAgentAction(ctx, types.AuditAgentAction{ActingVia: "im:" + channel.ID})
 			return ctx
