@@ -916,10 +916,18 @@ func (s *Service) WithMemoryService(m interfaces.MemoryService) *Service {
 // scheduleMemoryForBoundUser records this turn for long-term memory extraction
 // only when the caller is a bound account (acting via IM), so unbound IM
 // visitors keep the old read-only-memory behaviour.
-func (s *Service) scheduleMemoryForBoundUser(ctx context.Context, bound bool, sessionID, messageID, chatModelID string) {
+//
+// memoryEnabled mirrors the agent's memory switch. Web threads it into the root
+// context in handler/session before scheduling; IM has no such root, so the
+// preference is applied here — otherwise a memory-disabled agent would still
+// write memory from IM while refusing to recall it.
+func (s *Service) scheduleMemoryForBoundUser(
+	ctx context.Context, bound bool, sessionID, messageID, chatModelID string, memoryEnabled *bool,
+) {
 	if !bound || s.memoryService == nil || sessionID == "" || messageID == "" {
 		return
 	}
+	ctx = types.ApplyAgentMemoryPreference(ctx, memoryEnabled)
 	s.memoryService.ScheduleExtraction(ctx, sessionID, messageID, chatModelID)
 }
 
@@ -3045,11 +3053,21 @@ loop:
 	}
 
 	// A bound account's turn joins long-term memory; unbound visitors do not.
+	// A turn cancelled by /stop only produced a fallback answer, so it is
+	// skipped rather than remembered as if the user had been answered.
+	var memEnabled *bool
+	if customAgent != nil {
+		memEnabled = customAgent.Config.MemoryEnabled
+	}
 	modelID := ""
 	if customAgent != nil {
 		modelID = customAgent.Config.ModelID
 	}
-	s.scheduleMemoryForBoundUser(ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID)
+	if qaCtx.Err() == nil {
+		s.scheduleMemoryForBoundUser(
+			ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID, memEnabled,
+		)
+	}
 
 	if finalizeErr != nil && fallbackErr != nil {
 		return errors.Join(finalizeErr, endErr, fallbackErr)
@@ -3268,11 +3286,19 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 	}
 
 	// A bound account's turn joins long-term memory; unbound visitors do not.
+	// The ctx.Done() branch above returns early, but a cancelled ctx that still
+	// observes `done` would land here with a fallback answer — never remember it.
+	var memEnabled *bool
+	if customAgent != nil {
+		memEnabled = customAgent.Config.MemoryEnabled
+	}
 	modelID := ""
 	if customAgent != nil {
 		modelID = customAgent.Config.ModelID
 	}
-	s.scheduleMemoryForBoundUser(ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID)
+	if ctx.Err() == nil {
+		s.scheduleMemoryForBoundUser(ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID, memEnabled)
+	}
 
 	// Return raw answer — callers apply cleanIMContent with the appropriate FileService.
 	return answer, nil
