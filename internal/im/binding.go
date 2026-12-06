@@ -193,6 +193,20 @@ func (s *BindingService) UnbindByIM(ctx context.Context, tenantID uint64, platfo
 	return true, s.repo.RevokeBinding(ctx, b.ID, types.IMBindingRevokeManual, time.Now())
 }
 
+// ListActive returns every active binding the account holds in the tenant,
+// newest first. It backs the web-side status view ("已绑定 <platform>").
+func (s *BindingService) ListActive(ctx context.Context, tenantID uint64, userID string) ([]*types.IMUserBinding, error) {
+	return s.repo.ListActiveByUser(ctx, tenantID, userID)
+}
+
+// ListActiveByUser aliases ListActive so the handler's narrow interface can
+// use the same name as the repository method; behaviour is identical.
+func (s *BindingService) ListActiveByUser(
+	ctx context.Context, tenantID uint64, userID string,
+) ([]*types.IMUserBinding, error) {
+	return s.ListActive(ctx, tenantID, userID)
+}
+
 // UnbindByUser revokes every active binding the account holds in the tenant
 // and returns how many were closed.
 func (s *BindingService) UnbindByUser(ctx context.Context, tenantID uint64, userID string) (int64, error) {

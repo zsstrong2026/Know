@@ -13,6 +13,9 @@ type IMBindingRepository interface {
 	CreateBinding(ctx context.Context, b *types.IMUserBinding) error
 	RevokeBinding(ctx context.Context, id, reason string, at time.Time) error
 	RevokeByUser(ctx context.Context, tenantID uint64, userID, reason string, at time.Time) (int64, error)
+	// ListActiveByUser returns every active binding the account holds in the
+	// tenant, newest first. Used by the web-side status view.
+	ListActiveByUser(ctx context.Context, tenantID uint64, userID string) ([]*types.IMUserBinding, error)
 
 	CreateCode(ctx context.Context, c *types.IMBindingCode) error
 	FindCodeByHash(ctx context.Context, tenantID uint64, codeHash string) (*types.IMBindingCode, error)

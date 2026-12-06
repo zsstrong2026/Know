@@ -68,6 +68,23 @@ func (r *imBindingRepository) RevokeByUser(
 	return res.RowsAffected, res.Error
 }
 
+// ListActiveByUser lists the caller's live bindings, most recently bound
+// first, so the web status view can show "bound to <platform>".
+func (r *imBindingRepository) ListActiveByUser(
+	ctx context.Context, tenantID uint64, userID string,
+) ([]*types.IMUserBinding, error) {
+	var out []*types.IMUserBinding
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND user_id = ? AND status = ?",
+			tenantID, userID, types.IMBindingStatusActive).
+		Order("bound_at DESC").
+		Find(&out).Error
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *imBindingRepository) CreateCode(ctx context.Context, c *types.IMBindingCode) error {
 	return r.db.WithContext(ctx).Create(c).Error
 }

@@ -15,6 +15,7 @@ import (
 func RegisterIMBindingRoutes(r *gin.RouterGroup, h *handler.IMBindingHandler, g *rbacGuards) {
 	grp := r.Group("/user/im-binding")
 	{
+		grp.GET("", g.Viewer(), h.List)
 		grp.POST("/code", g.Viewer(), h.GenerateCode)
 		grp.DELETE("", g.Viewer(), h.Unbind)
 	}

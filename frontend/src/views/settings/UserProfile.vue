@@ -166,6 +166,9 @@
         </div>
       </div>
     </div>
+
+    <!-- IM 账号绑定（生成绑定码 / 查看状态 / 解绑） -->
+    <IMAccountBindingCard class="user-profile-im-binding" />
   </div>
 </template>
 
@@ -184,6 +187,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useI18n } from 'vue-i18n'
 import { newPasswordRules } from '@/utils/passwordPolicy'
+import IMAccountBindingCard from '@/components/IMAccountBindingCard.vue'
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -362,6 +366,11 @@ onMounted(loadInfo)
   display: flex;
   flex-direction: column;
   gap: 0;
+}
+
+.user-profile-im-binding {
+  display: block;
+  margin-top: 24px;
 }
 
 .setting-row {

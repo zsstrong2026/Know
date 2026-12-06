@@ -1,4 +1,4 @@
-import { post, del } from '@/utils/request'
+import { get, post, del } from '@/utils/request'
 
 // Web-side IM account binding entry points. Both endpoints act on the
 // caller's own identity; the server derives (tenant, user) from the auth
@@ -15,6 +15,21 @@ export interface RevokeBindingResponse {
   /** How many active bindings were closed by the call. */
   revoked: number
 }
+
+/** One of the caller's own live IM bindings. */
+export interface IMBinding {
+  platform: string
+  im_user_id: string
+  /** RFC 3339 timestamp. */
+  bound_at: string
+}
+
+export interface ListIMBindingsResponse {
+  bindings: IMBinding[]
+}
+
+export const listIMBindings = () =>
+  get<ListIMBindingsResponse>('/api/v1/user/im-binding')
 
 export const requestIMBindingCode = () =>
   post<BindingCodeResponse>('/api/v1/user/im-binding/code', {})

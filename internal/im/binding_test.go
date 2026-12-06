@@ -2,6 +2,7 @@ package im
 
 import (
 	"context"
+	"sort"
 	"testing"
 	"time"
 
@@ -54,6 +55,16 @@ func (f *fakeBindingRepo) RevokeByUser(_ context.Context, t uint64, u, reason st
 		}
 	}
 	return n, nil
+}
+func (f *fakeBindingRepo) ListActiveByUser(_ context.Context, t uint64, u string) ([]*types.IMUserBinding, error) {
+	var out []*types.IMUserBinding
+	for _, b := range f.bindings {
+		if b.TenantID == t && b.UserID == u && b.Status == types.IMBindingStatusActive {
+			out = append(out, b)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BoundAt.After(out[j].BoundAt) })
+	return out, nil
 }
 func (f *fakeBindingRepo) CreateCode(_ context.Context, c *types.IMBindingCode) error {
 	f.codes[c.CodeHash] = c
@@ -220,6 +231,53 @@ func TestBindingCodeNotResolvableAcrossTenants(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok.Bound)
 	require.Equal(t, "user-a", ok.UserID)
+}
+
+func TestBindingListActiveByUser(t *testing.T) {
+	svc, repo := newBinding(t, true)
+	require.Empty(t, mustListActive(t, svc, 1, "user-a"))
+
+	older := time.Now().Add(-time.Hour)
+	repo.bindings["wechat|wx-1"] = &types.IMUserBinding{
+		ID: "b1", TenantID: 1, Platform: "wechat", IMUserID: "wx-1", UserID: "user-a",
+		Status: types.IMBindingStatusActive, BoundAt: older,
+	}
+	repo.bindings["feishu|fs-1"] = &types.IMUserBinding{
+		ID: "b2", TenantID: 1, Platform: "feishu", IMUserID: "fs-1", UserID: "user-a",
+		Status: types.IMBindingStatusActive, BoundAt: time.Now(),
+	}
+	// Noise that must not show up: another user, another tenant, revoked.
+	repo.bindings["wechat|wx-2"] = &types.IMUserBinding{
+		ID: "b3", TenantID: 1, Platform: "wechat", IMUserID: "wx-2", UserID: "user-b",
+		Status: types.IMBindingStatusActive, BoundAt: time.Now(),
+	}
+	repo.bindings["wechat|wx-3"] = &types.IMUserBinding{
+		ID: "b4", TenantID: 2, Platform: "wechat", IMUserID: "wx-3", UserID: "user-a",
+		Status: types.IMBindingStatusActive, BoundAt: time.Now(),
+	}
+	repo.bindings["wechat|wx-4"] = &types.IMUserBinding{
+		ID: "b5", TenantID: 1, Platform: "wechat", IMUserID: "wx-4", UserID: "user-a",
+		Status: types.IMBindingStatusRevoked, BoundAt: time.Now(),
+	}
+
+	got := mustListActive(t, svc, 1, "user-a")
+	require.Len(t, got, 2)
+	// Newest first.
+	require.Equal(t, "feishu", got[0].Platform)
+	require.Equal(t, "wechat", got[1].Platform)
+
+	// Revoking one drops it from the status view.
+	require.NoError(t, svc.repo.RevokeBinding(context.Background(), "b2", types.IMBindingRevokeManual, time.Now()))
+	got = mustListActive(t, svc, 1, "user-a")
+	require.Len(t, got, 1)
+	require.Equal(t, "b1", got[0].ID)
+}
+
+func mustListActive(t *testing.T, svc *BindingService, tenantID uint64, userID string) []*types.IMUserBinding {
+	t.Helper()
+	got, err := svc.ListActive(context.Background(), tenantID, userID)
+	require.NoError(t, err)
+	return got
 }
 
 func TestBindingRegenerateInvalidatesFirstCode(t *testing.T) {
