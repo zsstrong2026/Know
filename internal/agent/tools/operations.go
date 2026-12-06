@@ -172,8 +172,10 @@ func OperationIdentityFromContext(ctx context.Context) (operations.Identity, boo
 		return operations.Identity{}, false
 	}
 	// A bound IM user answers as the real web_user principal, but the run is
-	// acting via IM: the operations management tools stay withheld.
-	if types.ActingViaFromContext(ctx) != "" {
+	// acting via IM: the operations management tools stay withheld. Other
+	// acting-via values, such as "automation:<id>", are scheduled runs the
+	// user designed to keep operations, so they stay allowed.
+	if strings.HasPrefix(types.ActingViaFromContext(ctx), "im:") {
 		return operations.Identity{}, false
 	}
 	if _, scoped := types.TenantAPIKeyScopeFromContext(ctx); scoped {
