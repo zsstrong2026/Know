@@ -338,6 +338,11 @@ type Service struct {
 	// report that the feature is disabled.
 	binding *BindingService
 
+	// memoryService schedules long-term memory extraction for finished bound
+	// turns. May be nil when memory is not wired, in which case turns are not
+	// recorded for extraction.
+	memoryService interfaces.MemoryService
+
 	// cmdRegistry holds all registered slash-commands.
 	cmdRegistry *CommandRegistry
 
@@ -898,6 +903,32 @@ func resolveIMConfig(appCfg *config.Config) (workers, maxQueue, maxPerUser, glob
 func (s *Service) WithBindingService(b *BindingService) *Service {
 	s.binding = b
 	return s
+}
+
+// WithMemoryService injects the long-term memory service. Kept out of
+// NewService's already-wide parameter list; the container wires it after
+// construction. A nil argument disables memory extraction for IM turns.
+func (s *Service) WithMemoryService(m interfaces.MemoryService) *Service {
+	s.memoryService = m
+	return s
+}
+
+// scheduleMemoryForBoundUser records this turn for long-term memory extraction
+// only when the caller is a bound account (acting via IM), so unbound IM
+// visitors keep the old read-only-memory behaviour.
+func (s *Service) scheduleMemoryForBoundUser(ctx context.Context, bound bool, sessionID, messageID, chatModelID string) {
+	if !bound || s.memoryService == nil || sessionID == "" || messageID == "" {
+		return
+	}
+	s.memoryService.ScheduleExtraction(ctx, sessionID, messageID, chatModelID)
+}
+
+// isBoundUser reports whether ctx carries a real web user identity that acts
+// through IM. That is exactly what withIMIdentity injects for a bound account;
+// unbound visitors keep the synthetic IM principal and no ActingVia.
+func isBoundUser(ctx context.Context) bool {
+	p, ok := types.PrincipalFromContext(ctx)
+	return ok && p.Type == types.PrincipalWebUser && types.ActingViaFromContext(ctx) != ""
 }
 
 // NewService creates a new IM service.
@@ -3013,6 +3044,13 @@ loop:
 		logger.Warnf(ctx, "[IM] Failed to update assistant message: %v", err)
 	}
 
+	// A bound account's turn joins long-term memory; unbound visitors do not.
+	modelID := ""
+	if customAgent != nil {
+		modelID = customAgent.Config.ModelID
+	}
+	s.scheduleMemoryForBoundUser(ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID)
+
 	if finalizeErr != nil && fallbackErr != nil {
 		return errors.Join(finalizeErr, endErr, fallbackErr)
 	}
@@ -3228,6 +3266,13 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 	if err := s.messageService.UpdateMessage(ctx, assistantMsg); err != nil {
 		logger.Warnf(ctx, "[IM] Failed to update assistant message: %v", err)
 	}
+
+	// A bound account's turn joins long-term memory; unbound visitors do not.
+	modelID := ""
+	if customAgent != nil {
+		modelID = customAgent.Config.ModelID
+	}
+	s.scheduleMemoryForBoundUser(ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID)
 
 	// Return raw answer — callers apply cleanIMContent with the appropriate FileService.
 	return answer, nil
