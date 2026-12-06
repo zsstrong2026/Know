@@ -11,7 +11,7 @@ func TestWithIMIdentity(t *testing.T) {
 	const tenantID uint64 = 42
 	msg := &IncomingMessage{Platform: PlatformFeishu, UserID: "open-id-1"}
 	channel := &IMChannel{ID: "channel-1", TenantID: tenantID, Locale: "ja-JP"}
-	ctx := withIMIdentity(context.Background(), channel, msg)
+	ctx := (&Service{}).withIMIdentity(context.Background(), channel, msg)
 
 	gotTenant, ok := types.TenantIDFromContext(ctx)
 	if !ok || gotTenant != tenantID {
@@ -57,7 +57,7 @@ func TestWithIMIdentity(t *testing.T) {
 func TestWithIMIdentityUsesDeploymentDefaultWithoutChannelLocale(t *testing.T) {
 	t.Setenv("WEKNORA_LANGUAGE", "ko-KR")
 	ctx := context.WithValue(context.Background(), types.LanguageContextKey, "en-US")
-	ctx = withIMIdentity(ctx, &IMChannel{ID: "channel-1", TenantID: 42}, nil)
+	ctx = (&Service{}).withIMIdentity(ctx, &IMChannel{ID: "channel-1", TenantID: 42}, nil)
 
 	if got, ok := types.LanguageFromContext(ctx); !ok || got != "ko-KR" {
 		t.Fatalf("Language = %q, want deployment default %q", got, "ko-KR")
@@ -69,7 +69,7 @@ func TestWithIMIdentityAppliesChannelLocaleAcrossTransports(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.WithValue(context.Background(), types.LanguageContextKey, "en-US")
 			channel := &IMChannel{ID: "channel-1", TenantID: 42, Mode: mode, Locale: "ru-RU"}
-			ctx = withIMIdentity(ctx, channel, nil)
+			ctx = (&Service{}).withIMIdentity(ctx, channel, nil)
 
 			if got, ok := types.LanguageFromContext(ctx); !ok || got != "ru-RU" {
 				t.Fatalf("Language = %q, want channel locale %q", got, "ru-RU")

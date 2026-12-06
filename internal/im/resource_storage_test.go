@@ -137,7 +137,7 @@ func (s *resourceKBLookup) GetKnowledgeBaseByIDOnly(ctx context.Context, id stri
 }
 
 func (f *imResourceStorageFixture) context() context.Context {
-	return withIMIdentity(context.Background(), &IMChannel{TenantID: f.tenant.ID},
+	return (&Service{}).withIMIdentity(context.Background(), &IMChannel{TenantID: f.tenant.ID},
 		&IncomingMessage{Platform: PlatformWeCom, UserID: "test-user"})
 }
 

@@ -432,36 +432,65 @@ func formatQuotedContext(quote *QuotedMessage) string {
 	return label + "\n<quoted_message>\n" + content + "\n</quoted_message>"
 }
 
-// withIMIdentity injects a synthetic caller identity into the context for IM
-// callbacks. IM platforms verify their own signatures and bypass the auth
-// middleware, so the downstream QA pipeline would otherwise see an empty
-// UserID/TenantRole. Mirroring the API-key path's "system-<tenantID>" synthetic
-// user (recognised by types.IsSyntheticUserID) lets Organization-shared
-// knowledge bases be merged and resolved correctly, since the shared-KB code
-// gates on a non-empty UserID. Viewer is the least privilege sufficient to
-// retrieve shared KBs. The channel locale replaces any HTTP middleware value
-// because webhook Accept-Language belongs to the IM platform, not the writer;
-// channels without an explicit locale use the deployment default.
-func withIMIdentity(ctx context.Context, channel *IMChannel, msg *IncomingMessage) context.Context {
+// withIMIdentity injects a caller identity into the context for IM callbacks.
+// IM platforms verify their own signatures and bypass the auth middleware, so
+// the downstream QA pipeline would otherwise see an empty UserID/TenantRole.
+//
+// 方案 B: when the IM user has an active account binding, the real web-user
+// identity is injected (UserID, TenantRole, Caller, web_user Principal) and the
+// action is attributed via ActingVia="im:<channel>" so activity feeds show who
+// really acted. Identity injection alone grants nothing — capability gating is
+// handled separately.
+//
+// Unbound users keep the previous synthetic identity: mirroring the API-key
+// path's "system-<tenantID>" user (recognised by types.IsSyntheticUserID) lets
+// Organization-shared knowledge bases be merged and resolved correctly, since
+// the shared-KB code gates on a non-empty UserID. Viewer is the least privilege
+// sufficient to retrieve shared KBs. The channel locale replaces any HTTP
+// middleware value because webhook Accept-Language belongs to the IM platform,
+// not the writer; channels without an explicit locale use the deployment
+// default.
+func (s *Service) withIMIdentity(ctx context.Context, channel *IMChannel, msg *IncomingMessage) context.Context {
 	tenantID := channel.TenantID
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, tenantID)
-	ctx = context.WithValue(ctx, types.UserIDContextKey, fmt.Sprintf("system-%d", tenantID))
 	locale := channel.Locale
 	if locale == "" {
 		locale = types.DefaultLanguage()
 	}
 	ctx = context.WithValue(ctx, types.LanguageContextKey, locale)
-	if msg != nil {
-		principalID := fmt.Sprintf("%d:%s:%s:%s", tenantID, channel.ID, msg.Platform, msg.UserID)
-		ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalIMUser, ID: principalID})
-		ctx = types.WithPrincipalAuthSource(ctx, types.AuthSourceIM)
-	}
-	ctx = context.WithValue(ctx, types.TenantRoleContextKey, types.TenantRoleViewer)
 	// IM bots have no live client that can complete an in-conversation MCP OAuth
 	// prompt, so mark the context non-interactive: the agent emits a one-shot
 	// authorization notice (surfaced in the reply) instead of blocking until the
 	// OAuth wait times out for every unauthorized service.
 	ctx = types.WithMCPOAuthNonInteractive(ctx)
+
+	if msg != nil {
+		principalID := fmt.Sprintf("%d:%s:%s:%s", tenantID, channel.ID, msg.Platform, msg.UserID)
+		ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalIMUser, ID: principalID})
+		ctx = types.WithPrincipalAuthSource(ctx, types.AuthSourceIM)
+	}
+
+	// 方案 B: an active binding replaces the synthetic identity with the real
+	// web user so authorization and auditing run as the actual account.
+	if s != nil && s.binding != nil && msg != nil {
+		if b, err := s.binding.ActiveBinding(ctx, tenantID, string(msg.Platform), msg.UserID); err == nil && b != nil {
+			role := types.TenantRoleViewer
+			if m, e := s.binding.members.GetMembership(ctx, b.UserID, tenantID); e == nil && m != nil {
+				role = m.Role
+			}
+			ctx = context.WithValue(ctx, types.UserIDContextKey, b.UserID)
+			ctx = context.WithValue(ctx, types.TenantRoleContextKey, role)
+			ctx = types.WithCaller(ctx, types.Caller{TenantID: tenantID, UserID: b.UserID, Role: role})
+			ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: b.UserID})
+			ctx = types.WithPrincipalAuthSource(ctx, types.AuthSourceIM)
+			ctx = types.WithAuditAgentAction(ctx, types.AuditAgentAction{ActingVia: "im:" + channel.ID})
+			return ctx
+		}
+	}
+
+	// 未绑定：保留现状合成用户与最小权限。
+	ctx = context.WithValue(ctx, types.UserIDContextKey, fmt.Sprintf("system-%d", tenantID))
+	ctx = context.WithValue(ctx, types.TenantRoleContextKey, types.TenantRoleViewer)
 	return ctx
 }
 
@@ -1816,7 +1845,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 		return fmt.Errorf("get tenant: %w", err)
 	}
 	sessionCtx := context.WithValue(ctx, types.TenantInfoContextKey, tenant)
-	sessionCtx = withIMIdentity(sessionCtx, channel, msg)
+	sessionCtx = s.withIMIdentity(sessionCtx, channel, msg)
 
 	// 2. Resolve or create a WeKnora session
 	channelSession, err := s.resolveSession(sessionCtx, msg, tenantID, agentID, channelID, channel.SessionMode)
