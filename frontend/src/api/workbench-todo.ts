@@ -21,10 +21,9 @@ const enc = encodeURIComponent
 /**
  * 待确认的待办候选。
  *
- * `patch_json` 是服务端生成时落库的整包补丁。Task 8 的列表 DTO 目前**不下发**
- * 该字段（只给标题/置信度，避免泄漏原文），因此这里的 `patch_json` 是可选的：
- * 拿不到补丁时应用车道只能计入「无法应用」而不报错，等后端补一个按 id 取详情
- * 的端点即可无缝启用（见 candidates-panel 的注释）。
+ * `patch_json` 是服务端生成时落库的整包补丁，列表接口现在随候选一并下发，
+ * 前端确认后即可 applyDatabasePatch 落库。字段保持可选：旧部署或缺少补丁时
+ * 应用车道计入「无法应用」而不报错。
  */
 export interface TodoCandidate {
   id: string

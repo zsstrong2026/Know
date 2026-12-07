@@ -57,14 +57,16 @@ type syncMirrorRow struct {
 	RemindAt time.Time `json:"remind_at"`
 }
 
-// candidateItem 是候选列表的响应元素：只暴露前端需要的字段（不含 raw_text
-// 与整包补丁——补丁由前端已有的预览接口按 id 取，不在这里重复下发）。
+// candidateItem 是候选列表的响应元素：暴露前端确认所需的字段。patch_json 是
+// 用户本人的候选补丁，前端需它才能在确认后 applyDatabasePatch 落库，故随列表
+// 一并下发（raw_text 仍不下发）。
 type candidateItem struct {
-	ID         string    `json:"id"`
-	ItemID     string    `json:"item_id"`
-	Title      string    `json:"title"`
-	Confidence float64   `json:"confidence"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string          `json:"id"`
+	ItemID     string          `json:"item_id"`
+	Title      string          `json:"title"`
+	Confidence float64         `json:"confidence"`
+	CreatedAt  time.Time       `json:"created_at"`
+	PatchJSON  json.RawMessage `json:"patch_json,omitempty"`
 }
 
 // ListCandidates GET /api/v1/workbench/todo/candidates
@@ -85,6 +87,7 @@ func (h *WorkbenchTodoHandler) ListCandidates(c *gin.Context) {
 			Title:      candidateTitle(row.PatchJSON),
 			Confidence: row.Confidence,
 			CreatedAt:  row.CreatedAt,
+			PatchJSON:  json.RawMessage(row.PatchJSON),
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": items}})
