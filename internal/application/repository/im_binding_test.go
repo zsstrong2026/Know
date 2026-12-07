@@ -169,7 +169,15 @@ func TestIMBindingRepoCodeLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, got.Attempts)
 
-	require.NoError(t, repo.ConsumeCode(ctx, "c1", time.Now().UTC()))
+	// The atomic gate reports whether this call actually spent the code; a
+	// second attempt against the same row must observe a loss.
+	won, err := repo.ConsumeCode(ctx, "c1", time.Now().UTC())
+	require.NoError(t, err)
+	require.True(t, won)
+	won, err = repo.ConsumeCode(ctx, "c1", time.Now().UTC())
+	require.NoError(t, err)
+	require.False(t, won, "a spent code cannot be consumed twice")
+
 	got, err = repo.FindCodeByHash(ctx, 7, "hash-1")
 	require.NoError(t, err)
 	require.NotNil(t, got.ConsumedAt, "consumed code must record consumed_at")
@@ -188,7 +196,8 @@ func TestIMBindingRepoInvalidateCodesForUser(t *testing.T) {
 	for _, c := range codes {
 		require.NoError(t, repo.CreateCode(ctx, c))
 	}
-	require.NoError(t, repo.ConsumeCode(ctx, "c2", time.Now().UTC()))
+	_, err := repo.ConsumeCode(ctx, "c2", time.Now().UTC())
+	require.NoError(t, err)
 
 	require.NoError(t, repo.InvalidateCodesForUser(ctx, 7, "user-1"))
 

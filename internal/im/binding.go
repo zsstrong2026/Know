@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
@@ -98,9 +100,32 @@ func randomDigits(n int) (string, error) {
 	return string(out), nil
 }
 
+// maxCodeGenerateAttempts bounds how many times GenerateCode re-rolls a code
+// after a unique-index collision on (tenant_id, code_hash).
+const maxCodeGenerateAttempts = 5
+
+// isDuplicateCodeErr reports whether err is a unique-constraint violation on
+// the code lookup index. The message match ("UNIQUE" for SQLite/PostgreSQL
+// wrappers, "duplicate" for MySQL-style wording) is deliberately dialect
+// neutral: the constraint we care about is the only unique index touched by
+// CreateCode, and a false negative merely surfaces as a hard error.
+func isDuplicateCodeErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique") || strings.Contains(msg, "duplicate")
+}
+
 // GenerateCode invalidates any outstanding codes for the user, then issues a
 // fresh one-shot code. Only the hash is persisted; the plaintext is returned
 // to the caller exactly once.
+//
+// A collision on the (tenant_id, code_hash) unique index is possible even with
+// a 6-digit space, because InvalidateCodesForUser only drops this user's live
+// codes while other users' rows (and already-consumed history) keep their
+// hashes. On collision we simply roll a new code and retry a bounded number of
+// times.
 func (s *BindingService) GenerateCode(ctx context.Context, tenantID uint64, userID string) (string, time.Time, error) {
 	if tenantID == 0 || userID == "" {
 		return "", time.Time{}, errors.New("binding: tenant and user required")
@@ -108,26 +133,36 @@ func (s *BindingService) GenerateCode(ctx context.Context, tenantID uint64, user
 	if err := s.repo.InvalidateCodesForUser(ctx, tenantID, userID); err != nil {
 		return "", time.Time{}, err
 	}
-	code, err := randomDigits(s.cfg.CodeDigits)
-	if err != nil {
-		return "", time.Time{}, err
-	}
 	now := time.Now()
 	exp := now.Add(s.cfg.CodeTTL)
-	if err := s.repo.CreateCode(ctx, &types.IMBindingCode{
-		ID: uuid.NewString(), CodeHash: hashCode(tenantID, code), TenantID: tenantID,
-		UserID: userID, ExpiresAt: exp, CreatedAt: now,
-	}); err != nil {
-		return "", time.Time{}, err
+	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
+		code, err := randomDigits(s.cfg.CodeDigits)
+		if err != nil {
+			return "", time.Time{}, err
+		}
+		err = s.repo.CreateCode(ctx, &types.IMBindingCode{
+			ID: uuid.NewString(), CodeHash: hashCode(tenantID, code), TenantID: tenantID,
+			UserID: userID, ExpiresAt: exp, CreatedAt: now,
+		})
+		if err == nil {
+			return code, exp, nil
+		}
+		if !isDuplicateCodeErr(err) {
+			return "", time.Time{}, err
+		}
 	}
-	return code, exp, nil
+	return "", time.Time{}, errors.New("binding: could not allocate a unique code")
 }
 
-// Consume redeems rawCode for the given IM user. Any pre-existing active
-// binding for that IM user is revoked first so a code always yields exactly
-// one live binding. Note: because lookup is an exact hash match, a wrong code
-// finds no row and therefore cannot increment Attempts — the real defence is
-// the short TTL plus the large per-tenant code space (see ConsumeTooMany).
+// Consume redeems rawCode for the given IM user. The one-time guarantee rests
+// on ConsumeCode's conditional UPDATE (consumed_at IS NULL) succeeding, which
+// happens before any binding is written: under concurrent redemptions exactly
+// one caller wins and only that caller creates a binding. Any pre-existing
+// active binding for that IM user is revoked first so a code always yields
+// exactly one live binding. Note: because lookup is an exact hash match, a
+// wrong code finds no row and therefore cannot increment Attempts — the real
+// defence is the short TTL plus the large per-tenant code space (see
+// ConsumeTooMany).
 func (s *BindingService) Consume(ctx context.Context, tenantID uint64, platform, imUserID, channelID, rawCode string) (ConsumeResult, error) {
 	c, err := s.repo.FindCodeByHash(ctx, tenantID, hashCode(tenantID, rawCode))
 	if err != nil {
@@ -136,6 +171,8 @@ func (s *BindingService) Consume(ctx context.Context, tenantID uint64, platform,
 	if c == nil {
 		return ConsumeResult{Reason: ConsumeInvalid}, nil
 	}
+	// Fast-path rejections; authoritative one-time gate is the atomic consume
+	// below, since these reads are not serialised with concurrent redeems.
 	if c.ConsumedAt != nil {
 		return ConsumeResult{Reason: ConsumeConsumed}, nil
 	}
@@ -146,17 +183,28 @@ func (s *BindingService) Consume(ctx context.Context, tenantID uint64, platform,
 		_ = s.repo.InvalidateCodesForUser(ctx, tenantID, c.UserID)
 		return ConsumeResult{Reason: ConsumeTooMany}, nil
 	}
-	if b, _ := s.repo.FindActiveBinding(ctx, tenantID, platform, imUserID); b != nil {
-		_ = s.repo.RevokeBinding(ctx, b.ID, types.IMBindingRevokeManual, time.Now())
-	}
 	now := time.Now()
+	won, cerr := s.repo.ConsumeCode(ctx, c.ID, now)
+	if cerr != nil {
+		return ConsumeResult{Reason: ConsumeInvalid}, cerr
+	}
+	if !won {
+		// Lost the race: another redemption spent this code first.
+		return ConsumeResult{Reason: ConsumeConsumed}, nil
+	}
+	if b, _ := s.repo.FindActiveBinding(ctx, tenantID, platform, imUserID); b != nil {
+		_ = s.repo.RevokeBinding(ctx, b.ID, types.IMBindingRevokeManual, now)
+	}
 	if err := s.repo.CreateBinding(ctx, &types.IMUserBinding{
 		ID: uuid.NewString(), TenantID: tenantID, Platform: platform, IMUserID: imUserID,
 		UserID: c.UserID, ChannelID: channelID, Status: types.IMBindingStatusActive, BoundAt: now,
 	}); err != nil {
+		// The code is already spent here, which is acceptable: the user simply
+		// regenerates one. Log so the failure is diagnosable.
+		logger.Warnf(ctx, "[IM] binding code consumed but binding creation failed: tenant=%d platform=%s code=%s err=%v",
+			tenantID, platform, c.ID, err)
 		return ConsumeResult{Reason: ConsumeInvalid}, err
 	}
-	_ = s.repo.ConsumeCode(ctx, c.ID, now)
 	display := c.UserID
 	if u, err := s.users.GetUserByID(ctx, c.UserID); err == nil && u != nil && u.Username != "" {
 		display = u.Username

@@ -34,5 +34,7 @@ CREATE TABLE IF NOT EXISTS im_binding_codes (
     consumed_at timestamp with time zone,
     created_at  timestamp with time zone NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_im_binding_code_lookup
+-- 绑定码唯一性：同一工作区内 code_hash 不可重复，避免两行相同哈希让
+-- FindCodeByHash 命中歧义行。生成端在冲突时会重试新码（见 GenerateCode）。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_im_binding_code_lookup
     ON im_binding_codes (tenant_id, code_hash);

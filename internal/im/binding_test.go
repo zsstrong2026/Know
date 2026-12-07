@@ -2,6 +2,7 @@ package im
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"testing"
 	"time"
@@ -15,6 +16,12 @@ type fakeBindingRepo struct {
 	bindings map[string]*types.IMUserBinding // key: tenant|platform|im
 	codes    map[string]*types.IMBindingCode // key: hash
 	byUser   map[string][]*types.IMBindingCode
+	// createCodeErrs queues errors that CreateCode returns before succeeding,
+	// letting tests simulate a unique-index collision on (tenant_id, code_hash).
+	createCodeErrs []error
+	// createBindingCalls counts CreateBinding invocations so tests can assert a
+	// lost redemption race never writes a row.
+	createBindingCalls int
 }
 
 func newFakeRepo() *fakeBindingRepo {
@@ -33,6 +40,7 @@ func (f *fakeBindingRepo) FindActiveBinding(_ context.Context, t uint64, p, im s
 	return b, nil
 }
 func (f *fakeBindingRepo) CreateBinding(_ context.Context, b *types.IMUserBinding) error {
+	f.createBindingCalls++
 	f.bindings[f.key(b.TenantID, b.Platform, b.IMUserID)] = b
 	return nil
 }
@@ -67,6 +75,13 @@ func (f *fakeBindingRepo) ListActiveByUser(_ context.Context, t uint64, u string
 	return out, nil
 }
 func (f *fakeBindingRepo) CreateCode(_ context.Context, c *types.IMBindingCode) error {
+	if len(f.createCodeErrs) > 0 {
+		err := f.createCodeErrs[0]
+		f.createCodeErrs = f.createCodeErrs[1:]
+		if err != nil {
+			return err
+		}
+	}
 	f.codes[c.CodeHash] = c
 	f.byUser[c.UserID] = append(f.byUser[c.UserID], c)
 	return nil
@@ -86,14 +101,21 @@ func (f *fakeBindingRepo) IncrementAttempts(_ context.Context, id string) error 
 	}
 	return nil
 }
-func (f *fakeBindingRepo) ConsumeCode(_ context.Context, id string, at time.Time) error {
+
+// ConsumeCode mirrors the repository contract: it flips consumed_at only for a
+// still-unconsumed row and reports whether this call won the race.
+func (f *fakeBindingRepo) ConsumeCode(_ context.Context, id string, at time.Time) (bool, error) {
 	for _, c := range f.codes {
-		if c.ID == id && c.ConsumedAt == nil {
+		if c.ID == id {
+			if c.ConsumedAt != nil {
+				return false, nil
+			}
 			t := at
 			c.ConsumedAt = &t
+			return true, nil
 		}
 	}
-	return nil
+	return false, nil
 }
 func (f *fakeBindingRepo) InvalidateCodesForUser(_ context.Context, t uint64, u string) error {
 	for h, c := range f.codes {
@@ -304,4 +326,103 @@ func TestBindingRegenerateInvalidatesFirstCode(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok.Bound)
 	require.Equal(t, "user-a", ok.UserID)
+}
+
+// TestConsumeIsAtomicOneTime checks the authoritative gate: when the code row is
+// still unconsumed from the reader's point of view but the atomic consume loses
+// the race, no second binding may be written.
+func TestConsumeIsAtomicOneTime(t *testing.T) {
+	svc, repo := newBinding(t, true)
+	ctx := context.Background()
+	code, _, err := svc.GenerateCode(ctx, 1, "user-a")
+	require.NoError(t, err)
+
+	// Simulate a concurrent winner: stamp the row through the repo without
+	// going through Consume, so the fast-path seen by Consume already reads
+	// consumed. The second Consume must still refuse to bind.
+	var stored *types.IMBindingCode
+	for _, c := range repo.codes {
+		stored = c
+	}
+	require.NotNil(t, stored)
+	won, err := repo.ConsumeCode(ctx, stored.ID, time.Now())
+	require.NoError(t, err)
+	require.True(t, won, "first atomic consume of a fresh code must win")
+	again, err := repo.ConsumeCode(ctx, stored.ID, time.Now())
+	require.NoError(t, err)
+	require.False(t, again, "second atomic consume must lose")
+
+	res, err := svc.Consume(ctx, 1, "wechat", "wx-1", "ch-1", code)
+	require.NoError(t, err)
+	require.False(t, res.Bound)
+	require.Equal(t, ConsumeConsumed, res.Reason)
+	require.Zero(t, repo.createBindingCalls, "a lost race must not create a binding")
+}
+
+// TestConsumeSecondCallIsConsumed redeems the same code twice end to end and
+// asserts the second call reports ConsumeConsumed and leaves one binding.
+func TestConsumeSecondCallIsConsumed(t *testing.T) {
+	svc, repo := newBinding(t, true)
+	ctx := context.Background()
+	code, _, err := svc.GenerateCode(ctx, 1, "user-a")
+	require.NoError(t, err)
+
+	first, err := svc.Consume(ctx, 1, "wechat", "wx-1", "ch-1", code)
+	require.NoError(t, err)
+	require.True(t, first.Bound)
+
+	second, err := svc.Consume(ctx, 1, "wechat", "wx-2", "ch-1", code)
+	require.NoError(t, err)
+	require.False(t, second.Bound)
+	require.Equal(t, ConsumeConsumed, second.Reason)
+
+	require.Equal(t, 1, repo.createBindingCalls, "one code must yield exactly one binding")
+	require.Len(t, repo.bindings, 1)
+	_, rogue := repo.bindings["wechat|wx-2"]
+	require.False(t, rogue, "second IM user must not receive a binding")
+}
+
+// TestGenerateCodeRetriesOnDuplicate simulates a unique-index collision on
+// (tenant_id, code_hash): the first CreateCode fails, the retry succeeds, and
+// GenerateCode still returns a 6-digit code.
+func TestBindingGenerateCodeRetriesOnDuplicate(t *testing.T) {
+	svc, repo := newBinding(t, true)
+	ctx := context.Background()
+	repo.createCodeErrs = []error{
+		errors.New("UNIQUE constraint failed: im_binding_codes.tenant_id, im_binding_codes.code_hash"),
+	}
+
+	code, _, err := svc.GenerateCode(ctx, 1, "user-a")
+	require.NoError(t, err)
+	require.Len(t, code, 6)
+	require.Len(t, repo.codes, 1, "the retried code must be persisted exactly once")
+
+	res, err := svc.Consume(ctx, 1, "wechat", "wx-1", "ch-1", code)
+	require.NoError(t, err)
+	require.True(t, res.Bound)
+}
+
+// TestGenerateCodeGivesUpAfterRepeatedDuplicates guards the bounded retry loop.
+func TestBindingGenerateCodeGivesUpAfterRepeatedDuplicates(t *testing.T) {
+	svc, repo := newBinding(t, true)
+	repo.createCodeErrs = []error{
+		errors.New("UNIQUE constraint failed: im_binding_codes.tenant_id, im_binding_codes.code_hash"),
+		errors.New("duplicate key value violates unique constraint"),
+		errors.New("UNIQUE constraint failed"),
+		errors.New("UNIQUE constraint failed"),
+		errors.New("UNIQUE constraint failed"),
+	}
+	_, _, err := svc.GenerateCode(context.Background(), 1, "user-a")
+	require.ErrorContains(t, err, "unique code")
+	require.Empty(t, repo.codes)
+}
+
+// TestGenerateCodePropagatesRealErrors ensures non-collision failures are not
+// swallowed by the retry loop.
+func TestBindingGenerateCodePropagatesRealErrors(t *testing.T) {
+	svc, repo := newBinding(t, true)
+	repo.createCodeErrs = []error{errors.New("connection reset by peer")}
+	_, _, err := svc.GenerateCode(context.Background(), 1, "user-a")
+	require.ErrorContains(t, err, "connection reset")
+	require.Empty(t, repo.codes)
 }

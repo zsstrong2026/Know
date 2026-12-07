@@ -112,13 +112,19 @@ func (r *imBindingRepository) IncrementAttempts(ctx context.Context, id string) 
 		Update("attempts", gorm.Expr("attempts + 1")).Error
 }
 
-// ConsumeCode flips consumed_at only for a code that is still unconsumed, so a
-// one-time code can never be redeemed twice under concurrent redemptions.
-func (r *imBindingRepository) ConsumeCode(ctx context.Context, id string, at time.Time) error {
-	return r.db.WithContext(ctx).
+// ConsumeCode flips consumed_at only for a code that is still unconsumed and
+// reports whether this call actually flipped it. RowsAffected is the one-time
+// gate: under concurrent redemptions exactly one caller observes true, so only
+// that caller may go on to create a binding.
+func (r *imBindingRepository) ConsumeCode(ctx context.Context, id string, at time.Time) (bool, error) {
+	res := r.db.WithContext(ctx).
 		Model(&types.IMBindingCode{}).
 		Where("id = ? AND consumed_at IS NULL", id).
-		Update("consumed_at", at).Error
+		Update("consumed_at", at)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }
 
 func (r *imBindingRepository) InvalidateCodesForUser(

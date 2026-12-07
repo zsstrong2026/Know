@@ -83,9 +83,13 @@ func runtimeMayBypassAdminConsoleRead(
 		ownerID := types.SessionOwnerIDFromContext(ctx)
 		return session.UserID == ownerID
 	case types.PrincipalWebUser:
-		// A bound IM user runs as the real account but still owns the IM channel
-		// session under the synthetic empty-owner row; let it read its own channel
-		// session (the owner-scoped repo.Get already confines the row).
+		// A bound IM user runs as the real account, but its IM channel session
+		// row has an empty owner; applySessionUserScope admits every empty-owner
+		// row, so owner scoping alone does NOT confine this read. What keeps it
+		// safe is that ActingVia is set only by the IM pipeline (HTTP callers
+		// cannot forge it) and the session must additionally carry a non-empty
+		// imPlatform read from the DB. So this admits bound IM runs reading
+		// tenant IM-origin channel sessions, and nothing wider.
 		return strings.HasPrefix(types.ActingViaFromContext(ctx), "im:") &&
 			strings.TrimSpace(imPlatform) != ""
 	default:

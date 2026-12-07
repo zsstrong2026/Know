@@ -20,6 +20,9 @@ type IMBindingRepository interface {
 	CreateCode(ctx context.Context, c *types.IMBindingCode) error
 	FindCodeByHash(ctx context.Context, tenantID uint64, codeHash string) (*types.IMBindingCode, error)
 	IncrementAttempts(ctx context.Context, id string) error
-	ConsumeCode(ctx context.Context, id string, at time.Time) error
+	// ConsumeCode atomically stamps consumed_at on a still-unconsumed code. It
+	// reports whether this call won the race (true) or the code was already
+	// spent (false), which is the authoritative one-time gate for redemption.
+	ConsumeCode(ctx context.Context, id string, at time.Time) (bool, error)
 	InvalidateCodesForUser(ctx context.Context, tenantID uint64, userID string) error
 }
