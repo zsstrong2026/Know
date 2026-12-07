@@ -1179,9 +1179,15 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewWikiPageHandler))
 	// IM integration
 	logger.Debugf(ctx, "[Container] Registering IM integration...")
+	// Identity binding: repository → service (one-time codes, membership
+	// re-checks) → web handler. Provided before im.Service so dig can resolve
+	// the binding service injected by registerIMService.
+	must(container.Provide(repository.NewIMBindingRepository))
+	must(container.Provide(provideIMBindingService))
 	must(container.Provide(imPkg.NewService))
 	must(container.Invoke(registerIMService))
 	must(container.Provide(handler.NewIMHandler))
+	must(container.Provide(handler.NewIMBindingHandler))
 	must(container.Provide(handler.NewEmbedChannelHandler))
 	must(container.Provide(handler.NewMCPEndpointHandler))
 	must(container.Provide(handler.NewWeKnoraCloudHandler))
@@ -2758,10 +2764,37 @@ func registerWebSearchProviders(registry *infra_web_search.Registry) {
 	registry.Add(infra_web_search.Spec{Type: "searchapi", Filters: true, Search: infra_web_search.NewSearchAPIProvider})
 }
 
+// provideIMBindingService builds the IM identity-binding service. Kept as a
+// named provider (not an inline closure) so tests can resolve it directly and
+// assert the resulting *imPkg.BindingService is non-nil.
+//
+// Tuning is fixed here rather than config-driven: a 10-minute one-time code
+// with 6 digits and 5 attempts matches the spec's §5.1/§5.2 window.
+func provideIMBindingService(
+	repo interfaces.IMBindingRepository,
+	members interfaces.TenantMemberService,
+	users interfaces.UserService,
+) *imPkg.BindingService {
+	return imPkg.NewBindingService(repo, members, users, imPkg.BindingConfig{
+		CodeTTL:     10 * time.Minute,
+		MaxAttempts: 5,
+		CodeDigits:  6,
+	})
+}
+
 // registerIMService registers adapter factories, loads enabled channels, and
 // wires the process-lifetime shutdown hook. Each platform's factory lives in
 // its own subpackage to keep this file focused on wiring.
-func registerIMService(imService *imPkg.Service, cleaner interfaces.ResourceCleaner) {
+func registerIMService(
+	imService *imPkg.Service,
+	cleaner interfaces.ResourceCleaner,
+	binding *imPkg.BindingService,
+	mem interfaces.MemoryService,
+) {
+	// Identity binding + memory extraction hooks. Both are optional at the
+	// service level (nil-safe), but the container always supplies them.
+	imService.WithBindingService(binding).WithMemoryService(mem)
+
 	imService.RegisterAdapterFactory("wecom", wecom.NewFactory())
 	imService.RegisterAdapterFactory("feishu", feishu.NewFactory(feishu.RegionFeishu))
 	// Lark is Feishu's international cloud: same adapter, different host/tenant.
