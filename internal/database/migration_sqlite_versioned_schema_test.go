@@ -26,6 +26,8 @@ import (
 // sop_dispatch_reservations。
 // 000079 meeting_recordings / meeting_recording_chunks（会议记录）。
 // 000086 im_user_bindings / im_binding_codes（IM 身份绑定）。
+// 000087 workbench_todo_candidates / workbench_todo_mirror / workbench_todo_updates
+// （IM 待办候选 / 提醒镜像 / 待应用变更）。
 var versionedSQLiteTables = []string{
 	"memory_extraction_sessions",
 	"task_pending_ops",
@@ -84,8 +86,11 @@ var versionedSQLiteTables = []string{
 	"meeting_recording_chunks",
 	"meeting_recording_parts",
 	"meeting_echo_articles",
-	"im_user_bindings", // 000086（对应 PG 000187）
-	"im_binding_codes", // 000086（对应 PG 000187）
+	"im_user_bindings",          // 000086（对应 PG 000187）
+	"im_binding_codes",          // 000086（对应 PG 000187）
+	"workbench_todo_candidates", // 000087（对应 PG 000188）
+	"workbench_todo_mirror",     // 000087（对应 PG 000188）
+	"workbench_todo_updates",    // 000087（对应 PG 000188）
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -149,8 +154,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 000083（回音壁文章的后台会话 id，对应 PG 000183）推到 83；
 // 000084（项目默认拆解智能体，对应 PG 000184）推到 84；
 // 000085（清理关联事项为空的 SOP 运行记录，对应 PG 000185）推到 85；
-// 000086（IM 身份绑定 im_user_bindings / im_binding_codes，对应 PG 000187）推到 86。
-const expectedSQLiteMigrationVersion = 86
+// 000086（IM 身份绑定 im_user_bindings / im_binding_codes，对应 PG 000187）推到 86；
+// 000087（IM 待办候选 / 提醒镜像 / 待应用变更三表，对应 PG 000188）推到 87。
+const expectedSQLiteMigrationVersion = 87
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)
