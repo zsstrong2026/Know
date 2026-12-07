@@ -1,0 +1,30 @@
+package interfaces
+
+import (
+	"context"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// WorkbenchTodoRepository persists the three IM workbench to-do tables:
+// candidates recognised from IM conversations, the structured reminder mirrors
+// the frontend reports, and the row patches waiting to be applied.
+type WorkbenchTodoRepository interface {
+	CreateCandidate(ctx context.Context, c *types.WorkbenchTodoCandidate) error
+	ListCandidates(
+		ctx context.Context, tenantID uint64, ownerID string, status string, limit int,
+	) ([]*types.WorkbenchTodoCandidate, error)
+	MarkCandidate(ctx context.Context, id, status string, at time.Time) error
+
+	UpsertMirror(ctx context.Context, m *types.WorkbenchTodoMirror) error
+	DueMirrors(ctx context.Context, now time.Time, limit int) ([]*types.WorkbenchTodoMirror, error)
+	BumpRemindersSent(ctx context.Context, id string) error
+	UpdateMirrorStatus(ctx context.Context, tenantID uint64, ownerID, itemID, rowID, status string) error
+
+	CreateUpdate(ctx context.Context, u *types.WorkbenchTodoUpdate) error
+	ListUpdates(
+		ctx context.Context, tenantID uint64, ownerID, itemID, status string,
+	) ([]*types.WorkbenchTodoUpdate, error)
+	MarkUpdate(ctx context.Context, id, status string, at time.Time) error
+}
