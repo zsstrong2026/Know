@@ -6,8 +6,12 @@
 // 归属校验：仓储的 MarkCandidate / MarkUpdate 只按 id 更新，签名里没有租户与
 // owner。为了不让一个泄漏的 id 改到别人的行，这里先用「列出本人 pending 行」
 // 的方式确认 id 属于调用者，再执行标记；不在列表里一律按 404（2400）处理，
-// 与其它工作台资源同一口径（不泄露存在性）。列表规模很小（候选 100 条上限、
-// 单表的 pending 变更），代价可以忽略。
+// 与其它工作台资源同一口径（不泄露存在性）。
+//
+// 归属扫描用独立的 todoOwnershipScanLimit（1000），不复用 UI 列表的
+// todoCandidateListLimit（100）：后者是给首屏返回的展示上限，会随产品口味调整；
+// 归属校验是安全判断，若共用 100 条，积压超过 100 条的用户会对自己更旧的候选/
+// 变更收到假 404（明明是本人的行却改不动）。两者语义不同，故分开取常量。
 package workbench
 
 import (
@@ -25,6 +29,13 @@ const (
 	// todoCandidateListLimit 是一次候选列表最多返回的条数。候选会一直停在
 	// pending 直到用户确认，太少会掩盖积压，太多则前端首屏过重。
 	todoCandidateListLimit = 100
+	// todoOwnershipScanLimit 是归属校验时「列出本人 pending 行」的上限，只用于
+	// MarkTodoCandidate / MarkTodoUpdateApplied 里的 verify-ownership 查询，
+	// 不影响 ListTodoCandidates 的展示上限。取 1000 而不是 100：归属校验是安全
+	// 判断，用户积压超过 100 条时，用 100 去扫会让更旧的本人行被判成 404
+	// （假 404）。1000 条足以覆盖单个用户的正常积压，同时给这条同步查询一个
+	// 明确的硬上限，避免有人把 pending 表堆成无界扫描。
+	todoOwnershipScanLimit = 1000
 	// todoMirrorRowsMax 是一次镜像同步最多接受的行数。整表上报可能几百行，
 	// 超过这个量说明调用方传错了（例如把整库当一张表）。
 	todoMirrorRowsMax = 500
@@ -98,7 +109,7 @@ func (s *AIService) MarkTodoCandidate(ctx context.Context, id, status string) er
 		return err
 	}
 	pending, err := repo.ListCandidates(
-		ctx, tenantID, ownerID, types.WorkbenchTodoPending, todoCandidateListLimit,
+		ctx, tenantID, ownerID, types.WorkbenchTodoPending, todoOwnershipScanLimit,
 	)
 	if err != nil {
 		return err
