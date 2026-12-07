@@ -966,8 +966,16 @@ func (s *Service) triggerTodoIdentify(ctx context.Context, bound bool, tenantID 
 	if !bound || s.todoIdentifier == nil || strings.TrimSpace(text) == "" {
 		return
 	}
+	id := s.todoIdentifier
 	go func() {
-		_, _ = s.todoIdentifier.IdentifyIMTodo(context.WithoutCancel(ctx), tenantID, ownerID, itemID, agentID, text)
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Warnf(ctx, "[IM] todo identify panicked: %v", r)
+			}
+		}()
+		if _, err := id.IdentifyIMTodo(context.WithoutCancel(ctx), tenantID, ownerID, itemID, agentID, text); err != nil {
+			logger.Warnf(ctx, "[IM] todo identify failed: %v", err)
+		}
 	}()
 }
 
