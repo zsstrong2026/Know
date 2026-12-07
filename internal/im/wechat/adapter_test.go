@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/aes"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/im"
@@ -54,6 +56,76 @@ func TestDownloadFileAcceptsEncryptedAttachmentAboveCallbackCap(t *testing.T) {
 	}
 	if !bytes.Equal(got, plaintext) {
 		t.Errorf("decrypted attachment differs from the %d byte plaintext", plaintextSize)
+	}
+}
+
+// iLink reports logical failures inside HTTP 200 bodies. An expired bot token
+// arrives as {"errcode":-14,"errmsg":"session timeout"}; treating that as success
+// made proactive pushes drop silently on token expiry.
+func TestClassifyILinkBody(t *testing.T) {
+	tests := []struct {
+		name        string
+		body        string
+		wantErr     bool
+		wantExpired bool
+	}{
+		{
+			name:        "errcode -14 means token expired",
+			body:        `{"errcode":-14,"errmsg":"session timeout"}`,
+			wantErr:     true,
+			wantExpired: true,
+		},
+		{
+			name:    "errcode 0 is success",
+			body:    `{"errcode":0,"errmsg":"ok"}`,
+			wantErr: false,
+		},
+		{
+			name:    "empty body is success",
+			body:    ``,
+			wantErr: false,
+		},
+		{
+			name:    "non-JSON body is success",
+			body:    `ok`,
+			wantErr: false,
+		},
+		{
+			name:        "other errcode surfaces as error",
+			body:        `{"errcode":-1,"errmsg":"invalid argument"}`,
+			wantErr:     true,
+			wantExpired: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := classifyILinkBody("/ilink/bot/sendmessage", []byte(tt.body))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("classifyILinkBody(%q) = %v, wantErr=%v", tt.body, err, tt.wantErr)
+			}
+			if !tt.wantErr {
+				return
+			}
+
+			msg := err.Error()
+			if tt.wantExpired {
+				// im.isExpiredCredentialError matches these substrings.
+				if !strings.Contains(msg, "session timeout") {
+					t.Errorf("error %q must contain %q for token-expiry classification", msg, "session timeout")
+				}
+				if !strings.Contains(msg, "-14") {
+					t.Errorf("error %q must contain %q for token-expiry classification", msg, "-14")
+				}
+				if !errors.Is(err, ErrTokenExpired) {
+					t.Errorf("error %q must wrap ErrTokenExpired", msg)
+				}
+				return
+			}
+			if !strings.Contains(msg, "-1") {
+				t.Errorf("error %q should report the non-zero errcode", msg)
+			}
+		})
 	}
 }
 

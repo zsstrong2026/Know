@@ -306,7 +306,36 @@ func (a *Adapter) ilinkPost(ctx context.Context, path string, payload interface{
 		return fmt.Errorf("ilink api %s returned status %d: %s", path, resp.StatusCode, string(respBody))
 	}
 
-	return nil
+	return classifyILinkBody(path, respBody)
+}
+
+// classifyILinkBody inspects a successful (HTTP 200) iLink response body for a
+// logical error. iLink reports failures in-band: an expired bot token comes back
+// as {"errcode":-14,"errmsg":"session timeout"} with status 200. Without this
+// check a send would look successful and proactive pushes would be dropped
+// silently on token expiry.
+//
+// A body that is empty or not JSON is treated as success: some iLink endpoints
+// answer 200 with no payload.
+func classifyILinkBody(path string, respBody []byte) error {
+	var probe struct {
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
+	}
+	// Ignore unmarshal errors: a non-JSON 200 body means "no in-band error".
+	_ = json.Unmarshal(respBody, &probe)
+
+	switch {
+	case probe.ErrCode == 0:
+		return nil
+	case probe.ErrCode == -14:
+		// Label kept verbatim: im.PushService classifies token expiry by these
+		// substrings, and ErrTokenExpired keeps errors.Is working for callers in
+		// this package.
+		return fmt.Errorf("ilink api %s: session timeout (errcode -14): %w", path, ErrTokenExpired)
+	default:
+		return fmt.Errorf("ilink api %s returned errcode=%d: %s", path, probe.ErrCode, probe.ErrMsg)
+	}
 }
 
 // setAuthHeaders sets the required iLink Bot authentication headers.
