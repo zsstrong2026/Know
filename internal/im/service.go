@@ -1673,6 +1673,24 @@ func (s *Service) GetChannelAdapter(channelID string) (Adapter, *IMChannel, bool
 	return cs.Adapter, cs.Channel, true
 }
 
+// ChannelAdapter returns a live adapter for one (tenant, platform) channel, if
+// any. It is the narrow lookup PushService uses to reach an IM platform without
+// depending on the whole Service (or on channel IDs, which a scheduled push does
+// not carry). Returns false when no channel is running on this instance.
+func (s *Service) ChannelAdapter(_ context.Context, tenantID uint64, platform string) (Adapter, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, st := range s.channels {
+		if st == nil || st.Channel == nil || st.Adapter == nil {
+			continue
+		}
+		if st.Channel.TenantID == tenantID && st.Channel.Platform == platform {
+			return st.Adapter, true
+		}
+	}
+	return nil, false
+}
+
 // EnsureChannelAdapter loads the durable channel row before serving a webhook
 // callback. This prevents a replica that missed an invalidation event from
 // verifying or processing the callback with stale credentials/configuration.
