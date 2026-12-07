@@ -71,6 +71,9 @@ type AIService struct {
 	// skills 供「借技能当改写风格」用；未注入时请求里的 skill_names 一律忽略，
 	// 改写退化成只读智能体提示词，不影响原有行为。
 	skills aiSkillProvider
+	// todoRepo 供 IM 待办识别落候选；未注入时识别整体跳过（返回 nil, nil），
+	// 对话轮照常继续，不因为工作台没装配而失败。
+	todoRepo interfaces.WorkbenchTodoRepository
 }
 
 // NewAIService 构造内联 AI 服务。
@@ -96,6 +99,15 @@ func (s *AIService) WithAskLane(retriever aiRetriever, workKB aiWorkKBProvider) 
 // 前端拿到的是「技能不可用」的提示，不该因为部署形态差异让改写失败。
 func (s *AIService) WithSkills(skills aiSkillProvider) *AIService {
 	s.skills = skills
+	return s
+}
+
+// WithTodoRepo 注入 IM 待办候选仓储，让识别结果可以落库等前端确认。
+//
+// 未注入时 IdentifyIMTodo 直接返回 (nil, nil)：IM 对话轮不因为工作台未启用
+// 而报错，和 WithAskLane / WithSkills 的降级口径一致。
+func (s *AIService) WithTodoRepo(repo interfaces.WorkbenchTodoRepository) *AIService {
+	s.todoRepo = repo
 	return s
 }
 
