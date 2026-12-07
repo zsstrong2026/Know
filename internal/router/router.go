@@ -118,7 +118,9 @@ type RouterParams struct {
 	WorkbenchInsightHandler *handler.WorkbenchInsightHandler
 	// WorkbenchMeetingHandler 会议记录（录音转写 + 纪要）；未注入或不开关时不注册。
 	WorkbenchMeetingHandler *handler.WorkbenchMeetingHandler
-	HostSandbox             service.HostSandboxManager
+	// WorkbenchTodoHandler IM 待办候选 / 镜像 / 变更；未注入时不注册（DI 接线在 Task 10）。
+	WorkbenchTodoHandler *handler.WorkbenchTodoHandler
+	HostSandbox          service.HostSandboxManager
 	// PMHandler PM 工作站端点聚合（项目/规划/需求/版本/功能清单/任务）
 	PMHandler *handler.PMHandler
 	// SOPHandler SOP 工作台端点聚合（项目先行，事项/模板/运行/审批后续挂载）
@@ -396,6 +398,11 @@ func NewRouter(params RouterParams) *gin.Engine {
 			params.WorkbenchTemplateHandler, params.WorkbenchAssetHandler,
 			params.WorkbenchInsightHandler,
 			workbenchFlags(params.Config), rbacGuards, params.WorkbenchMeetingHandler)
+		// IM 待办 HTTP 车道（子项目 B / Task 8）：与工作台同一套门禁。
+		// handler 未注入时不注册，已写入的候选/镜像数据保留。
+		if workbenchFlags(params.Config).Enabled {
+			RegisterWorkbenchTodoRoutes(v1, params.WorkbenchTodoHandler, rbacGuards)
+		}
 		// 用户级通知同样受总开关控制：关闭后前端不再有工作台入口，
 		// 保留通知端点只会让“入口不存在但接口还在”的门禁语义自相矛盾。
 		if workbenchFlags(params.Config).Enabled {
