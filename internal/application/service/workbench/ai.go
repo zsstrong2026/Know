@@ -74,6 +74,9 @@ type AIService struct {
 	// todoRepo 供 IM 待办识别落候选；未注入时识别整体跳过（返回 nil, nil），
 	// 对话轮照常继续，不因为工作台没装配而失败。
 	todoRepo interfaces.WorkbenchTodoRepository
+	// todoReminders 供到期提醒调度使用；未注入时 RunTodoReminders 直接返回，
+	// 调度器即使被接线也不会做任何事。
+	todoReminders *TodoReminderDeps
 }
 
 // NewAIService 构造内联 AI 服务。
@@ -108,6 +111,15 @@ func (s *AIService) WithSkills(skills aiSkillProvider) *AIService {
 // 而报错，和 WithAskLane / WithSkills 的降级口径一致。
 func (s *AIService) WithTodoRepo(repo interfaces.WorkbenchTodoRepository) *AIService {
 	s.todoRepo = repo
+	return s
+}
+
+// WithTodoReminder 注入到期提醒调度所需的待办仓储、绑定反查与推送通道。
+//
+// 未注入时 RunTodoReminders 直接返回 nil：调度任务空转，不会因为部署形态
+// 缺一套 IM 依赖而每 5 分钟报一次错。
+func (s *AIService) WithTodoReminder(deps TodoReminderDeps) *AIService {
+	s.todoReminders = &deps
 	return s
 }
 

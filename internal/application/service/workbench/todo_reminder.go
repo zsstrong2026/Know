@@ -1,0 +1,151 @@
+// 待办到期提醒调度（子项目 B / Task 6）：扫描到期镜像，向绑定主人的 IM 推一条提醒。
+//
+// 设计口径：
+//   - 只做「取数 → 过滤 → 推送 → 计数」，不解析 Y.Doc、不查表格；镜像本身就是
+//     前端算好的纯字段。
+//   - 逐行失败不中止整批：一条推不出去不该拖累后面 49 条。
+//   - 推送成功才 BumpRemindersSent；失败（含 token 过期）不计数，下一轮还能重试。
+package workbench
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+)
+
+const (
+	// todoReminderBatch 是单轮最多处理的镜像条数。分批而不是全量：一轮推送量
+	// 受平台频控限制，宁可 5 分钟后再取下一批，也不要把长连接压满。
+	todoReminderBatch = 50
+	// todoReminderMaxTitleRunes 限制标题进正文的长度，避免一条超长待办把消息
+	// 撑到平台侧截断（截断点不可控，不如自己截）。
+	todoReminderMaxTitleRunes = 100
+	// todoReminderNoDue 用于截止日期缺失时的正文占位。
+	todoReminderNoDue = "未设截止"
+)
+
+// 不需要提醒的镜像状态（DueMirrors 按 remind_at 取数，不筛状态，见 Task-3 Ruling #2）。
+var todoReminderSkipStatuses = map[string]struct{}{
+	"done":      {},
+	"cancelled": {},
+	"canceled":  {},
+}
+
+// TodoPusher 是提醒调度需要的推送能力面：只发一段纯文本，够 reminders 用，
+// 也让测试不必构造完整的 *im.PushService。
+type TodoPusher interface {
+	PushText(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
+}
+
+// TodoReminderDeps 是一次提醒调度需要的全部依赖。
+type TodoReminderDeps struct {
+	Todo     interfaces.WorkbenchTodoRepository
+	Bindings interfaces.IMBindingRepository
+	Pusher   TodoPusher
+}
+
+// RunTodoReminders 扫描一批到期镜像并推送提醒。
+//
+// 返回 nil 覆盖所有「单行失败」情形：未装配依赖、取数失败之外的逐行问题都只记日志。
+// 取数失败会返回错误——那是整批拿不到，调用方需要知道本轮没跑。
+func (s *AIService) RunTodoReminders(ctx context.Context, now time.Time) error {
+	if s == nil || s.todoReminders == nil {
+		return nil
+	}
+	deps := s.todoReminders
+	if deps.Todo == nil || deps.Bindings == nil || deps.Pusher == nil {
+		// 依赖不全时按「功能未启用」处理，不自造错误。
+		return nil
+	}
+
+	rows, err := deps.Todo.DueMirrors(ctx, now, todoReminderBatch)
+	if err != nil {
+		return fmt.Errorf("list due workbench mirrors: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+
+	pushed := 0
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		// 已办/已取消的行不该再打扰；DueMirrors 不筛状态，只能在这里挡。
+		if _, skip := todoReminderSkipStatuses[strings.ToLower(strings.TrimSpace(row.Status))]; skip {
+			continue
+		}
+		// 没有提醒时间的行是脏数据：推它等于立刻骚扰。
+		if row.RemindAt.IsZero() {
+			continue
+		}
+		// 未绑定就没有收件箱：静默跳过，不计数，等用户绑定后自然生效。
+		binding, err := deps.Bindings.FindActiveBindingByUser(ctx, row.TenantID, row.OwnerID)
+		if err != nil {
+			logger.Warnf(ctx, "workbench todo reminder: lookup binding failed: tenant=%d owner=%s mirror=%s err=%v",
+				row.TenantID, row.OwnerID, row.ID, err)
+			continue
+		}
+		if binding == nil || strings.TrimSpace(binding.Platform) == "" || strings.TrimSpace(binding.IMUserID) == "" {
+			continue
+		}
+
+		text := todoReminderText(row.Title, row.DueDate)
+		if err := deps.Pusher.PushText(ctx, row.TenantID, binding.Platform, binding.IMUserID, text); err != nil {
+			// 凭据过期不是这一行的问题：整批推都推不出去，保留计数以便修好后重试。
+			if isTodoReminderTokenExpired(err) {
+				logger.Warnf(ctx, "workbench todo reminder: bot token expired, skip bump: tenant=%d mirror=%s err=%v",
+					row.TenantID, row.ID, err)
+				continue
+			}
+			logger.Warnf(ctx, "workbench todo reminder: push failed: tenant=%d mirror=%s err=%v",
+				row.TenantID, row.ID, err)
+			continue
+		}
+		if err := deps.Todo.BumpRemindersSent(ctx, row.ID); err != nil {
+			// 已推出去但没计数：下一轮可能重复推一次。宁可重复不丢，只记日志。
+			logger.Warnf(ctx, "workbench todo reminder: bump failed: mirror=%s err=%v", row.ID, err)
+			continue
+		}
+		pushed++
+	}
+
+	// 只记规模，不记标题与正文（日志口径同 §11.9）。
+	logger.Infof(ctx, "workbench todo reminder: due=%d pushed=%d", len(rows), pushed)
+	return nil
+}
+
+// todoReminderText 拼提醒正文。截止日期是前端算好的短字符串，空值给占位文案
+// 而不是留一个空括号。
+func todoReminderText(title, due string) string {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "未命名待办"
+	}
+	title = clipRunes(title, todoReminderMaxTitleRunes)
+	due = strings.TrimSpace(due)
+	if due == "" {
+		due = todoReminderNoDue
+	}
+	return fmt.Sprintf("⏰ 待办提醒：%s（截止 %s）", title, due)
+}
+
+// isTodoReminderTokenExpired 认出「凭据死了」这一类推送错误。判定口径与
+// im.PushService 折叠 ErrWeChatTokenExpired 的条件保持一致，并额外接受原样透出的
+// 平台报文（-14 / session timeout），这样换成别的推送实现也不用改这里。
+func isTodoReminderTokenExpired(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, im.ErrWeChatTokenExpired) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "session timeout") || strings.Contains(msg, "-14")
+}

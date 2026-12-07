@@ -16,6 +16,10 @@ type IMBindingRepository interface {
 	// ListActiveByUser returns every active binding the account holds in the
 	// tenant, newest first. Used by the web-side status view.
 	ListActiveByUser(ctx context.Context, tenantID uint64, userID string) ([]*types.IMUserBinding, error)
+	// FindActiveBindingByUser resolves the account's newest live binding in the
+	// tenant, so outbound jobs (reminders) can turn an owner id into a
+	// platform/im_user_id to push to. Returns (nil, nil) when unbound.
+	FindActiveBindingByUser(ctx context.Context, tenantID uint64, userID string) (*types.IMUserBinding, error)
 
 	CreateCode(ctx context.Context, c *types.IMBindingCode) error
 	FindCodeByHash(ctx context.Context, tenantID uint64, codeHash string) (*types.IMBindingCode, error)

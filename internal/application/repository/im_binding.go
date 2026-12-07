@@ -85,6 +85,27 @@ func (r *imBindingRepository) ListActiveByUser(
 	return out, nil
 }
 
+// FindActiveBindingByUser reverse-looks a binding up by account, newest first:
+// a user may hold several platforms, and the most recently bound one is the
+// inbox they are actually reachable on.
+func (r *imBindingRepository) FindActiveBindingByUser(
+	ctx context.Context, tenantID uint64, userID string,
+) (*types.IMUserBinding, error) {
+	var b types.IMUserBinding
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND user_id = ? AND status = ?",
+			tenantID, userID, types.IMBindingStatusActive).
+		Order("bound_at DESC").
+		First(&b).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
 func (r *imBindingRepository) CreateCode(ctx context.Context, c *types.IMBindingCode) error {
 	return r.db.WithContext(ctx).Create(c).Error
 }

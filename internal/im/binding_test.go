@@ -74,6 +74,22 @@ func (f *fakeBindingRepo) ListActiveByUser(_ context.Context, t uint64, u string
 	sort.Slice(out, func(i, j int) bool { return out[i].BoundAt.After(out[j].BoundAt) })
 	return out, nil
 }
+
+// FindActiveBindingByUser picks the account's newest live binding, matching the
+// repository's reverse lookup used by outbound pushes.
+func (f *fakeBindingRepo) FindActiveBindingByUser(_ context.Context, t uint64, u string) (*types.IMUserBinding, error) {
+	var best *types.IMUserBinding
+	for _, b := range f.bindings {
+		if b.TenantID != t || b.UserID != u || b.Status != types.IMBindingStatusActive {
+			continue
+		}
+		if best == nil || b.BoundAt.After(best.BoundAt) {
+			best = b
+		}
+	}
+	return best, nil
+}
+
 func (f *fakeBindingRepo) CreateCode(_ context.Context, c *types.IMBindingCode) error {
 	if len(f.createCodeErrs) > 0 {
 		err := f.createCodeErrs[0]
