@@ -343,6 +343,10 @@ type Service struct {
 	// recorded for extraction.
 	memoryService interfaces.MemoryService
 
+	// todoIdentifier recognises to-dos in finished bound turns. May be nil when
+	// the workbench assistant is not wired, in which case turns are not scanned.
+	todoIdentifier imTodoIdentifier
+
 	// cmdRegistry holds all registered slash-commands.
 	cmdRegistry *CommandRegistry
 
@@ -937,6 +941,34 @@ func (s *Service) scheduleMemoryForBoundUser(
 func isBoundUser(ctx context.Context) bool {
 	p, ok := types.PrincipalFromContext(ctx)
 	return ok && p.Type == types.PrincipalWebUser && types.ActingViaFromContext(ctx) != ""
+}
+
+// imTodoIdentifier is the narrow seam the workbench to-do recogniser is wired
+// through, so the im package never depends on workbench types. The adapter that
+// satisfies it lives in the workbench wiring layer.
+type imTodoIdentifier interface {
+	IdentifyIMTodo(ctx context.Context, tenantID uint64, ownerID, itemID, agentID, turnText string) (created bool, err error)
+}
+
+// WithTodoIdentifier injects the to-do recogniser run after every finished
+// bound turn. Kept out of NewService's already-wide parameter list; the
+// container wires it after construction. A nil argument disables the trigger.
+func (s *Service) WithTodoIdentifier(t imTodoIdentifier) *Service {
+	s.todoIdentifier = t
+	return s
+}
+
+// triggerTodoIdentify runs to-do identification for a finished turn without
+// blocking the reply. Unbound visitors, a missing recogniser and an empty turn
+// are all skipped. The context is detached from cancellation so a /stop or a
+// finished request does not abort the extraction mid-flight.
+func (s *Service) triggerTodoIdentify(ctx context.Context, bound bool, tenantID uint64, ownerID, itemID, agentID, text string) {
+	if !bound || s.todoIdentifier == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	go func() {
+		_, _ = s.todoIdentifier.IdentifyIMTodo(context.WithoutCancel(ctx), tenantID, ownerID, itemID, agentID, text)
+	}()
 }
 
 // NewService creates a new IM service.
@@ -3082,9 +3114,19 @@ loop:
 		modelID = customAgent.Config.ModelID
 	}
 	if qaCtx.Err() == nil {
+		bound := isBoundUser(ctx)
 		s.scheduleMemoryForBoundUser(
-			ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID, memEnabled,
+			ctx, bound, session.ID, assistantMsg.ID, modelID, memEnabled,
 		)
+		// Same bound-only gate: turn the user's message into a to-do candidate.
+		// itemID is left empty; the frontend picks the target database at confirm.
+		tenantID, _ := types.TenantIDFromContext(ctx)
+		ownerID, _ := types.UserIDFromContext(ctx)
+		agentID := ""
+		if customAgent != nil {
+			agentID = customAgent.ID
+		}
+		s.triggerTodoIdentify(ctx, bound, tenantID, ownerID, "", agentID, msg.Content)
 	}
 
 	if finalizeErr != nil && fallbackErr != nil {
@@ -3315,7 +3357,17 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 		modelID = customAgent.Config.ModelID
 	}
 	if ctx.Err() == nil {
-		s.scheduleMemoryForBoundUser(ctx, isBoundUser(ctx), session.ID, assistantMsg.ID, modelID, memEnabled)
+		bound := isBoundUser(ctx)
+		s.scheduleMemoryForBoundUser(ctx, bound, session.ID, assistantMsg.ID, modelID, memEnabled)
+		// Same bound-only gate: turn the user's message into a to-do candidate.
+		// itemID is left empty; the frontend picks the target database at confirm.
+		tenantID, _ := types.TenantIDFromContext(ctx)
+		ownerID, _ := types.UserIDFromContext(ctx)
+		agentID := ""
+		if customAgent != nil {
+			agentID = customAgent.ID
+		}
+		s.triggerTodoIdentify(ctx, bound, tenantID, ownerID, "", agentID, query)
 	}
 
 	// Return raw answer — callers apply cleanIMContent with the appropriate FileService.
