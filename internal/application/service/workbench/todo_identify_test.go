@@ -12,11 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeTodoRepo 只把候选收进切片；其余九个方法返回零值，够本任务的断言用。
+// fakeTodoRepo 只把候选收进切片；其余方法返回零值，够本任务与反馈车道的断言用。
+// open / updates / statusCalls 供 Task 7 的反馈改状态用例记录写入。
 type fakeTodoRepo struct {
 	created []*types.WorkbenchTodoCandidate
 	// err 非空时让 CreateCandidate 失败，用于断言错误透传。
 	err error
+	// open 是 FindOpenMirrors 的固定返回（未完成镜像）。
+	open []*types.WorkbenchTodoMirror
+	// updates 记录 CreateUpdate 落库的变更补丁。
+	updates []*types.WorkbenchTodoUpdate
+	// statusCalls 记录 UpdateMirrorStatus 的调用参数，用于断言改状态。
+	statusCalls []string
 }
 
 func (r *fakeTodoRepo) CreateCandidate(_ context.Context, c *types.WorkbenchTodoCandidate) error {
@@ -41,6 +48,12 @@ func (r *fakeTodoRepo) UpsertMirror(_ context.Context, _ *types.WorkbenchTodoMir
 	return nil
 }
 
+func (r *fakeTodoRepo) FindOpenMirrors(
+	_ context.Context, _ uint64, _ string, _ int,
+) ([]*types.WorkbenchTodoMirror, error) {
+	return r.open, nil
+}
+
 func (r *fakeTodoRepo) DueMirrors(
 	_ context.Context, _ time.Time, _ int,
 ) ([]*types.WorkbenchTodoMirror, error) {
@@ -50,12 +63,14 @@ func (r *fakeTodoRepo) DueMirrors(
 func (r *fakeTodoRepo) BumpRemindersSent(_ context.Context, _ string) error { return nil }
 
 func (r *fakeTodoRepo) UpdateMirrorStatus(
-	_ context.Context, _ uint64, _ string, _ string, _ string, _ string,
+	_ context.Context, _ uint64, _ string, _ string, _ string, status string,
 ) error {
+	r.statusCalls = append(r.statusCalls, status)
 	return nil
 }
 
-func (r *fakeTodoRepo) CreateUpdate(_ context.Context, _ *types.WorkbenchTodoUpdate) error {
+func (r *fakeTodoRepo) CreateUpdate(_ context.Context, u *types.WorkbenchTodoUpdate) error {
+	r.updates = append(r.updates, u)
 	return nil
 }
 

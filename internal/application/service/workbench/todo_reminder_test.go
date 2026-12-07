@@ -39,6 +39,13 @@ func (r *reminderTodoRepo) UpsertMirror(context.Context, *types.WorkbenchTodoMir
 	return nil
 }
 
+// FindOpenMirrors 本任务不用；返回空表示「没有可反馈的镜像」。
+func (r *reminderTodoRepo) FindOpenMirrors(
+	context.Context, uint64, string, int,
+) ([]*types.WorkbenchTodoMirror, error) {
+	return nil, nil
+}
+
 func (r *reminderTodoRepo) DueMirrors(
 	context.Context, time.Time, int,
 ) ([]*types.WorkbenchTodoMirror, error) {

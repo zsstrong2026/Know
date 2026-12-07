@@ -18,6 +18,11 @@ type WorkbenchTodoRepository interface {
 	MarkCandidate(ctx context.Context, id, status string, at time.Time) error
 
 	UpsertMirror(ctx context.Context, m *types.WorkbenchTodoMirror) error
+	// FindOpenMirrors lists the owner's unfinished mirrors (earliest remind_at
+	// first) so feedback like "交了" can be matched against a concrete row.
+	FindOpenMirrors(
+		ctx context.Context, tenantID uint64, ownerID string, limit int,
+	) ([]*types.WorkbenchTodoMirror, error)
 	DueMirrors(ctx context.Context, now time.Time, limit int) ([]*types.WorkbenchTodoMirror, error)
 	BumpRemindersSent(ctx context.Context, id string) error
 	UpdateMirrorStatus(ctx context.Context, tenantID uint64, ownerID, itemID, rowID, status string) error

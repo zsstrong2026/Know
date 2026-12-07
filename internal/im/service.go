@@ -347,6 +347,10 @@ type Service struct {
 	// the workbench assistant is not wired, in which case turns are not scanned.
 	todoIdentifier imTodoIdentifier
 
+	// todoFeedback matches "交了 / 推迟到下周 / 不做了" against the owner's open
+	// to-do mirrors. May be nil when the workbench assistant is not wired.
+	todoFeedback imTodoFeedback
+
 	// cmdRegistry holds all registered slash-commands.
 	cmdRegistry *CommandRegistry
 
@@ -975,6 +979,58 @@ func (s *Service) triggerTodoIdentify(ctx context.Context, bound bool, tenantID 
 		}()
 		if _, err := id.IdentifyIMTodo(context.WithoutCancel(ctx), tenantID, ownerID, itemID, agentID, text); err != nil {
 			logger.Warnf(ctx, "[IM] todo identify failed: %v", err)
+		}
+	}()
+}
+
+// imTodoFeedback is the narrow seam the workbench to-do feedback parser is
+// wired through, so the im package never depends on workbench types. The
+// adapter that satisfies it lives in the workbench wiring layer (Task 10).
+//
+// applied reports whether a pending change was queued; askClarify is a ready
+// question for the user when the parser could not pin down a row. Neither the
+// IM layer nor this contract cancels a turn on failure.
+type imTodoFeedback interface {
+	HandleTodoFeedback(
+		ctx context.Context, tenantID uint64, ownerID, text string,
+	) (applied bool, askClarify string, err error)
+}
+
+// WithTodoFeedback injects the to-do feedback parser run after every finished
+// bound turn. Kept out of NewService's already-wide parameter list; the
+// container wires it after construction. A nil argument disables the trigger.
+func (s *Service) WithTodoFeedback(f imTodoFeedback) *Service {
+	s.todoFeedback = f
+	return s
+}
+
+// triggerTodoFeedback runs to-do feedback parsing for a finished turn without
+// blocking the reply. Unbound visitors, a missing parser and an empty turn are
+// all skipped. Running it on every bound turn is intentional: the parser itself
+// no-ops when the owner has no open mirrors.
+//
+// A non-empty askClarify is only logged — replying into the conversation from
+// this asynchronous tail is out of scope for this task (the reply has already
+// been sent), so the question would arrive out of order.
+func (s *Service) triggerTodoFeedback(ctx context.Context, bound bool, tenantID uint64, ownerID, text string) {
+	if !bound || s.todoFeedback == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	fb := s.todoFeedback
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Warnf(ctx, "[IM] todo feedback panicked: %v", r)
+			}
+		}()
+		applied, askClarify, err := fb.HandleTodoFeedback(context.WithoutCancel(ctx), tenantID, ownerID, text)
+		if err != nil {
+			logger.Warnf(ctx, "[IM] todo feedback failed: %v", err)
+			return
+		}
+		if !applied && strings.TrimSpace(askClarify) != "" {
+			// Only logged: see the doc comment above.
+			logger.Infof(ctx, "[IM] todo feedback needs clarification: tenant=%d owner=%s", tenantID, ownerID)
 		}
 	}()
 }
@@ -3135,6 +3191,8 @@ loop:
 			agentID = customAgent.ID
 		}
 		s.triggerTodoIdentify(ctx, bound, tenantID, ownerID, "", agentID, msg.Content)
+		// Same gate, same tail: parse "交了 / 推迟到下周" against open mirrors.
+		s.triggerTodoFeedback(ctx, bound, tenantID, ownerID, msg.Content)
 	}
 
 	if finalizeErr != nil && fallbackErr != nil {
@@ -3376,6 +3434,8 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 			agentID = customAgent.ID
 		}
 		s.triggerTodoIdentify(ctx, bound, tenantID, ownerID, "", agentID, query)
+		// Same gate, same tail: parse "交了 / 推迟到下周" against open mirrors.
+		s.triggerTodoFeedback(ctx, bound, tenantID, ownerID, query)
 	}
 
 	// Return raw answer — callers apply cleanIMContent with the appropriate FileService.

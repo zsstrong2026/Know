@@ -96,6 +96,30 @@ func (r *workbenchTodoRepository) UpsertMirror(
 	return r.db.WithContext(ctx).Create(m).Error
 }
 
+// FindOpenMirrors lists the owner's unfinished mirrors, earliest remind_at
+// first, so IM feedback ("交了" / "推迟到下周") can be matched to a real row.
+//
+// The status comparison is lower-cased because the mirror stores whatever the
+// frontend reported; the Task 3 contract says lowercase (todo/doing/done), but
+// historical rows may differ in case. All three "finished" spellings are
+// excluded — reminders use the same set (see todo_reminder.go).
+func (r *workbenchTodoRepository) FindOpenMirrors(
+	ctx context.Context, tenantID uint64, ownerID string, limit int,
+) ([]*types.WorkbenchTodoMirror, error) {
+	q := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ? AND LOWER(status) NOT IN (?, ?, ?)",
+			tenantID, ownerID, "done", "cancelled", "canceled").
+		Order("remind_at ASC")
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	var rows []*types.WorkbenchTodoMirror
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // DueMirrors lists mirrors whose remind_at has passed and that still have
 // reminder budget left, earliest first.
 func (r *workbenchTodoRepository) DueMirrors(
