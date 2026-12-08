@@ -242,6 +242,11 @@ type agentService struct {
 	// mcpRevalidator re-lists saved MCP tool directories that may be out of
 	// date. It is shared by every agent engine so its cooldown spans turns.
 	mcpRevalidator *tools.MCPDirectoryRevalidator
+
+	// sopAssistant backs the SOP tool group handed to bound IM users. It is a
+	// late dependency (the SOP services are assembled after the agent service),
+	// so it is installed through WithSOPAssistant rather than the constructor.
+	sopAssistant tools.SOPAssistant
 }
 
 // shellJobSource is the part of *ShellJobService the agent asks about
@@ -374,6 +379,7 @@ func (s *agentService) CreateAgentEngine(
 	}
 	s.registerMCPTools(ctx, toolRegistry, config)
 	s.registerOperationTools(ctx, toolRegistry, config)
+	s.registerSOPToolsForBoundIM(ctx, toolRegistry, config)
 	registerProductDocTools(ctx, toolRegistry, config)
 	s.registerSOPSubmitTool(ctx, toolRegistry, config, sessionID)
 
@@ -729,6 +735,46 @@ func (s *agentService) registerOperationTools(
 			toolRegistry.RegisterTool(tools.NewFillPageTool(actor))
 		}
 	}
+}
+
+// WithSOPAssistant installs the SOP business layer the SOP tool group calls.
+// It is a setter because the SOP services come up after the agent service in
+// the container, and the constructor already takes too many parameters (see
+// userEnvResolver for the same reasoning).
+func (s *agentService) WithSOPAssistant(a tools.SOPAssistant) *agentService {
+	s.sopAssistant = a
+	return s
+}
+
+// registerSOPToolsForBoundIM grants the SOP tool group to bound IM users only.
+//
+// The predicate is the same one the session read path uses (session.go): a real
+// signed-in account acting through the IM pipeline, i.e. ActingVia carries the
+// "im:<channel>" prefix. Everyone else keeps today's surface — API keys, embed
+// visitors and unbound IM users have no user to attribute an item or a run to,
+// and a Web console run reaches SOP through the UI instead of tools. A missing
+// assistant means the adapter was never wired, which withholds the group rather
+// than handing the model six tools that answer "SOP assistant is not available".
+func (s *agentService) registerSOPToolsForBoundIM(
+	ctx context.Context,
+	toolRegistry *tools.ToolRegistry,
+	config *types.AgentConfig,
+) {
+	if config == nil || toolRegistry == nil || s.sopAssistant == nil {
+		return
+	}
+	caller := types.CallerFromContext(ctx)
+	if caller.TenantID == 0 || strings.TrimSpace(caller.UserID) == "" ||
+		types.IsSyntheticUserID(caller.UserID) {
+		return
+	}
+	if !strings.HasPrefix(types.ActingViaFromContext(ctx), "im:") {
+		return
+	}
+	for _, tool := range tools.NewSOPTools(s.sopAssistant) {
+		toolRegistry.RegisterTool(tool)
+	}
+	logger.Infof(ctx, "Registered SOP tool group for bound IM session")
 }
 
 // registerSOPSubmitTool mounts submit_node_result for SOP step sessions only:
