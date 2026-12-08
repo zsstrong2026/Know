@@ -1333,6 +1333,16 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		return sop.NewItemService(projects, items, extras, runs).
 			WithSessions(repository.NewSopSessionLister(db))
 	}))
+	// 智能体直调 SOP 的窄门面（子项目 C / Task 6）：只依赖仓储 + Run/Item 服务，
+	// 不持有引擎，所以能排在引擎之前构造。真正生效靠下面的 Invoke 把适配器塞进
+	// agentService——绑定 IM 会话在每轮 RegisterSOPTools 时才拿到工具。
+	must(container.Provide(func(
+		projects interfaces.SopProjectRepository, templates interfaces.SopTemplateRepository,
+		runs interfaces.SopRunRepository, runSvc *sop.RunService, itemSvc *sop.ItemService,
+	) *sop.Assistant {
+		return sop.NewAssistant(projects, templates, runs, runSvc, itemSvc)
+	}))
+	must(container.Invoke(wireSOPToolsToAgents))
 	// 项目黑板与简报（T59/T60/T61）：黑板是唯一事实来源，简报只是它的投影。
 	// 依赖方向固定为 BriefService ← NotesService ← Engine.OnRunFinal，无环。
 	must(container.Provide(func(
