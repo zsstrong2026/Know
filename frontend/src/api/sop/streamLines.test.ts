@@ -48,8 +48,9 @@ test('node_status 等非展示事件返回 null', () => {
   assert.equal(eventToLine({ type: 'unknown' }, 'n1', 1), null);
 });
 
-test('JSONL 历史日志解析：JSON 行走事件，非 JSON 行按日志保留', () => {
+test('JSONL 历史日志解析：JSON 行走事件，会话元信息与非 JSON 行按规则处理', () => {
   const raw = [
+    JSON.stringify({ type: 'session', payload: { session_id: 's1' } }),
     JSON.stringify({ type: 'text_delta', text: '第一段' }),
     JSON.stringify({ type: 'text_delta', text: '续写' }),
     JSON.stringify({ type: 'tool_call', tool_name: 'read_file', payload: { path: 'a.md' } }),
@@ -65,6 +66,8 @@ test('JSONL 历史日志解析：JSON 行走事件，非 JSON 行按日志保留
   assert.equal(lines[2].kind, 'log');
   assert.equal(lines[3].kind, 'log');
   assert.ok(lines.every((line) => line.nodeId === 'n9'));
+  // session 元信息不渲染为日志行
+  assert.ok(lines.every((line) => !line.text.includes('session_id')));
 });
 
 test('nextLineId 在最大值基础上递增，trimLines 保留尾部', () => {

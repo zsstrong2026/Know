@@ -86,6 +86,9 @@ export function eventToLine(
       return { ...base, kind: 'result', text: String(ev.text || '') };
     case 'error':
       return { ...base, kind: 'error', text: String(ev.text || '') };
+    case 'session':
+      // 会话元信息仅供续跑，不渲染
+      return null;
     default:
       return null;
   }
@@ -150,6 +153,8 @@ export function parseLogEvents(raw: string, nodeId: string, startId = 1): Stream
       out.push(line);
       continue;
     }
+    // 会话元信息（session_id 等）只供续跑取 id，不作为可读日志展示
+    if (parsed?.type === 'session') continue;
     // 非 JSON 或 node_status 等非展示事件：按纯日志行保留
     out.push({ id: next, nodeId, kind: 'log', text: clip(text, 1000) });
   }

@@ -1,4 +1,5 @@
 {"type":"session_start","session_id":"sess-p"}
-{"type":"message_update","text":"开始"}
-{"type":"message_update","text":"收尾"}
-{"type":"agent_end","session_id":"sess-p"}
+{"type":"message_update","usage":{"input":10,"output":2},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"开始"}}
+{"type":"message_update","assistantMessageEvent":{"type":"toolcall_start","contentIndex":1,"id":"call-1","toolName":"bash"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"收尾"}}
+{"type":"agent_end","messages":[]}

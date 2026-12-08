@@ -57,10 +57,26 @@ func TestPiAdapter(t *testing.T) {
 	require.Contains(t, content, `"id": "m1"`)
 	require.Contains(t, content, "${SOP_CLI_API_KEY}")
 
+	// 新版（1.8+）：正文在 assistantMessageEvent.delta，工具调用在 toolcall_start
 	evs, term := parseFixture(t, a, "testdata/pi/stream.jsonl")
 	require.True(t, term, "agent_end 是终态")
 	require.Len(t, filterType(evs, executor.StreamEventTextDelta), 2)
+	toolCalls := filterType(evs, executor.StreamEventToolCall)
+	require.Len(t, toolCalls, 1)
+	require.Equal(t, "bash", toolCalls[0].ToolName)
+	// agent_end 不再带 session_id 时，续跑 id 回退到 session_start
 	require.Equal(t, "sess-p", a.ResumeID(evs))
+
+	// 旧版顶层 text 仍兼容
+	old, oldTerm := a.ParseLine(`{"type":"message_update","text":"旧格式","session_id":"sess-old"}`)
+	require.False(t, oldTerm)
+	require.Len(t, old, 1)
+	require.Equal(t, "旧格式", old[0].Text)
+
+	// 旧版 agent_end 自带 session_id 时仍以 result 为准
+	oldEnd, oldEndTerm := a.ParseLine(`{"type":"agent_end","session_id":"sess-old-end"}`)
+	require.True(t, oldEndTerm)
+	require.Equal(t, "sess-old-end", a.ResumeID(oldEnd))
 }
 
 func TestDshAdapter(t *testing.T) {

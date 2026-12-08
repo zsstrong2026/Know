@@ -243,7 +243,11 @@ func (PiAdapter) Env(tb executor.TaskBook) map[string]string {
 	return env
 }
 
-// ParseLine：message_update → text_delta；agent_end → 终态。
+// ParseLine：message_update → text_delta/tool_call；agent_end → 终态。
+//
+// pi 1.8 起 JSON 协议改为「事件包一层」：message_update 不再带顶层 text，
+// 正文增量在 assistantMessageEvent.delta（type=text_delta），工具调用在
+// type=toolcall_start（带 toolName）。旧版顶层 text 仍保留兼容分支。
 func (a PiAdapter) ParseLine(line string) ([]executor.StreamEvent, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" || !strings.HasPrefix(line, "{") {
@@ -251,20 +255,54 @@ func (a PiAdapter) ParseLine(line string) ([]executor.StreamEvent, bool) {
 	}
 	var frame struct {
 		Type      string `json:"type"`
-		Text      string `json:"text"`
-		SessionID string `json:"session_id"`
+		Text      string `json:"text"`       // 旧版（<=1.7）增量正文
+		SessionID string `json:"session_id"` // 旧版 agent_end 会话 id
 		Error     string `json:"error"`
+		// 新版 message_update 的增量事件载体
+		AssistantMessageEvent *struct {
+			Type     string `json:"type"` // text_delta | toolcall_start | ...
+			Delta    string `json:"delta"`
+			ToolName string `json:"toolName"`
+		} `json:"assistantMessageEvent"`
 	}
 	if err := json.Unmarshal([]byte(line), &frame); err != nil {
 		return nil, false
 	}
 	now := time.Now()
 	switch frame.Type {
-	case "message_update", "message_delta":
-		if frame.Text == "" {
+	case "session_start":
+		// 会话元信息：不对外展示，只供 ResumeID 回退取续跑 id。
+		// pi 1.8 起 agent_end 不再携带 session_id，首帧 session_start 是唯一来源。
+		if frame.SessionID == "" {
 			return nil, false
 		}
-		return []executor.StreamEvent{{Type: executor.StreamEventTextDelta, Text: frame.Text, At: now}}, false
+		return []executor.StreamEvent{{
+			Type:    executor.StreamEventSession,
+			Payload: marshalPayload(map[string]any{"session_id": frame.SessionID}),
+			At:      now,
+		}}, false
+	case "message_update", "message_delta":
+		// 旧版兼容：顶层 text 即增量正文
+		if frame.Text != "" {
+			return []executor.StreamEvent{{Type: executor.StreamEventTextDelta, Text: frame.Text, At: now}}, false
+		}
+		inner := frame.AssistantMessageEvent
+		if inner == nil {
+			return nil, false
+		}
+		switch inner.Type {
+		case "text_delta":
+			if inner.Delta == "" {
+				return nil, false
+			}
+			return []executor.StreamEvent{{Type: executor.StreamEventTextDelta, Text: inner.Delta, At: now}}, false
+		case "toolcall_start":
+			if inner.ToolName == "" {
+				return nil, false
+			}
+			return []executor.StreamEvent{{Type: executor.StreamEventToolCall, ToolName: inner.ToolName, At: now}}, false
+		}
+		return nil, false
 	case "agent_end":
 		status := "success"
 		reason := ""
@@ -280,11 +318,12 @@ func (a PiAdapter) ParseLine(line string) ([]executor.StreamEvent, bool) {
 	}
 }
 
-// ResumeID：agent_end 的 session_id。
+// ResumeID：优先 agent_end 的 session_id；pi 1.8+ 该帧不再携带，
+// 回退到 session_start 记录的 session_id。倒序扫描保证 result 优先。
 func (a PiAdapter) ResumeID(events []executor.StreamEvent) string {
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]
-		if ev.Type != executor.StreamEventResult || len(ev.Payload) == 0 {
+		if ev.Type != executor.StreamEventResult && ev.Type != executor.StreamEventSession {
 			continue
 		}
 		var payload struct {
