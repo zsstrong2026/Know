@@ -301,6 +301,10 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewMemoryRepository))
 	// 工作台条目仓储（P0-4b spike：仅条目内容读写）
 	must(container.Provide(repository.NewWorkbenchRepository))
+	// IM 待办三表仓储（子项目 B / Task 3）：候选、镜像、待应用变更。
+	// 三张表都由 tenant_id + owner_id 隔离，仓储方法按调用者身份取数，
+	// 容器这里不做额外包装。
+	must(container.Provide(repository.NewWorkbenchTodoRepository))
 	// 会议录音仓储（Task 5）：录音元数据 + 边录边传分片，按 tenant+owner 隔离。
 	must(container.Provide(repository.NewMeetingRecordingRepository))
 	// 回音壁文章仓储：一条回声一行，重新生成覆盖。
@@ -379,21 +383,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// 工作台内联 AI：只复用模型与智能体的提示词/生成参数，不接工具与检索（§11.2）。
 	// 问答车道额外注入会话检索与知识库服务，检索范围由服务层强制为工作 KB。
 	// 技能只作为「改写风格」的文本来源注入：不启动沙箱、不执行脚本。
-	must(container.Provide(func(
-		repo interfaces.WorkbenchRepository,
-		models interfaces.ModelService,
-		agents interfaces.CustomAgentService,
-		cfg *config.Config,
-		sessions interfaces.SessionService,
-		kbService interfaces.KnowledgeBaseService,
-		skillSvc *service.TenantSkillService,
-	) *workbenchservice.AIService {
-		svc := workbenchservice.NewAIServiceWithDeps(repo, models, agents, cfg, sessions, kbService)
-		if skillSvc != nil {
-			svc = svc.WithSkills(skillSvc)
-		}
-		return svc
-	}))
+	//
+	// 待办仓储在这里只接 WithTodoRepo（识别/反馈/HTTP 车道都要它）。到期提醒的
+	// 其余依赖里有一条 *im.PushService，而 PushService 需要 *im.Service、*im.Service
+	// 又要从这里挂回识别/反馈适配器——直接写进本 provider 会形成 dig 环。因此
+	// WithTodoReminder 放到 registerIMService 里补（那时 im.Service 已构造），
+	// 本 provider 保持只依赖「不会反向要 im」的东西。
+	must(container.Provide(provideWorkbenchAIService))
 	// 洞察服务：工作 KB + 知识/分块仓储 + 模型服务，全部用窄接口使用。
 	must(container.Provide(func(
 		repo interfaces.InsightRepository,
@@ -1133,6 +1129,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewWorkbenchInsightHandler))
 	// 会议记录 handler：录音上传、边录边传、转写与纪要；受 flags.Meetings 控制。
 	must(container.Provide(handler.NewWorkbenchMeetingHandler))
+	// 待办 handler（子项目 B / Task 10）：候选确认 / 镜像同步 / 拉取并应用变更。
+	// 路由在 router.go 里按非 nil 注册（Task 8 已就位），所以这个 provider
+	// 一旦缺失就是 404 而不是编译错误——router_wiring_test 与工作台 todo 容器
+	// 测试都断言它非 nil。
+	must(container.Provide(handler.NewWorkbenchTodoHandler))
 	// 工作台清理器：回收站 30 天硬删、孤儿清理与 7 天预警、归档对账（§5.6）。
 	must(container.Provide(workbenchservice.NewCleanupRunner))
 	must(container.Invoke(startWorkbenchCleanup))
@@ -1185,7 +1186,22 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewIMBindingRepository))
 	must(container.Provide(provideIMBindingService))
 	must(container.Provide(imPkg.NewService))
+	// Proactive push bridge: bindings decide whether an IM user has an inbox,
+	// *im.Service supplies the live channel. Provided as a singleton so the
+	// reminder tick and future SOP progress notices share one instance.
+	//
+	// 这里没有环：PushService 只依赖 (IMBindingRepository, *im.Service)，而
+	// *im.Service 不依赖 PushService——识别/反馈适配器是在下面的 Invoke 里
+	// 用 setter 补的，不是构造参数。
+	must(container.Provide(func(
+		bindings interfaces.IMBindingRepository,
+		imService *imPkg.Service,
+	) *imPkg.PushService {
+		return imPkg.NewPushService(bindings, imService)
+	}))
 	must(container.Invoke(registerIMService))
+	// 待办到期提醒：每 5 分钟扫一批到期镜像，经 PushService 推给绑定主人。
+	must(container.Invoke(startTodoReminders))
 	must(container.Provide(handler.NewIMHandler))
 	must(container.Provide(handler.NewIMBindingHandler))
 	must(container.Provide(handler.NewEmbedChannelHandler))
@@ -2764,6 +2780,35 @@ func registerWebSearchProviders(registry *infra_web_search.Registry) {
 	registry.Add(infra_web_search.Spec{Type: "searchapi", Filters: true, Search: infra_web_search.NewSearchAPIProvider})
 }
 
+// provideWorkbenchAIService builds the inline workbench AI service.
+//
+// 拆成具名 provider（而不是内联闭包）是为了让容器测试能只解析这一小块：
+// 待办识别 / 反馈 / HTTP 三条车道都依赖它，缺一个 setter 在线上是「功能静默
+// 不生效」而不是报错。
+//
+// 待办仓储是可选项（WithTodoRepo 未注入时识别直接返回 nil,nil）。到期提醒的
+// 其余依赖需要 *im.PushService，见本函数上方调用点的注释：那部分由
+// registerIMService 补齐，避免 dig 环。
+func provideWorkbenchAIService(
+	repo interfaces.WorkbenchRepository,
+	models interfaces.ModelService,
+	agents interfaces.CustomAgentService,
+	cfg *config.Config,
+	sessions interfaces.SessionService,
+	kbService interfaces.KnowledgeBaseService,
+	skillSvc *service.TenantSkillService,
+	todoRepo interfaces.WorkbenchTodoRepository,
+) *workbenchservice.AIService {
+	svc := workbenchservice.NewAIServiceWithDeps(repo, models, agents, cfg, sessions, kbService)
+	if skillSvc != nil {
+		svc = svc.WithSkills(skillSvc)
+	}
+	if todoRepo != nil {
+		svc = svc.WithTodoRepo(todoRepo)
+	}
+	return svc
+}
+
 // provideIMBindingService builds the IM identity-binding service. Kept as a
 // named provider (not an inline closure) so tests can resolve it directly and
 // assert the resulting *imPkg.BindingService is non-nil.
@@ -2785,15 +2830,44 @@ func provideIMBindingService(
 // registerIMService registers adapter factories, loads enabled channels, and
 // wires the process-lifetime shutdown hook. Each platform's factory lives in
 // its own subpackage to keep this file focused on wiring.
+//
+// 这里同时挂上工作台待办的两个方向（子项目 B / Task 10）：
+//   - im → workbench：识别/反馈适配器，每轮绑定对话结束后在主回调之外跑一次；
+//   - workbench → im：提醒调度的 TodoReminderDeps（含 PushService）。
+//
+// 为什么两件事都在这个 Invoke 里做：PushService 要 *im.Service，而 *im.Service
+// 要靠这里的 setter 才能拿到工作台适配器。把任一边写进 provider 的构造参数都会
+// 让 dig 判定为循环依赖；放到「im.Service 已构造之后」的 Invoke 里，两边都只
+// 依赖已经存在的实例，没有环。
 func registerIMService(
 	imService *imPkg.Service,
 	cleaner interfaces.ResourceCleaner,
 	binding *imPkg.BindingService,
 	mem interfaces.MemoryService,
+	pushSvc *imPkg.PushService,
+	aiSvc *workbenchservice.AIService,
+	bindings interfaces.IMBindingRepository,
+	todoRepo interfaces.WorkbenchTodoRepository,
 ) {
 	// Identity binding + memory extraction hooks. Both are optional at the
 	// service level (nil-safe), but the container always supplies them.
 	imService.WithBindingService(binding).WithMemoryService(mem)
+
+	// 待办识别（T4/T5）与反馈（T7）的门面：适配器负责把工作的丰富签名收敛成
+	// im 包的两个窄接口，im 包因此不 import workbench。
+	if aiSvc != nil {
+		imService.
+			WithTodoIdentifier(todoIdentifyAdapter{ai: aiSvc}).
+			WithTodoFeedback(todoFeedbackAdapter{ai: aiSvc})
+		// 提醒调度的三件依赖在 AIService 构造后补齐（那里只接了 WithTodoRepo）。
+		if todoRepo != nil && bindings != nil && pushSvc != nil {
+			aiSvc.WithTodoReminder(workbenchservice.TodoReminderDeps{
+				Todo:     todoRepo,
+				Bindings: bindings,
+				Pusher:   pushSvc,
+			})
+		}
+	}
 
 	imService.RegisterAdapterFactory("wecom", wecom.NewFactory())
 	imService.RegisterAdapterFactory("feishu", feishu.NewFactory(feishu.RegionFeishu))
@@ -3078,6 +3152,41 @@ func startTemporaryDocumentCleanup(svc interfaces.TemporaryDocumentService, clea
 		}
 	}()
 	cleaner.RegisterWithName("TemporaryDocumentCleanup", func() error {
+		close(stop)
+		return nil
+	})
+}
+
+// startTodoReminders 启动 IM 待办的到期提醒 tick（子项目 B / Task 10）。
+//
+// 与 WorkbenchCleanupRunner / UserMachineGC 同构：容器初始化时起协程，资源
+// 清理器在停机时通知退出，避免 SIGTERM 卡在一轮扫描上。每 5 分钟一轮：
+// 提醒不是实时业务，轮次太密只会把模型/推送频控压满。
+//
+// 首轮延迟一个周期而不是立刻跑：启动阶段 IM 通道可能还在建连，此时扫到期行
+// 只会把「无可用通道」的静默跳过刷一遍日志。依赖未装配时 RunTodoReminders
+// 自己返回 nil，这里不重复判断。
+func startTodoReminders(ai *workbenchservice.AIService, cleaner interfaces.ResourceCleaner) {
+	if ai == nil || cleaner == nil {
+		return
+	}
+	const interval = 5 * time.Minute
+	stop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if err := ai.RunTodoReminders(context.Background(), time.Now()); err != nil {
+					logger.Warnf(context.Background(), "[WorkbenchTodo] reminder run failed: %v", err)
+				}
+			case <-stop:
+				return
+			}
+		}
+	}()
+	cleaner.RegisterWithName("WorkbenchTodoReminders", func() error {
 		close(stop)
 		return nil
 	})
