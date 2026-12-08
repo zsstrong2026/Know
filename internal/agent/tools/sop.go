@@ -119,8 +119,15 @@ func NewSOPTools(a SOPAssistant) []types.Tool {
 	}
 }
 
+// sopAssistantUnavailable 是依赖缺失时的答复：装配漏了适配器时模型得到可读的失败，
+// 而不是一次空指针 panic 把整个请求打崩。
+const sopAssistantUnavailable = "SOP assistant is not available"
+
 // Execute 校验身份后把调用交给对应动作。
 func (t *SOPTool) Execute(ctx context.Context, args json.RawMessage) (*types.ToolResult, error) {
+	if t.assistant == nil {
+		return sopFailure(sopAssistantUnavailable), nil
+	}
 	caller := types.CallerFromContext(ctx)
 	if caller.TenantID == 0 || strings.TrimSpace(caller.UserID) == "" ||
 		types.IsSyntheticUserID(caller.UserID) {
@@ -204,10 +211,6 @@ var sopStartRunTool = BaseTool{
       "type": "string",
       "description": "Optional work item id the run belongs to"
     },
-    "project_id": {
-      "type": "string",
-      "description": "Optional project id, when the template is not enough to locate it"
-    },
     "confirmed": {
       "type": "boolean",
       "description": "Set to true only after the user has explicitly agreed to starting this run"
@@ -278,7 +281,6 @@ type sopCreateItemArgs struct {
 type sopStartRunArgs struct {
 	TemplateID string `json:"template_id"`
 	ItemID     string `json:"item_id"`
-	ProjectID  string `json:"project_id"`
 	Confirmed  bool   `json:"confirmed"`
 }
 

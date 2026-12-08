@@ -195,6 +195,18 @@ func TestSOPStartRunWithConfirmationStartsRun(t *testing.T) {
 	require.Equal(t, "queued", out.Status)
 }
 
+func TestSOPToolsWithoutAssistantFailGracefully(t *testing.T) {
+	// A group built without an adapter must answer with a readable failure, not panic.
+	for _, tool := range NewSOPTools(nil) {
+		res, err := tool.Execute(sopCallerContext(7, "u1"),
+			json.RawMessage(`{"project_id":"p1","title":"t","template_id":"tpl-1","run_id":"r1",
+				"confirmed":true}`))
+		require.NoErrorf(t, err, "%s", tool.Name())
+		require.Falsef(t, res.Success, "%s must fail without an assistant", tool.Name())
+		require.Equalf(t, "SOP assistant is not available", res.Error, "%s error message", tool.Name())
+	}
+}
+
 func TestSOPToolsRejectMissingCaller(t *testing.T) {
 	// No caller at all, and a synthetic principal: neither may reach the service.
 	contexts := map[string]context.Context{
