@@ -2848,6 +2848,7 @@ func registerIMService(
 	aiSvc *workbenchservice.AIService,
 	bindings interfaces.IMBindingRepository,
 	todoRepo interfaces.WorkbenchTodoRepository,
+	cfg *config.Config,
 ) {
 	// Identity binding + memory extraction hooks. Both are optional at the
 	// service level (nil-safe), but the container always supplies them.
@@ -2855,7 +2856,11 @@ func registerIMService(
 
 	// 待办识别（T4/T5）与反馈（T7）的门面：适配器负责把工作的丰富签名收敛成
 	// im 包的两个窄接口，im 包因此不 import workbench。
-	if aiSvc != nil {
+	//
+	// 与 HTTP 车道一致地受 Workbench.Enabled 门控：工作台关闭时既不识别也不提醒，
+	// 否则每个绑定用户的 IM 轮次都会白花一次模型调用、提醒照发，而 HTTP 入口却是 404。
+	workbenchEnabled := cfg != nil && cfg.Workbench != nil && cfg.Workbench.Enabled
+	if workbenchEnabled && aiSvc != nil {
 		imService.
 			WithTodoIdentifier(todoIdentifyAdapter{ai: aiSvc}).
 			WithTodoFeedback(todoFeedbackAdapter{ai: aiSvc})
@@ -3166,8 +3171,12 @@ func startTemporaryDocumentCleanup(svc interfaces.TemporaryDocumentService, clea
 // 首轮延迟一个周期而不是立刻跑：启动阶段 IM 通道可能还在建连，此时扫到期行
 // 只会把「无可用通道」的静默跳过刷一遍日志。依赖未装配时 RunTodoReminders
 // 自己返回 nil，这里不重复判断。
-func startTodoReminders(ai *workbenchservice.AIService, cleaner interfaces.ResourceCleaner) {
+func startTodoReminders(ai *workbenchservice.AIService, cleaner interfaces.ResourceCleaner, cfg *config.Config) {
 	if ai == nil || cleaner == nil {
+		return
+	}
+	// 与 HTTP 车道、识别/反馈接线一致：工作台关闭时不起提醒循环。
+	if cfg == nil || cfg.Workbench == nil || !cfg.Workbench.Enabled {
 		return
 	}
 	const interval = 5 * time.Minute
@@ -3178,9 +3187,17 @@ func startTodoReminders(ai *workbenchservice.AIService, cleaner interfaces.Resou
 		for {
 			select {
 			case <-ticker.C:
-				if err := ai.RunTodoReminders(context.Background(), time.Now()); err != nil {
-					logger.Warnf(context.Background(), "[WorkbenchTodo] reminder run failed: %v", err)
-				}
+				// 一轮扫描的 panic 不能杀整个循环：recover 后记录并等下一个周期。
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							logger.Warnf(context.Background(), "[WorkbenchTodo] reminder run panicked: %v", r)
+						}
+					}()
+					if err := ai.RunTodoReminders(context.Background(), time.Now()); err != nil {
+						logger.Warnf(context.Background(), "[WorkbenchTodo] reminder run failed: %v", err)
+					}
+				}()
 			case <-stop:
 				return
 			}
