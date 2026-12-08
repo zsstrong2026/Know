@@ -1893,7 +1893,15 @@ export default {
         "importCsv": "Import CSV",
         "importDone": "Imported {count} rows",
         "importEmpty": "No rows to import in this file",
-        "importFailed": "Failed to parse CSV. Check the header and encoding."
+        "importFailed": "Failed to parse CSV. Check the header and encoding.",
+        "todoCandidates": "Pending to-dos {count}",
+        "todoUpdates": "Apply changes {count}",
+        "todoSync": "Sync to reminders",
+        "todoCandidatesDone": "Added {count} to-do(s)",
+        "todoUpdatesDone": "Applied {count} change(s)",
+        "todoSyncDone": "Synced {count} to reminders",
+        "todoNone": "Nothing pending",
+        "todoFailed": "Operation failed. Try again.",
       },
       "ai": {
         "entry": "Generate columns and rows with AI",

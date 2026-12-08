@@ -2143,7 +2143,15 @@ export default {
         "importCsv": "CSV 가져오기",
         "importDone": "{count}개 행을 가져왔습니다",
         "importEmpty": "가져올 행이 없습니다",
-        "importFailed": "CSV를 해석하지 못했습니다. 헤더와 인코딩을 확인하세요"
+        "importFailed": "CSV를 해석하지 못했습니다. 헤더와 인코딩을 확인하세요",
+        "todoCandidates": "확인 대기 할 일 {count}",
+        "todoUpdates": "변경 적용 {count}",
+        "todoSync": "알림에 동기화",
+        "todoCandidatesDone": "할 일 {count}개를 추가했습니다",
+        "todoUpdatesDone": "변경 {count}개를 적용했습니다",
+        "todoSyncDone": "{count}개를 알림에 동기화했습니다",
+        "todoNone": "대기 중인 항목이 없습니다",
+        "todoFailed": "작업에 실패했습니다. 나중에 다시 시도하세요",
       },
       "ai": {
         "entry": "AI로 열과 행 생성",

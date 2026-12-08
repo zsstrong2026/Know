@@ -2143,7 +2143,15 @@ export default {
         "importCsv": "匯入 CSV",
         "importDone": "已匯入 {count} 列",
         "importEmpty": "檔案裡沒有可匯入的列",
-        "importFailed": "CSV 解析失敗，請確認表頭與編碼"
+        "importFailed": "CSV 解析失敗，請確認表頭與編碼",
+        "todoCandidates": "待確認待辦 {count}",
+        "todoUpdates": "套用變更 {count}",
+        "todoSync": "同步到提醒",
+        "todoCandidatesDone": "已寫入 {count} 條待辦",
+        "todoUpdatesDone": "已套用 {count} 條變更",
+        "todoSyncDone": "已同步 {count} 條到提醒",
+        "todoNone": "沒有待處理項目",
+        "todoFailed": "操作失敗，請稍後重試",
       },
       "ai": {
         "entry": "用 AI 生成欄位與列",

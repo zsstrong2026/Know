@@ -1893,7 +1893,15 @@ export default {
         "importCsv": "CSV を読み込む",
         "importDone": "{count} 行を読み込みました",
         "importEmpty": "読み込める行がありません",
-        "importFailed": "CSV を解析できません。ヘッダーと文字コードを確認してください"
+        "importFailed": "CSV を解析できません。ヘッダーと文字コードを確認してください",
+        "todoCandidates": "確認待ちの To-do {count}",
+        "todoUpdates": "変更を適用 {count}",
+        "todoSync": "リマインダーに同期",
+        "todoCandidatesDone": "{count} 件の To-do を追加しました",
+        "todoUpdatesDone": "{count} 件の変更を適用しました",
+        "todoSyncDone": "{count} 件をリマインダーに同期しました",
+        "todoNone": "保留中の項目はありません",
+        "todoFailed": "操作に失敗しました。後でもう一度お試しください",
       },
       "ai": {
         "entry": "AI で列と行を生成",

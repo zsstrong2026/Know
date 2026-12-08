@@ -2143,7 +2143,15 @@ export default {
         "importCsv": "导入 CSV",
         "importDone": "已导入 {count} 行",
         "importEmpty": "文件里没有可导入的行",
-        "importFailed": "CSV 解析失败，请确认表头与编码"
+        "importFailed": "CSV 解析失败，请确认表头与编码",
+        "todoCandidates": "待确认待办 {count}",
+        "todoUpdates": "应用变更 {count}",
+        "todoSync": "同步到提醒",
+        "todoCandidatesDone": "已写入 {count} 条待办",
+        "todoUpdatesDone": "已应用 {count} 条变更",
+        "todoSyncDone": "已同步 {count} 条到提醒",
+        "todoNone": "没有待处理项",
+        "todoFailed": "操作失败，请稍后重试"
       },
       "ai": {
         "entry": "用 AI 生成列与行",

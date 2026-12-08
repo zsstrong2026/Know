@@ -394,6 +394,7 @@ import DatabaseRowDrawer from './components/DatabaseRowDrawer.vue'
 import GanttView from './components/GanttView.vue'
 import NoteDetailDrawer from './components/NoteDetailDrawer.vue'
 import DatabaseAIDialog from './components/DatabaseAIDialog.vue'
+import { installTodoAssistant } from '@/workbench/todo/install'
 import CanvasAIDialog from './components/CanvasAIDialog.vue'
 import CanvasRelationsDialog from './components/CanvasRelationsDialog.vue'
 import RelationCardLayer from './components/RelationCardLayer.vue'
@@ -533,6 +534,14 @@ watch(dbState, () => {
   refreshGanttRows()
   measureGanttTop()
 })
+
+// 数据库就绪后拉一次待办角标；只读/失败不打扰用户（按 0 显示）。
+watch(
+  () => dbState.value.ready,
+  (isReady) => {
+    if (isReady) void refreshTodoCounts()
+  },
+)
 
 // 切到表格 / 看板 / 日历就退出甘特：否则视图 Tab 点了没反应（被覆盖层挡住）。
 watch(
@@ -890,11 +899,75 @@ const dbMenuActions = computed<Array<{ value: string; label: string; disabled?: 
     label: t('workbench.database.ai.entry'),
     disabled: aiDisabled.value || !dbState.value.ready,
   },
+  // IM 待办助手三条车道：候选确认 / 应用变更 / 同步到提醒。只读或数据库未就绪时禁用。
+  {
+    value: 'todo-candidates',
+    label: t('workbench.database.toolbar.todoCandidates', { count: todoCounts.value.candidates }),
+    disabled: aiDisabled.value || !dbState.value.ready,
+  },
+  {
+    value: 'todo-updates',
+    label: t('workbench.database.toolbar.todoUpdates', { count: todoCounts.value.updates }),
+    disabled: aiDisabled.value || !dbState.value.ready,
+  },
+  {
+    value: 'todo-sync',
+    label: t('workbench.database.toolbar.todoSync'),
+    disabled: aiDisabled.value || !dbState.value.ready,
+  },
 ])
 
 /** 工具条菜单的动作复用同一个分派函数，避免两处行为漂移。 */
 function onToolbarAction(value: string) {
   onMore({ value })
+}
+
+/**
+ * IM 待办助手：候选分值 + 三条车道。计数只是按钮文案的角标，来源是「点按钮时
+ * 才拉取的远程队列」，所以在数据库就绪后静默刷新一次，失败按 0 处理。
+ */
+const todoCounts = ref<{ candidates: number; updates: number }>({ candidates: 0, updates: 0 })
+function currentTodoAssistant() {
+  const deps = dbController.value?.todoDeps()
+  if (!deps) return null
+  return installTodoAssistant({ itemID: itemId.value, ...deps })
+}
+async function refreshTodoCounts() {
+  const helper = currentTodoAssistant()
+  if (!helper) return
+  const counts = await helper.refresh()
+  todoCounts.value = { candidates: counts.candidates, updates: counts.updates }
+}
+async function runTodoLane(value: string) {
+  const helper = currentTodoAssistant()
+  if (!helper) {
+    MessagePlugin.warning(t('workbench.database.toolbar.todoFailed'))
+    return
+  }
+  try {
+    if (value === 'todo-candidates') {
+      const outcome = await helper.applyCandidates()
+      if (outcome.applied > 0) {
+        MessagePlugin.success(t('workbench.database.toolbar.todoCandidatesDone', { count: outcome.applied }))
+      } else {
+        MessagePlugin.info(t('workbench.database.toolbar.todoNone'))
+      }
+    } else if (value === 'todo-updates') {
+      const outcome = await helper.applyUpdates()
+      if (outcome.applied > 0) {
+        MessagePlugin.success(t('workbench.database.toolbar.todoUpdatesDone', { count: outcome.applied }))
+      } else {
+        MessagePlugin.info(t('workbench.database.toolbar.todoNone'))
+      }
+    } else if (value === 'todo-sync') {
+      const outcome = await helper.syncToReminders()
+      MessagePlugin.success(t('workbench.database.toolbar.todoSyncDone', { count: outcome.synced }))
+    }
+    await refreshTodoCounts()
+  } catch (err) {
+    MessagePlugin.error(t('workbench.database.toolbar.todoFailed'))
+    void err
+  }
 }
 
 const session = useEditorSession({
@@ -1406,6 +1479,7 @@ function onMore(data: { value?: string | number }) {
   if (value === 'export-csv') exportDatabaseCsv()
   else if (value === 'import-csv') importInputRef.value?.click()
   else if (value === 'database-ai') databaseAIOpen.value = true
+  else if (value.startsWith('todo-')) void runTodoLane(value)
   else if (value === 'export-package') void exportCanvasPackage()
   else if (value.startsWith('export-doc-')) void exportDocument(value.slice('export-doc-'.length) as DocExportFormat)
   else if (value === 'canvas-ai') canvasAIOpen.value = true

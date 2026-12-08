@@ -901,6 +901,18 @@ export class DatabaseToolbarController {
   }
 
   /**
+   * To-do 助手（候选确认 / 应用更新 / 同步提醒）所需的编辑上下文。
+   *
+   * 与 aiContext 同源：store 走会话持有的同一份（保存链路一致），dataSource/model
+   * 是表格/看板/日历共用的那套。未绑定（数据库块尚未渲染）时返回 null，宿主据此
+   * 禁用入口而不是抛错。
+   */
+  todoDeps(): { store: any; dataSource: any; model: any } | null {
+    if (!this.ensureBound()) return null
+    return { store: this.handle.store, dataSource: this.dataSource, model: this.dbModel }
+  }
+
+  /**
    * 一次性写入 AI 补丁（P3-5）。
    *
    * 整包放在一个 `store.transact` 里，任一 op 失败全部回滚；
