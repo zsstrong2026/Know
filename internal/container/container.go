@@ -1366,6 +1366,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		archive *sop.ArchiveService, mcpProv *sop.MCPProvisioner, notesSvc *sop.NotesService,
 		briefSvc *sop.BriefService, notesRepo interfaces.SopProjectNoteRepository,
 		contentJudge *sop.ContentJudgeService,
+		// IM 回传（子项目 C）：终态/待审批在站内通知之后补一条 IM 消息。
+		pushSvc *imPkg.PushService, bindings interfaces.IMBindingRepository,
 	) *sopengine.Engine {
 		return sopengine.NewEngine(sopengine.Deps{
 			Runs: runs, Templates: templates, Projects: projects, Items: items,
@@ -1385,6 +1387,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 				notices.Notify(ctx, &types.Notification{
 					TenantID: tenantID, UserID: run.CreatedBy, Kind: kind, Title: title, Body: body,
 					SourceType: "sop", SourceID: refID, Link: "/platform/sop/runs/" + refID,
+				})
+				// 站内通知之后补一条 IM 消息：创建者无 active 绑定时内部直接 no-op。
+				sop.NotifyIM(ctx, pushSvc, bindings, sop.NotifyInput{
+					TenantID: tenantID, CreatorID: run.CreatedBy,
+					Kind: kind, Title: title, Body: body, RefID: refID,
 				})
 			},
 			Prompts:           sop.NewPromptBridge(broker),
