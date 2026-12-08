@@ -96,6 +96,10 @@ func (r *apiTodoRepo) DueMirrors(
 
 func (r *apiTodoRepo) BumpRemindersSent(context.Context, string) error { return nil }
 
+func (r *apiTodoRepo) ClaimReminder(context.Context, string, int) (bool, error) { return true, nil }
+
+func (r *apiTodoRepo) ReleaseReminder(context.Context, string) error { return nil }
+
 func (r *apiTodoRepo) UpdateMirrorStatus(
 	context.Context, uint64, string, string, string, string,
 ) error {

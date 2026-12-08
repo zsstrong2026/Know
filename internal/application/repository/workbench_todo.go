@@ -122,11 +122,17 @@ func (r *workbenchTodoRepository) FindOpenMirrors(
 
 // DueMirrors lists mirrors whose remind_at has passed and that still have
 // reminder budget left, earliest first.
+//
+// Terminal statuses (done / cancelled) are excluded in SQL, not only in the
+// reminder loop: a finished row would otherwise sit at the head of every batch
+// (earliest remind_at first) and starve the live rows behind it. The loop keeps
+// its own status skip as a second line of defence for case/spelling drift.
 func (r *workbenchTodoRepository) DueMirrors(
 	ctx context.Context, now time.Time, limit int,
 ) ([]*types.WorkbenchTodoMirror, error) {
 	q := r.db.WithContext(ctx).
-		Where("remind_at <= ? AND reminders_sent < ?", now, maxWorkbenchReminders).
+		Where("remind_at <= ? AND reminders_sent < ? AND LOWER(status) NOT IN ?",
+			now, maxWorkbenchReminders, []string{"done", "cancelled", "canceled"}).
 		Order("remind_at ASC")
 	if limit > 0 {
 		q = q.Limit(limit)
@@ -143,6 +149,32 @@ func (r *workbenchTodoRepository) BumpRemindersSent(ctx context.Context, id stri
 		Model(&types.WorkbenchTodoMirror{}).
 		Where("id = ?", id).
 		UpdateColumn("reminders_sent", gorm.Expr("reminders_sent + 1")).Error
+}
+
+// ClaimReminder atomically takes one reminder slot for id. The compare-and-swap
+// on reminders_sent is what keeps N replicas from pushing the same row N times:
+// only the replica that read the current count wins the increment, the rest see
+// zero rows affected and skip. expected is the value DueMirrors scanned.
+func (r *workbenchTodoRepository) ClaimReminder(
+	ctx context.Context, id string, expected int,
+) (bool, error) {
+	res := r.db.WithContext(ctx).
+		Model(&types.WorkbenchTodoMirror{}).
+		Where("id = ? AND reminders_sent = ?", id, expected).
+		UpdateColumn("reminders_sent", gorm.Expr("reminders_sent + 1"))
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
+}
+
+// ReleaseReminder gives a claimed slot back when the push failed. Without it a
+// flaky platform call would silently burn the row's reminder budget.
+func (r *workbenchTodoRepository) ReleaseReminder(ctx context.Context, id string) error {
+	return r.db.WithContext(ctx).
+		Model(&types.WorkbenchTodoMirror{}).
+		Where("id = ? AND reminders_sent > 0", id).
+		UpdateColumn("reminders_sent", gorm.Expr("reminders_sent - 1")).Error
 }
 
 func (r *workbenchTodoRepository) UpdateMirrorStatus(

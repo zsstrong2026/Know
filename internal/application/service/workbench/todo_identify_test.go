@@ -62,6 +62,13 @@ func (r *fakeTodoRepo) DueMirrors(
 
 func (r *fakeTodoRepo) BumpRemindersSent(_ context.Context, _ string) error { return nil }
 
+// ClaimReminder / ReleaseReminder 供提醒车道使用；本 fake 不模拟多副本，永远抢到名额。
+func (r *fakeTodoRepo) ClaimReminder(_ context.Context, _ string, _ int) (bool, error) {
+	return true, nil
+}
+
+func (r *fakeTodoRepo) ReleaseReminder(_ context.Context, _ string) error { return nil }
+
 func (r *fakeTodoRepo) UpdateMirrorStatus(
 	_ context.Context, _ uint64, _ string, _ string, _ string, status string,
 ) error {

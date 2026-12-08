@@ -164,14 +164,16 @@ func TestWorkbenchTodoRepoMirrorLifecycle(t *testing.T) {
 	require.NoError(t, db.Where("id = ?", "mir-1").First(&storedMirror).Error)
 	require.Equal(t, 2, storedMirror.RemindersSent)
 
-	require.NoError(t, repo.UpdateMirrorStatus(ctx, 7, "user-1", "item-1", "row-1", "done"))
+	// A non-terminal status change keeps the row due (terminal ones are covered by
+	// TestWorkbenchTodoRepoDueMirrorsSkipsTerminal).
+	require.NoError(t, repo.UpdateMirrorStatus(ctx, 7, "user-1", "item-1", "row-1", "blocked"))
 	require.NoError(t, db.Where("id = ?", "mir-1").First(&storedMirror).Error)
-	require.Equal(t, "done", storedMirror.Status)
+	require.Equal(t, "blocked", storedMirror.Status)
 
 	// Another tenant's coordinates must not touch the row.
 	require.NoError(t, repo.UpdateMirrorStatus(ctx, 8, "user-1", "item-1", "row-1", "whatever"))
 	require.NoError(t, db.Where("id = ?", "mir-1").First(&storedMirror).Error)
-	require.Equal(t, "done", storedMirror.Status)
+	require.Equal(t, "blocked", storedMirror.Status)
 
 	// A future reminder is not due yet.
 	future := &types.WorkbenchTodoMirror{
@@ -191,6 +193,87 @@ func TestWorkbenchTodoRepoMirrorLifecycle(t *testing.T) {
 	got, err = repo.DueMirrors(ctx, now, 10)
 	require.NoError(t, err)
 	require.Empty(t, got, "three reminders is the cap")
+}
+
+// TestWorkbenchTodoRepoDueMirrorsSkipsTerminal is the batch-starvation guard:
+// a done/cancelled row sorts first by remind_at, so leaving it in the batch would
+// let it eat a slot in every tick until its reminder budget was gone.
+func TestWorkbenchTodoRepoDueMirrorsSkipsTerminal(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := newWorkbenchTodoRepo(t)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	mk := func(id, status string, remindAt time.Time) *types.WorkbenchTodoMirror {
+		return &types.WorkbenchTodoMirror{
+			ID: id, TenantID: 7, OwnerID: "user-1", ItemID: "item-1", RowID: "row-" + id,
+			Title: "待办-" + id, Status: status, RemindAt: remindAt, SyncedAt: now,
+		}
+	}
+	// Terminal rows are older (earlier remind_at) than the live one, which is the
+	// exact shape that caused starvation.
+	require.NoError(t, repo.UpsertMirror(ctx, mk("m-done", "done", now.Add(-3*time.Hour))))
+	require.NoError(t, repo.UpsertMirror(ctx, mk("m-cancelled", "cancelled", now.Add(-2*time.Hour))))
+	require.NoError(t, repo.UpsertMirror(ctx, mk("m-canceled", "CANCELED", now.Add(-90*time.Minute))))
+	require.NoError(t, repo.UpsertMirror(ctx, mk("m-open", "todo", now.Add(-time.Hour))))
+
+	got, err := repo.DueMirrors(ctx, now, 1)
+	require.NoError(t, err)
+	require.Len(t, got, 1, "terminal rows must not occupy the batch")
+	require.Equal(t, "m-open", got[0].ID)
+
+	got, err = repo.DueMirrors(ctx, now, 10)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, "m-open", got[0].ID)
+}
+
+// TestWorkbenchTodoRepoClaimReminder covers the CAS: only the expected counter
+// wins, a stale expectation loses, and a release gives the slot back.
+func TestWorkbenchTodoRepoClaimReminder(t *testing.T) {
+	ctx := context.Background()
+	repo, db := newWorkbenchTodoRepo(t)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, repo.UpsertMirror(ctx, &types.WorkbenchTodoMirror{
+		ID: "mir-c", TenantID: 7, OwnerID: "user-1", ItemID: "item-1", RowID: "row-c",
+		Title: "认领", Status: "todo", RemindAt: now.Add(-time.Minute), SyncedAt: now,
+	}))
+
+	read := func() int {
+		var m types.WorkbenchTodoMirror
+		require.NoError(t, db.Where("id = ?", "mir-c").First(&m).Error)
+		return m.RemindersSent
+	}
+
+	won, err := repo.ClaimReminder(ctx, "mir-c", 0)
+	require.NoError(t, err)
+	require.True(t, won)
+	require.Equal(t, 1, read())
+
+	// The same expected value is now stale: a second replica must lose.
+	won, err = repo.ClaimReminder(ctx, "mir-c", 0)
+	require.NoError(t, err)
+	require.False(t, won, "only one replica may claim a given counter value")
+	require.Equal(t, 1, read())
+
+	// Unknown id claims nothing.
+	won, err = repo.ClaimReminder(ctx, "mir-missing", 0)
+	require.NoError(t, err)
+	require.False(t, won)
+
+	// A failed push gives the slot back.
+	require.NoError(t, repo.ReleaseReminder(ctx, "mir-c"))
+	require.Equal(t, 0, read())
+
+	// Releasing below zero is a no-op.
+	require.NoError(t, repo.ReleaseReminder(ctx, "mir-c"))
+	require.Equal(t, 0, read(), "release never goes negative")
+
+	// And the slot is claimable again.
+	won, err = repo.ClaimReminder(ctx, "mir-c", 0)
+	require.NoError(t, err)
+	require.True(t, won)
+	require.Equal(t, 1, read())
 }
 
 func TestWorkbenchTodoRepoUpdateLifecycle(t *testing.T) {

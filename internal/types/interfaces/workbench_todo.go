@@ -25,6 +25,13 @@ type WorkbenchTodoRepository interface {
 	) ([]*types.WorkbenchTodoMirror, error)
 	DueMirrors(ctx context.Context, now time.Time, limit int) ([]*types.WorkbenchTodoMirror, error)
 	BumpRemindersSent(ctx context.Context, id string) error
+	// ClaimReminder atomically reserves one reminder slot for id, succeeding only
+	// when the stored counter still equals expected. It is the multi-replica
+	// guard: the winner pushes, every other replica skips the row.
+	ClaimReminder(ctx context.Context, id string, expected int) (bool, error)
+	// ReleaseReminder returns a claimed slot after a failed push so the reminder
+	// can be retried instead of being counted.
+	ReleaseReminder(ctx context.Context, id string) error
 	UpdateMirrorStatus(ctx context.Context, tenantID uint64, ownerID, itemID, rowID, status string) error
 
 	CreateUpdate(ctx context.Context, u *types.WorkbenchTodoUpdate) error

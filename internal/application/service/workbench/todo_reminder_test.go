@@ -11,14 +11,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// reminderTodoRepo 只实现提醒调度用到的一个读法 + 一个计数写：DueMirrors 返回
-// 预置的到期镜像，BumpRemindersSent 记下被计数的 id。其余方法走空实现。
+// reminderTodoRepo 只实现提醒调度用到的一个读法 + 两个计数写：DueMirrors 返回
+// 预置的到期镜像，ClaimReminder 按 CAS 抢名额、ReleaseReminder 归还。其余方法走空实现。
 type reminderTodoRepo struct {
 	due    []*types.WorkbenchTodoMirror
 	dueErr error
+	// claimed 记录 ClaimReminder 尝试过的 id（无论成败），用于断言认领先于推送。
+	claimed []string
+	// bumped 记录真正抢到名额的 id，等价于「计过数的行」。
 	bumped []string
-	// bumpErr 非空时让计数失败，用于断言「推送成功但计数失败」只记日志。
-	bumpErr error
+	// released 记录 ReleaseReminder 归还过名额的 id。
+	released []string
+	// claimErr / releaseErr 非空时让对应写操作失败。
+	claimErr   error
+	releaseErr error
+	// counters 是假库里的 reminders_sent，ClaimReminder 据此做 CAS；
+	// 未出现的 id 视为 0。
+	counters map[string]int
+	// losesClaim 为真时 ClaimReminder 一律抢不到名额，模拟「另一副本先认领」。
+	losesClaim bool
 }
 
 func (r *reminderTodoRepo) CreateCandidate(context.Context, *types.WorkbenchTodoCandidate) error {
@@ -56,10 +67,53 @@ func (r *reminderTodoRepo) DueMirrors(
 }
 
 func (r *reminderTodoRepo) BumpRemindersSent(_ context.Context, id string) error {
-	if r.bumpErr != nil {
-		return r.bumpErr
-	}
 	r.bumped = append(r.bumped, id)
+	return nil
+}
+
+// ClaimReminder 模拟真实仓储的 CAS：只有计数仍等于 expected 才 +1 并返回 true。
+func (r *reminderTodoRepo) ClaimReminder(_ context.Context, id string, expected int) (bool, error) {
+	r.claimed = append(r.claimed, id)
+	if r.claimErr != nil {
+		return false, r.claimErr
+	}
+	if r.losesClaim {
+		return false, nil
+	}
+	if r.counters == nil {
+		r.counters = map[string]int{}
+	}
+	current, ok := r.counters[id]
+	if !ok {
+		// 未显式设置时以 DueMirrors 扫出来的值为准（0）。
+		current = 0
+		for _, m := range r.due {
+			if m != nil && m.ID == id {
+				current = m.RemindersSent
+				break
+			}
+		}
+	}
+	if current != expected {
+		return false, nil
+	}
+	r.counters[id] = current + 1
+	r.bumped = append(r.bumped, id)
+	return true, nil
+}
+
+// ReleaseReminder 归还名额：计数 > 0 时 -1。
+func (r *reminderTodoRepo) ReleaseReminder(_ context.Context, id string) error {
+	if r.releaseErr != nil {
+		return r.releaseErr
+	}
+	if r.counters == nil {
+		r.counters = map[string]int{}
+	}
+	if r.counters[id] > 0 {
+		r.counters[id]--
+	}
+	r.released = append(r.released, id)
 	return nil
 }
 
@@ -100,9 +154,11 @@ func (r *reminderBindingRepo) FindActiveBindingByUser(
 }
 
 // recordingPusher 记录每次推送的参数，并按需回固定错误。
+// onPush 在真正推送前回调，用来断言「先认领、后推送」。
 type recordingPusher struct {
-	calls []pushCall
-	err   error
+	calls  []pushCall
+	err    error
+	onPush func()
 }
 
 type pushCall struct {
@@ -115,6 +171,9 @@ type pushCall struct {
 func (p *recordingPusher) PushText(
 	_ context.Context, tenantID uint64, platform, imUserID, text string,
 ) error {
+	if p.onPush != nil {
+		p.onPush()
+	}
 	p.calls = append(p.calls, pushCall{tenantID: tenantID, platform: platform, imUserID: imUserID, text: text})
 	return p.err
 }
@@ -154,6 +213,11 @@ func activeBinding() *types.IMUserBinding {
 func TestRunTodoRemindersPushesDue(t *testing.T) {
 	todo := &reminderTodoRepo{due: []*types.WorkbenchTodoMirror{dueMirror("m1", "open")}}
 	pusher := &recordingPusher{}
+	// 推送发生时名额必须已经认领并计数：先认领后推送。
+	pusher.onPush = func() {
+		require.Equal(t, []string{"m1"}, todo.claimed, "claimed before pushing")
+		require.Equal(t, []string{"m1"}, todo.bumped, "claim counted before pushing")
+	}
 	svc := newReminderService(todo, &reminderBindingRepo{active: activeBinding()}, pusher)
 
 	require.NoError(t, svc.RunTodoReminders(context.Background(), time.Now()))
@@ -165,7 +229,59 @@ func TestRunTodoRemindersPushesDue(t *testing.T) {
 	require.Equal(t, "wx-1", call.imUserID)
 	require.Contains(t, call.text, "交周报")
 	require.Contains(t, call.text, "2026-12-06")
+	// 认领即计数：成功路径不再单独 Bump，名额刚好一份。
 	require.Equal(t, []string{"m1"}, todo.bumped)
+	require.Empty(t, todo.released, "a successful push keeps the claimed slot")
+}
+
+// TestRunTodoRemindersClaimLostSkips 是防多副本重复推送的核心用例：认领失败的那一轮
+// 绝不能发消息、也不能归还名额（名额属于别的副本）。
+func TestRunTodoRemindersClaimLostSkips(t *testing.T) {
+	todo := &reminderTodoRepo{
+		due:        []*types.WorkbenchTodoMirror{dueMirror("m1", "open")},
+		losesClaim: true,
+	}
+	pusher := &recordingPusher{}
+	svc := newReminderService(todo, &reminderBindingRepo{active: activeBinding()}, pusher)
+
+	require.NoError(t, svc.RunTodoReminders(context.Background(), time.Now()))
+
+	require.Empty(t, pusher.calls, "another replica owns this row")
+	require.Equal(t, []string{"m1"}, todo.claimed)
+	require.Empty(t, todo.bumped)
+	require.Empty(t, todo.released, "losing the claim must not release someone else's slot")
+}
+
+func TestRunTodoRemindersClaimErrorSkips(t *testing.T) {
+	todo := &reminderTodoRepo{
+		due:      []*types.WorkbenchTodoMirror{dueMirror("m1", "open")},
+		claimErr: errors.New("db is down"),
+	}
+	pusher := &recordingPusher{}
+	svc := newReminderService(todo, &reminderBindingRepo{active: activeBinding()}, pusher)
+
+	require.NoError(t, svc.RunTodoReminders(context.Background(), time.Now()))
+
+	require.Empty(t, pusher.calls)
+	require.Empty(t, todo.released)
+}
+
+// TestRunTodoRemindersStaleCountSkips 覆盖 CAS 失配：扫描到的计数已被别处改掉，
+// 认领失败，于是不推。
+func TestRunTodoRemindersStaleCountSkips(t *testing.T) {
+	m := dueMirror("m1", "open")
+	m.RemindersSent = 1
+	todo := &reminderTodoRepo{
+		due:      []*types.WorkbenchTodoMirror{m},
+		counters: map[string]int{"m1": 2}, // 已被推到 2，扫描值 1 已过期
+	}
+	pusher := &recordingPusher{}
+	svc := newReminderService(todo, &reminderBindingRepo{active: activeBinding()}, pusher)
+
+	require.NoError(t, svc.RunTodoReminders(context.Background(), time.Now()))
+
+	require.Empty(t, pusher.calls)
+	require.Empty(t, todo.bumped)
 }
 
 func TestRunTodoRemindersSkipsDone(t *testing.T) {
@@ -180,6 +296,7 @@ func TestRunTodoRemindersSkipsDone(t *testing.T) {
 
 	require.Empty(t, pusher.calls)
 	require.Empty(t, todo.bumped)
+	require.Empty(t, todo.claimed, "terminal rows are skipped before claiming")
 }
 
 func TestRunTodoRemindersNoBindingSkips(t *testing.T) {
@@ -191,6 +308,7 @@ func TestRunTodoRemindersNoBindingSkips(t *testing.T) {
 
 	require.Empty(t, pusher.calls)
 	require.Empty(t, todo.bumped)
+	require.Empty(t, todo.claimed)
 }
 
 func TestRunTodoRemindersTokenExpiredNoBump(t *testing.T) {
@@ -201,8 +319,21 @@ func TestRunTodoRemindersTokenExpiredNoBump(t *testing.T) {
 	require.NoError(t, svc.RunTodoReminders(context.Background(), time.Now()))
 
 	require.Len(t, pusher.calls, 1)
-	// 凭据过期不计数：修好凭据后下一轮还要重推这一条。
-	require.Empty(t, todo.bumped)
+	// 凭据过期不计数：修好凭据后下一轮还要重推这一条，认领的名额必须归还。
+	require.Equal(t, []string{"m1"}, todo.released, "failed push gives the slot back")
+	require.Zero(t, todo.counters["m1"], "released slot is not counted")
+}
+
+func TestRunTodoRemindersPushFailedReleases(t *testing.T) {
+	todo := &reminderTodoRepo{due: []*types.WorkbenchTodoMirror{dueMirror("m1", "open")}}
+	pusher := &recordingPusher{err: errors.New("network unreachable")}
+	svc := newReminderService(todo, &reminderBindingRepo{active: activeBinding()}, pusher)
+
+	require.NoError(t, svc.RunTodoReminders(context.Background(), time.Now()))
+
+	require.Len(t, pusher.calls, 1)
+	require.Equal(t, []string{"m1"}, todo.released)
+	require.Zero(t, todo.counters["m1"])
 }
 
 func TestRunTodoRemindersNotWiredIsNoop(t *testing.T) {
@@ -221,4 +352,5 @@ func TestRunTodoRemindersSkipsZeroRemindAt(t *testing.T) {
 
 	require.Empty(t, pusher.calls)
 	require.Empty(t, todo.bumped)
+	require.Empty(t, todo.claimed)
 }

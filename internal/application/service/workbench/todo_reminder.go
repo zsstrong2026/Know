@@ -1,10 +1,12 @@
 // 待办到期提醒调度（子项目 B / Task 6）：扫描到期镜像，向绑定主人的 IM 推一条提醒。
 //
 // 设计口径：
-//   - 只做「取数 → 过滤 → 推送 → 计数」，不解析 Y.Doc、不查表格；镜像本身就是
-//     前端算好的纯字段。
+//   - 只做「取数 → 过滤 → 认领 → 推送 → （失败则归还）」，不解析 Y.Doc、不查表格；
+//     镜像本身就是前端算好的纯字段。
 //   - 逐行失败不中止整批：一条推不出去不该拖累后面 49 条。
-//   - 推送成功才 BumpRemindersSent；失败（含 token 过期）不计数，下一轮还能重试。
+//   - 先按行原子认领（ClaimReminder，CAS reminders_sent），赢了才推：多副本同时扫到
+//     同一行时只有一份会推出去。推送失败（含 token 过期）用 ReleaseReminder 把名额
+//     还回去，下一轮还能重试；成功不用再 Bump，认领本身已经计数。
 package workbench
 
 import (
@@ -30,7 +32,8 @@ const (
 	todoReminderNoDue = "未设截止"
 )
 
-// 不需要提醒的镜像状态（DueMirrors 按 remind_at 取数，不筛状态，见 Task-3 Ruling #2）。
+// 不需要提醒的镜像状态。DueMirrors 已在 SQL 层排除这些终态（防批次饥饿），
+// 这里的二次过滤是保险：大小写/拼写漂移的脏数据仍会被挡住。
 var todoReminderSkipStatuses = map[string]struct{}{
 	"done":      {},
 	"cancelled": {},
@@ -77,7 +80,8 @@ func (s *AIService) RunTodoReminders(ctx context.Context, now time.Time) error {
 		if row == nil {
 			continue
 		}
-		// 已办/已取消的行不该再打扰；DueMirrors 不筛状态，只能在这里挡。
+		// 已办/已取消的行不该再打扰。DueMirrors 已在 SQL 里排除终态，这里再挡一次
+		// （大小写/拼写漂移的脏数据，以及绕过 DueMirrors 的实现）。
 		if _, skip := todoReminderSkipStatuses[strings.ToLower(strings.TrimSpace(row.Status))]; skip {
 			continue
 		}
@@ -97,22 +101,34 @@ func (s *AIService) RunTodoReminders(ctx context.Context, now time.Time) error {
 		}
 
 		text := todoReminderText(row.Title, row.DueDate)
-		if err := deps.Pusher.PushText(ctx, row.TenantID, binding.Platform, binding.IMUserID, text); err != nil {
-			// 凭据过期不是这一行的问题：整批推都推不出去，保留计数以便修好后重试。
-			if isTodoReminderTokenExpired(err) {
-				logger.Warnf(ctx, "workbench todo reminder: bot token expired, skip bump: tenant=%d mirror=%s err=%v",
-					row.TenantID, row.ID, err)
-				continue
-			}
-			logger.Warnf(ctx, "workbench todo reminder: push failed: tenant=%d mirror=%s err=%v",
+		// 先认领再推：CAS 抢到名额的副本才推送，其余副本直接跳过这一行。
+		won, err := deps.Todo.ClaimReminder(ctx, row.ID, row.RemindersSent)
+		if err != nil {
+			logger.Warnf(ctx, "workbench todo reminder: claim failed: tenant=%d mirror=%s err=%v",
 				row.TenantID, row.ID, err)
 			continue
 		}
-		if err := deps.Todo.BumpRemindersSent(ctx, row.ID); err != nil {
-			// 已推出去但没计数：下一轮可能重复推一次。宁可重复不丢，只记日志。
-			logger.Warnf(ctx, "workbench todo reminder: bump failed: mirror=%s err=%v", row.ID, err)
+		if !won {
+			// 别的副本已经认领（或计数已变）：不重复推。
 			continue
 		}
+		if pushErr := deps.Pusher.PushText(ctx, row.TenantID, binding.Platform, binding.IMUserID, text); pushErr != nil {
+			// 推失败就把名额还回去：这一轮不计数，下一轮还能重试。凭据过期同属此类，
+			// 不再单独区分——归还名额本身就保住了「修好凭据后重推」的语义。
+			if relErr := deps.Todo.ReleaseReminder(ctx, row.ID); relErr != nil {
+				logger.Warnf(ctx, "workbench todo reminder: release failed: tenant=%d mirror=%s err=%v",
+					row.TenantID, row.ID, relErr)
+			}
+			if isTodoReminderTokenExpired(pushErr) {
+				logger.Warnf(ctx, "workbench todo reminder: bot token expired, release slot: tenant=%d mirror=%s err=%v",
+					row.TenantID, row.ID, pushErr)
+				continue
+			}
+			logger.Warnf(ctx, "workbench todo reminder: push failed: tenant=%d mirror=%s err=%v",
+				row.TenantID, row.ID, pushErr)
+			continue
+		}
+		// 认领时已经计数，成功路径不再 Bump。
 		pushed++
 	}
 
