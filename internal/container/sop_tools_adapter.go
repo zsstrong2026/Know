@@ -19,6 +19,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
 	sop "github.com/Tencent/WeKnora/internal/application/service/sop"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
@@ -183,6 +184,10 @@ func wireSOPToolsToAgents(agents interfaces.AgentService, assistant *sop.Assista
 	}
 	setter, ok := agents.(sopAssistantSetter)
 	if !ok {
+		// 装配漂移（agentService 的 SetSOPAssistant 签名变了）会让绑定用户悄悄没有
+		// SOP 工具；这里留一条日志，别让这种问题只表现为「功能不见了」。
+		logger.Warnf(context.Background(),
+			"[SOP] agent service does not implement SetSOPAssistant; SOP tools will be unavailable")
 		return
 	}
 	setter.SetSOPAssistant(sopToolsAdapter{inner: assistant})
