@@ -142,6 +142,17 @@ func (f *fakeBindingRepo) InvalidateCodesForUser(_ context.Context, t uint64, u 
 	return nil
 }
 
+func (f *fakeBindingRepo) PurgeExpiredCodes(_ context.Context, before time.Time) (int64, error) {
+	var n int64
+	for h, c := range f.codes {
+		if c.ExpiresAt.Before(before) {
+			delete(f.codes, h)
+			n++
+		}
+	}
+	return n, nil
+}
+
 // The embedded interfaces satisfy the remaining methods of the full service
 // interfaces; the tests only ever exercise GetMembership/GetUserByID.
 type fakeMembers struct {

@@ -155,3 +155,12 @@ func (r *imBindingRepository) InvalidateCodesForUser(
 		Where("tenant_id = ? AND user_id = ? AND consumed_at IS NULL", tenantID, userID).
 		Delete(&types.IMBindingCode{}).Error
 }
+
+// PurgeExpiredCodes deletes codes whose expiry passed before `before`. Context
+// is detached so a cancelled caller does not abort the sweep mid-run.
+func (r *imBindingRepository) PurgeExpiredCodes(ctx context.Context, before time.Time) (int64, error) {
+	res := r.db.WithContext(context.WithoutCancel(ctx)).
+		Where("expires_at < ?", before).
+		Delete(&types.IMBindingCode{})
+	return res.RowsAffected, res.Error
+}

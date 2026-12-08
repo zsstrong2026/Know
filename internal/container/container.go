@@ -2912,6 +2912,45 @@ func registerIMService(
 		imService.Stop()
 		return nil
 	})
+
+	// 绑定码清理：过期码本身已不可用（Consume 会拒绝），这里只是回收表空间，
+	// 周期扫一遍把 expires_at 已过的行删掉，避免一次性码表无限增长。
+	if binding != nil {
+		startBindingCodeSweeper(binding, cleaner)
+	}
+}
+
+// startBindingCodeSweeper periodically deletes expired IM binding codes.
+func startBindingCodeSweeper(binding *imPkg.BindingService, cleaner interfaces.ResourceCleaner) {
+	const interval = 30 * time.Minute
+	stop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							logger.Warnf(context.Background(), "[IM] binding code sweep panicked: %v", r)
+						}
+					}()
+					if n, err := binding.PurgeExpiredCodes(context.Background()); err != nil {
+						logger.Warnf(context.Background(), "[IM] binding code sweep failed: %v", err)
+					} else if n > 0 {
+						logger.Infof(context.Background(), "[IM] purged %d expired binding code(s)", n)
+					}
+				}()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	cleaner.RegisterWithName("IMBindingCodeSweeper", func() error {
+		close(stop)
+		return nil
+	})
 }
 
 // initConnectorRegistry creates and populates the connector registry with all available connectors.

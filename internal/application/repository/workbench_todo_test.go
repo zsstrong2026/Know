@@ -324,3 +324,44 @@ func TestWorkbenchTodoRepoUpdateLifecycle(t *testing.T) {
 	require.Len(t, applied, 1)
 	require.Equal(t, "upd-1", applied[0].ID)
 }
+
+// TestWorkbenchTodoRepoUpsertResetsRemindersOnReschedule is B4: a rescheduled
+// row (remind_at changes) must get its reminder budget back, or an item that
+// already spent its 3 reminders would never remind again after being moved.
+func TestWorkbenchTodoRepoUpsertResetsRemindersOnReschedule(t *testing.T) {
+	db := newWorkbenchTodoTestDB(t)
+	repo := NewWorkbenchTodoRepository(db)
+	ctx := context.Background()
+	now := time.Now()
+
+	m := &types.WorkbenchTodoMirror{
+		ID: "mir-r", TenantID: 7, OwnerID: "user-1", ItemID: "item-1", RowID: "row-r",
+		Title: "改期前", Status: "todo", RemindAt: now.Add(time.Hour), SyncedAt: now,
+	}
+	require.NoError(t, repo.UpsertMirror(ctx, m))
+	for i := 0; i < 3; i++ {
+		require.NoError(t, repo.BumpRemindersSent(ctx, "mir-r"))
+	}
+	var got types.WorkbenchTodoMirror
+	require.NoError(t, db.Where("id = ?", "mir-r").First(&got).Error)
+	require.Equal(t, 3, got.RemindersSent)
+
+	// Same remind_at (a metadata-only resync) keeps the spent budget.
+	same := &types.WorkbenchTodoMirror{
+		TenantID: 7, OwnerID: "user-1", ItemID: "item-1", RowID: "row-r",
+		Title: "改期前", Status: "todo", RemindAt: now.Add(time.Hour), SyncedAt: now.Add(time.Minute),
+	}
+	require.NoError(t, repo.UpsertMirror(ctx, same))
+	require.NoError(t, db.Where("id = ?", "mir-r").First(&got).Error)
+	require.Equal(t, 3, got.RemindersSent, "a same-schedule resync must not reset the budget")
+
+	// A genuinely new remind_at resets the budget so the moved item reminds again.
+	resched := &types.WorkbenchTodoMirror{
+		TenantID: 7, OwnerID: "user-1", ItemID: "item-1", RowID: "row-r",
+		Title: "改期后", Status: "todo", RemindAt: now.Add(48 * time.Hour), SyncedAt: now.Add(2 * time.Minute),
+	}
+	require.NoError(t, repo.UpsertMirror(ctx, resched))
+	require.NoError(t, db.Where("id = ?", "mir-r").First(&got).Error)
+	require.Equal(t, 0, got.RemindersSent, "reschedule resets the reminder budget")
+	require.Equal(t, "改期后", got.Title)
+}

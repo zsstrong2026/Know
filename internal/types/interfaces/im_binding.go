@@ -29,4 +29,8 @@ type IMBindingRepository interface {
 	// spent (false), which is the authoritative one-time gate for redemption.
 	ConsumeCode(ctx context.Context, id string, at time.Time) (bool, error)
 	InvalidateCodesForUser(ctx context.Context, tenantID uint64, userID string) error
+	// PurgeExpiredCodes deletes codes whose expires_at passed before the given
+	// time, so the one-time-code table does not grow unbounded. Returns the
+	// number of rows removed.
+	PurgeExpiredCodes(ctx context.Context, before time.Time) (int64, error)
 }

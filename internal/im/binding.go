@@ -260,3 +260,14 @@ func (s *BindingService) ListActiveByUser(
 func (s *BindingService) UnbindByUser(ctx context.Context, tenantID uint64, userID string) (int64, error) {
 	return s.repo.RevokeByUser(ctx, tenantID, userID, types.IMBindingRevokeManual, time.Now())
 }
+
+// PurgeExpiredCodes drops binding codes whose 10-minute window has passed.
+// Called from a periodic sweeper so the one-time-code table does not grow
+// forever; expired rows are already unusable (Consume rejects them), so this is
+// purely housekeeping and safe to lose on failure.
+func (s *BindingService) PurgeExpiredCodes(ctx context.Context) (int64, error) {
+	if s == nil || s.repo == nil {
+		return 0, nil
+	}
+	return s.repo.PurgeExpiredCodes(ctx, time.Now())
+}

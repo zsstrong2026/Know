@@ -77,18 +77,25 @@ func (r *workbenchTodoRepository) UpsertMirror(
 		First(&existing).Error
 	if err == nil {
 		m.ID = existing.ID
+		updates := map[string]interface{}{
+			"title":     m.Title,
+			"status":    m.Status,
+			"priority":  m.Priority,
+			"due_date":  m.DueDate,
+			"remind_at": m.RemindAt,
+			"synced_at": m.SyncedAt,
+		}
+		// 改期后重新提醒：remind_at 变了意味着这是一次新的提醒计划，前端重新
+		// 上报的新截止日不该被上一次「已推满 3 次」的计数挡住。仅在时间确实
+		// 变化时清零，避免每次同步都重置（否则未改期的行会被无限提醒）。
+		if !m.RemindAt.Equal(existing.RemindAt) {
+			updates["reminders_sent"] = 0
+		}
 		return r.db.WithContext(ctx).
 			Model(&types.WorkbenchTodoMirror{}).
 			Where("tenant_id = ? AND owner_id = ? AND item_id = ? AND row_id = ?",
 				m.TenantID, m.OwnerID, m.ItemID, m.RowID).
-			Updates(map[string]interface{}{
-				"title":     m.Title,
-				"status":    m.Status,
-				"priority":  m.Priority,
-				"due_date":  m.DueDate,
-				"remind_at": m.RemindAt,
-				"synced_at": m.SyncedAt,
-			}).Error
+			Updates(updates).Error
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return fmt.Errorf("lookup workbench mirror: %w", err)
