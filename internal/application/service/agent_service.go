@@ -737,13 +737,13 @@ func (s *agentService) registerOperationTools(
 	}
 }
 
-// WithSOPAssistant installs the SOP business layer the SOP tool group calls.
-// It is a setter because the SOP services come up after the agent service in
-// the container, and the constructor already takes too many parameters (see
-// userEnvResolver for the same reasoning).
-func (s *agentService) WithSOPAssistant(a tools.SOPAssistant) *agentService {
+// SetSOPAssistant installs the SOP business layer the SOP tool group calls.
+// A niladic setter (no *agentService return) so the container can name the
+// method through an interface assertion on the exported AgentService and call
+// it after construction — the SOP services come up later than the agent service,
+// and the constructor already takes too many parameters.
+func (s *agentService) SetSOPAssistant(a tools.SOPAssistant) {
 	s.sopAssistant = a
-	return s
 }
 
 // registerSOPToolsForBoundIM grants the SOP tool group to bound IM users only.

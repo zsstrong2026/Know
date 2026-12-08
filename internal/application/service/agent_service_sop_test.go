@@ -15,6 +15,13 @@ import (
 // empty answer and only the interface surface matters.
 type fakeSOPAssistant struct{}
 
+// svcWithSOP builds an agentService with the SOP assistant installed via the
+// niladic SetSOPAssistant setter.
+func svcWithSOP(svc *agentService, a tools.SOPAssistant) *agentService {
+	svc.SetSOPAssistant(a)
+	return svc
+}
+
 func (fakeSOPAssistant) ListProjects(context.Context, uint64) ([]tools.SOPProject, error) {
 	return nil, nil
 }
@@ -54,7 +61,7 @@ func boundIMCtx() context.Context {
 }
 
 func TestRegisterSOPToolsForBoundIMRegistersGroup(t *testing.T) {
-	svc := (&agentService{}).WithSOPAssistant(fakeSOPAssistant{})
+	svc := svcWithSOP(&agentService{}, fakeSOPAssistant{})
 	registry := tools.NewToolRegistry()
 
 	svc.registerSOPToolsForBoundIM(boundIMCtx(), registry, &types.AgentConfig{})
@@ -77,7 +84,7 @@ func TestRegisterSOPToolsForBoundIMRegistersGroup(t *testing.T) {
 // A Web console run acting in person keeps today's surface: SOP is reached
 // through the UI, not through agent tools.
 func TestRegisterSOPToolsSkippedWithoutActingVia(t *testing.T) {
-	svc := (&agentService{}).WithSOPAssistant(fakeSOPAssistant{})
+	svc := svcWithSOP(&agentService{}, fakeSOPAssistant{})
 	registry := tools.NewToolRegistry()
 	ctx := types.WithCaller(context.Background(), types.Caller{TenantID: 1, UserID: "u1"})
 
@@ -111,7 +118,7 @@ func TestRegisterSOPToolsSkippedForOtherActors(t *testing.T) {
 	}
 	for name, ctx := range cases {
 		t.Run(name, func(t *testing.T) {
-			svc := (&agentService{}).WithSOPAssistant(fakeSOPAssistant{})
+			svc := svcWithSOP(&agentService{}, fakeSOPAssistant{})
 			registry := tools.NewToolRegistry()
 
 			svc.registerSOPToolsForBoundIM(ctx, registry, &types.AgentConfig{})
@@ -134,7 +141,7 @@ func TestRegisterSOPToolsSkippedWithoutAssistant(t *testing.T) {
 }
 
 func TestRegisterSOPToolsSkippedWithoutConfig(t *testing.T) {
-	svc := (&agentService{}).WithSOPAssistant(fakeSOPAssistant{})
+	svc := svcWithSOP(&agentService{}, fakeSOPAssistant{})
 	registry := tools.NewToolRegistry()
 
 	svc.registerSOPToolsForBoundIM(boundIMCtx(), registry, nil)
