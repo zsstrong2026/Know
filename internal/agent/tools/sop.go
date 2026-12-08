@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -36,6 +38,13 @@ const (
 	sopRunLimitDefault = 20
 	sopRunLimitMax     = 100
 )
+
+// sopStartRunTTL 是同一 (租户, 事项, 模板) 发起运行的进程内去重窗口。
+const sopStartRunTTL = 60 * time.Second
+
+// sopStartDedupe 是 sop_start_run 的短期去重表：key=(租户,事项,模板)，value=过期时间。
+// 进程内即可：Lite 无 redis，且 60 秒窗口内跨进程重复发起的兜底在 SOP 服务侧。
+var sopStartDedupe sync.Map
 
 // SOPAssistant 是工具组对 SOP 业务层的窄契约（真实实现 = *sop.Assistant 的适配器）。
 //
@@ -366,9 +375,23 @@ func runSOPStartRun(
 		return sopFailure(
 			"Please confirm with the user before starting a run (call again with confirmed:true)."), nil
 	}
-	runID, status, err := a.StartRun(ctx, caller.TenantID, caller.UserID, templateID,
-		strings.TrimSpace(args.ItemID))
+	// 短期幂等：同一 (租户, 事项, 模板) 在 60 秒内的第二次 confirmed 视为重复提交
+	// （模型重试 / 用户连点 / IM 上重复的「好」），不再发起第二个运行。进程内去重，
+	// 不引入 redis：Lite 无 redis，跨进程兜底在 SOP 服务侧。
+	itemID := strings.TrimSpace(args.ItemID)
+	dedupeKey := fmt.Sprintf("sop:start:%d:%s:%s", caller.TenantID, itemID, templateID)
+	now := time.Now()
+	if exp, ok := sopStartDedupe.Load(dedupeKey); ok {
+		if until, _ := exp.(time.Time); now.Before(until) {
+			return sopFailure("这次发起刚刚已经提交，请稍候再试（60 秒内同一事项+模板只发起一次）。"), nil
+		}
+	}
+	sopStartDedupe.Store(dedupeKey, now.Add(sopStartRunTTL))
+
+	runID, status, err := a.StartRun(ctx, caller.TenantID, caller.UserID, templateID, itemID)
 	if err != nil {
+		// 发起失败就释放去重键，让用户能立刻重试。
+		sopStartDedupe.Delete(dedupeKey)
 		return sopFailure(fmt.Sprintf("start SOP run: %v", err)), nil
 	}
 	return sopJSON(map[string]any{"run_id": runID, "status": status}), nil

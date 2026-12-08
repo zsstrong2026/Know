@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -35,6 +36,7 @@ type fakeSOPAssistant struct {
 		ItemID     string
 	}
 	lastTenantID uint64
+	startErr     error
 }
 
 func (f *fakeSOPAssistant) ListProjects(_ context.Context, tenantID uint64) ([]SOPProject, error) {
@@ -78,6 +80,9 @@ func (f *fakeSOPAssistant) StartRun(
 	f.startArgs.UserID = userID
 	f.startArgs.TemplateID = templateID
 	f.startArgs.ItemID = itemID
+	if f.startErr != nil {
+		return "", "", f.startErr
+	}
 	return "run-1", "queued", nil
 }
 
@@ -230,4 +235,51 @@ func TestSOPToolsRejectMissingCaller(t *testing.T) {
 		require.Zero(t, fake.createCalls, "%s: no item may be created", name)
 		require.Zero(t, fake.startCalls, "%s: no run may be started", name)
 	}
+}
+
+func TestSOPStartRunDedupesRepeatedConfirm(t *testing.T) {
+	fake := &fakeSOPAssistant{}
+	tool := sopToolByName(t, NewSOPTools(fake), ToolSOPStartRun)
+	ctx := sopCallerContext(9001, "u1")
+	args := json.RawMessage(`{"template_id":"tpl-dedupe","item_id":"item-dedupe","confirmed":true}`)
+
+	first, err := tool.Execute(ctx, args)
+	require.NoError(t, err)
+	require.True(t, first.Success)
+	require.Equal(t, 1, fake.startCalls)
+
+	second, err := tool.Execute(ctx, args)
+	require.NoError(t, err)
+	require.False(t, second.Success, "a repeat within the window must be rejected")
+	require.Contains(t, second.Error, "刚刚已经提交")
+	require.Equal(t, 1, fake.startCalls, "dedupe must not reach the service again")
+}
+
+func TestSOPStartRunDedupeScopedByTemplate(t *testing.T) {
+	fake := &fakeSOPAssistant{}
+	tool := sopToolByName(t, NewSOPTools(fake), ToolSOPStartRun)
+	ctx := sopCallerContext(9002, "u1")
+
+	first, _ := tool.Execute(ctx, json.RawMessage(`{"template_id":"tpl-a","item_id":"item-x","confirmed":true}`))
+	require.True(t, first.Success)
+	// A different template for the same item is a genuinely new request.
+	other, _ := tool.Execute(ctx, json.RawMessage(`{"template_id":"tpl-b","item_id":"item-x","confirmed":true}`))
+	require.True(t, other.Success)
+	require.Equal(t, 2, fake.startCalls)
+}
+
+func TestSOPStartRunReleasesDedupeOnFailure(t *testing.T) {
+	// When the underlying start fails, the dedupe key is released so the user can retry.
+	fake := &fakeSOPAssistant{startErr: errors.New("boom")}
+	tool := sopToolByName(t, NewSOPTools(fake), ToolSOPStartRun)
+	ctx := sopCallerContext(9003, "u1")
+	args := json.RawMessage(`{"template_id":"tpl-fail","item_id":"item-fail","confirmed":true}`)
+
+	first, _ := tool.Execute(ctx, args)
+	require.False(t, first.Success)
+
+	// Retry succeeds once the fake is cleared — the key must not be stuck.
+	fake.startErr = nil
+	second, _ := tool.Execute(ctx, args)
+	require.True(t, second.Success)
 }
