@@ -215,7 +215,6 @@
         'is-ready': ready,
         'is-ai-open': aiPanelOpen,
         'is-db-focus': dbFocused || isDatabase,
-        'has-format-bar': !isDatabase,
         'is-typeset': formatActive,
       }"
     >
@@ -3174,29 +3173,6 @@ onBeforeUnmount(() => {
 }
 
 /**
- * 常驻格式工具条占位高度。
- * 宿主与 AI 条都按这个变量下移，工具条才有独立的一条带子，不再压住正文首行。
- */
-.editor-host.has-format-bar {
-  --workbench-format-bar-height: 52px;
-}
-
-/**
- * 顶部工具条带：把预留的 52px 画成一条真实的顶栏。
- * 工具条是 shadow DOM 里的 fixed 元素、本身不占布局，没有这条底边时
- * 视觉上会像浮在正文上方；补上背景与下边线后它才像「固定在顶部的一栏」。
- */
-.editor-host.has-format-bar::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: var(--workbench-format-bar-height);
-  background: var(--td-bg-color-container);
-  border-bottom: 1px solid var(--td-component-stroke);
-  pointer-events: none;
-}
-
-/**
  * 一键排版后的阅读版式（workbuddy-docx 版式规范的屏幕映射）。
  *
  * 只调 CSS 变量：标题字号按正文字号等比放大（em），行距 1.75；
@@ -3307,9 +3283,8 @@ onBeforeUnmount(() => {
 
 .editor-mount {
   position: absolute;
+  /* 格式工具条改为跟随选区的浮条后不再占位，正文直接用满整个编辑区 */
   inset: 0;
-  /* 常驻格式工具条占位：编辑器整体下移，正文不再被工具条压住 */
-  top: var(--workbench-format-bar-height, 0px);
   overflow: hidden;
   transition: right var(--app-motion-base) ease;
 }

@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Journals · 格式工具条与 AI 浮框合并为统一浮动条</title>
+<style>
+  /* ========== 设计稿页面基础（沿用 docs/design 既有风格） ========== */
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: #16201a;
+    background:
+      radial-gradient(900px 420px at 8% -6%, rgba(7, 192, 95, .10), transparent 62%),
+      radial-gradient(700px 380px at 96% 4%, rgba(9, 244, 121, .07), transparent 60%),
+      #f1f3f1;
+  }
+  .doc { max-width: 1260px; margin: 0 auto; padding: 54px 28px 88px; }
+  .doc-head { margin-bottom: 24px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11px; font-weight: 600; letter-spacing: .16em;
+    color: #04813b; text-transform: uppercase;
+  }
+  .eyebrow::before { content: ""; width: 22px; height: 1px; background: #07c05f; }
+  h1 { margin: 14px 0 0; font-size: 34px; line-height: 1.25; letter-spacing: -.02em; font-weight: 650; }
+  h1 em { font-style: normal; color: #07a94f; }
+  .lead { margin: 14px 0 0; max-width: 860px; font-size: 13.5px; line-height: 1.85; color: rgba(22, 32, 26, .62); }
+  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
+  .fact {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 30px; padding: 0 12px;
+    border: 1px solid rgba(18, 40, 26, .10); border-radius: 999px;
+    background: rgba(255, 255, 255, .7);
+    font-size: 11.5px; color: rgba(22, 32, 26, .66);
+  }
+  .fact .dot { width: 7px; height: 7px; border-radius: 50%; background: #07c05f; box-shadow: 0 0 0 3px rgba(7, 192, 95, .14); }
+
+  /* ========== 方案卡 ========== */
+  .proposal {
+    margin-top: 24px; padding: 24px 24px 20px;
+    border: 1px solid rgba(18, 40, 26, .09); border-radius: 22px;
+    background: rgba(255, 255, 255, .78);
+    box-shadow: 0 1px 2px rgba(18, 40, 26, .03), 0 18px 40px -30px rgba(18, 40, 26, .28);
+  }
+  .proposal-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; margin-bottom: 16px; }
+  .proposal-title { display: flex; align-items: center; gap: 9px; }
+  .proposal-title h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+  .badge {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 9px;
+    border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    background: rgba(18, 40, 26, .06); color: rgba(22, 32, 26, .62);
+  }
+  .badge.rec { background: #e9f8ec; color: #04813b; }
+  .badge.warn { background: #fdf3e6; color: #a86412; }
+  .proposal-desc { flex-basis: 100%; margin: 0; max-width: 920px; font-size: 12.5px; line-height: 1.8; color: rgba(22, 32, 26, .58); }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .tag {
+    height: 22px; display: inline-flex; align-items: center; padding: 0 9px;
+    border-radius: 999px; font-size: 10.5px; color: rgba(22, 32, 26, .56);
+    background: rgba(18, 40, 26, .045);
+  }
+  .tag.good { color: #047a3a; background: #edf9f0; }
+
+  .mock { overflow-x: auto; padding-bottom: 2px; }
+
+  /* ========== Mock 主题变量 ========== */
+  .window {
+    --m-page: #eef0ee;
+    --m-sidebar: #f9f9f9;
+    --m-container: #ffffff;
+    --m-subtle: #f3f5f3;
+    --m-line: #e7e9e7;
+    --m-text: rgba(0, 0, 0, .90);
+    --m-text-2: rgba(0, 0, 0, .60);
+    --m-text-3: rgba(0, 0, 0, .40);
+    --m-brand: #07c05f;
+    --m-brand-strong: #049b38;
+    --m-brand-soft: #e9f8ec;
+    width: 1180px; min-width: 1180px;
+    border: 1px solid rgba(18, 40, 26, .12); border-radius: 16px;
+    overflow: hidden; background: var(--m-container);
+    box-shadow: 0 30px 60px -34px rgba(18, 40, 26, .38), 0 2px 4px rgba(18, 40, 26, .04);
+  }
+  .window-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 34px; padding: 0 14px;
+    background: var(--m-sidebar); border-bottom: 1px solid var(--m-line);
+    color: var(--m-text-3); font-size: 11px;
+  }
+  .traffic { display: inline-flex; gap: 5px; }
+  .traffic i { width: 9px; height: 9px; border-radius: 50%; background: var(--m-line); }
+  .traffic i:first-child { background: #f0b8b5; }
+  .traffic i:nth-child(2) { background: #f3d9a4; }
+  .traffic i:nth-child(3) { background: #b9e1c6; }
+  .window-title { color: var(--m-text-2); }
+  .window-dim { margin-left: auto; }
+
+  .app { display: flex; height: 742px; background: var(--m-page); color: var(--m-text); overflow: hidden; }
+  .ic { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.xs { width: 11px; height: 11px; }
+  .grow { flex: 1; min-width: 0; }
+
+  /* ========== 左侧导航（示意，非本次改动） ========== */
+  .nav {
+    width: 196px; flex: none; display: flex; flex-direction: column; gap: 2px;
+    padding: 12px 9px 10px; background: var(--m-sidebar);
+    border-right: 1px solid var(--m-line);
+  }
+  .nav-head { display: flex; align-items: center; gap: 7px; padding: 2px 6px 12px; }
+  .nav-mark {
+    width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #07c05f, #049b38); color: #fff; font-size: 12px; font-weight: 700;
+  }
+  .nav-word { font-size: 14px; font-weight: 650; }
+  .nav-word small { margin-left: 4px; font-size: 8.5px; font-weight: 700; letter-spacing: .05em; color: var(--m-brand-strong); }
+  .nav-new {
+    height: 34px; margin: 0 1px 8px; display: flex; align-items: center; gap: 7px;
+    padding: 0 11px; border: 1px solid var(--m-line); border-radius: 999px;
+    background: var(--m-container); font-size: 12px; color: var(--m-text);
+  }
+  .nav-new .ic { color: var(--m-brand-strong); }
+  .nav-item {
+    height: 32px; display: flex; align-items: center; gap: 9px;
+    padding: 0 11px; border-radius: 999px;
+    font-size: 12px; color: var(--m-text-2); background: transparent;
+  }
+  .nav-item .ic { width: 14px; height: 14px; color: var(--m-text-3); }
+  .nav-item.is-active {
+    background: linear-gradient(135deg, #07c05f 0%, #049b38 100%);
+    color: #fff; font-weight: 500;
+    box-shadow: 0 8px 18px rgba(7, 192, 95, .26);
+  }
+  .nav-item.is-active .ic { color: #fff; }
+  .nav-divider { margin: 9px 4px; border-top: 1px solid var(--m-line); }
+  .nav-label { padding: 0 11px 5px; font-size: 10px; letter-spacing: .05em; color: var(--m-text-3); }
+  .nav-sub { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 11px; border-radius: 7px; font-size: 11.5px; color: var(--m-text-2); }
+  .nav-sub .ic { width: 12px; height: 12px; color: var(--m-text-3); }
+  .nav-user {
+    margin-top: auto; display: flex; align-items: center; gap: 8px;
+    padding: 7px; border-top: 1px solid var(--m-line);
+  }
+  .nav-avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--m-brand-soft); color: var(--m-brand-strong); font-size: 11px; font-weight: 600; }
+  .nav-meta { display: flex; flex-direction: column; line-height: 1.3; }
+  .nav-meta b { font-size: 11.5px; font-weight: 600; }
+  .nav-meta small { font-size: 9.5px; color: var(--m-text-3); }
+
+  /* ========== 主区 ========== */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--m-container); overflow: hidden; }
+  .j-head {
+    height: 46px; flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 0 14px; border-bottom: 1px solid var(--m-line);
+  }
+  .icon-btn {
+    width: 26px; height: 26px; border: 0; border-radius: 6px; display: grid; place-items: center;
+    background: transparent; color: var(--m-text-2);
+  }
+  .crumb { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--m-text-3); }
+  .crumb .sep { opacity: .6; }
+  .save-badge { font-size: 10.5px; color: var(--m-text-3); }
+  .head-btn {
+    height: 26px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px;
+    border: 0; border-radius: 6px; background: transparent;
+    font-size: 11px; color: var(--m-text-2);
+  }
+  .head-btn .ic { width: 12px; height: 12px; }
+  .head-btn.is-on { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+  .seg { display: inline-flex; padding: 2px; border: 1px solid var(--m-line); border-radius: 6px; }
+  .seg button {
+    height: 22px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
+    border: 0; border-radius: 4px; background: transparent;
+    font-size: 10px; color: var(--m-text-2);
+  }
+  .seg button .ic { width: 11px; height: 11px; }
+  .seg button.is-active { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+
+  /* 七日条 */
+  .strip {
+    height: 60px; flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 6px 18px; border-bottom: 1px solid var(--m-line);
+  }
+  .strip-arrow { width: 20px; height: 34px; border: 0; background: transparent; color: var(--m-text-3); display: grid; place-items: center; }
+  .strip-arrow .ic { width: 13px; height: 13px; }
+  .strip-days { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .strip-day {
+    height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 6px; font-size: 9.5px; color: var(--m-text-2);
+  }
+  .strip-day b { font-size: 13px; font-weight: 600; color: var(--m-text); font-variant-numeric: tabular-nums; }
+  .strip-day.is-today b { color: var(--m-brand-strong); }
+  .strip-day.is-selected { background: var(--m-brand); color: #fff; }
+  .strip-day.is-selected b { color: #fff; }
+  .strip-today { height: 26px; padding: 0 9px; border: 1px solid var(--m-line); border-radius: 5px; background: transparent; font-size: 10.5px; color: var(--m-text-2); }
+
+  /* ========== 文档区（改后：无顶部格式带） ========== */
+  .col { width: min(720px, calc(100% - 88px)); margin: 0 auto; }
+  .doc-title-block { padding: 22px 0 6px; border-bottom: 1px solid transparent; }
+  .doc-title-block:hover, .doc-title-block:focus-within { border-bottom-color: var(--m-line); }
+  .doc-title-row { display: flex; align-items: center; gap: 12px; }
+  .doc-title {
+    flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent;
+    font-family: inherit; font-size: 26px; font-weight: 650; line-height: 1.35; letter-spacing: -.015em;
+    color: var(--m-text);
+  }
+  .title-hint { flex: none; font-size: 10px; color: var(--m-text-3); opacity: 0; }
+  .doc-title-block:hover .title-hint { opacity: 1; }
+  .sys-tags { display: flex; align-items: center; gap: 5px; }
+  .sys-tag {
+    height: 22px; display: inline-flex; align-items: center; gap: 3px; padding: 0 8px;
+    border: 1px dashed var(--m-line); border-radius: 999px; background: transparent;
+    font-size: 10px; color: var(--m-text-3);
+  }
+  .sys-tag.is-on { border: 1px solid #bfe9cf; background: var(--m-brand-soft); color: var(--m-brand-strong); }
+
+  .info-bar { border-bottom: 1px solid var(--m-line); }
+  .info-row { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 0; }
+  .info-trigger {
+    flex: none; display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 0; border: 0; background: transparent;
+    font-family: inherit; font-size: 11.5px; font-weight: 600; color: var(--m-text);
+  }
+  .info-trigger .ic { width: 11px; height: 11px; color: var(--m-text-3); }
+  .info-chips { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
+  .chip {
+    height: 21px; flex: none; display: inline-flex; align-items: center; gap: 4px;
+    padding: 0 8px; border-radius: 999px;
+    background: var(--m-subtle); font-size: 10px; color: var(--m-text-2); white-space: nowrap;
+  }
+  .chip .ic { width: 9px; height: 9px; }
+  .chip-ok { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+  .chip-tag { background: #fff; border: 1px solid var(--m-line); }
+  .chip-more { background: transparent; border: 1px dashed var(--m-line); color: var(--m-text-3); }
+  .info-more { flex: none; margin-left: auto; font-size: 10px; color: var(--m-text-3); }
+
+  /* 编辑区：相对定位，浮条以它为坐标系 */
+  .editor { position: relative; flex: 1; min-height: 0; padding: 18px 0 0; }
+  .editor .col { font-size: 13px; line-height: 1.95; }
+  .editor p { margin: 0 0 12px; }
+  .editor h4 { margin: 16px 0 6px; font-size: 14px; font-weight: 650; }
+  .editor .muted { color: var(--m-text-3); }
+  .editor-caret { display: inline-block; width: 1.5px; height: 15px; margin-left: 2px; vertical-align: -2px; background: var(--m-brand); }
+  /* 选中文本高亮：示意浏览器原生选区 */
+  /* 选区锚点容器：上方留出浮条所需空间，避免压住上一段 */
+  .sel-host { position: relative; margin-top: 46px; }
+  .sel { background: rgba(7, 192, 95, .22); border-radius: 2px; }
+
+  /* 改前残留：顶部格式带（仅“改前”对比里出现） */
+  .format-band {
+    height: 52px; flex: none; display: flex; align-items: center; justify-content: center;
+    background: var(--m-subtle); border-bottom: 1px solid var(--m-line);
+  }
+  .band-bar {
+    display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 4px;
+    border: 1px solid var(--m-line); border-radius: 8px; background: #fff;
+    box-shadow: 0 2px 6px rgba(20, 35, 25, .06);
+  }
+  .band-bar .tb {
+    width: 26px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 5px;
+    background: transparent; font-size: 11px; color: var(--m-text); font-family: inherit;
+  }
+  .band-bar .tb.wide { width: auto; padding: 0 8px; font-size: 10.5px; color: var(--m-text-2); }
+  .band-bar .tb .ic { width: 12px; height: 12px; }
+  .band-bar .tb.is-on { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+  .band-bar .divide { width: 1px; height: 14px; margin: 0 3px; background: var(--m-line); }
+
+  /* ========== 右侧日历（示意） ========== */
+  .side { width: 300px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--m-line); background: var(--m-container); }
+  .side-head { display: flex; align-items: center; padding: 12px 14px 8px; }
+  .side-title { font-size: 13px; font-weight: 650; }
+  .side-nav { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+  .side-nav button { height: 22px; min-width: 22px; padding: 0 6px; border: 0; background: transparent; border-radius: 5px; font-size: 10.5px; color: var(--m-text-2); }
+  .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 0 12px 8px; }
+  .month-grid .wd { height: 20px; display: grid; place-items: center; font-size: 9px; color: var(--m-text-3); }
+  .month-grid .day {
+    height: 24px; display: grid; place-items: center; border-radius: 5px;
+    font-size: 10.5px; color: var(--m-text-2); font-variant-numeric: tabular-nums;
+  }
+  .month-grid .day.is-dim { color: var(--m-text-3); opacity: .5; }
+  .month-grid .day.is-selected { background: var(--m-brand); color: #fff; font-weight: 600; }
+  .side-counts { display: flex; justify-content: space-between; padding: 8px 14px 4px; border-top: 1px solid var(--m-line); font-size: 10px; color: var(--m-text-3); }
+  .side-list { flex: 1; min-height: 0; padding: 4px 10px; }
+  .side-row {
+    display: flex; gap: 8px; padding: 8px; border-radius: 8px; border: 1px solid transparent;
+  }
+  .side-row.is-active { border-color: #bfe9cf; background: #f0fbf4; }
+  .side-row .d { flex: none; width: 34px; font-size: 9.5px; color: var(--m-text-3); font-variant-numeric: tabular-nums; }
+  .side-row .b { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .side-row .t { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-row .m { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: var(--m-text-3); }
+  .side-row .m i { width: 5px; height: 5px; border-radius: 50%; background: var(--m-brand); }
+  .side-foot { padding: 10px 12px 12px; border-top: 1px solid var(--m-line); }
+  .side-new {
+    width: 100%; height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    border: 0; border-radius: 7px; background: var(--m-brand); color: #fff;
+    font-size: 12px; font-weight: 500; font-family: inherit;
+    box-shadow: 0 6px 14px rgba(7, 192, 95, .22);
+  }
+  .side-note { margin: 6px 0 0; text-align: center; font-size: 9px; color: var(--m-text-3); }
+
+  /* =========================================================
+     核心：统一浮动工具条
+     ========================================================= */
+  .float-bar {
+    position: absolute;
+    /* 默认锚点：水平居中于选区、底边贴选区顶部 8px（实际位置由 JS 按选区矩形写入） */
+    top: 0;
+    left: 50%;
+    transform: translate(-50%, calc(-100% - 8px));
+    z-index: 12;
+    display: flex; align-items: center; gap: 2px;
+    height: 34px; padding: 0 4px;
+    border: 1px solid rgba(18, 40, 26, .10); border-radius: 10px;
+    background: var(--m-container);
+    box-shadow: 0 10px 26px -8px rgba(20, 35, 25, .28), 0 2px 6px rgba(20, 35, 25, .06);
+    white-space: nowrap;
+    user-select: none;
+  }
+  /* 指向选区的下箭头 */
+  .float-bar::after {
+    content: ""; position: absolute; left: 50%; bottom: -5px;
+    width: 9px; height: 9px; margin-left: -4.5px;
+    border-right: 1px solid rgba(18, 40, 26, .10);
+    border-bottom: 1px solid rgba(18, 40, 26, .10);
+    background: var(--m-container);
+    transform: rotate(45deg);
+    border-radius: 0 0 2px 0;
+  }
+  /* 贴顶时箭头翻到上方 */
+  .float-bar.is-below { transform: translate(-50%, 8px); }
+  .float-bar.is-below::after {
+    bottom: auto; top: -5px;
+    border: 0; border-left: 1px solid rgba(18, 40, 26, .10); border-top: 1px solid rgba(18, 40, 26, .10);
+    border-radius: 2px 0 0 0;
+  }
+
+  /* 组内按钮 */
+  .fb-btn {
+    height: 26px; min-width: 26px; padding: 0 5px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    border: 0; border-radius: 6px; background: transparent;
+    font-family: inherit; font-size: 11px; color: var(--m-text);
+    cursor: pointer;
+  }
+  .fb-btn:hover { background: var(--m-subtle); }
+  .fb-btn.is-on { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+  .fb-btn .ic { width: 13px; height: 13px; }
+  .fb-btn.text { font-size: 10.5px; color: var(--m-text-2); }
+  /* 文字型格式按钮（B / I / U / S）用字重与字形示意 */
+  .fb-btn .g-b { font-weight: 800; }
+  .fb-btn .g-i { font-style: italic; font-weight: 600; font-family: Georgia, serif; }
+  .fb-btn .g-u { text-decoration: underline; text-underline-offset: 2px; }
+  .fb-btn .g-s { text-decoration: line-through; }
+
+  .fb-divide { width: 1px; height: 16px; margin: 0 3px; background: var(--m-line); flex: none; }
+
+  /* AI 品牌标 */
+  .fb-brand {
+    display: inline-flex; align-items: center; gap: 3px;
+    height: 26px; padding: 0 6px;
+    color: var(--m-brand-strong); font-size: 10.5px; font-weight: 600;
+  }
+  .fb-brand .ic { width: 11px; height: 11px; }
+  .fb-warn { margin: 0 4px 0 2px; font-size: 10px; color: #c47a12; }
+
+  /* 更多菜单：挂在浮条下方，随浮条一起移动 */
+  .fb-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 13;
+    width: 224px; padding: 6px;
+    border: 1px solid rgba(18, 40, 26, .10); border-radius: 10px;
+    background: var(--m-container);
+    box-shadow: 0 16px 34px -14px rgba(20, 35, 25, .34);
+    white-space: normal;
+  }
+  .fb-menu .m-item {
+    display: flex; align-items: center; gap: 8px;
+    height: 30px; padding: 0 8px; border-radius: 6px;
+    font-size: 11.5px; color: var(--m-text);
+  }
+  .fb-menu .m-item:hover { background: var(--m-subtle); }
+  .fb-menu .m-item .ic { width: 13px; height: 13px; color: var(--m-text-3); }
+  .fb-menu .m-item .k { margin-left: auto; font-size: 9.5px; color: var(--m-text-3); }
+  .fb-menu .m-label { padding: 6px 8px 3px; font-size: 9.5px; color: var(--m-text-3); }
+  .fb-menu .m-divide { height: 1px; margin: 4px 6px; background: var(--m-line); }
+
+  /* AI 结果卡（右下，沿用现有位置） */
+  .ai-card {
+    position: absolute; right: 16px; bottom: 16px; z-index: 11;
+    width: 288px; padding: 12px;
+    border: 1px solid var(--m-line); border-radius: 12px; background: #fff;
+    box-shadow: 0 20px 40px -20px rgba(20, 35, 25, .32);
+  }
+  .ai-card .ac-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 10.5px; color: var(--m-brand-strong); font-weight: 600; }
+  .ai-card .ac-head .grow { flex: 1; }
+  .ai-card .ac-head button { border: 0; background: transparent; color: var(--m-text-3); font-size: 10px; }
+  .ai-card .ac-body { font-size: 11.5px; line-height: 1.8; color: var(--m-text); }
+  .ai-card .ac-foot { display: flex; gap: 6px; margin-top: 10px; }
+  .ai-card .ac-foot button { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 10.5px; font-family: inherit; }
+  .ai-card .ac-foot .primary { border: 0; background: var(--m-brand); color: #fff; }
+  .ai-card .ac-foot .ghost { border: 1px solid var(--m-line); background: #fff; color: var(--m-text-2); }
+
+  /* 常驻 AI 入口（无选区时） */
+  .ai-launcher {
+    position: absolute; top: 12px; right: 14px; z-index: 6;
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 10px;
+    border: 1px solid var(--m-line); border-radius: 999px; background: #fff;
+    font-size: 10.5px; color: var(--m-text-2);
+    box-shadow: 0 2px 6px rgba(20, 35, 25, .06);
+  }
+  .ai-launcher .ic { width: 12px; height: 12px; color: var(--m-brand-strong); }
+
+  /* ========== 标注图例 ========== */
+  .legend-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .legend-item {
+    display: flex; gap: 9px; padding: 11px 12px;
+    border: 1px solid rgba(18, 40, 26, .08); border-radius: 12px; background: rgba(255, 255, 255, .7);
+  }
+  .legend-item .n {
+    width: 18px; height: 18px; flex: none; border-radius: 50%;
+    display: grid; place-items: center; background: #17251c; color: #fff; font-size: 10px; font-weight: 600;
+  }
+  .legend-item b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .legend-item span { font-size: 11px; line-height: 1.65; color: rgba(22, 32, 26, .56); }
+
+  /* ========== 状态小卡 ========== */
+  .variants { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .variant {
+    border: 1px solid rgba(18, 40, 26, .09); border-radius: 14px;
+    background: #fff; padding: 14px 16px 16px; position: relative; overflow: hidden;
+  }
+  .variant-head { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; }
+  .variant-head b { font-size: 12px; }
+  .variant-head span { font-size: 10px; color: rgba(22, 32, 26, .45); }
+  /* 状态卡内的等比缩小舞台 */
+  .v-stage {
+    position: relative; height: 116px; border-radius: 8px;
+    border: 1px dashed rgba(18, 40, 26, .10); background: #fbfcfb;
+    overflow: hidden; padding: 10px 12px;
+  }
+  .v-stage p { margin: 0 0 6px; font-size: 10px; line-height: 1.7; color: rgba(0, 0, 0, .55); }
+  /* 菜单展开态需要更高舞台，避免二级菜单被裁切 */
+  .v-stage.is-tall { height: 268px; }
+  /* 状态卡里的迷你浮条 / 菜单 */
+  .mini-bar {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 2px;
+    height: 26px; padding: 0 3px; white-space: nowrap;
+    border: 1px solid rgba(18, 40, 26, .10); border-radius: 9px; background: #fff;
+    box-shadow: 0 8px 20px -8px rgba(20, 35, 25, .28);
+    font-size: 9.5px; color: var(--m-text-2);
+  }
+  .mini-bar > span:not(.fb-brand):not(.fb-divide):not(.mb-icon) { padding: 0 4px; }
+  .mini-bar > span.is-on { background: var(--m-brand-soft); color: var(--m-brand-strong); border-radius: 4px; }
+  .mb-icon { width: 20px; height: 20px; display: grid; place-items: center; color: var(--m-text); }
+  .mini-menu {
+    position: absolute; left: 50%; top: 40px; transform: translateX(-50%);
+    width: 168px; padding: 4px; background: #fff;
+    border: 1px solid rgba(18, 40, 26, .10); border-radius: 8px;
+    box-shadow: 0 14px 28px -14px rgba(20, 35, 25, .32);
+  }
+  .mini-menu > div { height: 22px; display: flex; align-items: center; padding: 0 7px; font-size: 10px; color: var(--m-text); }
+  .mini-menu .m-label { font-size: 9px; color: var(--m-text-3); }
+  .mini-menu .m-divide { height: 1px; margin: 3px 5px; padding: 0; background: var(--m-line); }
+
+  /* ========== 规则表 ========== */
+  table.rules { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.rules th, table.rules td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(18, 40, 26, .07); vertical-align: top; }
+  table.rules th { font-size: 10.5px; letter-spacing: .04em; color: rgba(22, 32, 26, .45); font-weight: 600; }
+  table.rules td:first-child { width: 150px; font-weight: 600; color: #16201a; }
+  table.rules td { color: rgba(22, 32, 26, .68); line-height: 1.7; }
+  code {
+    padding: 1px 5px; border-radius: 4px; background: rgba(18, 40, 26, .055);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px;
+  }
+
+  .open-list { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.9; color: rgba(22, 32, 26, .68); }
+  .open-list li { margin-bottom: 6px; }
+  .open-list b { color: #16201a; }
+  .open-list em { font-style: normal; color: #04813b; font-weight: 600; }
+
+  /* 改前 / 改后 双栏对照 */
+  .ab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .ab-col { border: 1px solid rgba(18, 40, 26, .09); border-radius: 14px; background: #fff; overflow: hidden; }
+  .ab-label {
+    display: flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 12px; border-bottom: 1px solid var(--m-line);
+    font-size: 11px; font-weight: 600; color: var(--m-text-2);
+    background: var(--m-subtle);
+  }
+  .ab-label .pill { height: 18px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 999px; font-size: 9.5px; font-weight: 600; }
+  .ab-label .pill.before { background: #fdf3e6; color: #a86412; }
+  .ab-label .pill.after { background: var(--m-brand-soft); color: var(--m-brand-strong); }
+  .ab-body { position: relative; height: 300px; padding: 0; }
+  .ab-body .col { font-size: 11px; line-height: 1.85; }
+  .ab-body .muted { color: var(--m-text-3); }
+  /* 改前：AI 条固定在正文下方（示意） */
+  .mini-ai-bar {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 2px;
+    height: 30px; padding: 0 4px; font-size: 10px; color: var(--m-text-2);
+    border: 1px solid var(--m-line); border-radius: 8px; background: #fff;
+    box-shadow: 0 6px 16px -6px rgba(20, 35, 25, .24);
+    white-space: nowrap;
+  }
+  .mini-ai-bar > span:not(.fb-brand):not(.fb-divide) { padding: 0 5px; }
+
+  .pin {
+    width: 17px; height: 17px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: #17251c; color: #fff; font-size: 9.5px; font-weight: 600;
+    box-shadow: 0 2px 6px rgba(18, 40, 26, .22);
+  }
+  .pin.light { background: #fff; color: #17251c; border: 1px solid #17251c; box-shadow: none; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <header class="doc-head">
+    <span class="eyebrow">墨匣 · Journals · 编辑区头部改造</span>
+    <h1>顶部固定格式条 + AI 浮框，<em>合并成一条跟随选区的浮动工具条</em></h1>
+    <p class="lead">
+      现状是两套浮动层：格式工具条被固定在标题上方的 52px 带子里常驻，AI 条只在选中文本时出现在正文下方，两者各自定位、互不感知。
+      本方案去掉顶部格式带，把格式动作与 AI 动作收进同一条浮条，跟随选区出现；未选中文本时不显示，仅在编辑区右上角保留 AI 入口。
+    </p>
+    <div class="facts">
+      <span class="fact"><i class="dot"></i>结论：技术可行</span>
+      <span class="fact"><i class="dot"></i>去掉 .j-format-band 占位</span>
+      <span class="fact"><i class="dot"></i>浮条跟随选区矩形定位</span>
+    </div>
+  </header>
+
+  <!-- ============ 主方案 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title">
+        <h2>主方案：单条浮动工具条（格式组 | AI 组）</h2>
+        <span class="badge rec">推荐</span>
+      </div>
+      <p class="proposal-desc">
+        选中文本后，浮条出现在选区上方 8px 处，水平居中于选区；内容分两段：左侧格式图标组（正文样式、对齐、B/I/U/S、代码、链接、创建表格），
+        中间分隔线，右侧 AI 组（AI 品牌标 / 润色 / 更多 / 问 AI）。去 AI 味与翻译为英语不占主位，收进「更多」二级菜单；复制不再出现在浮条上。窄屏时格式组折叠进「格式 ▾」。
+      </p>
+      <div class="tags">
+        <span class="tag good">去掉顶部 52px 带</span>
+        <span class="tag">跟随选区</span>
+        <span class="tag">无选区不显示</span>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="window">
+        <div class="window-bar">
+          <span class="traffic"><i></i><i></i><i></i></span>
+          <span class="window-title">墨匣</span>
+          <span class="window-dim">1024 × 742</span>
+        </div>
+        <div class="app">
+          <aside class="nav">
+            <div class="nav-head"><span class="nav-mark">墨</span><span class="nav-word">工作台<small>BETA</small></span></div>
+            <div class="nav-new"><svg class="ic"><use href="#i-plus"/></svg>新对话</div>
+            <div class="nav-item"><svg class="ic"><use href="#i-home"/></svg>知识库</div>
+            <div class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>最近</div>
+            <div class="nav-item is-active"><svg class="ic"><use href="#i-book"/></svg>Journal</div>
+            <div class="nav-item"><svg class="ic"><use href="#i-table"/></svg>事项</div>
+            <div class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>自动化</div>
+            <div class="nav-divider"></div>
+            <div class="nav-label">文件夹</div>
+            <div class="nav-sub"><svg class="ic"><use href="#i-folder"/></svg>工作日志</div>
+            <div class="nav-sub"><svg class="ic"><use href="#i-folder"/></svg>会议记录</div>
+            <div class="nav-user"><span class="nav-avatar">墨</span><span class="nav-meta"><b>个人知识库</b><small>共 128 篇</small></span></div>
+          </aside>
+          <div class="main">
+            <div class="j-head">
+              <button class="icon-btn" type="button" aria-label="返回"><svg class="ic"><use href="#i-left"/></svg></button>
+              <div class="crumb"><span>墨匣</span><span class="sep">/</span><span>Journals</span><span class="sep">/</span><span>2026 年 12 月 9 日</span></div>
+              <span class="save-badge">已保存</span>
+              <span class="grow"></span>
+              <button class="head-btn" type="button"><svg class="ic"><use href="#i-link"/></svg>智能关联</button>
+              <button class="head-btn" type="button">识别事项</button>
+              <button class="head-btn is-on" type="button"><svg class="ic"><use href="#i-calendar"/></svg>日历 / AI</button>
+              <div class="seg">
+                <button class="is-active" type="button"><svg class="ic"><use href="#i-file"/></svg>文档</button>
+                <button type="button"><svg class="ic"><use href="#i-board"/></svg>无限画布</button>
+              </div>
+            </div>
+
+            <div class="strip">
+              <button class="strip-arrow" type="button"><svg class="ic"><use href="#i-left"/></svg></button>
+              <div class="strip-days">
+                <div class="strip-day"><span>周五</span><b>4</b></div>
+                <div class="strip-day"><span>周六</span><b>5</b></div>
+                <div class="strip-day"><span>周日</span><b>6</b></div>
+                <div class="strip-day"><span>周一</span><b>7</b></div>
+                <div class="strip-day"><span>周二</span><b>8</b></div>
+                <div class="strip-day is-selected"><span>周三</span><b>9</b></div>
+                <div class="strip-day"><span>周四</span><b>10</b></div>
+              </div>
+              <button class="strip-arrow" type="button"><svg class="ic"><use href="#i-right"/></svg></button>
+              <button class="strip-today" type="button">今天</button>
+            </div>
+
+            <!-- 注意：这里已没有 .j-format-band（52px 顶部格式带） -->
+            <div class="doc-title-block">
+              <div class="col" style="position:relative;">
+                <span class="pin" style="position:absolute;left:-26px;top:2px;">1</span>
+                <div class="doc-title-row">
+                  <input class="doc-title" value="2026 年 12 月 9 日" placeholder="2026 年 12 月 9 日" spellcheck="false" aria-label="文档标题">
+                  <div class="sys-tags">
+                    <button class="sys-tag is-on" type="button"><svg class="ic xs"><use href="#i-check"/></svg>工作</button>
+                    <button class="sys-tag" type="button"><svg class="ic xs"><use href="#i-plus"/></svg>生活</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="info-bar">
+              <div class="col">
+                <div class="info-row">
+                  <button class="info-trigger" type="button">信息 <svg class="ic"><use href="#i-chev"/></svg></button>
+                  <div class="info-chips">
+                    <span class="chip">更新于 19:46</span>
+                    <span class="chip">126 字</span>
+                    <span class="chip"><svg class="ic"><use href="#i-lock"/></svg>仅自己可见</span>
+                    <span class="chip chip-ok">未归档</span>
+                    <span class="chip chip-tag"># 工作</span>
+                    <span class="chip chip-more">+1</span>
+                  </div>
+                  <span class="info-more">点击展开</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 编辑区：浮条以选区所在段落为锚点 -->
+            <div class="editor" id="editorStage">
+              <div class="col">
+                <p>今天把 Journals 的格式条改成了浮动式，不再常驻占掉 52px。</p>
+                <p>格式与 AI 合并成同一条，选中文本才出现，跟着选区走。</p>
+                <h4>上午 · 结论</h4>
+
+                <!-- 浮条锚点：贴在这个段落上方，模拟“跟随选区” -->
+                <div class="sel-host">
+                  <!-- 统一浮动工具条：格式组 + AI 组 -->
+                  <div class="float-bar" id="floatBar" style="left:50%;top:0;transform:translate(-50%,calc(-100% - 8px));">
+                    <span class="pin" style="position:absolute;left:-8px;top:-10px;">2</span>
+                    <span class="pin" style="position:absolute;right:-8px;top:-10px;">3</span>
+                    <!-- 格式组：正文样式、对齐、B/I/U/S、代码、链接、创建表格（复制已去掉） -->
+                    <button class="fb-btn is-on" type="button" title="正文样式"><span class="g-b">T</span></button>
+                    <button class="fb-btn" type="button" title="对齐"><svg class="ic"><use href="#i-align"/></svg></button>
+                    <span class="fb-divide"></span>
+                    <button class="fb-btn" type="button" title="加粗"><span class="g-b">B</span></button>
+                    <button class="fb-btn" type="button" title="斜体"><span class="g-i">I</span></button>
+                    <button class="fb-btn" type="button" title="下划线"><span class="g-u">U</span></button>
+                    <button class="fb-btn" type="button" title="删除线"><span class="g-s">S</span></button>
+                    <button class="fb-btn" type="button" title="行内代码"><svg class="ic"><use href="#i-code"/></svg></button>
+                    <button class="fb-btn" type="button" title="链接"><svg class="ic"><use href="#i-link"/></svg></button>
+                    <button class="fb-btn" type="button" title="创建表格"><svg class="ic"><use href="#i-table"/></svg></button>
+                    <span class="fb-divide"></span>
+                    <!-- AI 组：品牌标 + 润色（主动作） + 更多（二级菜单） + 问 AI -->
+                    <span class="fb-brand"><svg class="ic"><use href="#i-spark"/></svg>AI</span>
+                    <button class="fb-btn text" type="button">润色</button>
+                    <button class="fb-btn text" type="button">更多</button>
+                    <span class="fb-divide"></span>
+                    <button class="fb-btn text" type="button">问 AI</button>
+                  </div>
+                  <p><span class="sel">选中整段文字时，浮条贴在文字上方 8px，水平居中于选区。</span></p>
+                </div>
+
+                <p class="muted">没选中文本时浮条不出现，编辑区右上角留一个 AI 入口兜底<span class="editor-caret"></span></p>
+              </div>
+
+              <!-- 常驻 AI 入口：无选区时兜底（此处弱化显示，示意位置） -->
+              <button class="ai-launcher" type="button" style="opacity:.45;">
+                <svg class="ic"><use href="#i-spark"/></svg>AI
+              </button>
+            </div>
+          </div>
+          <aside class="side">
+            <div class="side-head">
+              <span class="side-title">2026 年 12 月</span>
+              <div class="side-nav"><button type="button">‹</button><button type="button">今天</button><button type="button">›</button></div>
+            </div>
+            <div class="month-grid">
+              <span class="wd">一</span><span class="wd">二</span><span class="wd">三</span><span class="wd">四</span><span class="wd">五</span><span class="wd">六</span><span class="wd">日</span>
+              <span class="day is-dim">30</span><span class="day">1</span><span class="day">2</span><span class="day">3</span><span class="day">4</span><span class="day">5</span><span class="day">6</span>
+              <span class="day">7</span><span class="day">8</span><span class="day is-selected">9</span><span class="day">10</span><span class="day">11</span><span class="day">12</span><span class="day">13</span>
+              <span class="day">14</span><span class="day">15</span><span class="day">16</span><span class="day">17</span><span class="day">18</span><span class="day">19</span><span class="day">20</span>
+              <span class="day">21</span><span class="day">22</span><span class="day">23</span><span class="day">24</span><span class="day">25</span><span class="day">26</span><span class="day">27</span>
+              <span class="day">28</span><span class="day">29</span><span class="day">30</span><span class="day">31</span><span class="day is-dim">1</span><span class="day is-dim">2</span><span class="day is-dim">3</span>
+            </div>
+            <div class="side-counts"><span>12 月 9 日 · 4 条</span><span>本月 12 条</span></div>
+            <div class="side-list">
+              <div class="side-row is-active">
+                <span class="d">12-09</span>
+                <span class="b"><span class="t">2026 年 12 月 9 日</span><span class="m"><i></i>未归档 · 文档</span></span>
+              </div>
+              <div class="side-row">
+                <span class="d">12-09</span>
+                <span class="b"><span class="t">晨间复盘</span><span class="m"><i></i>未归档 · 文档</span></span>
+              </div>
+              <div class="side-row">
+                <span class="d">12-09</span>
+                <span class="b"><span class="t">调空 2</span><span class="m"><i></i>未归档 · 文档</span></span>
+              </div>
+              <div class="side-row">
+                <span class="d">12-09</span>
+                <span class="b"><span class="t">晚间整理</span><span class="m"><i></i>未归档 · 无限画布</span></span>
+              </div>
+            </div>
+            <div class="side-foot">
+              <button class="side-new" type="button"><svg class="ic"><use href="#i-plus"/></svg>新建 Journal</button>
+              <p class="side-note">当前选中日创建 · 文档 / 画布共用内容</p>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+
+    <div class="legend-list">
+      <div class="legend-item">
+        <span class="n">1</span>
+        <div><b>顶部格式带已移除</b><span>原 <code>.j-format-band</code> 的 52px 占位与分隔线一并去掉，标题整体上移，正文可用高度增加。</span></div>
+      </div>
+      <div class="legend-item">
+        <span class="n">2</span>
+        <div><b>格式组</b><span>正文样式、对齐、B/I/U/S、代码、链接、创建表格（<code>Create Table</code>，按选区转成表格块）。取自原顶栏；「复制」去掉，交给系统原生复制。</span></div>
+      </div>
+      <div class="legend-item">
+        <span class="n">3</span>
+        <div><b>AI 组</b><span>AI 品牌标 + 润色（唯一主动作） + 更多 + 问 AI。去 AI 味、翻译为英语等收进「更多」，不再平铺在浮条上。</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 改前 vs 改后 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title"><h2>改前 vs 改后</h2><span class="badge">对照</span></div>
+      <p class="proposal-desc">
+        改前：格式条常驻顶部 52px 带子，AI 条固定在正文下方，两条互不相干，写作时视线要在上下两处来回跳。
+        改后：只剩一条，出现在选区上方，格式与 AI 同屏。
+      </p>
+    </div>
+
+    <div class="ab">
+      <!-- 改前 -->
+      <div class="ab-col">
+        <div class="ab-label"><span class="pill before">改前</span>顶部固定 + AI 浮框分离</div>
+        <div class="ab-body">
+          <div class="format-band">
+            <div class="band-bar">
+              <button class="tb is-on" type="button">T</button>
+              <button class="tb" type="button"><svg class="ic"><use href="#i-align"/></svg></button>
+              <span class="divide"></span>
+              <button class="tb" type="button"><b>B</b></button>
+              <button class="tb" type="button"><i>I</i></button>
+              <button class="tb" type="button"><u>U</u></button>
+              <button class="tb" type="button"><s>S</s></button>
+              <button class="tb" type="button"><svg class="ic"><use href="#i-code"/></svg></button>
+              <button class="tb" type="button"><svg class="ic"><use href="#i-link"/></svg></button>
+              <button class="tb" type="button"><svg class="ic"><use href="#i-copy"/></svg></button>
+              <button class="tb wide" type="button">更多</button>
+            </div>
+          </div>
+          <div class="col" style="padding-top:14px;">
+            <div style="font-size:22px;font-weight:650;margin-bottom:8px;">2026 年 12 月 9 日</div>
+            <p>今天把 Journals 的格式条改成了浮动式：<span class="sel">选中文本才出现</span>，跟着选区走。</p>
+            <p class="muted">AI 条还压在下面，跟格式条分开。</p>
+          </div>
+          <!-- 原 AI 条位置示意：正文下方 -->
+          <div class="mini-ai-bar">
+            <span class="fb-brand"><svg class="ic"><use href="#i-spark"/></svg>AI</span>
+            <span class="fb-divide"></span>
+            <span>润色</span><span>改写作品</span><span>翻译：英语</span><span>更多</span>
+            <span class="fb-divide"></span>
+            <span>问 AI</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 改后 -->
+      <div class="ab-col">
+        <div class="ab-label"><span class="pill after">改后</span>单条浮动，跟随选区</div>
+        <div class="ab-body">
+          <div class="col" style="padding-top:14px;">
+            <div style="font-size:22px;font-weight:650;margin-bottom:8px;">2026 年 12 月 9 日</div>
+            <p>今天把 Journals 的格式条改成了浮动式：<span class="sel">选中文本才出现</span>，跟着选区走。</p>
+            <p class="muted">格式与 AI 同一条，选中即有。</p>
+          </div>
+          <div class="float-bar" style="top:82px;left:46%;transform:translate(-50%,-100%);height:30px;padding:0 3px;">
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><span class="g-b">T</span></button>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><svg class="ic"><use href="#i-align"/></svg></button>
+            <span class="fb-divide"></span>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><span class="g-b">B</span></button>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><span class="g-i">I</span></button>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><span class="g-u">U</span></button>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><span class="g-s">S</span></button>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><svg class="ic"><use href="#i-code"/></svg></button>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><svg class="ic"><use href="#i-link"/></svg></button>
+            <button class="fb-btn" type="button" style="height:22px;min-width:22px;"><svg class="ic"><use href="#i-table"/></svg></button>
+            <span class="fb-divide"></span>
+            <span class="fb-brand" style="height:22px;"><svg class="ic"><use href="#i-spark"/></svg>AI</span>
+            <button class="fb-btn text" type="button" style="height:22px;">润色</button>
+            <button class="fb-btn text" type="button" style="height:22px;">更多</button>
+            <span class="fb-divide"></span>
+            <button class="fb-btn text" type="button" style="height:22px;">问 AI</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 四种状态 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title"><h2>四种状态</h2><span class="badge">状态</span></div>
+      <p class="proposal-desc">
+        浮条只在「有选区」时出现。空选区、只有光标时回归干净的编辑区，AI 从右上角常驻入口进；
+        选区过长或只在代码块内时给出降级，不让用户误以为没生效。
+      </p>
+    </div>
+
+    <div class="variants">
+      <div class="variant">
+        <div class="variant-head"><b>① 无选区 / 仅光标</b><span>浮条隐藏</span></div>
+        <div class="v-stage">
+          <p>写下一句，然后继续输入<span class="editor-caret"></span></p>
+          <p style="color:rgba(0,0,0,.36)">格式条与 AI 条都不出现，编辑区不被打断。</p>
+          <button class="ai-launcher" type="button" style="top:auto;bottom:8px;right:8px;height:24px;font-size:9.5px;">
+            <svg class="ic"><use href="#i-spark"/></svg>AI
+          </button>
+        </div>
+      </div>
+
+      <div class="variant">
+        <div class="variant-head"><b>② 有选区</b><span>浮条出现在选区上方</span></div>
+        <div class="v-stage">
+          <div class="mini-bar" style="top:8px;">
+            <span class="mb-icon g-b">B</span><span class="mb-icon g-i">I</span><span class="mb-icon g-u">U</span>
+            <span class="fb-divide"></span>
+            <span class="fb-brand" style="height:20px;font-size:9px;"><svg class="ic" style="width:9px;height:9px;"><use href="#i-spark"/></svg>AI</span>
+            <span>润色</span><span>更多</span>
+          </div>
+          <p style="margin-top:38px;">选中<span class="sel">这一段文字</span>后，浮条紧贴在文字上方 8px。</p>
+        </div>
+      </div>
+
+      <div class="variant">
+        <div class="variant-head"><b>③ 「更多」展开</b><span>二级菜单，含去 AI 味与翻译</span></div>
+        <div class="v-stage is-tall">
+          <div class="mini-bar" style="top:8px;">
+            <span class="fb-brand" style="height:20px;font-size:9px;"><svg class="ic" style="width:9px;height:9px;"><use href="#i-spark"/></svg>AI</span>
+            <span>润色</span><span class="is-on">更多 ▾</span><span>问 AI</span>
+          </div>
+          <div class="mini-menu">
+            <div class="m-label">改写</div>
+            <div>去 AI 味</div><div>扩写</div><div>缩写</div><div>续写</div>
+            <div class="m-divide"></div>
+            <div>翻译为英语</div><div>翻译为…</div>
+            <div class="m-divide"></div>
+            <div>摘要</div><div>提纲</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="variant">
+        <div class="variant-head"><b>④ 窄屏折叠</b><span>格式组收进「格式 ▾」</span></div>
+        <div class="v-stage">
+          <p style="width:72%">编辑区变窄（或画布嵌文档）时，格式组折叠，只留 B/I 与 AI 主动作。</p>
+          <div class="mini-bar" style="bottom:8px;top:auto;">
+            <span class="mb-icon g-b">B</span><span class="mb-icon g-i">I</span><span>格式 ▾</span>
+            <span class="fb-divide"></span>
+            <span class="fb-brand" style="height:20px;font-size:9px;"><svg class="ic" style="width:9px;height:9px;"><use href="#i-spark"/></svg>AI</span>
+            <span>润色</span><span>更多</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 行为规则 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title"><h2>行为规则</h2><span class="badge">规则</span></div>
+    </div>
+    <table class="rules">
+      <thead><tr><th>场景</th><th>表现</th></tr></thead>
+      <tbody>
+        <tr><td>显示条件</td><td>选区非空且位于可编辑文本块内才出现；光标态、选中图片或块外区域不出现。</td></tr>
+        <tr><td>定位</td><td>取选区矩形 <code>getBoundingClientRect</code>，浮条底边贴选区顶部 −8px，水平居中于选区；越界时贴边并保持箭头指向选区。</td></tr>
+        <tr><td>贴顶翻转</td><td>选区距编辑区顶部不足一条高度时，浮条翻到选区下方（<code>.is-below</code>），箭头朝上。</td></tr>
+        <tr><td>滚动 / 缩放</td><td>跟随选区重算位置；选区滚出可视区时一并隐藏，不悬浮在空白处。</td></tr>
+        <tr><td>超长选区</td><td>继续显示，但在 AI 动作后附「选区过长」提示（沿用现有 <code>tooLong</code>），仅保留「问 AI」。</td></tr>
+        <tr><td>只有代码</td><td>选区全在代码块内时，AI 改写类按钮置灰，格式组只留代码相关（沿用 <code>codeOnlyActive</code>）。</td></tr>
+        <tr><td>创建表格</td><td>沿用原生 <code>Create Table</code>（<code>e.convert-to-database</code>）：文本选区、块选区或图片选区下的块都在转换白名单内时可用，点击后把块转成表格；不满足时按钮隐藏。</td></tr>
+        <tr><td>更多菜单</td><td>「更多」为二级菜单，收去 AI 味、扩写、缩写、续写、翻译为英语 / 翻译为…、摘要、提纲等；点开后浮条保持在原位，菜单挂在浮条下方 8px。</td></tr>
+        <tr><td>问 AI</td><td>打开右侧 AI 侧栏；浮条随选区消失而收起，侧栏展开不影响浮条定位。</td></tr>
+        <tr><td>无选区兜底</td><td>不恢复常驻顶栏，仅保留编辑区右上角 AI 入口（原 <code>.pai-launcher</code>），点击打开侧栏。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ============ 待确认 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title"><h2>待确认</h2><span class="badge warn">需拍板</span></div>
+    </div>
+    <ol class="open-list">
+      <li><b>「创建表格」入口位置。</b>放在格式组末尾（链接之后），与原生工具栏的 <code>Create Table</code> 位置一致；也可考虑放到「更多」里，避免格式组过长。</li>
+      <li><b>52px 回收后怎么用。</b>标题上移，还是把空间让给正文（默认正文更靠上）需要确认。</li>
+      <li><b>无限画布模式。</b>画布下本无格式带，浮条是否也跟随选区，还是画布内只保留纯文本编辑。</li>
+      <li><b>快捷键提示。</b>浮条按钮是否显示 <code>⌘B</code> 之类的快捷键尾注（当前顶栏没有）。</li>
+    </ol>
+  </section>
+
+  <!-- ============ 实现要点 ============ -->
+  <section class="proposal">
+    <div class="proposal-head">
+      <div class="proposal-title"><h2>实现要点（供开发参考，本次不改代码）</h2><span class="badge">技术</span></div>
+    </div>
+    <table class="rules">
+      <thead><tr><th>位置</th><th>改动</th></tr></thead>
+      <tbody>
+        <tr><td>JournalsView.vue</td><td>删除 <code>.j-format-band</code> 占位节点与其 52px 样式；<code>--workbench-format-bar-height</code> 不再被引用。</td></tr>
+        <tr><td>toolbar.ts（builtinToolbarConfig）</td><td><code>pinPageTextToolbar()</code> 不再固定定位，改由选区矩形驱动 <code>top/left</code>；<code>a.clipboard</code> 分组（含 Copy / Duplicate）不再放进浮条可见区，复制交给系统原生。</td></tr>
+        <tr><td>PageAILayer.vue</td><td><code>.pai-bar</code> 合并进同一容器，去掉 <code>top: calc(--workbench-format-bar-height + 34px)</code>；主位只留润色 + 更多 + 问 AI，去 AI 味与翻译移入 <code>PageAIMenu</code> 二级菜单。</td></tr>
+        <tr><td>editor-popover.css</td><td>移除 <code>[data-wb-portal]</code> 的 fixed 全局样式段，避免影响其它页面浮层。</td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<!-- 单文件内复用的图标符号 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-home" viewBox="0 0 16 16"><path d="M3 7l5-4 5 4v6H3z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.4"/><path d="M8 5v3.2l2 1.4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M3 3h4a2 2 0 012 2v8a2 2 0 00-2-2H3zM13 3H9a2 2 0 00-2 2v8a2 2 0 012-2h4z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 16 16"><rect x="3" y="3.5" width="10" height="9" rx="1.4"/><path d="M3 7h10M7 7v5.5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2.4l1.5 3.6 3.6 1.5-3.6 1.5L8 12.6 6.5 9 2.9 7.5 6.5 6z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2.5 5.5h4l1.2 1.5h5.8v5.5h-11z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 16 16"><path d="M9.8 4.4L6.2 8l3.6 3.6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 16 16"><path d="M6.2 4.4L9.8 8l-3.6 3.6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.6 9.4a2.6 2.6 0 003.7 0l1.8-1.8a2.6 2.6 0 10-3.7-3.7l-.9.9"/><path d="M9.4 6.6a2.6 2.6 0 00-3.7 0L3.9 8.4a2.6 2.6 0 103.7 3.7l.9-.9"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 16 16"><rect x="2.8" y="4" width="10.4" height="9" rx="1.6"/><path d="M2.8 6.8h10.4M5.6 2.8v2.2M10.4 2.8v2.2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.6h5l3 3v7.8H4z"/><path d="M9 2.6v3h3"/></symbol>
+  <symbol id="i-board" viewBox="0 0 16 16"><rect x="2.8" y="3.4" width="10.4" height="9.2" rx="1.6"/><path d="M6 3.4v9.2"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4.4 6.4L8 10l3.6-3.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.6 8.4l2.8 2.8 5.9-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="4" y="7.2" width="8" height="5.6" rx="1.2"/><path d="M5.8 7.2V5.6a2.2 2.2 0 014.4 0v1.6"/></symbol>
+  <symbol id="i-align" viewBox="0 0 16 16"><path d="M3 4.4h10M3 7.6h7M3 10.8h10"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="M6 5.2L3.2 8 6 10.8M10 5.2L12.8 8 10 10.8"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.4" y="5.4" width="7.2" height="7.2" rx="1.2"/><path d="M10.6 5.4V3.9a1 1 0 00-1-1H4.4a1 1 0 00-1 1v5.2a1 1 0 001 1h1.5"/></symbol>
+</svg>
+</body>
+</html>

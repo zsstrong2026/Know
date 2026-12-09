@@ -123,12 +123,6 @@
 
       <div v-else class="j-doc">
         <!--
-          常驻格式工具条带子：置于文档标题之上。
-          工具条本体由 BlockSuite 固定定位到这条带子里，这里只负责占位与分隔线。
-        -->
-        <div class="j-format-band" data-wb-format-band aria-hidden="true" />
-
-        <!--
           文档标题与信息栏只在文档形态显示。
           无限画布是可自由摆放的画布，顶部再压一条标题/信息栏会挤占画布空间，
           且画布本身已有卡片标题；切到画布即整块隐藏。
@@ -1688,30 +1682,17 @@ void (async () => {
   }
 }
 
-/* ===== 文档标题 + 信息栏 + 编辑区（自上而下：格式工具条 → 标题 → 信息栏 → 正文） ===== */
+/* ===== 文档标题 + 信息栏 + 编辑区（自上而下：标题 → 信息栏 → 正文） ===== */
 .j-doc {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   /*
-   * 工具条已挪到标题之上，不再占用编辑区内部空间。
-   * 这里把条目页沿用的占位变量归零：AI 条、关联卡片层等按它偏移的浮层
-   * 才会贴合编辑区本身，而不是凭空下移 52px。
+   * 不再有常驻格式工具条带子：格式条改为跟随选区的浮动条（见 toolbar.ts）。
+   * 这里仍把条目页沿用的占位变量归零，避免 AI 条、关联卡片层等按 52px 偏移。
    */
   --workbench-format-bar-height: 0px;
-}
-
-/*
- * 格式工具条带子：位于文档标题之上。
- * 工具条由 BlockSuite 以 fixed 定位落在这条带子的下沿（见 toolbar.ts 的固定逻辑），
- * 这里只负责占高度、托底色并画一条分隔线，避免工具条像气泡浮在正文上。
- */
-.j-format-band {
-  flex: none;
-  height: 52px;
-  background: var(--td-bg-color-container);
-  border-bottom: 1px solid var(--td-component-stroke);
 }
 
 /* 标题区：与正文列同宽，仅底部一条极淡的悬停分隔线 */

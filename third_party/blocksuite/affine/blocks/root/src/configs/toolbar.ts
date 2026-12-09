@@ -13,7 +13,6 @@ import {
   updateBlockType,
 } from '@blocksuite/affine-block-note';
 import type { HighlightType } from '@blocksuite/affine-components/highlight-dropdown-menu';
-import { toast } from '@blocksuite/affine-components/toast';
 import { EditorChevronDown } from '@blocksuite/affine-components/toolbar';
 import { insertInlineLatex } from '@blocksuite/affine-inline-latex';
 import {
@@ -34,7 +33,6 @@ import {
   textConversionConfigs,
 } from '@blocksuite/affine-rich-text';
 import {
-  copySelectedModelsCommand,
   deleteSelectedModelsCommand,
   draftSelectedModelsCommand,
   duplicateSelectedModelsCommand,
@@ -57,7 +55,6 @@ import {
 import { editorT, getMostCommonValue } from '@blocksuite/affine-shared/utils';
 import { tableViewMeta } from '@blocksuite/data-view/view-presets';
 import {
-  CopyIcon,
   DatabaseTableViewIcon,
   DeleteIcon,
   DuplicateIcon,
@@ -397,22 +394,6 @@ export const builtinToolbarConfig = {
       placement: ActionPlacement.More,
       id: 'a.clipboard',
       actions: [
-        {
-          id: 'copy',
-          label: 'Copy',
-          icon: CopyIcon(),
-          run({ chain, host }) {
-            const [ok] = chain
-              .pipe(getSelectedModelsCommand)
-              .pipe(draftSelectedModelsCommand)
-              .pipe(copySelectedModelsCommand)
-              .run();
-
-            if (!ok) return;
-
-            toast(host, editorT('Copied to clipboard'));
-          },
-        },
         {
           id: 'duplicate',
           label: 'Duplicate',
