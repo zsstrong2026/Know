@@ -74,6 +74,20 @@ type MeetingEventRepository interface {
 	ListByRoom(ctx context.Context, roomID string, limit int) ([]*types.MeetingEvent, error)
 }
 
+// MeetingItemDraftRepository 会议事项草稿存储（按房间隔离；最新 batch 为当前草稿）。
+type MeetingItemDraftRepository interface {
+	CreateBatch(ctx context.Context, drafts []*types.MeetingItemDraft) error
+	// ListByRoom 全部批次（按 batch、seq 升序），供审计与回链。
+	ListByRoom(ctx context.Context, roomID string) ([]*types.MeetingItemDraft, error)
+	// ListLatestBatch 最新批次草稿（按 seq 升序），界面展示与同步都以它为准。
+	ListLatestBatch(ctx context.Context, roomID string) ([]*types.MeetingItemDraft, error)
+	GetByID(ctx context.Context, id string, roomID string) (*types.MeetingItemDraft, error)
+	Update(ctx context.Context, d *types.MeetingItemDraft) error
+	// DiscardDrafts 把房间内仍为 draft 的行标记为 discarded（重新整理时调用，不动已同步行）。
+	DiscardDrafts(ctx context.Context, roomID string) error
+	MaxBatchNo(ctx context.Context, roomID string) (int, error)
+}
+
 // MeetingService 会议室业务服务
 type MeetingService interface {
 	CreateMeeting(ctx context.Context, room *types.MeetingRoom, agentIDs []string) (*types.MeetingRoom, error)
@@ -129,6 +143,14 @@ type MeetingService interface {
 	ListAttachments(ctx context.Context, tenantID uint64, roomID string) ([]*types.TemporaryDocument, error)
 	// DeleteAttachment 删除本会议文件（归档房间拒绝）
 	DeleteAttachment(ctx context.Context, tenantID uint64, roomID, attachmentID string) error
+	// GenerateItemDrafts 把讨论结果整理为结构化事项草稿（同步调用主持模型；重新整理会作废旧草稿）
+	GenerateItemDrafts(ctx context.Context, tenantID uint64, roomID string, userID string) ([]*types.MeetingItemDraft, error)
+	// ListItemDrafts 最新一批事项草稿
+	ListItemDrafts(ctx context.Context, tenantID uint64, roomID string) ([]*types.MeetingItemDraft, error)
+	// UpdateItemDraft 编辑单条草稿（仅 draft 状态可改）
+	UpdateItemDraft(ctx context.Context, tenantID uint64, roomID string, draftID string, in types.MeetingItemDraftUpdate) (*types.MeetingItemDraft, error)
+	// SyncItemDrafts 把勾选的草稿同步到 SOP 项目（create/backfill/both；幂等）
+	SyncItemDrafts(ctx context.Context, tenantID uint64, roomID string, userID string, in types.MeetingItemSyncInput) (*types.MeetingItemSyncResult, error)
 }
 
 // MeetingEngine 讨论引擎：同一会议同一时刻仅一个讨论轮次（Redis 锁保证）
@@ -148,6 +170,8 @@ type MeetingEngine interface {
 	RunArtifactGeneration(ctx context.Context, room *types.MeetingRoom, artifact *types.MeetingArtifact) error
 	// ActiveAgendaItem 当前活跃议程项（未启用议程或无活跃项时返回 nil，不触发推进）
 	ActiveAgendaItem(ctx context.Context, room *types.MeetingRoom) (*types.MeetingAgendaItem, error)
+	// GenerateItemDrafts 主持人基于讨论记录输出事项草稿规格（只生成，不落库）
+	GenerateItemDrafts(ctx context.Context, room *types.MeetingRoom) ([]types.MeetingItemDraftSpec, error)
 	// ListAgenda 房间全部议程项（按 seq 升序；未启用议程时返回空）
 	ListAgenda(ctx context.Context, room *types.MeetingRoom) ([]*types.MeetingAgendaItem, error)
 	// AppendAgendaItem 追加新议题；无活跃议题时新项即为活跃项

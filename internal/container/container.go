@@ -288,6 +288,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewMeetingAgendaRepository))
 	must(container.Provide(repository.NewMeetingEventRepository))
 	must(container.Provide(repository.NewMeetingArtifactRepository))
+	must(container.Provide(repository.NewMeetingItemDraftRepository))
 	must(container.Provide(repository.NewAgentEvalRepository))
 	must(container.Provide(repository.NewOrganizationRepository))
 	must(container.Provide(repository.NewKBShareRepository))
@@ -1359,6 +1360,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		return sop.NewItemService(projects, items, extras, runs).
 			WithSessions(repository.NewSopSessionLister(db))
 	}))
+	// 会议室 → SOP 联动的窄接口适配：会议室只依赖 SOPItemWriter，不感知 SOP 仓储与引擎。
+	must(container.Provide(func(items *sop.ItemService) service.SOPItemWriter { return items }))
 	// 智能体直调 SOP 的窄门面（子项目 C / Task 6）：只依赖仓储 + Run/Item 服务，
 	// 不持有引擎，所以能排在引擎之前构造。真正生效靠下面的 Invoke 把适配器塞进
 	// agentService——绑定 IM 会话在每轮 RegisterSOPTools 时才拿到工具。

@@ -36,6 +36,12 @@ func RegisterMeetingRoutes(r *gin.RouterGroup, meetingHandler *handler.MeetingHa
 		meetings.GET("/:id/artifacts/:aid/download", g.OwnedMeetingOrAdmin(), meetingHandler.DownloadArtifact)
 		meetings.POST("/:id/artifacts/:aid/regenerate", g.OwnedMeetingOrAdmin(), meetingHandler.RegenerateArtifact)
 		meetings.POST("/:id/solution/rollback", g.OwnedMeetingOrAdmin(), meetingHandler.RollbackSolution)
+		// 会议室 → SOP 事项草稿：整理、查看、编辑、同步。
+		// 同步路径用独立前缀，避免与 :did 通配段在路由树上冲突。
+		meetings.GET("/:id/item-drafts", g.OwnedMeetingOrAdmin(), meetingHandler.ListItemDrafts)
+		meetings.POST("/:id/item-drafts", g.OwnedMeetingOrAdmin(), meetingHandler.GenerateItemDrafts)
+		meetings.PATCH("/:id/item-drafts/:did", g.OwnedMeetingOrAdmin(), meetingHandler.UpdateItemDraft)
+		meetings.POST("/:id/item-drafts-sync", g.OwnedMeetingOrAdmin(), meetingHandler.SyncItemDrafts)
 		meetings.GET("/:id/attachments", g.OwnedMeetingOrAdmin(), meetingHandler.ListAttachments)
 		meetings.POST("/:id/attachments", g.OwnedMeetingOrAdmin(), meetingHandler.UploadAttachment)
 		meetings.DELETE("/:id/attachments/:aid", g.OwnedMeetingOrAdmin(), meetingHandler.DeleteAttachment)

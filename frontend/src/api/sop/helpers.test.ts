@@ -62,10 +62,11 @@ test('执行情况派生与后端同口径', () => {
   assert.equal(deriveExecState('todo', 'queued', true), 'none');
 });
 
-test('来源六键中文映射', () => {
+test('来源七键中文映射', () => {
   assert.equal(SOURCE_LABELS.customer, '客户反馈');
   assert.equal(SOURCE_LABELS.competitor, '竞品分析');
-  assert.equal(Object.keys(SOURCE_LABELS).length, 6);
+  assert.equal(SOURCE_LABELS.meeting, '会议结论');
+  assert.equal(Object.keys(SOURCE_LABELS).length, 7);
 });
 
 // 执行情况与后端 types.DeriveExecState 的逐格对齐：8 事项态 × 8 运行情形全量比对，

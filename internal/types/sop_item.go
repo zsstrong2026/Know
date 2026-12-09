@@ -260,7 +260,8 @@ func DeriveExecState(itemStatus, runStatus string, hasRun bool) string {
 
 var sopSourceLabels = map[string]string{
 	"customer": "客户反馈", "internal": "平台新建", "data": "数据洞察",
-	"competitor": "竞品分析", "strategy": "战略规划", "other": "其他",
+	"competitor": "竞品分析", "strategy": "战略规划", "meeting": "会议结论",
+	"other": "其他",
 }
 
 // SopSourceLabel 来源中文映射；未知来源一律回退「其他」（键值落库不变）。

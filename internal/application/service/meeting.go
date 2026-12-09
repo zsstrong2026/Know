@@ -22,9 +22,11 @@ type meetingService struct {
 	agendaRepo      interfaces.MeetingAgendaRepository
 	agentRepo       interfaces.CustomAgentRepository
 	artifactRepo    interfaces.MeetingArtifactRepository
+	drafts          interfaces.MeetingItemDraftRepository
 	eventRepo       interfaces.MeetingEventRepository   // 会议事件日志（阶段推进审计）
 	messageService  interfaces.MessageService           // 产物详情/下载：读取后台会话消息
 	temporaryDocs   interfaces.TemporaryDocumentService // 会议文件：复用临时文档解析链路
+	items           SOPItemWriter                       // 事项草稿同步到 SOP 的窄接口
 	engine          interfaces.MeetingEngine
 }
 
@@ -35,17 +37,21 @@ func NewMeetingService(
 	agendaRepo interfaces.MeetingAgendaRepository,
 	agentRepo interfaces.CustomAgentRepository,
 	artifactRepo interfaces.MeetingArtifactRepository,
+	draftRepo interfaces.MeetingItemDraftRepository,
 	eventRepo interfaces.MeetingEventRepository,
 	messageService interfaces.MessageService,
 	temporaryDocs interfaces.TemporaryDocumentService,
+	itemWriter SOPItemWriter,
 	engine interfaces.MeetingEngine,
 ) interfaces.MeetingService {
 	return &meetingService{
 		roomRepo: roomRepo, participantRepo: participantRepo,
 		messageRepo: messageRepo, agendaRepo: agendaRepo, agentRepo: agentRepo,
-		artifactRepo: artifactRepo, eventRepo: eventRepo, messageService: messageService,
-		temporaryDocs: temporaryDocs,
-		engine:        engine,
+		artifactRepo: artifactRepo, drafts: draftRepo, eventRepo: eventRepo,
+		messageService: messageService,
+		temporaryDocs:  temporaryDocs,
+		items:          itemWriter,
+		engine:         engine,
 	}
 }
 

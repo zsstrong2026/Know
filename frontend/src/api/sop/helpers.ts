@@ -30,6 +30,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   data: '数据洞察',
   competitor: '竞品分析',
   strategy: '战略规划',
+  meeting: '会议结论',
   other: '其他',
 };
 

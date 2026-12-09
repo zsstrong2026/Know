@@ -75,6 +75,9 @@ export interface MeetingRoom {
   current_solution_message_id: string;
   // 详情接口会一并返回参会者
   participants?: MeetingParticipant[];
+  // 来源锚点：从 SOP 事项发起会议时为 sop_item + 事项 ID
+  source_kind: string;
+  source_id: string;
 }
 
 export interface MeetingParticipant {
@@ -168,6 +171,59 @@ export interface MeetingArtifact {
   content: string;
 }
 
+// 会议事项草稿：结构化产物，确认后同步到 SOP 项目的事项。
+export type MeetingItemDraftStatus = 'draft' | 'synced' | 'discarded';
+
+export interface MeetingItemDraft {
+  id: string;
+  meeting_room_id: string;
+  // 整理批次：同一房间可多次整理，界面只展示最新批次
+  batch_no: number;
+  seq: number;
+  title: string;
+  description: string;
+  kind: string;
+  priority: string;
+  owner: string;
+  acceptance: string;
+  // 0 = 顶层；其余指向同批次内父项的 seq
+  parent_seq: number;
+  status: MeetingItemDraftStatus;
+  project_id: string;
+  item_id: string;
+  synced_by: string;
+  synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MeetingItemDraftUpdate {
+  title?: string;
+  description?: string;
+  kind?: string;
+  priority?: string;
+  owner?: string;
+  acceptance?: string;
+  parent_seq?: number;
+}
+
+export type MeetingItemSyncMode = 'create' | 'backfill' | 'both';
+
+export interface MeetingItemSyncInput {
+  project_id: string;
+  // 为空表示同步最新批次全部未同步草稿
+  draft_ids?: string[];
+  // 顶层草稿挂到该事项下（从事项发起会议时传来源事项 ID）
+  parent_item_id?: string;
+  mode?: MeetingItemSyncMode;
+}
+
+export interface MeetingItemSyncResult {
+  items: Array<{ id: string; no: string; title: string }>;
+  backfilled_item_id: string;
+  skipped_draft_ids: string[];
+}
+
 // 更新会议请求体：PATCH 白名单字段，均可选（局部更新）
 export interface UpdateMeetingRequest {
   title?: string;
@@ -191,6 +247,9 @@ export interface CreateMeetingInput {
   // 会议模式：默认主持模式
   mode?: MeetingMode;
   agentIds: string[];
+  // 来源锚点：从 SOP 事项发起会议时传入（sop_item + 事项 ID），用于讨论结果回填
+  sourceKind?: string;
+  sourceId?: string;
 }
 
 // ===== 纯函数：请求体组装（便于单测，不依赖任何浏览器 API）=====
@@ -206,6 +265,8 @@ export function buildCreatePayload(input: CreateMeetingInput) {
     description: (input.description ?? '').trim(),
     mode: input.mode ?? 'hosted',
     agent_ids: agentIds,
+    source_kind: input.sourceKind ?? '',
+    source_id: input.sourceId ?? '',
   };
 }
 
@@ -315,6 +376,36 @@ export async function generateSolution(roomId: string) {
 export async function listArtifacts(roomId: string) {
   const { get } = await loadRequest();
   return get<{ data: MeetingArtifact[] }>(`/api/v1/meetings/${roomId}/artifacts`).then((r) => r.data);
+}
+
+// ===== 会议室 → SOP 事项草稿 =====
+
+// 整理事项草稿：同步调用主持模型，可能持续数十秒；重新整理会作废旧草稿。
+export async function generateItemDrafts(roomId: string) {
+  const { post } = await loadRequest();
+  return post<{ data: MeetingItemDraft[] }>(`/api/v1/meetings/${roomId}/item-drafts`, {})
+    .then((r) => r.data);
+}
+
+export async function listItemDrafts(roomId: string) {
+  const { get } = await loadRequest();
+  return get<{ data: MeetingItemDraft[] }>(`/api/v1/meetings/${roomId}/item-drafts`)
+    .then((r) => r.data);
+}
+
+export async function updateItemDraft(roomId: string, draftId: string, patch: MeetingItemDraftUpdate) {
+  const { patch: requestPatch } = await loadRequest();
+  return requestPatch<{ data: MeetingItemDraft }>(
+    `/api/v1/meetings/${roomId}/item-drafts/${draftId}`, patch,
+  ).then((r) => r.data);
+}
+
+// 同步到 SOP 项目：路径与生成/列表分开，避免与 :did 通配段冲突。
+export async function syncItemDrafts(roomId: string, input: MeetingItemSyncInput) {
+  const { post } = await loadRequest();
+  return post<{ data: MeetingItemSyncResult }>(
+    `/api/v1/meetings/${roomId}/item-drafts-sync`, input,
+  ).then((r) => r.data);
 }
 
 // 会议事件时间线（按时间正序，旧 -> 新）；limit 默认 100，后端上限 200

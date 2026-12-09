@@ -64,7 +64,7 @@
       <RouterView />
     </section>
 
-    <MeetingCreateDialog v-model:visible="showCreate" @created="onCreated" />
+    <MeetingCreateDialog v-model:visible="showCreate" :prefill="createPrefill" @created="onCreated" />
     <MeetingDetailDialog v-model:visible="showDetail" :room="detailRoom" @saved="refresh" />
 
     <!-- 引用侧边栏：与「新对话」一致，点击引用 chip 从右侧调出原文定位 -->
@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
@@ -98,6 +98,8 @@ const filter = ref(''); // ''=全部 / active / archived
 const showCreate = ref(false);
 const showDetail = ref(false);
 const detailRoom = ref<MeetingRoom | null>(null);
+// 从 SOP 事项跳转过来的预填上下文（打开创建弹窗后即用即清）
+const createPrefill = ref<{ title?: string; description?: string; sourceKind?: string; sourceId?: string } | null>(null);
 
 // 筛选档位文案随语言切换刷新，故放 computed
 const filterOptions = computed(() => [
@@ -120,7 +122,33 @@ const filteredRooms = computed(() => {
   );
 });
 
-onMounted(refresh);
+onMounted(() => {
+  void refresh();
+  consumeCreateQuery();
+});
+
+// 从 SOP 事项「发起会议」跳转：查询串带标题/描述/来源，进入后直接打开创建弹窗并预填。
+// 用完立即清 query，避免刷新或返回时重复弹出。
+function consumeCreateQuery() {
+  const q = route.query;
+  const pick = (k: string) => (typeof q[k] === 'string' ? (q[k] as string) : '');
+  const title = pick('title');
+  const sourceId = pick('source_id');
+  if (!title && !sourceId) return;
+  createPrefill.value = {
+    title,
+    description: pick('description'),
+    sourceKind: pick('source_kind'),
+    sourceId,
+  };
+  showCreate.value = true;
+  void router.replace({ path: route.path, query: {} });
+}
+
+// 弹窗关闭后清空预填，避免下一次手动新建沿用上次来源
+watch(showCreate, (v) => {
+  if (!v) createPrefill.value = null;
+});
 
 async function refresh() {
   try {

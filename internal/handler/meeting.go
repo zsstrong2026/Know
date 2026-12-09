@@ -54,6 +54,9 @@ type createMeetingRequest struct {
 	KnowledgeBaseIDs          []string `json:"knowledge_base_ids"`
 	WebSearchEnabled          bool     `json:"web_search_enabled"`
 	AgentIDs                  []string `json:"agent_ids" binding:"required,min=1"`
+	// SourceKind/SourceID 来源锚点：从 SOP 事项发起会议时传入（sop_item + 事项 ID）。
+	SourceKind string `json:"source_kind"`
+	SourceID   string `json:"source_id"`
 }
 
 // CreateMeeting POST /api/v1/meetings
@@ -76,6 +79,8 @@ func (h *MeetingHandler) CreateMeeting(c *gin.Context) {
 		AdmissionMode:             req.AdmissionMode,
 		KnowledgeBaseIDs:          types.StringList(req.KnowledgeBaseIDs),
 		WebSearchEnabled:          req.WebSearchEnabled,
+		SourceKind:                req.SourceKind,
+		SourceID:                  req.SourceID,
 	}
 	created, err := h.meetingService.CreateMeeting(ctx, room, req.AgentIDs)
 	if err != nil {

@@ -226,6 +226,8 @@
       <!-- 底部操作：横跨两栏，固定在弹窗右下角 -->
       <div class="sop-create-actions">
         <t-button variant="outline" @click="close">{{ $t('common.cancel') }}</t-button>
+        <!-- 先开会再建项：带上已填标题/想法去会议室，讨论结果可一键整理为事项 -->
+        <t-button variant="outline" @click="startMeeting">{{ $t('sop.create.startMeeting') }}</t-button>
         <t-button variant="outline" :loading="submitting" @click="submit('backlog')">
           {{ $t('sop.create.saveDraft') }}
         </t-button>
@@ -242,6 +244,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -343,6 +346,22 @@ const agents = ref<CustomAgent[]>([]);
 const agentsLoading = ref(false);
 const streaming = ref(false);
 const submitting = ref(false);
+const router = useRouter();
+
+// 未落库的「先讨论」入口：只带标题与想法去会议室，来源为空（同步时仅支持新建事项）。
+function startMeeting() {
+  const title = form.title.trim();
+  if (!title) {
+    MessagePlugin.warning(t('sop.create.titleRequired'));
+    return;
+  }
+  const description = form.description.slice(0, 300);
+  close();
+  void router.push({
+    name: 'meetingList',
+    query: { title, description, source_kind: 'sop_item' },
+  });
+}
 const scrollEl = ref<HTMLElement | null>(null);
 
 const sourceOptions = computed(() =>

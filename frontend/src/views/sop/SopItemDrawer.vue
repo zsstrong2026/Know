@@ -35,6 +35,10 @@
           {{ tab.label }}
           <span v-if="tab.count" class="badge" :class="{ hot: tab.hot }">{{ tab.count }}</span>
         </button>
+        <!-- 从事项发起会议：带上事项上下文，讨论结果可回填到本条事项 -->
+        <t-button size="small" variant="outline" class="tabs-meeting" @click="startMeeting">
+          {{ $t('sop.drawer.startMeeting') }}
+        </t-button>
       </div>
 
       <!-- 概览 -->
@@ -630,6 +634,21 @@ const confirmDanger = useConfirmDelete();
 const store = useSopStore();
 
 const item = ref<(SopItem & Partial<SopItemWithDerived>) | null>(null);
+
+// 发起会议：跳回会议室并预填事项上下文；description 截断避免查询串过长。
+function startMeeting() {
+  const it = item.value;
+  if (!it) return;
+  void router.push({
+    name: 'meetingList',
+    query: {
+      title: it.title,
+      description: (it.description || '').slice(0, 300),
+      source_kind: 'sop_item',
+      source_id: it.id,
+    },
+  });
+}
 const nodeRuns = ref<SopNodeRun[]>([]);
 // 最近运行的节点快照：执行进展要显示可读节点名，而不是节点 id。
 const runNodeNames = ref<Record<string, string>>({});

@@ -48,7 +48,11 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { createMeeting, isModelHomogeneous, type MeetingMode, type MeetingRoom } from '@/api/meeting';
 import { listAgents, type CustomAgent } from '@/api/agent';   // 复用既有智能体列表接口
 
-const props = defineProps<{ visible: boolean }>();
+const props = defineProps<{
+  visible: boolean;
+  // 预填上下文：从 SOP 事项发起会议时带入标题/描述与来源锚点
+  prefill?: { title?: string; description?: string; sourceKind?: string; sourceId?: string } | null;
+}>();
 const emit = defineEmits<{ 'update:visible': [boolean]; created: [MeetingRoom] }>();
 
 const { t } = useI18n();
@@ -62,6 +66,9 @@ const form = reactive({
   title: '', description: '',
   mode: 'hosted' as MeetingMode, // 默认主持模式
   agentIds: [] as string[],
+  // 来源锚点：非空表示本次会议由某条 SOP 事项发起
+  sourceKind: '',
+  sourceId: '',
 });
 
 // 已选智能体的模型标识列表（空串代表跟随系统默认模型）
@@ -78,7 +85,17 @@ function modelTag(a: CustomAgent): string {
 
 // 首次打开时懒加载智能体选项，避免列表页初始化即发起请求
 watch(() => props.visible, (v) => {
-  if (v) void loadOptions();
+  if (!v) return;
+  // 每次打开都重置，再按预填上下文覆盖：避免上一次输入残留
+  resetForm();
+  const p = props.prefill;
+  if (p) {
+    form.title = p.title ?? '';
+    form.description = p.description ?? '';
+    form.sourceKind = p.sourceKind ?? '';
+    form.sourceId = p.sourceId ?? '';
+  }
+  void loadOptions();
 });
 
 async function loadOptions() {
@@ -99,6 +116,8 @@ function resetForm() {
   form.description = '';
   form.mode = 'hosted';
   form.agentIds = [];
+  form.sourceKind = '';
+  form.sourceId = '';
 }
 
 async function submit() {
@@ -118,6 +137,8 @@ async function submit() {
       description: form.description,
       mode: form.mode,
       agentIds: form.agentIds,
+      sourceKind: form.sourceKind,
+      sourceId: form.sourceId,
     });
     resetForm();
     emit('update:visible', false);

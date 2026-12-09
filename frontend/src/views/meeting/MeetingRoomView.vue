@@ -27,6 +27,10 @@
         <t-button size="small" theme="default" variant="outline" @click="showArtifacts = true">
           {{ $t('meeting.artifacts') }}
         </t-button>
+        <t-button size="small" theme="default" variant="outline" :disabled="isArchived"
+          @click="showItemDrafts = true">
+          {{ $t('meeting.itemDrafts') }}
+        </t-button>
       </div>
     </header>
 
@@ -158,6 +162,11 @@
 
     <ArtifactDrawer v-model:visible="showArtifacts" :room-id="roomId"
       :current-solution-message-id="store.currentRoom?.current_solution_message_id ?? ''" />
+
+    <!-- 整理为事项：讨论结果 → 结构化草稿 → 确认同步到 SOP 项目 -->
+    <ItemDraftDialog v-model:visible="showItemDrafts" :room-id="roomId"
+      :has-source="!!store.currentRoom?.source_id"
+      :source-item-id="store.currentRoom?.source_id ?? ''" @synced="onItemDraftsSynced" />
 
     <MeetingTimelineDrawer v-model:visible="showTimeline" :room-id="roomId" />
 
@@ -321,6 +330,7 @@ import type { KnowledgeReferenceLike, ReferenceHighlightTarget } from '@/utils/r
 import ChatCitationFloat from '@/components/ChatCitationFloat.vue';
 import MentionPicker from './components/MentionPicker.vue';
 import ArtifactDrawer from './ArtifactDrawer.vue';
+import ItemDraftDialog from './components/ItemDraftDialog.vue';
 import MeetingTimelineDrawer from './MeetingTimelineDrawer.vue';
 import ArtifactGenerateDialog from './components/ArtifactGenerateDialog.vue';
 import { meetingPhaseLabelKey, meetingPhaseTheme } from '@/utils/meetingPhase';
@@ -336,6 +346,7 @@ const mentions = ref<MeetingParticipant[]>([]);
 const showArtifacts = ref(false); // 历史产物抽屉可见性（视图本地状态，不入 store）
 const showTimeline = ref(false); // 会议时间线抽屉可见性
 const showGenerate = ref(false); // 产物生成弹窗可见性（视图本地状态）
+const showItemDrafts = ref(false); // 「整理为事项」弹窗可见性
 // 弹窗打开时的预选形态：「下一步」的生成方案入口直达方案形态，其余入口用默认形态
 const generateKind = ref<ArtifactKindType | undefined>(undefined);
 const scrollRef = ref<HTMLElement | null>(null);
@@ -343,6 +354,11 @@ let closeStream: (() => void) | null = null;
 
 // 一体化页面下切换会议只变路由参数、组件实例复用，故 roomId 需为响应式
 const roomId = computed(() => (route.params.roomId as string) || '');
+
+// 同步事项成功：关闭弹窗（事项已在 SOP 侧可查，会议视图不做二次跳转）
+function onItemDraftsSynced() {
+  showItemDrafts.value = false;
+}
 
 // 聊天流内产物：只展示已就绪的生成类产物（方案已有专用气泡，避免重复展示）
 const streamArtifacts = computed(() => store.artifacts

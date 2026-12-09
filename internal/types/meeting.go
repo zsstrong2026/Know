@@ -179,6 +179,10 @@ type MeetingRoom struct {
 	Description string `gorm:"type:text" json:"description"`
 	// Mode 会议模式：hosted 主持模式（默认）/ free 自由模式（无主持人，智能体自主提问与讨论）
 	Mode string `gorm:"type:varchar(16);default:hosted" json:"mode"`
+	// SourceKind/SourceID 来源锚点（目前仅 sop_item）：从事项发起会议时记录，
+	// 讨论结果可按「回填原事项」模式写回该事项。
+	SourceKind string `gorm:"type:varchar(16)" json:"source_kind"`
+	SourceID   string `gorm:"type:varchar(36)" json:"source_id"`
 	// TopicBrief 主持人澄清后收敛的一句话主题；澄清未完成或用户跳过时为空（讨论回退到 Title+Description）
 	TopicBrief string `gorm:"type:text" json:"topic_brief"`
 	Status     string `gorm:"type:varchar(32);default:active" json:"status"`
