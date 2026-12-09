@@ -27,9 +27,17 @@
             <span>{{ tag.name }}</span>
           </button>
           <span class="wbt-count">{{ t('workbench.tags.itemCount', { count: tag.item_count }) }}</span>
-          <button class="wbt-del" type="button" :aria-label="t('workbench.tags.deleteTitle')" @click="removeTag(tag)">
+          <!-- 系统标签固定存在，不提供删除入口 -->
+          <button
+            v-if="!isSystemTag(tag)"
+            class="wbt-del"
+            type="button"
+            :aria-label="t('workbench.tags.deleteTitle')"
+            @click="removeTag(tag)"
+          >
             <t-icon name="close" size="12px" />
           </button>
+          <span v-else class="wbt-del-placeholder" aria-hidden="true" />
         </div>
       </div>
 
@@ -64,9 +72,9 @@ import {
   createWorkbenchTag,
   deleteWorkbenchTag,
   listWorkbenchItemTags,
-  listWorkbenchTags,
   setWorkbenchItemTags,
 } from '@/api/workbench'
+import { ensureSystemTags, isSystemTag, sortTagsWithSystemFirst } from '@/workbench/system-tags'
 import type { WorkbenchTag } from '@/types/workbench'
 
 const props = defineProps<{
@@ -99,7 +107,7 @@ watch(
 async function load() {
   loading.value = true
   try {
-    const [all, mine] = await Promise.all([listWorkbenchTags(), listWorkbenchItemTags(props.itemId)])
+    const [all, mine] = await Promise.all([ensureSystemTags(), listWorkbenchItemTags(props.itemId)])
     tags.value = all
     selectedIds.value = mine.map((tag) => tag.id)
   } catch {
@@ -124,7 +132,7 @@ async function apply(nextIds: string[]) {
     const saved = await setWorkbenchItemTags(props.itemId, nextIds)
     emit('changed', saved)
     // 计数会变，回源一次列表（标签数量很少，代价可接受）
-    tags.value = await listWorkbenchTags()
+    tags.value = await ensureSystemTags()
   } catch {
     selectedIds.value = previous
     MessagePlugin.error(t('workbench.tags.failed'))
@@ -136,7 +144,7 @@ async function createTag() {
   if (!name) return
   try {
     const created = await createWorkbenchTag({ name })
-    tags.value = [...tags.value, created].sort((a, b) => a.name.localeCompare(b.name))
+    tags.value = sortTagsWithSystemFirst([...tags.value, created])
     draft.value = ''
     await apply([...selectedIds.value, created.id])
   } catch {
@@ -145,6 +153,7 @@ async function createTag() {
 }
 
 function removeTag(tag: WorkbenchTag) {
+  if (isSystemTag(tag)) return
   const dialog = DialogPlugin.confirm({
     header: t('workbench.tags.deleteTitle'),
     body: t('workbench.tags.deleteBody', { name: tag.name }),
@@ -261,6 +270,12 @@ function close() {
   &:hover {
     color: #c9353f;
   }
+}
+
+/* 系统标签没有删除按钮，用等宽占位保持行尾对齐 */
+.wbt-del-placeholder {
+  width: 20px;
+  height: 20px;
 }
 
 .wbt-create {

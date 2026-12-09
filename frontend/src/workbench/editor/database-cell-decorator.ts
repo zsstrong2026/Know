@@ -60,6 +60,7 @@ const LITERAL_COLORS: Record<string, string> = {
 
 const { status: STATUS_COLUMN, priority: PRIORITY_COLUMN, relation: RELATION_COLUMN } =
   WORKBENCH_DB_COLUMNS
+const TITLE_COLUMN = WORKBENCH_DB_COLUMNS.title
 const OWNER_COLUMN = WORKBENCH_DB_COLUMNS.owner
 const DATE_COLUMN = WORKBENCH_DB_COLUMNS.date
 
@@ -147,6 +148,35 @@ function shortDate(text: string): string | null {
   return `${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`
 }
 
+/**
+ * 标题列超过两行被截断时，挂一个气泡展示完整内容。
+ *
+ * 用上游自带的 `affine-tooltip`（浮层 portal 到 body）：表格容器横向可滚动，
+ * 挂在单元格内的普通气泡会被裁剪；原生 title 则要等系统延迟，观感也不统一。
+ * CSS 负责两行截断与省略号（见 editor-popover.css），这里只负责判定与挂气泡。
+ */
+function decorateTitle(cell: Element): void {
+  // 只处理表格单元格；看板卡片的标题不参与行数截断。
+  if (cell.tagName.toLowerCase() !== 'dv-table-view-cell-container') return
+  const editor = cell.querySelector<HTMLElement>('rich-text .inline-editor')
+  const text = (editor?.textContent ?? '').replace(/\s+/g, ' ').trim()
+  const existing = cell.querySelector<HTMLElement>(':scope > affine-tooltip')
+  // line-clamp 之后 scrollHeight 仍是完整内容高度：大于可视高度即说明被截断。
+  const truncated = Boolean(editor && text && editor.scrollHeight > editor.clientHeight + 1)
+  if (!truncated) {
+    existing?.remove()
+    return
+  }
+  if (existing) {
+    if ((existing.textContent ?? '') !== text) existing.textContent = text
+    return
+  }
+  const tip = document.createElement('affine-tooltip')
+  tip.setAttribute('tip-position', 'top')
+  tip.textContent = text
+  cell.appendChild(tip)
+}
+
 function decorate(cell: Element): void {
   const columnId = cell.getAttribute('data-column-id')
   if (!columnId) return
@@ -155,7 +185,13 @@ function decorate(cell: Element): void {
     // 编辑态必须摘掉空值占位：`::after` 的「—」会盖在输入框/光标位置上，
     // 表现为「在列表里录入时输入框不显示内容」。
     setAttr(cell, 'data-wb-empty', null)
+    // 编辑态不截断（CSS 已放开），气泡也没必要再挤占视野。
+    cell.querySelector(':scope > affine-tooltip')?.remove()
     return
+  }
+
+  if (columnId === TITLE_COLUMN) {
+    decorateTitle(cell)
   }
 
   if (columnId === STATUS_COLUMN) {
@@ -301,7 +337,7 @@ export function installDatabaseCellDecorator(
     attributes: true,
     // 只关心可能改变「值 → 语义」的属性；data-wb-* 由本模块自己写，故意不监听，
     // 否则每次写标记都会再触发一轮，形成自我循环。
-    attributeFilter: ['data-column-id', 'style'],
+    attributeFilter: ['data-column-id', 'style', 'data-editing'],
   })
   decorateAll(host)
 

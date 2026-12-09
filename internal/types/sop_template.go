@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 	"time"
 
@@ -266,6 +267,118 @@ type SopNode struct {
 	PreviewEntry string `json:"preview_entry,omitempty"`
 	// ProducesChildItems 门禁通过后读 out/child-items.json 自动建子事项（T63）。
 	ProducesChildItems bool `json:"produces_child_items,omitempty"`
+}
+
+// sopNodeListFields 是 AI 最容易把形状写错的 ID 列表字段（本应是字符串数组）。
+var sopNodeListFields = []string{"skills", "mcp", "task_refs", "gate_commands", "acceptance_criteria"}
+
+// UnmarshalJSON 容忍模型把 ID 列表写成对象数组（如 "mcp":[{"name":"know-kb"}]）。
+//
+// 模型只写错一个字段形状时，默认解码会让整份流程草稿失败，前端只能看到
+// 「AI 返回的内容无法解析」。这里先把这些字段摘出来归一，其余字段照常解码。
+func (n *SopNode) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	lists := make(map[string][]string, len(sopNodeListFields))
+	for _, key := range sopNodeListFields {
+		value, ok := raw[key]
+		if !ok {
+			continue
+		}
+		lists[key] = parseSopIDList(value)
+		delete(raw, key)
+	}
+	clean, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	// 解码到原值上：JSON 里缺失的字段保持调用方原有值，与默认解码语义一致。
+	type plain SopNode
+	if err := json.Unmarshal(clean, (*plain)(n)); err != nil {
+		return err
+	}
+	for key, list := range lists {
+		switch key {
+		case "skills":
+			n.Skills = list
+		case "mcp":
+			n.MCP = list
+		case "task_refs":
+			n.TaskRefs = list
+		case "gate_commands":
+			n.GateCommands = list
+		case "acceptance_criteria":
+			n.AcceptanceCriteria = list
+		}
+	}
+	return nil
+}
+
+// parseSopIDList 把模型给的 ID 列表归一成字符串数组，兼容这些写法：
+// ["id"] / [{"id":"id"}] / [{"name":"id"}] / {"know-kb":true} / 单个字符串。
+func parseSopIDList(data json.RawMessage) []string {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		return compactSopIDs([]string{s})
+	}
+	// 数组：元素可能是字符串、对象或嵌套数组，逐个归一。
+	var items []json.RawMessage
+	if err := json.Unmarshal(data, &items); err == nil {
+		out := make([]string, 0, len(items))
+		for _, item := range items {
+			out = append(out, parseSopIDList(item)...)
+		}
+		return compactSopIDs(out)
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return nil // 数字/布尔等形状无法识别时按空列表处理，交由草稿校验提示
+	}
+	// 单条记录：按常见 id 字段名取值。
+	for _, key := range []string{"id", "name", "server_name", "server", "key", "value", "label", "title"} {
+		value, ok := obj[key]
+		if !ok {
+			continue
+		}
+		var id string
+		if err := json.Unmarshal(value, &id); err == nil {
+			if ids := compactSopIDs([]string{id}); len(ids) > 0 {
+				return ids
+			}
+		}
+	}
+	// 映射写法（{"know-kb":{"..."}}）：只有值不是字符串时才把键当 id，
+	// 避免把 {"transport":"stdio"} 这类配置对象误读成 id。
+	keys := make([]string, 0, len(obj))
+	for key, value := range obj {
+		var ignored string
+		if json.Unmarshal(value, &ignored) == nil {
+			return nil
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return compactSopIDs(keys)
+}
+
+// compactSopIDs 去空白、去空项并保持原顺序。
+func compactSopIDs(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, id := range in {
+		if id = strings.TrimSpace(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // SopEdge 节点依赖边；失败打回不建边，写 node.reject_to。

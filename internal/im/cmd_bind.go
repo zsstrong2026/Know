@@ -12,31 +12,22 @@ const (
 	unbindPrefix = "解绑"
 )
 
-// handleBindingText intercepts `绑定 <code>` and `解绑` before the QA pipeline.
+// handleBindingText intercepts `绑定 <code>`（或直接发送验证码）与 `解绑`，在进入问答链路前处理。
 // Returns (handled=true, reply) when the message is a binding command.
 func (s *Service) handleBindingText(ctx context.Context, msg *IncomingMessage, channel *IMChannel) (bool, string) {
 	text := strings.TrimSpace(msg.Content)
-	if strings.HasPrefix(text, bindPrefix) {
-		code := strings.TrimSpace(strings.TrimPrefix(text, bindPrefix))
+	// 兼容「只发送验证码」：用户从网页复制时经常漏掉「绑定」前缀
+	isBareCode := s.binding != nil && s.binding.IsCodeFormat(text)
+	if strings.HasPrefix(text, bindPrefix) || isBareCode {
 		if s.binding == nil {
 			return true, "绑定功能未启用。"
 		}
+		code := strings.TrimSpace(strings.TrimPrefix(text, bindPrefix))
 		res, err := s.binding.Consume(ctx, channel.TenantID, string(msg.Platform), msg.UserID, channel.ID, code)
 		if err != nil {
 			return true, "绑定失败，请稍后再试。"
 		}
-		switch res.Reason {
-		case ConsumeOK:
-			return true, fmt.Sprintf("✅ 绑定成功，欢迎 %s。", res.Display)
-		case ConsumeExpired:
-			return true, "绑定码已过期，请在网页重新生成。"
-		case ConsumeConsumed:
-			return true, "绑定码已被使用，请重新生成。"
-		case ConsumeTooMany:
-			return true, "尝试次数过多，请在网页重新生成绑定码。"
-		default:
-			return true, "绑定码无效。"
-		}
+		return true, bindingConsumeReply(res)
 	}
 	if strings.EqualFold(text, unbindPrefix) || strings.EqualFold(text, unbindPrefix+"当前微信") {
 		if s.binding == nil {
@@ -52,4 +43,20 @@ func (s *Service) handleBindingText(ctx context.Context, msg *IncomingMessage, c
 		return true, "当前微信尚未绑定。"
 	}
 	return false, ""
+}
+
+// bindingConsumeReply maps a code redemption result to the user-facing reply.
+func bindingConsumeReply(res ConsumeResult) string {
+	switch res.Reason {
+	case ConsumeOK:
+		return fmt.Sprintf("✅ 绑定成功，欢迎 %s。", res.Display)
+	case ConsumeExpired:
+		return "绑定码已过期，请在网页重新生成。"
+	case ConsumeConsumed:
+		return "绑定码已被使用，请重新生成。"
+	case ConsumeTooMany:
+		return "尝试次数过多，请在网页重新生成绑定码。"
+	default:
+		return "绑定码无效。"
+	}
 }

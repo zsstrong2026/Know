@@ -177,6 +177,30 @@ func TestStageSessionAttachmentsReconcilesAndSkipsExisting(t *testing.T) {
 	assert.Equal(t, 1, fileService.getCalls[attachment.URL])
 }
 
+// 调用方声明保留的输入（SOP 节点上游产物）不能被附件陈旧清理删除。
+func TestStageSessionAttachmentsKeepsDeclaredInputPaths(t *testing.T) {
+	keepPath := sandbox.SessionInputRoot + "/nmx7gw91cr5rq/AI知识库.html"
+	stalePath := sandbox.SessionInputRoot + "/stale/old.txt"
+	manager := &stagingSandboxManager{
+		sandboxType: sandbox.SandboxTypeCube,
+		files:       map[string][]byte{keepPath: []byte("input"), stalePath: []byte("old")},
+	}
+	service := &agentService{
+		sandboxMgr: manager, fileService: &stagingFileService{},
+		sandboxResolver: stubSandboxResolver{mgr: manager},
+	}
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
+
+	staged, err := service.stageSessionAttachments(
+		ctx, "session-1", "cfg-remote", 7, nil, sandbox.RemoteWorkspaceLayout(), keepPath,
+	)
+
+	require.NoError(t, err)
+	assert.Empty(t, staged)
+	assert.Contains(t, manager.files, keepPath)
+	assert.NotContains(t, manager.files, stalePath)
+}
+
 func TestStageSessionAttachmentsSkipsWhenNoFilesystemCapability(t *testing.T) {
 	// disableFiles=true simulates any manager without a session filesystem
 	// capability (Disabled DefaultManager, or a manager whose

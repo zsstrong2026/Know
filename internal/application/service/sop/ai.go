@@ -895,6 +895,7 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 			"规则：gate_commands 是派生字段不要输出；carry_over 默认 true；" +
 			"artifact_outputs 必须是数组，元素写成对象 {\"name\":\"报告\",\"path\":\"out/report.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}，" +
 			"不要写成字符串；executor 同样必须是对象；" +
+			"skills、mcp、task_refs、acceptance_criteria 只能是字符串数组（如 \"mcp\":[\"know-kb\"]），不要写成对象数组；" +
 			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human，取 reject 时必须同时给 reject_to（上游节点 id）。", nil
 	case OrchestrateModeNode:
 		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...]}，op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +

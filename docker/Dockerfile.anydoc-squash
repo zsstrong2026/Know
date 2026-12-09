@@ -9,7 +9,7 @@ FROM ${RAW_IMAGE}
 # 保持与原 app 镜像一致的 Debian 默认搜索路径
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     BROWSERSKILL_BINARY=/opt/weknora/browserskill/bsk \
-    BROWSERSKILL_EXTENSION_PATH=/opt/weknora/browserskill/browser-skill-weknora-0.4.0.zip
+    BROWSERSKILL_EXTENSION_PATH=/opt/weknora/browserskill/browser-skill-weknora-0.6.0.zip
 
 WORKDIR /app
 

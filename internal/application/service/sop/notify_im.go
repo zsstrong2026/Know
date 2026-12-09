@@ -23,8 +23,10 @@ const (
 
 // IPusher 是 IM 主动推送的窄接口（正式实现为 im.PushService）。
 // 未绑定、平台不可用时实现侧自行 no-op；令牌过期折叠成错误返回。
+// 终态走进展通道（受免打扰约束），待审批走审批通道（可穿透免打扰）。
 type IPusher interface {
-	PushText(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
+	PushProgress(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
+	PushApproval(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
 }
 
 // NotifyInput 是一次回传所需的全部上下文。
@@ -52,7 +54,12 @@ func NotifyIM(ctx context.Context, pushes IPusher, bindings interfaces.IMBinding
 	if err != nil || b == nil || b.Platform == "" || b.IMUserID == "" {
 		return
 	}
-	if perr := pushes.PushText(ctx, in.TenantID, b.Platform, b.IMUserID, text); perr != nil {
+	push := pushes.PushProgress
+	if in.Kind == notifyKindApproval {
+		// 审批必须能穿透夜间免打扰：用户不处理，运行会一直卡着。
+		push = pushes.PushApproval
+	}
+	if perr := push(ctx, in.TenantID, b.Platform, b.IMUserID, text); perr != nil {
 		logger.Warnf(ctx, "[SOP] IM push failed: run=%s kind=%s err=%v", in.RefID, in.Kind, perr)
 	}
 }

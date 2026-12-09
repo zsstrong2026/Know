@@ -149,6 +149,26 @@
                 @keydown.esc="onTitleEscape"
               />
               <span class="j-doc-title-hint">{{ t('workbench.journals.doc.titleHint') }}</span>
+              <!-- 系统标签开关：固定两个、默认不选中，点击即切换当前 Journal 的标签 -->
+              <div
+                v-if="systemTags.length > 0"
+                class="j-sys-tags"
+                role="group"
+                :aria-label="t('workbench.journals.doc.tags')"
+              >
+                <button
+                  v-for="tag in systemTags"
+                  :key="tag.id"
+                  class="j-sys-tag"
+                  :class="{ 'is-on': hasItemTag(tag) }"
+                  type="button"
+                  :aria-pressed="hasItemTag(tag)"
+                  @click="toggleSystemTag(tag)"
+                >
+                  <t-icon :name="hasItemTag(tag) ? 'check' : 'add'" size="11px" />
+                  <span>{{ tag.name }}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -431,11 +451,13 @@ import {
   refreshArchive,
   requestItemCandidates,
   requestWorkbenchRelations,
+  setWorkbenchItemTags,
   updateWorkbenchItem,
   workbenchErrorCode,
   WORKBENCH_ERROR,
   type WorkbenchRelation,
 } from '@/api/workbench'
+import { ensureSystemTags, isSystemTag } from '@/workbench/system-tags'
 import { useWorkbenchStore } from '@/stores/workbench'
 import { applyDocFormat, collectAiSegmentTargets, readDocFormatState, revertDocFormat, type DocFormatState } from '@/workbench/editor/doc-format'
 import { requestAISegments } from '@/workbench/ai/format-doc-ai'
@@ -444,6 +466,7 @@ import { useAutoHideScroll } from '@/composables/useAutoHideScroll'
 import { WB_NOTE_DETAIL_EVENT, noteCardTitle } from '@/workbench/editor/note-events'
 import { createPageAIAdapter, type PageAIAdapterOptions } from '@/workbench/ai/editor-adapter'
 import { useWorkbenchPrefs, workbenchPrefsScope } from '@/workbench/use-workbench-prefs'
+import { useArchiveItemSync } from '@/workbench/use-archive-item-sync'
 import { type ArchiveBadgeAction } from '@/workbench/archive-status'
 import { groupByDate } from '@/workbench/journals/month-cells'
 import { addDays, currentMonth, formatJournalTitle, shiftMonth, todayISO } from '@/workbench/journals/date-only'
@@ -460,6 +483,7 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const store = useWorkbenchStore()
+const { stageAfterArchive, notifyRecognized } = useArchiveItemSync()
 
 const selectedDate = ref(props.date || todayISO())
 const currentItemId = ref(String(route.query.itemId ?? ''))
@@ -670,6 +694,8 @@ function toggleInfo() {
 
 /** 条目标签：详情接口不带 tags，切条目后单独拉一次 */
 const itemTags = ref<WorkbenchTag[]>([])
+/** 系统标签（工作 / 生活）：标题右侧固定渲染，默认不选中。 */
+const systemTags = ref<WorkbenchTag[]>([])
 const MAX_VISIBLE_TAGS = 2
 const visibleTags = computed(() => itemTags.value.slice(0, MAX_VISIBLE_TAGS))
 const hiddenTagCount = computed(() => Math.max(0, itemTags.value.length - MAX_VISIBLE_TAGS))
@@ -1241,12 +1267,43 @@ async function openEntry(id: string) {
  * 失败只静默降级为空列表，不影响正文与信息栏其它字段。
  */
 async function loadItemTags(id: string) {
+  if (!id) {
+    itemTags.value = []
+    return
+  }
+  // 条目标签与系统标签并行获取，互不阻塞；系统标签首次使用会自动补建
+  const [mine, systems] = await Promise.allSettled([listWorkbenchItemTags(id), ensureSystemTags()])
+  // 请求期间可能已切到别的 Journal：只接受当前条目的结果
+  if (currentItemId.value !== id) return
+  itemTags.value = mine.status === 'fulfilled' ? mine.value : []
+  if (systems.status === 'fulfilled') {
+    systemTags.value = systems.value.filter(isSystemTag)
+  }
+}
+
+function hasItemTag(tag: WorkbenchTag): boolean {
+  return itemTags.value.some((row) => row.id === tag.id)
+}
+
+/**
+ * 切换系统标签：乐观更新，失败回滚。
+ * 保留条目已有的其他标签，只增删目标标签。
+ */
+async function toggleSystemTag(tag: WorkbenchTag) {
+  if (!currentEntry.value) return
+  const previous = itemTags.value
+  const selected = hasItemTag(tag)
+  const nextIds = selected
+    ? previous.filter((row) => row.id !== tag.id).map((row) => row.id)
+    : [...previous.map((row) => row.id), tag.id]
+  itemTags.value = selected
+    ? previous.filter((row) => row.id !== tag.id)
+    : [...previous, tag]
   try {
-    const tags = id ? await listWorkbenchItemTags(id) : []
-    // 请求期间可能已切到别的 Journal：只接受当前条目的结果
-    if (currentItemId.value === id) itemTags.value = tags
+    itemTags.value = await setWorkbenchItemTags(currentItemId.value, nextIds)
   } catch {
-    if (currentItemId.value === id) itemTags.value = []
+    itemTags.value = previous
+    MessagePlugin.error(t('workbench.tags.failed'))
   }
 }
 
@@ -1378,6 +1435,8 @@ async function onArchiveAction(action: ArchiveBadgeAction) {
       }
     }
     MessagePlugin.success(t('workbench.archive.action.create'))
+    // 归档成功后异步识别正文里的待办：与条目页保持一致，失败不影响归档。
+    scheduleItemSync(markdown, refreshed?.archived_version ?? 0)
   } catch (error) {
     if (workbenchErrorCode(error) === WORKBENCH_ERROR.archiveStale) {
       MessagePlugin.warning(t('workbench.archive.status.stale'))
@@ -1385,6 +1444,24 @@ async function onArchiveAction(action: ArchiveBadgeAction) {
     }
     MessagePlugin.error(t('workbench.editor.saveError'))
   }
+}
+
+/**
+ * 归档后把正文里的安排识别为「待确认候选」。
+ *
+ * 只在 AI 可用时执行；识别与写候选池都在后台进行，
+ * 失败只影响本次识别，不回滚归档，也不向用户弹错误。
+ */
+function scheduleItemSync(markdown: string, sourceVersion: number) {
+  void (async () => {
+    const recognized = await stageAfterArchive({
+      sourceId: currentItemId.value,
+      sourceTitle: noteDetailTitle.value,
+      sourceVersion: Math.max(0, sourceVersion),
+      markdown,
+    })
+    await notifyRecognized(recognized)
+  })()
 }
 
 function openConflictDialog() {
@@ -1697,6 +1774,44 @@ void (async () => {
   .j-doc-title-row:hover &,
   .j-doc-title:focus ~ & {
     opacity: 1;
+  }
+}
+
+/* 系统标签开关：标题行右端两枚固定小胶囊，默认未选中 */
+.j-sys-tags {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.j-sys-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 999px;
+  background: transparent;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+  cursor: pointer;
+  transition:
+    color var(--app-motion-fast) ease,
+    border-color var(--app-motion-fast) ease,
+    background var(--app-motion-fast) ease;
+
+  &:hover {
+    color: var(--td-text-color-secondary);
+    border-color: var(--td-brand-color-light);
+  }
+
+  &.is-on {
+    border-color: transparent;
+    background: var(--td-brand-color);
+    color: #fff;
   }
 }
 

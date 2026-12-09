@@ -19,6 +19,8 @@ type WorkbenchFeatureFlags struct {
 	AI        bool
 	// Meetings 会议记录（录音转写 + 纪要）：默认关，需 ASR sidecar 就绪后才打开。
 	Meetings bool
+	// Summaries 墨匣「总结」：由 AI && Templates 派生，不单独提供环境变量。
+	Summaries bool
 }
 
 // RegisterWorkbenchRoutes 注册工作台的条目、内容、版本与文件夹端点（JWT-only）。
@@ -40,6 +42,8 @@ func RegisterWorkbenchRoutes(
 	templateHandler *handler.WorkbenchTemplateHandler,
 	assetHandler *handler.WorkbenchAssetHandler,
 	insightHandler *handler.WorkbenchInsightHandler,
+	candidateHandler *handler.WorkbenchItemCandidateHandler,
+	summaryHandler *handler.WorkbenchSummaryHandler,
 	flags WorkbenchFeatureFlags,
 	g *rbacGuards,
 	meetingHandlers ...*handler.WorkbenchMeetingHandler,
@@ -131,6 +135,16 @@ func RegisterWorkbenchRoutes(
 		// 画布智能关联：混合召回 + 模型精判，返回关联文档与双方原句，不写画布。
 		group.POST("/ai/relations", g.Viewer(), aiHandler.Relations)
 	}
+	// 归档识别候选池：归档后先落候选，用户进事项模块确认后才写事项表。
+	// 不放在 AI 门禁内：AI 关闭后已存在的候选仍要能被确认或忽略。
+	if candidateHandler != nil {
+		group.POST("/item-candidates", g.Viewer(), candidateHandler.Save)
+		group.GET("/item-candidates", g.Viewer(), candidateHandler.List)
+		group.GET("/item-candidates/count", g.Viewer(), candidateHandler.Count)
+		group.POST("/item-candidates/consume", g.Viewer(), candidateHandler.Consume)
+		group.POST("/item-candidates/dismiss", g.Viewer(), candidateHandler.Dismiss)
+		group.POST("/item-candidates/reopen", g.Viewer(), candidateHandler.Reopen)
+	}
 	if templateHandler != nil && flags.Templates {
 		// 文档模板（§9.16）：个人资源，按 tenant_id + owner_id 隔离；
 		// 没有 apply-template 端点——套用由客户端取快照后走普通保存链路。
@@ -184,6 +198,19 @@ func RegisterWorkbenchRoutes(
 		group.POST("/insights/self/ask", g.Viewer(), insightHandler.AskSelf)
 		group.GET("/insights/privacy", g.Viewer(), insightHandler.GetPrivacy)
 		group.PUT("/insights/privacy", g.Viewer(), insightHandler.UpdatePrivacy)
+	}
+	if summaryHandler != nil && flags.Summaries {
+		// 墨匣「总结」：方案配置 + 范围预览 + 同步 SSE 生成 + 历史记录。
+		// 数据源只有当前用户的画布文档，owner 同样只从 ctx 取。
+		group.GET("/summaries/plans", g.Viewer(), summaryHandler.ListPlans)
+		group.POST("/summaries/plans", g.Viewer(), summaryHandler.CreatePlan)
+		group.GET("/summaries/plans/:id", g.Viewer(), summaryHandler.GetPlan)
+		group.PUT("/summaries/plans/:id", g.Viewer(), summaryHandler.UpdatePlan)
+		group.DELETE("/summaries/plans/:id", g.Viewer(), summaryHandler.DeletePlan)
+		group.POST("/summaries/preview", g.Viewer(), summaryHandler.Preview)
+		group.GET("/summaries/runs", g.Viewer(), summaryHandler.ListRuns)
+		group.POST("/summaries/runs", g.Viewer(), summaryHandler.RunStream)
+		group.GET("/summaries/runs/:id", g.Viewer(), summaryHandler.GetRun)
 	}
 	if meetingHandler != nil && flags.Meetings {
 		// 会议记录：录音上传、麦克风边录边传、转写与纪要。

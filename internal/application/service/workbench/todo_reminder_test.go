@@ -168,7 +168,7 @@ type pushCall struct {
 	text     string
 }
 
-func (p *recordingPusher) PushText(
+func (p *recordingPusher) PushReminder(
 	_ context.Context, tenantID uint64, platform, imUserID, text string,
 ) error {
 	if p.onPush != nil {

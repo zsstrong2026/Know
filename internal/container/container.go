@@ -69,6 +69,7 @@ import (
 	sopengine "github.com/Tencent/WeKnora/internal/application/service/sop/engine"
 	sopexecutor "github.com/Tencent/WeKnora/internal/application/service/sop/executor"
 	sopcli "github.com/Tencent/WeKnora/internal/application/service/sop/executor/cli"
+	summaryservice "github.com/Tencent/WeKnora/internal/application/service/summary"
 	workbenchservice "github.com/Tencent/WeKnora/internal/application/service/workbench"
 	"github.com/Tencent/WeKnora/internal/browserskill"
 	"github.com/Tencent/WeKnora/internal/common"
@@ -114,6 +115,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/router"
 	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/sandbox/admission"
+	"github.com/Tencent/WeKnora/internal/scheduler"
 	"github.com/Tencent/WeKnora/internal/storageallowlist"
 	"github.com/Tencent/WeKnora/internal/stream"
 	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
@@ -370,6 +372,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 				AI:        cfg.Workbench.AIEnabled,
 				DualMode:  cfg.Workbench.DualModeEnabled,
 				Meetings:  cfg.Workbench.MeetingsEnabled,
+				// 总结依赖 AI 与模板两套能力，任一关闭都不下发入口。
+				Summaries: cfg.Workbench.AIEnabled && cfg.Workbench.TemplatesEnabled,
 			}
 		}
 		svc := workbenchservice.NewService(repo).
@@ -400,6 +404,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	) *insightsvc.Service {
 		return insightsvc.NewService(repo, kbService, knowledgeRepo, chunkRepo, modelService)
 	}))
+	// 墨匣「总结」：只读工作台画布文档 + 模板正文，模型走 ModelService。
+	must(container.Provide(summaryservice.NewService))
 	must(container.Provide(repository.NewTaskPendingOpsRepository))
 	must(container.Provide(repository.NewTaskDeadLetterRepository))
 	must(container.Provide(repository.NewDocTemplateRepository))
@@ -1127,8 +1133,12 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewWorkbenchAssetHandler))
 	// 工作台洞察 handler：个人资源，全部 JWT-only。
 	must(container.Provide(handler.NewWorkbenchInsightHandler))
+	// 归档识别候选池 handler：归档先落候选，事项模块确认后才写表。
+	must(container.Provide(handler.NewWorkbenchItemCandidateHandler))
 	// 会议记录 handler：录音上传、边录边传、转写与纪要；受 flags.Meetings 控制。
 	must(container.Provide(handler.NewWorkbenchMeetingHandler))
+	// 墨匣「总结」：方案配置 + 范围预览 + SSE 生成。
+	must(container.Provide(handler.NewWorkbenchSummaryHandler))
 	// 待办 handler（子项目 B / Task 10）：候选确认 / 镜像同步 / 拉取并应用变更。
 	// 路由在 router.go 里按非 nil 注册（Task 8 已就位），所以这个 provider
 	// 一旦缺失就是 404 而不是编译错误——router_wiring_test 与工作台 todo 容器
@@ -1148,6 +1158,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// workbench.DocArchiveSource 的窄接口，方向仍是 workbench -> docAssistant。
 	must(container.Invoke(func(
 		svc *workbenchservice.Service,
+		aiSvc *workbenchservice.AIService,
 		docAssistant interfaces.DocAssistantService,
 		kbService interfaces.KnowledgeBaseService,
 		knowledgeService interfaces.KnowledgeService,
@@ -1155,6 +1166,10 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	) {
 		svc.WithDocTasks(docAssistant)
 		svc.WithDocArchive(docAssistant)
+		// 章节文档归档后的待办识别：识别服务也要能按任务 id 取到服务端渲染正文。
+		if aiSvc != nil {
+			aiSvc.WithDocArchive(docAssistant)
+		}
 		// 语义索引（§5.4/§7.8）：改绑 embedding 模型 + 复用 ReparseKnowledge 重建。
 		svc.WithSemanticIndex(kbService, knowledgeService, modelService)
 	}))
@@ -1196,12 +1211,23 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(
 		bindings interfaces.IMBindingRepository,
 		imService *imPkg.Service,
+		cfg *config.Config,
+		rdb *redis.Client,
 	) *imPkg.PushService {
-		return imPkg.NewPushService(bindings, imService)
+		quietHours, dailyLimit := "", 0
+		if cfg != nil && cfg.IM != nil {
+			quietHours, dailyLimit = cfg.IM.PushQuietHours, cfg.IM.PushDailyLimit
+		}
+		policy, err := imPkg.ParsePushPolicy(quietHours, dailyLimit)
+		if err != nil {
+			logger.Warnf(context.Background(), "[IM] 主动推送打扰策略配置非法，已回落默认：%v", err)
+		}
+		// Redis 让每日打扰预算在多副本间共享；未配置 Redis 时退化为进程内计数。
+		return imPkg.NewPushService(bindings, imService).WithPolicy(policy).WithRedis(rdb)
 	}))
 	must(container.Invoke(registerIMService))
-	// 待办到期提醒：每 5 分钟扫一批到期镜像，经 PushService 推给绑定主人。
-	must(container.Invoke(startTodoReminders))
+	// IM 主动触发：进程内周期任务调度，当前注册待办到期提醒（每 5 分钟一批）。
+	must(container.Invoke(startBackgroundJobs))
 	must(container.Provide(handler.NewIMHandler))
 	must(container.Provide(handler.NewIMBindingHandler))
 	must(container.Provide(handler.NewEmbedChannelHandler))
@@ -3218,16 +3244,21 @@ func startTemporaryDocumentCleanup(svc interfaces.TemporaryDocumentService, clea
 	})
 }
 
-// startTodoReminders 启动 IM 待办的到期提醒 tick（子项目 B / Task 10）。
+const (
+	// todoReminderJobName 是待办提醒在调度器里的标识，用于日志定位。
+	todoReminderJobName = "workbench-todo-reminder"
+	// todoReminderInterval 每 5 分钟一轮：提醒不是实时业务，轮次太密只会把
+	// 模型/推送频控压满。
+	todoReminderInterval = 5 * time.Minute
+)
+
+// startBackgroundJobs 启动进程内周期任务调度（IM 主动触发的统一入口）。
 //
-// 与 WorkbenchCleanupRunner / UserMachineGC 同构：容器初始化时起协程，资源
-// 清理器在停机时通知退出，避免 SIGTERM 卡在一轮扫描上。每 5 分钟一轮：
-// 提醒不是实时业务，轮次太密只会把模型/推送频控压满。
-//
-// 首轮延迟一个周期而不是立刻跑：启动阶段 IM 通道可能还在建连，此时扫到期行
-// 只会把「无可用通道」的静默跳过刷一遍日志。依赖未装配时 RunTodoReminders
-// 自己返回 nil，这里不重复判断。
-func startTodoReminders(ai *workbenchservice.AIService, cleaner interfaces.ResourceCleaner, cfg *config.Config) {
+// 待办到期提醒只是第一个 Job：后续主动服务（每日简报、会议准备巡检等）在此
+// 追加一个 scheduler.NewJob 即可，不必再各自写一套 ticker + panic 恢复 + 停机
+// 清理。首轮延迟一个周期由调度器保证：启动阶段 IM 通道可能还在建连，此时扫
+// 到期行只会把「无可用通道」的静默跳过刷一遍日志。
+func startBackgroundJobs(ai *workbenchservice.AIService, cleaner interfaces.ResourceCleaner, cfg *config.Config) {
 	if ai == nil || cleaner == nil {
 		return
 	}
@@ -3235,32 +3266,12 @@ func startTodoReminders(ai *workbenchservice.AIService, cleaner interfaces.Resou
 	if cfg == nil || cfg.Workbench == nil || !cfg.Workbench.Enabled {
 		return
 	}
-	const interval = 5 * time.Minute
-	stop := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				// 一轮扫描的 panic 不能杀整个循环：recover 后记录并等下一个周期。
-				func() {
-					defer func() {
-						if r := recover(); r != nil {
-							logger.Warnf(context.Background(), "[WorkbenchTodo] reminder run panicked: %v", r)
-						}
-					}()
-					if err := ai.RunTodoReminders(context.Background(), time.Now()); err != nil {
-						logger.Warnf(context.Background(), "[WorkbenchTodo] reminder run failed: %v", err)
-					}
-				}()
-			case <-stop:
-				return
-			}
-		}
-	}()
-	cleaner.RegisterWithName("WorkbenchTodoReminders", func() error {
-		close(stop)
+	runner := scheduler.NewRunner(
+		scheduler.NewJob(todoReminderJobName, todoReminderInterval, ai.RunTodoReminders),
+	)
+	runner.Start(context.Background())
+	cleaner.RegisterWithName("BackgroundJobs", func() error {
+		runner.Stop()
 		return nil
 	})
 }

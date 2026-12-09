@@ -181,6 +181,86 @@ type WorkbenchRepository interface {
 	WorkbenchTagRepository
 	WorkbenchLinkRepository
 	WorkbenchRelationRepository
+	WorkbenchItemCandidateRepository
+	WorkbenchSummaryRepository
+}
+
+// WorkbenchSummaryRepository 墨匣「总结」仓储：方案配置与运行记录。
+//
+// 与其它工作台资源一致，全部方法按 tenant_id + owner_id 过滤；
+// 数据源只读当前用户的画布文档，不做知识库/事项本体查询。
+type WorkbenchSummaryRepository interface {
+	ListSummaryPlans(
+		ctx context.Context, tenantID uint64, ownerID string,
+	) ([]*types.WorkbenchSummaryPlan, error)
+	CountSummaryPlans(ctx context.Context, tenantID uint64, ownerID string) (int64, error)
+	GetSummaryPlan(
+		ctx context.Context, tenantID uint64, ownerID, id string,
+	) (*types.WorkbenchSummaryPlan, error)
+	CreateSummaryPlan(ctx context.Context, plan *types.WorkbenchSummaryPlan) error
+	UpdateSummaryPlan(
+		ctx context.Context, tenantID uint64, ownerID, id string, fields map[string]any,
+	) (*types.WorkbenchSummaryPlan, error)
+	DeleteSummaryPlan(ctx context.Context, tenantID uint64, ownerID, id string) (int64, error)
+
+	ListSummaryRuns(
+		ctx context.Context, tenantID uint64, ownerID string, limit int,
+	) ([]*types.WorkbenchSummaryRun, error)
+	GetSummaryRun(
+		ctx context.Context, tenantID uint64, ownerID, id string,
+	) (*types.WorkbenchSummaryRun, error)
+	CreateSummaryRun(ctx context.Context, run *types.WorkbenchSummaryRun) error
+	UpdateSummaryRunFields(
+		ctx context.Context, tenantID uint64, ownerID, id string, fields map[string]any,
+	) error
+	TrimSummaryRuns(ctx context.Context, tenantID uint64, ownerID string, keep int) error
+
+	ListSummarySourceItems(
+		ctx context.Context, tenantID uint64, ownerID, dateField string, from, to time.Time,
+		tagIDs []string, tagMode string, includeSummaryTag bool, limit int,
+	) ([]*types.WorkbenchSummarySource, error)
+	CountSummarySourceItems(
+		ctx context.Context, tenantID uint64, ownerID, dateField string, from, to time.Time,
+		tagIDs []string, tagMode string, includeSummaryTag bool,
+	) (int64, error)
+	GetSummarySourceItems(
+		ctx context.Context, tenantID uint64, ownerID string, ids []string,
+	) ([]*types.WorkbenchSummarySource, error)
+}
+
+// WorkbenchItemCandidateRepository 归档识别候选池（000088）。
+//
+// 全部方法按 tenant_id + owner_id 过滤；候选只在当前用户的事项模块里可见。
+type WorkbenchItemCandidateRepository interface {
+	// GetCandidateByFingerprint 按唯一索引查一条候选：同来源同一件事只应存在一行。
+	GetCandidateByFingerprint(
+		ctx context.Context, tenantID uint64, ownerID, sourceType, sourceID, fingerprint string,
+	) (*types.WorkbenchItemCandidate, error)
+	CreateCandidate(ctx context.Context, candidate *types.WorkbenchItemCandidate) error
+	// UpdateCandidatePending 只更新仍处于 pending 的候选，避免覆盖用户已处理的状态。
+	UpdateCandidatePending(ctx context.Context, candidate *types.WorkbenchItemCandidate) error
+	// ListCandidates 按 status 列出候选；limit<=0 表示不限。
+	ListCandidates(
+		ctx context.Context, tenantID uint64, ownerID, status string, limit int,
+	) ([]*types.WorkbenchItemCandidate, error)
+	CountCandidates(ctx context.Context, tenantID uint64, ownerID, status string) (int64, error)
+	// MarkCandidateConsumed 置为已确认并记录写入的事项行；只有 pending 行会被更新。
+	MarkCandidateConsumed(
+		ctx context.Context, tenantID uint64, ownerID, id, rowID, title, due string,
+		at time.Time,
+	) (bool, error)
+	// MarkCandidatesDismissed 批量忽略 pending 候选，返回实际更新条数。
+	MarkCandidatesDismissed(
+		ctx context.Context, tenantID uint64, ownerID string, ids []string, at time.Time,
+	) (int64, error)
+	// ReopenCandidates 撤销确认：consumed → pending，并清空行 id。
+	ReopenCandidates(
+		ctx context.Context, tenantID uint64, ownerID string, ids []string,
+	) (int64, error)
+	// DeletePendingBySource 来源文档被删除时清理其未确认候选；已确认的事项不受影响。
+	DeletePendingBySource(
+		ctx context.Context, tenantID uint64, ownerID, sourceType, sourceID string,
+	) (int64, error)
 }
 
 // WorkbenchTagRepository 个人标签仓储（P4-2）。
@@ -353,7 +433,7 @@ type WorkbenchTemplateRepository interface {
 	// 名称与描述不动，已用该模板创建的文档不受影响。
 	UpdateTemplateContent(
 		ctx context.Context, tenantID uint64, ownerID, id string,
-		ydoc []byte, sizeBytes, schemaVersion int,
+		ydoc []byte, text string, sizeBytes, schemaVersion int,
 	) (*types.WorkbenchTemplate, error)
 
 	// DeleteTemplate 硬删；已用该模板创建的文档不受影响。

@@ -185,6 +185,8 @@
       v-model="batchDialogOpen"
       :selected="batchSelection"
       :dropped="batchDropped"
+      :recognize-items="canRecognize"
+      :agent-id="recognizeAgentId"
       @finished="onBatchFinished"
     />
 
@@ -248,6 +250,7 @@ import { groupItemsByDay, todayStart } from '@/workbench/item-display'
 import type { WorkbenchItemMenuAction } from '@/workbench/item-menu'
 import { deleteArchive, getArchiveState } from '@/api/workbench'
 import { runSingleArchive } from '@/workbench/use-batch-archive'
+import { useArchiveItemSync } from '@/workbench/use-archive-item-sync'
 import type { WorkbenchItem, WorkbenchScope } from '@/types/workbench'
 
 const props = defineProps<{
@@ -259,6 +262,7 @@ const props = defineProps<{
 const router = useRouter()
 const { t, locale } = useI18n()
 const store = useWorkbenchStore()
+const { canRecognize, recognizeAgentId, notifyRecognized } = useArchiveItemSync()
 
 const keyword = ref('')
 const viewMode = ref<'cards' | 'list'>('cards')
@@ -764,14 +768,20 @@ async function archiveItem(item: WorkbenchItem) {
   if (archivingIds.value.has(item.id)) return
   archivingIds.value = new Set(archivingIds.value).add(item.id)
   try {
-    const result = await runSingleArchive({
-      key: item.id,
-      sourceType: 'item',
-      sourceId: item.id,
-      title: item.title,
-      status,
-      baseVersion: item.snapshot_version,
-    })
+    const result = await runSingleArchive(
+      {
+        key: item.id,
+        sourceType: 'item',
+        sourceId: item.id,
+        title: item.title,
+        status,
+        baseVersion: item.snapshot_version,
+      },
+      {
+        recognizeItems: canRecognize.value,
+        agentId: recognizeAgentId.value,
+      },
+    )
     if (result.status === 'skipped') {
       MessagePlugin.warning(t('workbench.batchArchive.reason.up_to_date'))
       return
@@ -797,6 +807,8 @@ async function archiveItem(item: WorkbenchItem) {
       // 状态刷新失败不影响归档结果，下次进入列表会回源
     }
     void store.fetchBootstrap().catch(() => undefined)
+    // 识别结果只影响候选池与角标，失败已在识别层静默。
+    void notifyRecognized(result.recognized ?? 0)
   } finally {
     const next = new Set(archivingIds.value)
     next.delete(item.id)

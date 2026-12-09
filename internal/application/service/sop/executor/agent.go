@@ -231,6 +231,9 @@ func (p *AgentProvider) Execute(ctx context.Context, tb TaskBook, opts ExecOptio
 			log.Printf("[sop-agent] 节点 %s 准备沙箱失败，按宿主机路径执行：%v", tb.NodeID, prepErr)
 		} else if paths.Usable() {
 			req.Query = paths.Rewrite(req.Query) + paths.Note()
+			// 智能体回合开始时会做一次附件暂存，输入目录里不属于消息附件的
+			// 文件会被清理：把刚上传的节点输入声明为保留，避免上游产物被删。
+			req.SandboxKeepInputPaths = paths.KeepInputPaths
 			// 产物回收与成功与否无关：失败轮次的半成品同样要落盘留证。
 			defer func() {
 				collectCtx := context.WithoutCancel(runCtx)

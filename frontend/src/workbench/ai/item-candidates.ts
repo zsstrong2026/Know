@@ -36,6 +36,11 @@ export interface ItemCandidate {
   done?: boolean
   /** 所属目标：AI 新建目标时子事项记录的目标事项标题 */
   goal?: string
+  /** 归档候选池记录 id：确认后回写 consumed 状态用 */
+  candidateId?: string
+  /** 候选来源文档 id / 标题：弹窗按文档分组与来源列回填用 */
+  sourceId?: string
+  sourceTitle?: string
 }
 
 /** 候选来源：手动识别 / 归档自动抽取 / 规则路径（正文待办）。 */

@@ -38,6 +38,18 @@
       >
         <t-icon :name="entry.icon" size="16px" />
         <span>{{ $t(entry.labelKey) }}</span>
+        <!-- 待确认候选角标：只在「事项」出现；点击直达确认弹窗，不进入列表 -->
+        <span
+          v-if="entry.name === 'workbenchDatabases' && store.pendingCandidateCount > 0"
+          class="nav-badge"
+          role="button"
+          tabindex="0"
+          :aria-label="$t('workbench.candidates.badgeLabel', { count: store.pendingCandidateCount })"
+          @click.prevent.stop="openCandidates"
+          @keydown.enter.prevent.stop="openCandidates"
+        >
+          {{ badgeText }}
+        </span>
       </RouterLink>
 
       <div class="nav-group-label">
@@ -123,6 +135,8 @@ const store = useWorkbenchStore()
 // 列表页「新建文件夹」只派发事件，由导航统一触发文件夹树的行内输入。
 onMounted(() => {
   window.addEventListener('workbench:create-folder', onCreateFolderRequested)
+  // 进入工作台即拉一次候选计数，保证任意模块下角标可见。
+  void store.fetchPendingCandidateCount()
 })
 
 onUnmounted(() => {
@@ -143,12 +157,30 @@ const navEntries = computed(() =>
     { name: 'workbenchJournals', labelKey: 'workbench.nav.journals', icon: 'calendar', match: 'workbenchJournals', gate: 'journals' },
     { name: 'workbenchDatabases', labelKey: 'workbench.nav.databases', icon: 'table', match: 'workbenchDatabases' },
     { name: 'workbenchInsights', labelKey: 'workbench.nav.insights', icon: 'chart-analytics', match: 'workbenchInsights' },
+    { name: 'workbenchSummaries', labelKey: 'workbench.nav.summaries', icon: 'file', match: 'workbenchSummaries', gate: 'summaries' },
     { name: 'workbenchMeetings', labelKey: 'workbench.nav.meetings', icon: 'microphone', match: 'workbenchMeetings', gate: 'meetings' },
     { name: 'workbenchFavorites', labelKey: 'workbench.nav.favorites', icon: 'star', match: 'workbenchFavorites' },
     { name: 'workbenchTemplates', labelKey: 'workbench.nav.templates', icon: 'template', match: 'workbenchTemplates', gate: 'templates' },
     { name: 'workbenchTrash', labelKey: 'workbench.nav.trash', icon: 'delete', match: 'workbenchTrash' },
   ].filter((entry) => !entry.gate || store.features[entry.gate as keyof typeof store.features]),
 )
+
+/** 角标文案：超过 99 收敛为 99+，避免数字撑破导航列宽。 */
+const badgeText = computed(() =>
+  store.pendingCandidateCount > 99 ? '99+' : String(store.pendingCandidateCount),
+)
+
+/**
+ * 点击角标：标记「打开候选弹窗」请求并广播事件。
+ * 已经在事项页时由事项页直接响应；不在事项页则先跳转，页面加载后消费请求标记。
+ */
+function openCandidates() {
+  store.requestOpenCandidates()
+  window.dispatchEvent(new CustomEvent('workbench:open-candidates'))
+  if (route.name !== 'workbenchItem' || String(route.query.focus ?? '') !== 'database') {
+    void router.push({ name: 'workbenchDatabases' })
+  }
+}
 
 /** 齿轮二级菜单：只有「编辑器」与「工作台 AI」两项（§9.14.1）。 */
 const settingsOptions = computed(() => [
@@ -466,6 +498,27 @@ function openWorkKb() {
       0 10px 20px color-mix(in srgb, var(--td-brand-color) 28%, transparent),
       inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
+}
+
+/* 待确认候选角标：贴右对齐，使用警示色区别于普通未读计数 */
+.nav-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: auto;
+  border-radius: 9px;
+  background: var(--td-warning-color);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.nav-item.is-active .nav-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: var(--td-text-color-anti);
 }
 
 .nav-group-label {

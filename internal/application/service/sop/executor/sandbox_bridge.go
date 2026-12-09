@@ -26,6 +26,10 @@ type SandboxPaths struct {
 	OutDir string
 	// Root 是沙箱内的工作区根。
 	Root string
+	// KeepInputPaths 是本次已写入沙箱输入目录的文件路径（如上游产物与项目
+	// 简报）。智能体回合开始时的附件暂存会清理输入目录，这些路径需要显式
+	// 声明保留，否则会被当成陈旧附件删除。
+	KeepInputPaths []string
 }
 
 // Usable 表示这次映射拿到了可用的沙箱目录。零值表示本次执行不走沙箱。

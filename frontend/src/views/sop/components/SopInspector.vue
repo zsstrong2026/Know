@@ -517,11 +517,27 @@ const skillOptions = computed(() => props.inventory?.skills || []);
 
 const mcpOptions = computed(() => props.inventory?.mcps || [{ value: 'know-kb', label: 'know-kb' }]);
 
-const stepOptions = computed(() =>
-  (props.def.nodes || [])
+/** 直接上游：有连线指向本节点（口径同后端 engine.Upstreams）。 */
+const upstreamIds = computed(() => {
+  const ids = new Set<string>();
+  for (const edge of props.def.edges || []) {
+    if (edge.target === props.node.id && edge.source) ids.add(edge.source);
+  }
+  return ids;
+});
+
+/**
+ * 额外参考的候选步骤 = 除自己与直接上游外的节点。
+ * 直接上游产物每次执行都会自动带进任务书，再勾选只会重复注入；
+ * 但历史模板里已勾选的上游仍保留回显，便于用户看到并手动取消。
+ */
+const stepOptions = computed(() => {
+  const selected = new Set(props.node.task_refs || []);
+  return (props.def.nodes || [])
     .filter((node) => node.id !== props.node.id)
-    .map((node) => ({ value: node.id, label: node.name || node.id })),
-);
+    .filter((node) => !upstreamIds.value.has(node.id) || selected.has(node.id))
+    .map((node) => ({ value: node.id, label: node.name || node.id }));
+});
 
 const templateOptions = computed(() =>
   (templates.value || [])

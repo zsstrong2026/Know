@@ -164,6 +164,14 @@ type IMConfig struct {
 	// RateLimitMax is the maximum number of requests allowed per window per user.
 	// Default: 10.
 	RateLimitMax int `yaml:"rate_limit_max" json:"rate_limit_max"`
+	// PushQuietHours is the quiet-hours window for proactive pushes, formatted
+	// "HH:MM-HH:MM" in server local time. Empty means the default 22:00-08:00;
+	// "off" disables quiet hours. Approvals (authorization requests) are never
+	// suppressed. Default: 22:00-08:00.
+	PushQuietHours string `yaml:"push_quiet_hours" json:"push_quiet_hours"`
+	// PushDailyLimit caps proactive pushes per user per day. 0 means the default
+	// 20; a negative value disables the cap. Approvals don't consume the budget.
+	PushDailyLimit int `yaml:"push_daily_limit" json:"push_daily_limit"`
 }
 
 // DocReaderConfig configures the document parser client (gRPC or HTTP).

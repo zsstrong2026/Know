@@ -282,6 +282,7 @@ func (s *sessionService) AgentQA(
 		}
 		stagedAttachments, err = stager.stageSessionAttachments(
 			ctx, sessionID, agentConfig.SandboxConfigID, req.Session.TenantID, sessionAttachments, layout,
+			req.SandboxKeepInputPaths...,
 		)
 		if err != nil {
 			return fmt.Errorf("restore session attachments into sandbox: %w", err)

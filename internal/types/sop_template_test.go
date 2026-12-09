@@ -247,3 +247,33 @@ func TestSopDefinitionJSONContract(t *testing.T) {
 		t.Fatalf("executor.role_id 必须显式序列化为 null:\n%s", raw)
 	}
 }
+
+// 模型常把 ID 列表写成对象数组（"mcp":[{"name":"know-kb"}]）：形状偏差不应让整份草稿解析失败。
+func TestSopNodeToleratesObjectIDLists(t *testing.T) {
+	var def SopDefinition
+	raw := `{"nodes":[{"id":"n1","type":"agent",
+		"skills":[{"id":"sk-1"},{"name":"sk-2"},"sk-3"],
+		"mcp":[{"name":"know-kb","transport":"stdio"}],
+		"task_refs":{"t1":true},
+		"acceptance_criteria":[{"name":"报告需给出至少 3 个可执行建议"}]}]}`
+	if err := json.Unmarshal([]byte(raw), &def); err != nil {
+		t.Fatalf("对象数组形状不应导致整份定义解析失败: %v", err)
+	}
+	n := def.Nodes[0]
+	if got := strings.Join(n.Skills, ","); got != "sk-1,sk-2,sk-3" {
+		t.Fatalf("skills 归一结果 = %q", got)
+	}
+	if got := strings.Join(n.MCP, ","); got != "know-kb" {
+		t.Fatalf("mcp 归一结果 = %q", got)
+	}
+	if got := strings.Join(n.TaskRefs, ","); got != "t1" {
+		t.Fatalf("task_refs 归一结果 = %q", got)
+	}
+	if got := strings.Join(n.AcceptanceCriteria, ","); got != "报告需给出至少 3 个可执行建议" {
+		t.Fatalf("acceptance_criteria 归一结果 = %q", got)
+	}
+	// 其余字段仍按默认解码。
+	if n.ID != "n1" || n.Type != SopNodeTypeAgent {
+		t.Fatalf("普通字段解析异常: %+v", n)
+	}
+}

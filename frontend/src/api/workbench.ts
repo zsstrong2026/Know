@@ -376,6 +376,8 @@ export function createWorkbenchTemplate(payload: {
   description?: string
   /** 仅新建模式使用，base64 编码的 Y.Doc 字节 */
   ydoc?: string
+  /** 与 ydoc 配套的模板文本投影 */
+  text_content?: string
   editor_schema_version?: number
 }): Promise<WorkbenchTemplateSummary> {
   return post<{ success: boolean; data: WorkbenchTemplateSummary }>(`${BASE}/templates`, payload)
@@ -404,7 +406,7 @@ export function deleteWorkbenchTemplate(id: string): Promise<void> {
  */
 export function updateWorkbenchTemplateContent(
   id: string,
-  payload: { ydoc: string; editor_schema_version: number },
+  payload: { ydoc: string; text_content?: string; editor_schema_version: number },
 ): Promise<WorkbenchTemplateSummary> {
   return put<{ success: boolean; data: WorkbenchTemplateSummary }>(
     `${BASE}/templates/${encodeURIComponent(id)}/content`,
@@ -489,6 +491,8 @@ export function requestDatabasePatch(payload: DatabaseAIPayload): Promise<{
 
 export interface ItemExtractPayload {
   item_id: string
+  /** 来源类型：item（墨匣条目）/ doc（章节文档任务）；缺省按 item。 */
+  source_type?: 'item' | 'doc'
   markdown: string
   agent_id?: string
   source_title?: string
@@ -518,6 +522,99 @@ export function requestItemCandidates(payload: ItemExtractPayload): Promise<{
     success: boolean
     data: { items: ItemExtractCandidate[]; model_id?: string; agent_id?: string }
   }>(`${BASE}/ai/items`, payload).then((r) => r.data)
+}
+
+// ---- 归档识别候选池 ----
+// 归档后识别出的事项先落候选，用户在事项模块确认后才写事项表。
+
+export interface WorkbenchItemCandidateRow {
+  id: string
+  source_type: string
+  source_id: string
+  source_title: string
+  title: string
+  due_date: string
+  owner_name: string
+  priority: string
+  relation: string
+  relation_href: string
+  evidence: string
+  confidence: number
+  status: string
+  consumed_row_id: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ItemCandidateSavePayload {
+  source_type: 'item' | 'doc'
+  source_id: string
+  source_version: number
+  source_title: string
+  items: Array<{
+    title: string
+    due?: string
+    owner?: string
+    priority?: string
+    relation?: string
+    relation_href?: string
+    evidence?: string
+    confidence?: number
+  }>
+}
+
+export interface ItemCandidateSaveResult {
+  inserted: number
+  updated: number
+  skipped: number
+  pending_count: number
+}
+
+export function saveArchiveItemCandidates(
+  payload: ItemCandidateSavePayload,
+): Promise<ItemCandidateSaveResult> {
+  return post<{ success: boolean; data: ItemCandidateSaveResult }>(
+    `${BASE}/item-candidates`,
+    payload,
+  ).then((r) => r.data)
+}
+
+export function listArchiveItemCandidates(
+  status: 'pending' | 'dismissed' = 'pending',
+): Promise<WorkbenchItemCandidateRow[]> {
+  return get<{ success: boolean; data: { items: WorkbenchItemCandidateRow[] } }>(
+    `${BASE}/item-candidates`,
+    { params: { status } },
+  ).then((r) => r.data?.items ?? [])
+}
+
+export function countArchiveItemCandidates(): Promise<number> {
+  return get<{ success: boolean; data: { pending: number } }>(
+    `${BASE}/item-candidates/count`,
+  ).then((r) => r.data?.pending ?? 0)
+}
+
+export function consumeArchiveItemCandidates(
+  items: Array<{ id: string; row_id: string; title: string; due?: string }>,
+): Promise<number> {
+  return post<{ success: boolean; data: { consumed: number } }>(
+    `${BASE}/item-candidates/consume`,
+    { items },
+  ).then((r) => r.data?.consumed ?? 0)
+}
+
+export function dismissArchiveItemCandidates(ids: string[]): Promise<number> {
+  return post<{ success: boolean; data: { dismissed: number } }>(
+    `${BASE}/item-candidates/dismiss`,
+    { ids },
+  ).then((r) => r.data?.dismissed ?? 0)
+}
+
+export function reopenArchiveItemCandidates(ids: string[]): Promise<number> {
+  return post<{ success: boolean; data: { reopened: number } }>(
+    `${BASE}/item-candidates/reopen`,
+    { ids },
+  ).then((r) => r.data?.reopened ?? 0)
 }
 
 // ---- AI 新建目标 ----

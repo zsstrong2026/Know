@@ -47,12 +47,14 @@ func (s *AIService) ExtractItems(
 		return nil, err
 	}
 	req.Normalize()
+	// 来源归属先校验，再由来源类型决定正文从哪里取：
+	//   - item：正文由前端投影后传入；
+	//   - doc：正文由服务端按最新版本渲染，避免前端拿到与归档不一致的内容。
+	if err := s.resolveItemsSource(ctx, tenantID, ownerID, &req); err != nil {
+		return nil, err
+	}
 	if err := req.Validate(); err != nil {
 		return nil, mapInlineValidationError(err)
-	}
-	// 来源文档必须是当前用户自己的条目（2400 而非 403）。
-	if _, err := s.repo.GetItemMeta(ctx, tenantID, ownerID, req.ItemID); err != nil {
-		return nil, notFound("workbench item not found")
 	}
 
 	agentConfig, err := s.resolveWorkbenchAgent(ctx, req.AgentID)
@@ -96,6 +98,50 @@ func (s *AIService) ExtractItems(
 		result.Usage = &usage
 	}
 	return result, nil
+}
+
+// resolveItemsSource 校验来源归属，并为章节文档补齐正文与标题。
+func (s *AIService) resolveItemsSource(
+	ctx context.Context, tenantID uint64, ownerID string, req *types.WorkbenchAIItemsRequest,
+) error {
+	sourceType := req.SourceType
+	if sourceType == "" {
+		sourceType = types.WorkbenchCandidateSourceItem
+	}
+	switch sourceType {
+	case types.WorkbenchCandidateSourceItem:
+		// 条目必须属于当前用户（2400 而非 403）。
+		if _, err := s.repo.GetItemMeta(ctx, tenantID, ownerID, req.ItemID); err != nil {
+			return notFound("workbench item not found")
+		}
+		return nil
+	case types.WorkbenchCandidateSourceDoc:
+		if s.docSource == nil {
+			return notFound("document task not found")
+		}
+		task, err := s.docSource.GetTask(ctx, req.ItemID)
+		if err != nil {
+			return notFound("document task not found")
+		}
+		docs, err := s.docSource.ListDocuments(ctx, req.ItemID)
+		if err != nil {
+			return err
+		}
+		if len(docs) == 0 || docs[0] == nil {
+			return notFound("document task not found")
+		}
+		markdown, err := s.docSource.RenderMarkdown(ctx, docs[0])
+		if err != nil {
+			return err
+		}
+		req.Markdown = markdown
+		if req.SourceTitle == "" {
+			req.SourceTitle = task.Theme
+		}
+		return nil
+	default:
+		return apperrors.NewBadRequestError("unsupported source type")
+	}
 }
 
 // buildItemsMessages 组装 system + user 两条消息。

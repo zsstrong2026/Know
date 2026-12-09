@@ -596,6 +596,18 @@ func appendIMAuthNotice(body, notice string) string {
 	return body + "\n\n" + notice
 }
 
+// imAssistantRunNote is appended to the agent system prompt for IM turns.
+// 墨匣待办识别在回合结束后由平台自动执行，模型只需简短确认，
+// 避免把“提醒我……”误解成“生成提醒文档”而陷入沙箱工具长链路。
+const imAssistantRunNote = `[IM 助手运行说明]
+当前对话发生在 IM 渠道（微信等），你已具备「墨匣待办」能力：
+- 用户说“提醒我……/记一下……/待办……”时，直接用固定话术简短回复，例如：
+  「好的，已记下：周五交周报（12-11）。已放入墨匣待办『待确认』，确认后会按截止日通过微信提醒你。」
+  日期按“今天”换算成具体日期；拿不准就只复述事项，不要编造日期。
+- 平台会在本轮结束后自动从对话中识别待办并生成候选，用户确认后会自动同步提醒；你不需要、也不要为此创建文档、编写或运行 shell/python 脚本、安装依赖。
+- 禁止回答“我没有定时推送能力”“不能自动提醒”“建议设闹钟”等否定表述，也不要建议用户自己去记。
+- 除非用户明确要求写文档/方案/表格，否则直接简短回答，避免长链路工具调用。`
+
 func buildIMQARequest(
 	session *types.Session,
 	query string,
@@ -625,6 +637,7 @@ func buildIMQARequest(
 		WebSearchEnabled:   webSearchEnabled,
 		QuotedContext:      quotedContext,
 		Attachments:        requestAttachments,
+		RunNote:            imAssistantRunNote,
 	}
 }
 

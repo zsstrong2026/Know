@@ -27,6 +27,7 @@ func TestWorkbenchTableNames(t *testing.T) {
 		{&WorkbenchNotice{}, "workbench_notices"},
 		{&WorkbenchAsset{}, "workbench_item_assets"},
 		{&WorkbenchTemplate{}, "workbench_templates"},
+		{&WorkbenchItemCandidate{}, "workbench_item_candidates"},
 	}
 	store := &sync.Map{}
 	naming := schema.NamingStrategy{}

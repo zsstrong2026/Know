@@ -119,6 +119,8 @@ export interface BatchArchiveResult {
   status: BatchArchiveStatus
   reason?: BatchArchiveReason
   message?: string
+  /** 归档后识别出的待办候选数（未开启识别时为 undefined） */
+  recognized?: number
 }
 
 export interface BatchArchiveSummary {

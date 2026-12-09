@@ -89,6 +89,7 @@ import {
   type BatchArchiveSummary,
 } from '@/workbench/batch-archive'
 import { runBatchArchive } from '@/workbench/use-batch-archive'
+import { useArchiveItemSync } from '@/workbench/use-archive-item-sync'
 
 const props = defineProps<{
   modelValue: boolean
@@ -96,6 +97,10 @@ const props = defineProps<{
   selected: BatchArchiveCandidate[]
   /** 超过上限被丢掉的条数 */
   dropped?: number
+  /** 归档成功后是否识别待办（AI 关闭时为 false） */
+  recognizeItems?: boolean
+  /** 识别使用的智能体；空表示由服务端取默认 */
+  agentId?: string
 }>()
 
 const emit = defineEmits<{
@@ -105,6 +110,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { notifyRecognized } = useArchiveItemSync()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -182,14 +188,22 @@ async function execute(plan: ReturnType<typeof planBatchArchive>) {
   doneCount.value = 0
   totalCount.value = plan.actionable.length
   results.value = []
+  // 批量识别结果汇总成一次提示，避免每条都弹一次通知。
+  let recognizedTotal = 0
   try {
     const { results: all } = await runBatchArchive(plan, {
+      recognizeItems: props.recognizeItems === true,
+      agentId: props.agentId,
+      onRecognized: (count) => {
+        recognizedTotal += count
+      },
       onProgress: (done, total) => {
         doneCount.value = done
         totalCount.value = total
       },
     })
     results.value = all
+    void notifyRecognized(recognizedTotal)
   } finally {
     running.value = false
     emit('finished')

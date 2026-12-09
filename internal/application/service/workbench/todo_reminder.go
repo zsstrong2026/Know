@@ -40,10 +40,10 @@ var todoReminderSkipStatuses = map[string]struct{}{
 	"canceled":  {},
 }
 
-// TodoPusher 是提醒调度需要的推送能力面：只发一段纯文本，够 reminders 用，
-// 也让测试不必构造完整的 *im.PushService。
+// TodoPusher 是提醒调度需要的推送能力面：只发一类「用户显式设置的提醒」，
+// 让测试不必构造完整的 *im.PushService；免打扰与每日预算由推送实现负责。
 type TodoPusher interface {
-	PushText(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
+	PushReminder(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
 }
 
 // TodoReminderDeps 是一次提醒调度需要的全部依赖。
@@ -112,20 +112,28 @@ func (s *AIService) RunTodoReminders(ctx context.Context, now time.Time) error {
 			// 别的副本已经认领（或计数已变）：不重复推。
 			continue
 		}
-		if pushErr := deps.Pusher.PushText(ctx, row.TenantID, binding.Platform, binding.IMUserID, text); pushErr != nil {
-			// 推失败就把名额还回去：这一轮不计数，下一轮还能重试。凭据过期同属此类，
-			// 不再单独区分——归还名额本身就保住了「修好凭据后重推」的语义。
+		if pushErr := deps.Pusher.PushReminder(ctx, row.TenantID, binding.Platform, binding.IMUserID, text); pushErr != nil {
+			// 推失败就把名额还回去：这一轮不计数，下一轮还能重试。
 			if relErr := deps.Todo.ReleaseReminder(ctx, row.ID); relErr != nil {
 				logger.Warnf(ctx, "workbench todo reminder: release failed: tenant=%d mirror=%s err=%v",
 					row.TenantID, row.ID, relErr)
 			}
-			if isTodoReminderTokenExpired(pushErr) {
+			switch {
+			case errors.Is(pushErr, im.ErrPushQuietHours):
+				// 免打扰时段不打扰用户，等窗口结束后由下一轮补发。
+				logger.Infof(ctx, "workbench todo reminder: quiet hours, defer to next round: tenant=%d mirror=%s",
+					row.TenantID, row.ID)
+			case errors.Is(pushErr, im.ErrPushDailyLimit):
+				// 当日预算用尽：仍然归还名额，次日预算重置后还能补发。
+				logger.Warnf(ctx, "workbench todo reminder: daily push budget exhausted: tenant=%d mirror=%s",
+					row.TenantID, row.ID)
+			case isTodoReminderTokenExpired(pushErr):
 				logger.Warnf(ctx, "workbench todo reminder: bot token expired, release slot: tenant=%d mirror=%s err=%v",
 					row.TenantID, row.ID, pushErr)
-				continue
+			default:
+				logger.Warnf(ctx, "workbench todo reminder: push failed: tenant=%d mirror=%s err=%v",
+					row.TenantID, row.ID, pushErr)
 			}
-			logger.Warnf(ctx, "workbench todo reminder: push failed: tenant=%d mirror=%s err=%v",
-				row.TenantID, row.ID, pushErr)
 			continue
 		}
 		// 认领时已经计数，成功路径不再 Bump。

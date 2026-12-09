@@ -187,8 +187,12 @@ type QARequest struct {
 	WebSearchEnabled    bool               // Whether web search is enabled for this request
 	QuotedContext       string             // Quoted message content from IM quote-reply (appended at LLM prompt stage, not used for retrieval)
 	Attachments         MessageAttachments // File attachments (processed and ready for prompt injection)
-	QuestionOrigin      *QuestionOrigin    // Source of a picked suggested question; a retrieval hint only
-	PageContext         *PageContext       // Page the user has open; a hint inside the resolved scope only
+	// SandboxKeepInputPaths 列出本次运行前已由调用方写入沙箱输入目录的文件（如
+	// SOP 节点输入）。附件暂存会清理输入目录内不属于消息附件的陈旧文件，这些
+	// 路径必须显式声明保留，否则会被误删。
+	SandboxKeepInputPaths []string
+	QuestionOrigin        *QuestionOrigin // Source of a picked suggested question; a retrieval hint only
+	PageContext           *PageContext    // Page the user has open; a hint inside the resolved scope only
 	// AssistantAccess is the access level the user picked for the WeKnora
 	// assistant; the workspace ceiling still caps it. Ignored by other agents.
 	AssistantAccess AssistantAccessLevel

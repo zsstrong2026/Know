@@ -75,6 +75,7 @@ type sessionAttachmentStager interface {
 		tenantID uint64,
 		attachments types.MessageAttachments,
 		layout sandbox.WorkspaceLayout,
+		keepPaths ...string,
 	) ([]stagedSessionAttachment, error)
 }
 
@@ -117,6 +118,7 @@ func (s *agentService) stageSessionAttachments(
 	tenantID uint64,
 	attachments types.MessageAttachments,
 	layout sandbox.WorkspaceLayout,
+	keepPaths ...string,
 ) ([]stagedSessionAttachment, error) {
 	if s == nil {
 		return nil, nil
@@ -150,6 +152,19 @@ func (s *agentService) stageSessionAttachments(
 	}
 
 	desired := make(map[string]struct{}, len(attachments))
+	// 调用方声明保留的输入（如 SOP 节点上游产物）同样位于输入目录，但它们
+	// 不属于消息附件，不能在下方的陈旧清理中被删掉。
+	inputDir := path.Clean(strings.TrimSpace(layout.InputDir))
+	for _, keep := range keepPaths {
+		cleaned := path.Clean(strings.TrimSpace(keep))
+		if cleaned == "." || cleaned == "/" || cleaned == inputDir {
+			continue
+		}
+		if !strings.HasPrefix(cleaned, inputDir+"/") {
+			continue
+		}
+		desired[cleaned] = struct{}{}
+	}
 	var assets []string
 	staged := make([]stagedSessionAttachment, 0, len(attachments))
 	inputs := make([]stagedInput, 0, len(attachments))

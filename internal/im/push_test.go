@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/gin-gonic/gin"
@@ -43,52 +44,84 @@ func (c stubChannels) ChannelAdapter(context.Context, uint64, string) (Adapter, 
 	return c.a, c.ok
 }
 
-func TestPushTextSendsToBoundUser(t *testing.T) {
+func boundPushService(t *testing.T, a *stubAdapter) *PushService {
+	t.Helper()
 	repo := newFakeRepo()
 	require.NoError(t, repo.CreateBinding(context.Background(), &types.IMUserBinding{
 		ID: "b1", TenantID: 1, Platform: "wechat", IMUserID: "wx-1", UserID: "u1",
 		Status: types.IMBindingStatusActive,
 	}))
-	a := &stubAdapter{}
 	ps := NewPushService(repo, stubChannels{a: a, ok: true})
+	// 固定在白天，避免测试结果随运行时刻变化。
+	ps.clock = func() time.Time { return time.Date(2026, 12, 9, 14, 0, 0, 0, time.Local) }
+	return ps
+}
 
-	require.NoError(t, ps.PushText(context.Background(), 1, "wechat", "wx-1", "hello"))
+func TestPushProgressSendsToBoundUser(t *testing.T) {
+	a := &stubAdapter{}
+	ps := boundPushService(t, a)
+
+	require.NoError(t, ps.PushProgress(context.Background(), 1, "wechat", "wx-1", "hello"))
 	require.Equal(t, []string{"hello"}, a.sent)
 }
 
-func TestPushTextNoBindingNoSend(t *testing.T) {
+func TestPushNoBindingNoSend(t *testing.T) {
 	a := &stubAdapter{}
 	ps := NewPushService(newFakeRepo(), stubChannels{a: a, ok: true})
 
-	require.NoError(t, ps.PushText(context.Background(), 1, "wechat", "wx-9", "x"))
+	require.NoError(t, ps.PushProgress(context.Background(), 1, "wechat", "wx-9", "x"))
 	require.Empty(t, a.sent)
 }
 
-// TestPushTextNoChannelNoSend covers a bound user on an instance that owns no
+// TestPushNoChannelNoSend covers a bound user on an instance that owns no
 // adapter for the platform: the push is skipped, not treated as a failure.
-func TestPushTextNoChannelNoSend(t *testing.T) {
-	repo := newFakeRepo()
-	require.NoError(t, repo.CreateBinding(context.Background(), &types.IMUserBinding{
-		ID: "b1", TenantID: 1, Platform: "wechat", IMUserID: "wx-1", UserID: "u1",
-		Status: types.IMBindingStatusActive,
-	}))
+func TestPushNoChannelNoSend(t *testing.T) {
 	a := &stubAdapter{}
-	ps := NewPushService(repo, stubChannels{a: a, ok: false})
+	ps := boundPushService(t, a)
+	ps.channels = stubChannels{a: a, ok: false}
 
-	require.NoError(t, ps.PushText(context.Background(), 1, "wechat", "wx-1", "hello"))
+	require.NoError(t, ps.PushProgress(context.Background(), 1, "wechat", "wx-1", "hello"))
 	require.Empty(t, a.sent)
 }
 
-// TestPushTextTokenExpired maps the WeChat credential-death responses onto the
+// TestPushTokenExpired maps the WeChat credential-death responses onto the
 // sentinel so callers can notify an administrator.
-func TestPushTextTokenExpired(t *testing.T) {
+func TestPushTokenExpired(t *testing.T) {
 	for _, msg := range []string{"errcode -14: invalid token", "session timeout"} {
-		repo := newFakeRepo()
-		require.NoError(t, repo.CreateBinding(context.Background(), &types.IMUserBinding{
-			ID: "b1", TenantID: 1, Platform: "wechat", IMUserID: "wx-1", UserID: "u1",
-			Status: types.IMBindingStatusActive,
-		}))
-		ps := NewPushService(repo, stubChannels{a: &stubAdapter{err: errors.New(msg)}, ok: true})
-		require.ErrorIs(t, ps.PushText(context.Background(), 1, "wechat", "wx-1", "x"), ErrWeChatTokenExpired)
+		a := &stubAdapter{err: errors.New(msg)}
+		ps := boundPushService(t, a)
+		require.ErrorIs(t, ps.PushProgress(context.Background(), 1, "wechat", "wx-1", "x"), ErrWeChatTokenExpired)
 	}
+}
+
+// TestPushReminderBlockedInQuietHours 验证夜间提醒被拦下且不发送；
+// 审批是唯一能穿透免打扰的类型。
+func TestPushReminderBlockedInQuietHours(t *testing.T) {
+	a := &stubAdapter{}
+	ps := boundPushService(t, a)
+	ps.clock = func() time.Time { return time.Date(2026, 12, 9, 23, 30, 0, 0, time.Local) }
+
+	require.ErrorIs(t, ps.PushReminder(context.Background(), 1, "wechat", "wx-1", "提醒"), ErrPushQuietHours)
+	require.Empty(t, a.sent)
+
+	require.NoError(t, ps.PushApproval(context.Background(), 1, "wechat", "wx-1", "待授权"))
+	require.Equal(t, []string{"待授权"}, a.sent)
+}
+
+// TestPushDailyLimit 验证每日预算只在成功送达后计数，且审批不占额度。
+func TestPushDailyLimit(t *testing.T) {
+	a := &stubAdapter{}
+	ps := boundPushService(t, a)
+	policy, err := ParsePushPolicy("off", 2)
+	require.NoError(t, err)
+	ps.WithPolicy(policy)
+
+	require.NoError(t, ps.PushReminder(context.Background(), 1, "wechat", "wx-1", "第1条"))
+	require.NoError(t, ps.PushReminder(context.Background(), 1, "wechat", "wx-1", "第2条"))
+	require.ErrorIs(t, ps.PushReminder(context.Background(), 1, "wechat", "wx-1", "第3条"), ErrPushDailyLimit)
+	require.Equal(t, 2, len(a.sent))
+
+	// 审批不占预算，也不受上限影响。
+	require.NoError(t, ps.PushApproval(context.Background(), 1, "wechat", "wx-1", "待授权"))
+	require.Equal(t, 3, len(a.sent))
 }

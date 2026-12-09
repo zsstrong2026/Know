@@ -122,6 +122,7 @@ var (
 
 	// 模板（§9.16）：名称/描述/来源/配额/体积各有独立哨兵，便于 handler 映射到 400/2402。
 	ErrWorkbenchInvalidTemplateName        = errors.New("workbench: invalid template name")
+	ErrWorkbenchInvalidSummaryConfig       = errors.New("workbench: invalid summary config")
 	ErrWorkbenchInvalidTemplateDescription = errors.New("workbench: invalid template description")
 	ErrWorkbenchInvalidTemplateSource      = errors.New("workbench: invalid template source item")
 	ErrWorkbenchTemplateQuotaExceeded      = errors.New("workbench: template quota exceeded")
@@ -670,6 +671,8 @@ type WorkbenchFeatureToggles struct {
 	// Meetings 会议记录：与 WEKNORA_WORKBENCH_MEETINGS_ENABLED 同源。
 	// 关闭时前端隐藏侧栏入口，服务端也不注册 /meeting-recordings 端点。
 	Meetings bool `json:"meetings"`
+	// Summaries 墨匣「总结」：AI 与模板同时开启才为 true，不单独配置。
+	Summaries bool `json:"summaries"`
 }
 
 // WorkbenchBootstrap 工作台启动聚合响应。

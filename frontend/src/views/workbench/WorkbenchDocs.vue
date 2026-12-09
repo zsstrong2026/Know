@@ -106,6 +106,8 @@
       v-model="batchDialogOpen"
       :selected="batchSelection"
       :dropped="batchDropped"
+      :recognize-items="canRecognize"
+      :agent-id="recognizeAgentId"
       @finished="onBatchFinished"
     />
   </section>
@@ -133,6 +135,7 @@ import {
   type DocDocumentSummary,
 } from '@/api/doc-assistant'
 import { getArchiveState } from '@/api/workbench'
+import { useArchiveItemSync } from '@/workbench/use-archive-item-sync'
 import { archiveBadge } from '@/workbench/archive-status'
 import { batchOpFor, capBatchSelection, type BatchArchiveCandidate } from '@/workbench/batch-archive'
 import { useWorkbenchStore } from '@/stores/workbench'
@@ -153,6 +156,7 @@ interface DocRow {
 const router = useRouter()
 const { t } = useI18n()
 const store = useWorkbenchStore()
+const { canRecognize, recognizeAgentId, stageAfterArchive, notifyRecognized } = useArchiveItemSync()
 
 const loading = ref(true)
 const rows = ref<DocRow[]>([])
@@ -264,6 +268,18 @@ async function archive(row: DocRow) {
     row.archiveStatus = state.status
     row.archivedVersion = state.archived_version ?? 0
     MessagePlugin.success(t('workbench.archive.action.create'))
+    // 归档成功后识别章节正文里的待办：正文由服务端渲染，这里只传来源。
+    if (canRecognize.value) {
+      void (async () => {
+        const recognized = await stageAfterArchive({
+          sourceType: 'doc',
+          sourceId: row.taskId,
+          sourceTitle: row.theme,
+          sourceVersion: row.archivedVersion,
+        })
+        await notifyRecognized(recognized)
+      })()
+    }
   } catch {
     MessagePlugin.error(t('workbench.editor.saveError'))
   }

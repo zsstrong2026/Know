@@ -116,8 +116,12 @@ type RouterParams struct {
 	WorkbenchAssetHandler *handler.WorkbenchAssetHandler
 	// WorkbenchInsightHandler 工作台洞察（主题/运行/报告/自我洞悉）；未注入时不注册。
 	WorkbenchInsightHandler *handler.WorkbenchInsightHandler
+	// WorkbenchItemCandidateHandler 归档识别候选池；未注入时不注册候选端点。
+	WorkbenchItemCandidateHandler *handler.WorkbenchItemCandidateHandler
 	// WorkbenchMeetingHandler 会议记录（录音转写 + 纪要）；未注入或不开关时不注册。
 	WorkbenchMeetingHandler *handler.WorkbenchMeetingHandler
+	// WorkbenchSummaryHandler 墨匣「总结」；未注入时（或 AI/模板门禁关闭）不注册。
+	WorkbenchSummaryHandler *handler.WorkbenchSummaryHandler
 	// WorkbenchTodoHandler IM 待办候选 / 镜像 / 变更；未注入时不注册（DI 接线在 Task 10）。
 	WorkbenchTodoHandler *handler.WorkbenchTodoHandler
 	HostSandbox          service.HostSandboxManager
@@ -142,6 +146,8 @@ func workbenchFlags(cfg *config.Config) WorkbenchFeatureFlags {
 		Journals:  cfg.Workbench.JournalsEnabled,
 		AI:        cfg.Workbench.AIEnabled,
 		Meetings:  cfg.Workbench.MeetingsEnabled,
+		// 总结依赖 AI 与模板两套能力，任一关闭都不注册入口。
+		Summaries: cfg.Workbench.AIEnabled && cfg.Workbench.TemplatesEnabled,
 	}
 }
 
@@ -396,7 +402,8 @@ func NewRouter(params RouterParams) *gin.Engine {
 			params.WorkbenchArchiveHandler, params.WorkbenchJournalHandler,
 			params.WorkbenchNoticeHandler, params.WorkbenchAIHandler,
 			params.WorkbenchTemplateHandler, params.WorkbenchAssetHandler,
-			params.WorkbenchInsightHandler,
+			params.WorkbenchInsightHandler, params.WorkbenchItemCandidateHandler,
+			params.WorkbenchSummaryHandler,
 			workbenchFlags(params.Config), rbacGuards, params.WorkbenchMeetingHandler)
 		// IM 待办 HTTP 车道（子项目 B / Task 8）：与工作台同一套门禁。
 		// handler 未注入时不注册，已写入的候选/镜像数据保留。

@@ -118,6 +118,29 @@
         </template>
       </t-input>
 
+      <!-- 待确认候选：归档识别后进入人工确认前的常驻入口；处理完自动消失 -->
+      <button
+        v-if="(pendingCandidateCount ?? 0) > 0"
+        class="db-pending"
+        type="button"
+        @click="emit('open-candidates')"
+      >
+        {{ $t('workbench.candidates.entry', { count: pendingCandidateCount ?? 0 }) }}
+      </button>
+
+      <!-- IM 待办助手三条车道：从「⋯」菜单提到工具条，点击后统一弹确认 -->
+      <div v-if="todoEntryVisible" class="db-todo-group">
+        <button class="db-todo" type="button" @click="emit('todo-candidates')">
+          {{ $t('workbench.database.toolbar.todoCandidates', { count: todoCandidateCount ?? 0 }) }}
+        </button>
+        <button class="db-todo" type="button" @click="emit('todo-updates')">
+          {{ $t('workbench.database.toolbar.todoUpdates', { count: todoUpdateCount ?? 0 }) }}
+        </button>
+        <button class="db-todo" type="button" @click="emit('todo-sync')">
+          {{ $t('workbench.database.toolbar.todoSync') }}
+        </button>
+      </div>
+
       <!-- AI 新建目标：与「新建行」并列的主入口，只在事项库出现 -->
       <button
         v-if="goalEntryVisible"
@@ -198,6 +221,13 @@ const props = defineProps<{
   goalEntryDisabled?: boolean
   /** 甘特图覆盖层是否已打开：入口按钮据此切换文案与高亮 */
   ganttOpen?: boolean
+  /** 待确认候选数量：>0 时显示入口按钮 */
+  pendingCandidateCount?: number
+  /** 是否展示 IM 待办三条车道（只在可编辑的事项库出现） */
+  todoEntryVisible?: boolean
+  /** IM 待办候选 / 待应用变更的队列长度 */
+  todoCandidateCount?: number
+  todoUpdateCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -208,6 +238,12 @@ const emit = defineEmits<{
   'new-row': []
   /** 打开 AI 新建目标弹窗 */
   'goal-ai': []
+  /** 打开归档候选确认弹窗 */
+  'open-candidates': []
+  /** IM 待办三条车道：候选确认 / 应用变更 / 同步到提醒 */
+  'todo-candidates': []
+  'todo-updates': []
+  'todo-sync': []
   /** 打开 / 关闭甘特图覆盖层 */
   'toggle-gantt': []
 }>()
@@ -738,6 +774,47 @@ function newRow() {
 
 .db-new-row:hover {
   background: var(--td-brand-color-hover);
+}
+
+/* 待确认候选：描边弱化，数量随处理实时变化；处理完按钮消失 */
+.db-pending {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--td-warning-color);
+  border-radius: 6px;
+  background: var(--td-warning-color-light);
+  color: var(--td-warning-color);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.db-pending:hover {
+  background: var(--td-warning-color-light-hover);
+}
+
+/* IM 待办三条车道：常驻可见，避免再藏进「⋯」二级菜单 */
+.db-todo-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.db-todo {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 6px;
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.db-todo:hover {
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color);
 }
 
 /* AI 新建目标：与「新建行」同高，用描边弱化，避免两个主按钮抢焦点 */

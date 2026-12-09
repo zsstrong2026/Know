@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>墨匣 · 总结模块原型</title>
+<!--
+  墨匣「总结」模块交互原型（v1）
+  使用方式：直接用浏览器打开本文件。左侧为产品界面，右侧为琥珀色功能说明与连线。
+  可体验：方案卡片 → 范围确认（勾选/取消文档）→ 生成中 → 结果页（复制/导出/打印/存为文档）。
+  本文件为纯静态原型，不依赖任何外部资源，数据均为演示数据。
+-->
+<style>
+  /* ===== 设计变量：对齐墨匣工作台的绿色品牌与中性色 ===== */
+  :root {
+    --brand: #00a870;
+    --brand-7: #00875a;
+    --brand-1: #e8f8f2;
+    --brand-2: #c9efe2;
+    --text-1: #1f2329;
+    --text-2: #646a73;
+    --text-3: #8f959e;
+    --border: #e7e9ec;
+    --bg: #f5f7fa;
+    --card: #ffffff;
+    --danger: #d54941;
+    --warning: #b45309;
+    --amber-bg: #fffbeb;
+    --amber-border: #fde68a;
+    --amber-text: #92400e;
+    --radius-sm: 8px;
+    --radius: 12px;
+    --radius-lg: 18px;
+    --shadow: 0 10px 30px rgba(22, 32, 26, 0.08);
+    --shadow-sm: 0 2px 8px rgba(22, 32, 26, 0.06);
+    --notes-w: 320px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--text-1);
+    background: var(--bg);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  button { font-family: inherit; cursor: pointer; }
+  a { color: inherit; }
+
+  /* ===== 整体分栏：左产品 右说明 ===== */
+  .stage { display: flex; height: 100vh; overflow: hidden; }
+  .product { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+
+  /* ===== 一级图标栏 ===== */
+  .rail {
+    width: 64px; flex: none; background: #fff; border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; padding: 14px 0;
+  }
+  .rail-logo {
+    width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #16b98a, var(--brand)); color: #fff;
+    font-weight: 700; font-size: 15px; margin-bottom: 18px;
+  }
+  .rail-item {
+    width: 40px; height: 40px; border: 0; background: transparent; border-radius: 12px;
+    display: grid; place-items: center; color: var(--text-3); margin-bottom: 6px;
+  }
+  .rail-item:hover { background: var(--bg); color: var(--text-1); }
+  .rail-item.active { background: var(--brand-1); color: var(--brand-7); }
+  .rail-item svg { width: 19px; height: 19px; }
+  .rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%; background: #dbe7ff; color: #2b5bd7;
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+  }
+
+  /* ===== 二级导航（胶囊浮岛） ===== */
+  .wb-nav {
+    width: 236px; flex: none; margin: 10px 6px 10px 10px; padding: 12px 10px 10px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 22px;
+    box-shadow: var(--shadow); display: flex; flex-direction: column; min-height: 0;
+  }
+  .wb-nav-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 2px 6px 12px;
+  }
+  .wb-nav-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .wb-nav-title span {
+    padding: 1px 6px; border-radius: 999px; background: var(--brand-1);
+    color: var(--brand-7); font-size: 10px; font-weight: 600;
+  }
+  .icon-btn {
+    width: 26px; height: 26px; border: 0; background: transparent; border-radius: 999px;
+    color: var(--text-3); display: grid; place-items: center;
+  }
+  .icon-btn:hover { background: var(--bg); color: var(--text-1); }
+  .wb-new {
+    width: 100%; height: 36px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    border: 1px solid var(--border); border-radius: 999px; background: #fff;
+    font-size: 13px; font-weight: 500; color: var(--text-1); margin-bottom: 8px;
+  }
+  .wb-new:hover { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-1); }
+  .nav-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 2px 8px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 12px;
+    border-radius: 999px; color: var(--text-2); text-decoration: none; margin-bottom: 2px;
+    font-size: 13.5px;
+  }
+  .nav-item svg { width: 16px; height: 16px; flex: none; }
+  .nav-item:hover { background: #f3f5f7; color: var(--text-1); }
+  .nav-item.active {
+    background: linear-gradient(135deg, #35c79b, var(--brand)); color: #fff; font-weight: 500;
+    box-shadow: 0 10px 20px rgba(0, 168, 112, 0.24);
+  }
+  .nav-sep {
+    margin: 12px 8px 6px; padding-top: 10px; border-top: 1px solid var(--border);
+    font-size: 11px; letter-spacing: 0.05em; color: var(--text-3);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .folder {
+    display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
+    color: var(--text-2); font-size: 13px; border-radius: 8px;
+  }
+  .folder:hover { background: #f3f5f7; }
+  .folder svg { width: 14px; height: 14px; color: var(--text-3); }
+  .wk-card {
+    margin-top: 10px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius);
+    background: #fafbfc; display: flex; align-items: center; gap: 8px;
+  }
+  .wk-icon {
+    width: 28px; height: 28px; border-radius: 9px; background: var(--brand-1);
+    color: var(--brand-7); display: grid; place-items: center;
+  }
+  .wk-name { font-size: 12.5px; }
+  .wk-meta { font-size: 11px; color: var(--text-3); }
+
+  /* ===== 主内容 ===== */
+  .main { flex: 1; min-width: 0; overflow-y: auto; padding: 20px 24px 40px; }
+  .screen { display: none; max-width: 1120px; margin: 0 auto; }
+  .screen.active { display: block; }
+
+  .page-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 16px; margin-bottom: 18px;
+  }
+  .page-head h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; }
+  .page-head p { margin: 0; color: var(--text-2); font-size: 13px; }
+
+  .btn {
+    height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border);
+    background: #fff; color: var(--text-1); font-size: 13px; display: inline-flex;
+    align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--brand); color: var(--brand-7); }
+  .btn.primary {
+    background: linear-gradient(135deg, #35c79b, var(--brand)); color: #fff; border-color: transparent;
+    box-shadow: 0 6px 16px rgba(0, 168, 112, 0.22);
+  }
+  .btn.primary:hover { color: #fff; filter: brightness(1.03); }
+  .btn.sm { height: 30px; padding: 0 12px; font-size: 12.5px; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+  .btn.ghost:hover { background: #f3f5f7; color: var(--text-1); }
+  .btn svg { width: 14px; height: 14px; }
+
+  /* 方案卡片 */
+  .plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .plan-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    box-shadow: var(--shadow-sm); transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+  }
+  .plan-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--brand-2); }
+  .plan-top { display: flex; gap: 10px; align-items: flex-start; }
+  .plan-glyph {
+    width: 36px; height: 36px; flex: none; border-radius: 11px; display: grid; place-items: center;
+    background: var(--brand-1); color: var(--brand-7); font-weight: 650; font-size: 14px;
+  }
+  .plan-top h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .plan-top p { margin: 1px 0 0; font-size: 12px; color: var(--text-3); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    height: 22px; padding: 0 8px; border-radius: 6px; background: #f3f5f7;
+    color: var(--text-2); font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .chip.tpl { background: var(--brand-1); color: var(--brand-7); }
+  .chip.tag { background: #eef2ff; color: #3f5bd9; }
+  .plan-meta {
+    font-size: 11.5px; color: var(--text-3); display: flex; align-items: center; gap: 6px;
+    padding-top: 8px; border-top: 1px dashed var(--border);
+  }
+  .plan-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: auto; }
+  .plan-card.new {
+    border-style: dashed; background: transparent; box-shadow: none; align-items: center;
+    justify-content: center; color: var(--text-3); min-height: 176px; cursor: pointer;
+  }
+  .plan-card.new:hover { color: var(--brand-7); border-color: var(--brand); }
+
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 24px 0 10px; font-size: 14px; font-weight: 600;
+  }
+  .section-head a { font-size: 12.5px; color: var(--brand-7); text-decoration: none; }
+  .history { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+  .hist-row {
+    display: flex; align-items: center; gap: 12px; padding: 11px 14px;
+    border-bottom: 1px solid #f0f2f4; font-size: 13px;
+  }
+  .hist-row:last-child { border-bottom: 0; }
+  .hist-row:hover { background: #fafbfc; }
+  .hist-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-time { color: var(--text-3); font-size: 12px; }
+  .status {
+    height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .status.done { background: var(--brand-1); color: var(--brand-7); }
+  .status.partial { background: #fff4e6; color: var(--warning); }
+  .status.failed { background: #ffefee; color: var(--danger); }
+
+  /* 步骤条 */
+  .steps { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 12.5px; }
+  .step { display: flex; align-items: center; gap: 6px; color: var(--text-3); }
+  .step i {
+    width: 20px; height: 20px; border-radius: 50%; background: #eef0f2; color: var(--text-3);
+    display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 600;
+  }
+  .step.done { color: var(--text-2); }
+  .step.done i { background: var(--brand-1); color: var(--brand-7); }
+  .step.active { color: var(--text-1); font-weight: 600; }
+  .step.active i { background: var(--brand); color: #fff; }
+  .step-line { width: 26px; height: 1px; background: var(--border); }
+
+  .panel {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 16px; border-bottom: 1px solid #f0f2f4; font-size: 13.5px; font-weight: 600;
+  }
+  .panel-body { padding: 16px; }
+
+  /* 范围条件 */
+  .filter-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px;
+  }
+  .field label { display: block; font-size: 11.5px; color: var(--text-3); margin-bottom: 5px; }
+  .control {
+    width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); background: #fff; font-size: 13px; color: var(--text-1);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .control.select::after {
+    content: ""; margin-left: auto; width: 6px; height: 6px; border-right: 1.5px solid var(--text-3);
+    border-bottom: 1.5px solid var(--text-3); transform: rotate(45deg) translateY(-2px);
+  }
+  .tag-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag-opt {
+    height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border);
+    background: #fff; color: var(--text-2); font-size: 12px;
+  }
+  .tag-opt.on { border-color: var(--brand); background: var(--brand-1); color: var(--brand-7); }
+  .seg { display: inline-flex; background: #f3f5f7; border-radius: 999px; padding: 2px; }
+  .seg button {
+    height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent;
+    font-size: 12px; color: var(--text-2);
+  }
+  .seg button.on { background: #fff; color: var(--text-1); box-shadow: var(--shadow-sm); font-weight: 500; }
+
+  .stats { display: flex; flex-wrap: wrap; gap: 18px; padding: 12px 16px; background: #fafbfc; border-bottom: 1px solid #f0f2f4; }
+  .stat b { font-size: 16px; font-weight: 650; margin-right: 3px; }
+  .stat span { font-size: 12px; color: var(--text-3); }
+  .stat.warn b { color: var(--warning); }
+
+  .doc-table-wrap { max-height: 330px; overflow: auto; }
+  table.doc { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.doc th {
+    position: sticky; top: 0; background: #fafbfc; text-align: left; font-weight: 500;
+    color: var(--text-3); font-size: 11.5px; padding: 8px 14px; border-bottom: 1px solid #f0f2f4;
+  }
+  table.doc td { padding: 10px 14px; border-bottom: 1px solid #f4f6f7; }
+  table.doc tr:hover td { background: #fafcfb; }
+  table.doc tr.unchecked td { color: var(--text-3); }
+  .ck { width: 15px; height: 15px; accent-color: var(--brand); }
+  .doc-title { display: flex; align-items: center; gap: 8px; }
+  .doc-title svg { width: 15px; height: 15px; color: var(--text-3); flex: none; }
+  .mini-tag {
+    font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: #3f5bd9;
+  }
+  .skip-banner {
+    display: flex; align-items: center; gap: 8px; margin: 12px 16px 0; padding: 9px 12px;
+    background: #fffbf0; border: 1px solid var(--amber-border); border-radius: 10px;
+    color: var(--amber-text); font-size: 12.5px;
+  }
+  .skip-banner .link { margin-left: auto; color: var(--brand-7); text-decoration: none; font-size: 12px; }
+  .scope-foot {
+    display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    border-top: 1px solid #f0f2f4; background: #fafbfc; border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  }
+  .scope-foot .hint { font-size: 12px; color: var(--text-3); }
+  .scope-foot .spacer { flex: 1; }
+
+  /* 结果页 */
+  .result-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .result-head .back {
+    width: 32px; height: 32px; flex: none; border-radius: 50%; border: 1px solid var(--border);
+    background: #fff; display: grid; place-items: center; color: var(--text-2);
+  }
+  .result-title { flex: 1; min-width: 0; }
+  .result-title h2 { margin: 0 0 4px; font-size: 20px; font-weight: 650; }
+  .result-title .meta { font-size: 12px; color: var(--text-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .result-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .result-layout { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 14px; align-items: start; }
+  .doc-body { padding: 26px 30px 34px; }
+  .md h1 { font-size: 21px; margin: 0 0 4px; }
+  .md .sub { color: var(--text-3); font-size: 12px; margin-bottom: 18px; }
+  .md h2 {
+    font-size: 16px; margin: 24px 0 8px; padding-bottom: 6px; border-bottom: 1px solid #f0f2f4;
+  }
+  .md h3 { font-size: 14px; margin: 16px 0 6px; }
+  .md p { margin: 6px 0; color: #2b2f36; }
+  .md ul { margin: 6px 0 6px 18px; padding: 0; }
+  .md li { margin: 3px 0; }
+  .md .cite {
+    display: inline-flex; align-items: center; height: 18px; padding: 0 5px; margin-left: 4px;
+    border-radius: 4px; background: var(--brand-1); color: var(--brand-7); font-size: 10.5px;
+    vertical-align: 1px;
+  }
+  .md .doclist { list-style: none; margin: 8px 0 0; padding: 0; }
+  .md .doclist li {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border);
+    border-radius: 9px; margin-bottom: 6px; font-size: 12.5px;
+  }
+  .md .doclist svg { width: 14px; height: 14px; color: var(--text-3); flex: none; }
+  .md .doclist .cnt { margin-left: auto; font-size: 11px; color: var(--text-3); }
+  .md .doclist .cnt.used { color: var(--brand-7); }
+
+  .side-card { padding: 14px; }
+  .side-card + .side-card { margin-top: 12px; }
+  .side-card h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+  .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 4px 0; }
+  .kv span { color: var(--text-3); flex: none; }
+  .kv b { font-weight: 500; text-align: right; }
+  .side-list { list-style: none; margin: 0; padding: 0; }
+  .side-list li {
+    display: flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 6px 0;
+    border-bottom: 1px dashed #f0f2f4;
+  }
+  .side-list li:last-child { border-bottom: 0; }
+  .side-list svg { width: 13px; height: 13px; color: var(--text-3); flex: none; }
+  .side-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-list .flag { font-size: 10.5px; color: var(--brand-7); }
+  .side-note { font-size: 11.5px; color: var(--text-3); margin: 8px 0 0; }
+
+  /* ===== 右侧说明区（琥珀色） ===== */
+  .notes {
+    width: var(--notes-w); flex: none; background: var(--amber-bg);
+    border-left: 1px solid var(--amber-border); overflow-y: auto; padding: 22px 20px 40px;
+  }
+  .notes-head { margin-bottom: 16px; }
+  .notes-head h5 {
+    margin: 0 0 4px; font-size: 13px; color: var(--amber-text); letter-spacing: .02em;
+  }
+  .notes-head p { margin: 0; font-size: 11.5px; color: #a16207; line-height: 1.5; }
+  .note-item {
+    position: relative; padding: 12px 12px 12px 34px; border-radius: 10px;
+    background: #fffdf5; border: 1px solid var(--amber-border); margin-bottom: 10px;
+    font-size: 12.5px; color: #6b4a0f; line-height: 1.6; transition: box-shadow .15s ease, border-color .15s ease;
+  }
+  .note-item .no {
+    position: absolute; left: 10px; top: 12px; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--amber-text); color: #fff; font-size: 10.5px; font-weight: 700;
+    display: grid; place-items: center;
+  }
+  .note-item b { color: var(--amber-text); }
+  .note-item.hot { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .16); }
+  .note-item[data-screen]:not([data-screen="plans"]) { display: none; }
+
+  /* 连线 SVG 固定覆盖视口，坐标直接使用 getBoundingClientRect */
+  #lines { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 40; }
+  #lines path { fill: none; stroke: #d9a441; stroke-width: 2; opacity: .75; }
+  #lines path.hot { stroke: #b45309; stroke-width: 3; opacity: 1; }
+  [data-note] { transition: box-shadow .15s ease; }
+  [data-note].hot { box-shadow: 0 0 0 3px rgba(0, 168, 112, .18); }
+
+  /* ===== 抽屉 / 弹层 / 提示 ===== */
+  .drawer-mask {
+    position: fixed; inset: 0; background: rgba(15, 23, 20, .32); z-index: 90;
+    opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s ease;
+  }
+  .drawer-mask.show { opacity: 1; visibility: visible; }
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 440px; background: #fff;
+    box-shadow: -20px 0 50px rgba(0,0,0,.14); transform: translateX(24px); transition: transform .22s ease;
+    display: flex; flex-direction: column;
+  }
+  .drawer-mask.show .drawer { transform: translateX(0); }
+  .drawer-head { padding: 18px 20px; border-bottom: 1px solid var(--border); }
+  .drawer-head h3 { margin: 0 0 2px; font-size: 16px; }
+  .drawer-head p { margin: 0; font-size: 12px; color: var(--text-3); }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .drawer-foot { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+  .textarea {
+    width: 100%; min-height: 96px; resize: vertical; padding: 9px 10px; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); font-family: inherit; font-size: 13px; line-height: 1.6; color: var(--text-1);
+  }
+  .textarea:focus, .control:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-1); }
+  .field-hint { font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
+
+  .gen-mask {
+    position: fixed; inset: 0; background: rgba(15, 23, 20, .34); z-index: 120;
+    display: grid; place-items: center; opacity: 0; visibility: hidden;
+    transition: opacity .2s ease, visibility .2s ease;
+  }
+  .gen-mask.show { opacity: 1; visibility: visible; }
+  .gen-card {
+    width: 380px; background: #fff; border-radius: 18px; padding: 22px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.18); text-align: center;
+  }
+  .gen-ring {
+    width: 46px; height: 46px; margin: 2px auto 14px; border-radius: 50%;
+    border: 4px solid var(--brand-1); border-top-color: var(--brand);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .gen-card h4 { margin: 0 0 4px; font-size: 15px; }
+  .gen-card p { margin: 0; font-size: 12.5px; color: var(--text-3); }
+  .gen-bar { height: 6px; background: #f0f2f4; border-radius: 999px; overflow: hidden; margin-top: 16px; }
+  .gen-bar i { display: block; height: 100%; width: 8%; background: var(--brand); border-radius: 999px; transition: width .35s ease; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%) translateY(10px);
+    background: rgba(31, 35, 41, .92); color: #fff; font-size: 13px; padding: 9px 16px;
+    border-radius: 999px; opacity: 0; visibility: hidden; transition: all .2s ease; z-index: 200;
+  }
+  .toast.show { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); }
+
+  .mobile-notes-btn {
+    position: fixed; right: 16px; bottom: 18px; z-index: 60; display: none;
+    height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--amber-border);
+    background: var(--amber-bg); color: var(--amber-text); font-size: 12.5px; box-shadow: var(--shadow);
+  }
+
+  /* ===== 响应式 ===== */
+  @media (max-width: 1180px) {
+    .notes {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 70; transform: translateX(100%);
+      opacity: 0; visibility: hidden; transition: transform .22s ease, opacity .22s ease, visibility .22s ease;
+      box-shadow: -20px 0 50px rgba(0,0,0,.16);
+    }
+    .notes.open { transform: translateX(0); opacity: 1; visibility: visible; }
+    .mobile-notes-btn { display: inline-flex; align-items: center; }
+    #lines { display: none; }
+    .result-layout { grid-template-columns: 1fr; }
+    .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .rail, .wb-nav { display: none; }
+    .main { padding: 16px; }
+    .filter-grid { grid-template-columns: 1fr; }
+    .doc-body { padding: 18px; }
+    .drawer { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <!-- ================= 左侧产品界面 ================= -->
+  <div class="product">
+    <!-- 一级图标栏 -->
+    <aside class="rail">
+      <div class="rail-logo">墨</div>
+      <button class="rail-item" title="对话">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-5.5A8 8 0 0 1 11 4h2a8 8 0 0 1 8 8Z"/></svg>
+      </button>
+      <button class="rail-item" title="知识库">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z"/><path d="M4 5.5v16"/></svg>
+      </button>
+      <button class="rail-item active" title="墨匣">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+      </button>
+      <button class="rail-item" title="文档助手">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+      </button>
+      <button class="rail-item" title="会议">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button class="rail-item" title="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.6a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L5.1 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.6h5l.4-2.6a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5c.1-.3.1-.7.1-1Z"/></svg>
+      </button>
+      <div class="rail-foot">
+        <div class="avatar">ZS</div>
+      </div>
+    </aside>
+
+    <!-- 二级导航 -->
+    <aside class="wb-nav">
+      <div class="wb-nav-head">
+        <div class="wb-nav-title">墨匣 <span>BETA</span></div>
+        <button class="icon-btn" title="工作台设置">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.6a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L5.1 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.6h5l.4-2.6a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5c.1-.3.1-.7.1-1Z"/></svg>
+        </button>
+      </div>
+      <button class="wb-new">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+        新建
+      </button>
+      <div class="nav-scroll">
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>最近
+        </a>
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>日历
+        </a>
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>事项
+        </a>
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>洞察
+        </a>
+        <a class="nav-item active" href="#" onclick="showScreen('plans');return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>总结
+        </a>
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>会议
+        </a>
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>收藏
+        </a>
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>模板
+        </a>
+        <a class="nav-item" href="#" onclick="return false;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>回收站
+        </a>
+        <div class="nav-sep"><span>文件夹</span><span>+</span></div>
+        <div class="folder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+          产品研发
+        </div>
+        <div class="folder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+          客户与访谈
+        </div>
+      </div>
+      <div class="wk-card">
+        <div class="wk-icon">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z"/></svg>
+        </div>
+        <div>
+          <div class="wk-name">我的工作知识库</div>
+          <div class="wk-meta">私有 · 128 篇文档</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 主内容 -->
+    <main class="main" id="main">
+      <!-- ========== 界面一：总结方案 ========== -->
+      <section class="screen active" id="screen-plans">
+        <div class="page-head">
+          <div>
+            <h1>总结</h1>
+            <p>按日期与标签圈定文档，用模板生成结构化总结；类型由模板与时间窗口自由组合。</p>
+          </div>
+          <button class="btn primary" data-note="1" onclick="openDrawer()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            新建方案
+          </button>
+        </div>
+
+        <div class="plan-grid" data-note="2">
+          <article class="plan-card">
+            <div class="plan-top">
+              <div class="plan-glyph">日</div>
+              <div>
+                <h3>工作日报</h3>
+                <p>回顾当天更新，下班前 3 分钟出稿</p>
+              </div>
+            </div>
+            <div class="chips">
+              <span class="chip tpl">模板 · 工作日报</span>
+              <span class="chip">最近 1 天</span>
+              <span class="chip tag">研发</span>
+              <span class="chip tag">产品</span>
+            </div>
+            <div class="plan-meta">DeepSeek-V3 · 中文 · 任一标签</div>
+            <div class="plan-actions">
+              <button class="btn ghost sm" onclick="openDrawer()">编辑</button>
+              <button class="btn primary sm" onclick="goScope('工作日报')">生成</button>
+            </div>
+          </article>
+
+          <article class="plan-card">
+            <div class="plan-top">
+              <div class="plan-glyph">周</div>
+              <div>
+                <h3>工作周报</h3>
+                <p>汇总本周进展、风险与下周计划</p>
+              </div>
+            </div>
+            <div class="chips">
+              <span class="chip tpl">模板 · 工作周报</span>
+              <span class="chip">本周</span>
+              <span class="chip tag">研发</span>
+            </div>
+            <div class="plan-meta">DeepSeek-V3 · 中文 · 任一标签</div>
+            <div class="plan-actions">
+              <button class="btn ghost sm" onclick="openDrawer()">编辑</button>
+              <button class="btn primary sm" onclick="goScope('工作周报')">生成</button>
+            </div>
+          </article>
+
+          <article class="plan-card">
+            <div class="plan-top">
+              <div class="plan-glyph">月</div>
+              <div>
+                <h3>工作月报</h3>
+                <p>按自然月回看，适合向上同步</p>
+              </div>
+            </div>
+            <div class="chips">
+              <span class="chip tpl">模板 · 工作月报</span>
+              <span class="chip">本月</span>
+              <span class="chip">不限标签</span>
+            </div>
+            <div class="plan-meta">GPT-4.1 · 中文 · 全部文档</div>
+            <div class="plan-actions">
+              <button class="btn ghost sm" onclick="openDrawer()">编辑</button>
+              <button class="btn primary sm" onclick="goScope('工作月报')">生成</button>
+            </div>
+          </article>
+
+          <article class="plan-card new" onclick="openDrawer()">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg>
+            <span style="margin-top:6px;font-size:12.5px;">新建总结方案</span>
+          </article>
+        </div>
+
+        <div class="section-head">
+          <span>最近生成</span>
+          <a href="#" onclick="goResult();return false;">查看全部</a>
+        </div>
+        <div class="history" data-note="3">
+          <div class="hist-row" onclick="goResult()">
+            <div class="hist-title">工作周报 · 2026-12-08 ~ 2026-12-14</div>
+            <span class="status done">已生成 · 15 篇</span>
+            <span class="hist-time">今天 18:42</span>
+          </div>
+          <div class="hist-row">
+            <div class="hist-title">工作日报 · 2026-12-14</div>
+            <span class="status partial">已取消 · 保留部分内容</span>
+            <span class="hist-time">今天 17:05</span>
+          </div>
+          <div class="hist-row">
+            <div class="hist-title">工作周报 · 2026-12-01 ~ 2026-12-07</div>
+            <span class="status done">已生成 · 12 篇</span>
+            <span class="hist-time">12-07 19:10</span>
+          </div>
+          <div class="hist-row">
+            <div class="hist-title">工作月报 · 2026-11</div>
+            <span class="status failed">生成失败 · 模型不可用</span>
+            <span class="hist-time">12-01 09:03</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 界面二：范围确认 ========== -->
+      <section class="screen" id="screen-scope">
+        <div class="steps">
+          <div class="step done"><i>1</i>选择方案</div>
+          <div class="step-line"></div>
+          <div class="step active"><i>2</i>确认范围</div>
+          <div class="step-line"></div>
+          <div class="step"><i>3</i>生成结果</div>
+        </div>
+
+        <div class="page-head">
+          <div>
+            <h1 id="scope-plan-name">工作周报</h1>
+            <p>方案已带入默认范围；以下条件只对本次生成生效，不会写回方案。</p>
+          </div>
+        </div>
+
+        <div class="panel" data-note="1" style="margin-bottom:12px;">
+          <div class="panel-head">
+            <span>范围条件</span>
+            <button class="btn ghost sm">重置为方案默认</button>
+          </div>
+          <div class="panel-body">
+            <div class="filter-grid">
+              <div class="field">
+                <label>时间窗口</label>
+                <div class="seg">
+                  <button>今天</button>
+                  <button class="on">本周</button>
+                  <button>本月</button>
+                  <button>自定义</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>日期字段</label>
+                <div class="control select">更新时间</div>
+              </div>
+              <div class="field">
+                <label>时区</label>
+                <div class="control select">Asia/Shanghai（浏览器本地）</div>
+              </div>
+              <div class="field" style="grid-column: span 2;">
+                <label>标签条件</label>
+                <div class="tag-picker">
+                  <button class="tag-opt on" onclick="toggleTag(this)">研发</button>
+                  <button class="tag-opt on" onclick="toggleTag(this)">产品</button>
+                  <button class="tag-opt" onclick="toggleTag(this)">客户</button>
+                  <button class="tag-opt" onclick="toggleTag(this)">设计</button>
+                  <button class="tag-opt" onclick="toggleTag(this)">管理</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>匹配方式</label>
+                <div class="seg">
+                  <button class="on">任一命中</button>
+                  <button>全部包含</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" data-note="2">
+          <div class="panel-head">
+            <span>文档清单</span>
+            <span style="font-weight:400;font-size:12px;color:var(--text-3)">按更新时间倒序</span>
+          </div>
+          <div class="stats">
+            <div class="stat"><b>10</b><span>篇命中</span></div>
+            <div class="stat"><b id="stat-selected">8</b><span>篇已选</span></div>
+            <div class="stat"><b>2.3</b><span>万字预计</span></div>
+            <div class="stat warn"><b>2</b><span>篇被跳过</span></div>
+          </div>
+          <div class="doc-table-wrap">
+            <table class="doc">
+              <thead>
+                <tr>
+                  <th style="width:38px;"></th>
+                  <th>文档</th>
+                  <th style="width:150px;">标签</th>
+                  <th style="width:92px;">更新时间</th>
+                  <th style="width:80px;text-align:right;">字数</th>
+                </tr>
+              </thead>
+              <tbody id="doc-tbody">
+                <!-- 由脚本渲染 -->
+              </tbody>
+            </table>
+          </div>
+          <div class="skip-banner">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+            已跳过 2 篇：空正文 1 篇、纯附件 1 篇；另有 2 篇带“总结”标签的产物默认排除。
+            <a class="link" href="#" onclick="return false;">加回产物</a>
+          </div>
+          <div class="scope-foot" data-note="3">
+            <span class="hint">单次最多 50 篇，单篇取前 8000 字；超出时请先取舍。</span>
+            <span class="spacer"></span>
+            <button class="btn" onclick="showScreen('plans')">取消</button>
+            <button class="btn primary" onclick="startGenerate()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>
+              开始生成
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 界面三：结果页 ========== -->
+      <section class="screen" id="screen-result">
+        <div class="result-head">
+          <button class="back" onclick="showScreen('plans')" title="返回">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <div class="result-title">
+            <h2>工作周报 · 2026-12-08 ~ 2026-12-14</h2>
+            <div class="meta">
+              <span class="status done">已生成</span>
+              <span>覆盖 8 篇 · 引用 6 篇</span>
+              <span>48 秒</span>
+              <span>DeepSeek-V3</span>
+            </div>
+          </div>
+          <div class="result-actions" data-note="1">
+            <button class="btn sm" onclick="toast('Markdown 已复制')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+              复制
+            </button>
+            <button class="btn sm" onclick="toast('已导出 .md')">导出 .md</button>
+            <button class="btn sm" onclick="toast('已导出 .docx')">导出 .docx</button>
+            <button class="btn sm" onclick="toast('已打开打印预览')">打印</button>
+            <button class="btn primary sm" onclick="toast('已存为墨匣文档，并打上“总结”标签')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+              存为文档
+            </button>
+          </div>
+        </div>
+
+        <div class="result-layout">
+          <article class="panel doc-body">
+            <div class="md">
+              <h1>工作周报</h1>
+              <div class="sub">2026-12-08 ~ 2026-12-14 · 按模板「工作周报」生成 · 覆盖 8 篇文档</div>
+
+              <h2>本周概览</h2>
+              <p>本周工作重心集中在「墨匣总结模块」的方案设计与范围确认页落地，同时完成了检索性能的一轮排查。共覆盖 8 篇文档，其中 6 篇被报告实际引用。</p>
+
+              <h2>关键进展</h2>
+              <h3>1. 总结模块方案定稿</h3>
+              <ul>
+                <li>完成 6 轮设计追问，确定“总结方案 = 模板 + 时间窗口 + 标签条件 + 指令 + 语言 + 模型”。<span class="cite">引用 · 需求讨论</span></li>
+                <li>范围确认页支持逐篇取消与补选，默认排除带“总结”标签的产物。<span class="cite">引用 · 设计稿</span></li>
+                <li>确定两阶段生成：先逐篇压缩要点，再按模板汇总，单篇正文取前 8000 字。</li>
+              </ul>
+              <h3>2. 检索性能优化</h3>
+              <ul>
+                <li>定位到向量检索在标签过滤后未命中索引的问题，补充组合索引后 P95 从 820ms 降到 310ms。<span class="cite">引用 · 性能记录</span></li>
+                <li>复盘了上周模板管理的排查路径，沉淀为一份可复用的检查清单。<span class="cite">引用 · 排查记录</span></li>
+              </ul>
+              <h3>3. 客户与产品输入</h3>
+              <ul>
+                <li>完成 2 场教育行业客户访谈，共性诉求是“按周自动汇总项目进展并可直接转发”。<span class="cite">引用 · 访谈纪要</span></li>
+                <li>与产品对齐数据看板指标口径，统一“活跃文档”的定义。<span class="cite">引用 · 指标口径</span></li>
+              </ul>
+
+              <h2>风险与阻塞</h2>
+              <ul>
+                <li>模板正文纯文本化需要给存量模板做懒回填，若用户长期不打开模板，首次生成可能提示“模板正文为空”。</li>
+                <li>单次 50 篇上限在月末场景可能不够，需要观察真实使用后再决定是否放宽。</li>
+              </ul>
+
+              <h2>下周计划</h2>
+              <ul>
+                <li>完成后端方案 CRUD 与范围预览接口，打通两阶段生成链路。</li>
+                <li>前端补齐方案编辑抽屉、范围确认页与结果页导出。</li>
+                <li>用 3 个真实周报场景做一轮可用性验证。</li>
+              </ul>
+
+              <h2>覆盖文档</h2>
+              <ul class="doclist">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  总结模块需求讨论 <span class="cnt used">引用 3 次</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  范围确认页设计稿 <span class="cnt used">引用 2 次</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  检索性能优化记录 <span class="cnt used">引用 1 次</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  墨匣模板管理排查 <span class="cnt used">引用 1 次</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  客户访谈纪要（教育行业） <span class="cnt used">引用 1 次</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  数据看板指标口径 <span class="cnt used">引用 1 次</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  周会纪要 <span class="cnt">未引用</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+                  个人读书笔记 <span class="cnt">未引用</span>
+                </li>
+              </ul>
+            </div>
+          </article>
+
+          <aside>
+            <div class="panel side-card" data-note="3">
+              <h4>生成信息</h4>
+              <div class="kv"><span>方案</span><b>工作周报</b></div>
+              <div class="kv"><span>模板</span><b>工作周报</b></div>
+              <div class="kv"><span>时间窗口</span><b>12-08 ~ 12-14</b></div>
+              <div class="kv"><span>日期字段</span><b>更新时间</b></div>
+              <div class="kv"><span>标签</span><b>研发 · 任一</b></div>
+              <div class="kv"><span>模型</span><b>DeepSeek-V3</b></div>
+              <div class="kv"><span>输出语言</span><b>中文</b></div>
+              <div class="kv"><span>状态</span><b style="color:var(--brand-7)">已生成</b></div>
+            </div>
+
+            <div class="panel side-card" data-note="2" style="margin-top:12px;">
+              <h4>覆盖文档 <span style="font-weight:400;color:var(--text-3);font-size:11.5px;">8 / 10</span></h4>
+              <ul class="side-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/></svg>
+                  <span class="name">总结模块需求讨论</span><span class="flag">引用</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/></svg>
+                  <span class="name">范围确认页设计稿</span><span class="flag">引用</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/></svg>
+                  <span class="name">检索性能优化记录</span><span class="flag">引用</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/></svg>
+                  <span class="name">客户访谈纪要（教育行业）</span><span class="flag">引用</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/></svg>
+                  <span class="name">周会纪要</span>
+                </li>
+              </ul>
+              <p class="side-note">已跳过 2 篇空正文 / 纯附件；2 篇“总结”产物未纳入。</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ================= 右侧说明区 ================= -->
+  <aside class="notes" id="notes">
+    <div class="notes-head">
+      <h5>功能说明 · 总结</h5>
+      <p>悬停左侧标注元素或说明卡片，可高亮对应连线。</p>
+    </div>
+
+    <div class="note-item" data-screen="plans" data-note-id="1">
+      <span class="no">1</span>
+      <b>新建 / 编辑方案</b>：这里是唯一需要配置模板、时间窗口、标签、AI 指令、输出语言与模型的地方。保存后可复用。
+    </div>
+    <div class="note-item" data-screen="plans" data-note-id="2">
+      <span class="no">2</span>
+      <b>方案卡片</b>：一张卡就是一个“总结类型”。模板决定输出结构，时间窗口决定默认范围，标签决定默认选题，三者均可编辑。
+    </div>
+    <div class="note-item" data-screen="plans" data-note-id="3">
+      <span class="no">3</span>
+      <b>最近生成</b>：每次生成都会留下不可变记录；失败或取消也会保留已生成的部分，便于重试与对比。
+    </div>
+
+    <div class="note-item" data-screen="scope" data-note-id="1">
+      <span class="no">1</span>
+      <b>范围条件</b>：方案带入的默认值，允许在本次生成时临时修改，不会写回方案。时区取浏览器本地，周口径为周一至周日。
+    </div>
+    <div class="note-item" data-screen="scope" data-note-id="2">
+      <span class="no">2</span>
+      <b>文档清单</b>：按日期与标签自动圈定后，可逐篇取消或补选；带“总结”标签的产物默认排除，可一键加回，避免总结套总结。
+    </div>
+    <div class="note-item" data-screen="scope" data-note-id="3">
+      <span class="no">3</span>
+      <b>跳过与上限</b>：空正文、纯附件会被跳过并计数；单次最多 50 篇、单篇取前 8000 字，超出时提示用户先取舍。
+    </div>
+
+    <div class="note-item" data-screen="result" data-note-id="1">
+      <span class="no">1</span>
+      <b>产物操作</b>：复制、导出 Markdown / Word、打印 PDF，或存为墨匣文档继续编辑；存文档会自动打“总结”标签。
+    </div>
+    <div class="note-item" data-screen="result" data-note-id="2">
+      <span class="no">2</span>
+      <b>覆盖文档与引用</b>：报告末尾附覆盖清单，并标出哪些文档被实际引用，方便核对范围与可信度。
+    </div>
+    <div class="note-item" data-screen="result" data-note-id="3">
+      <span class="no">3</span>
+      <b>生成信息</b>：把方案参数、模型与时间窗口固化成快照；之后改方案或改模板都不会影响这条历史记录。
+    </div>
+  </aside>
+
+  <svg id="lines" aria-hidden="true"></svg>
+  <button class="mobile-notes-btn" onclick="document.getElementById('notes').classList.toggle('open')">功能说明</button>
+</div>
+
+<!-- ================= 方案编辑抽屉 ================= -->
+<div class="drawer-mask" id="drawer-mask" onclick="if(event.target===this)closeDrawer()">
+  <div class="drawer">
+    <div class="drawer-head">
+      <h3>新建总结方案</h3>
+      <p>方案保存后，可在列表里一键生成；本次编辑不会影响历史记录。</p>
+    </div>
+    <div class="drawer-body">
+      <div class="field">
+        <label>方案名称</label>
+        <input class="control" value="工作周报" />
+      </div>
+      <div class="field">
+        <label>模板</label>
+        <div class="control select">工作周报（内置模板）</div>
+        <div class="field-hint">模板决定输出结构；修改模板后，使用该模板的方案会自动跟随最新正文。</div>
+      </div>
+      <div class="field">
+        <label>默认时间窗口</label>
+        <div class="seg">
+          <button>最近 1 天</button>
+          <button class="on">本周</button>
+          <button>本月</button>
+          <button>自定义</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>标签条件</label>
+        <div class="tag-picker">
+          <button class="tag-opt on" onclick="toggleTag(this)">研发</button>
+          <button class="tag-opt on" onclick="toggleTag(this)">产品</button>
+          <button class="tag-opt" onclick="toggleTag(this)">客户</button>
+          <button class="tag-opt" onclick="toggleTag(this)">设计</button>
+        </div>
+        <div class="field-hint">默认任一命中；可切换为“必须同时包含全部标签”。</div>
+      </div>
+      <div class="field">
+        <label>自定义 AI 指令</label>
+        <textarea class="textarea" placeholder="例如：优先写清本周关键决策与风险，语气简洁，面向团队同步。">优先写清本周关键决策与风险；量化进展时给出数据；对未完成事项说明原因与下一步。</textarea>
+        <div class="field-hint">模板决定“长什么样”，指令决定“写什么、怎么取舍”。</div>
+      </div>
+      <div class="field">
+        <label>输出语言</label>
+        <div class="control select">中文（跟随模板）</div>
+      </div>
+      <div class="field">
+        <label>模型</label>
+        <div class="control select">DeepSeek-V3（默认对话模型）</div>
+        <div class="field-hint">模型失效时会明确提示重选，不会静默回退。</div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" onclick="closeDrawer()">取消</button>
+      <button class="btn primary" onclick="closeDrawer();toast('方案已保存')">保存方案</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 生成中 ================= -->
+<div class="gen-mask" id="gen-mask">
+  <div class="gen-card">
+    <div class="gen-ring"></div>
+    <h4 id="gen-title">正在生成工作周报</h4>
+    <p id="gen-desc">阶段 1 / 2 · 正在压缩第 1 篇文档要点</p>
+    <div class="gen-bar"><i id="gen-progress"></i></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 演示数据 ================= */
+const DOCS = [
+  { id: 1, title: '总结模块需求讨论', tags: ['研发', '产品'], time: '12-14 17:20', words: 4820, checked: true },
+  { id: 2, title: '范围确认页设计稿', tags: ['设计', '产品'], time: '12-14 15:02', words: 2310, checked: true },
+  { id: 3, title: '检索性能优化记录', tags: ['研发'], time: '12-13 21:40', words: 3640, checked: true },
+  { id: 4, title: '墨匣模板管理排查', tags: ['研发'], time: '12-12 11:15', words: 1980, checked: true },
+  { id: 5, title: '客户访谈纪要（教育行业）', tags: ['产品', '客户'], time: '12-12 09:30', words: 5260, checked: true },
+  { id: 6, title: '周会纪要', tags: ['管理'], time: '12-11 18:05', words: 2140, checked: true },
+  { id: 7, title: '数据看板指标口径', tags: ['产品'], time: '12-10 16:22', words: 3020, checked: true },
+  { id: 8, title: '个人读书笔记', tags: ['生活'], time: '12-10 08:10', words: 1250, checked: false },
+  { id: 9, title: '未命名文档', tags: [], time: '12-09 22:18', words: 0, checked: false, skipped: '空正文' },
+  { id: 10, title: '产品截图合集', tags: [], time: '12-09 10:06', words: 0, checked: false, skipped: '纯附件' },
+];
+
+/* ================= 界面切换 ================= */
+const SCREENS = ['plans', 'scope', 'result'];
+
+function showScreen(name) {
+  SCREENS.forEach((key) => {
+    document.getElementById('screen-' + key).classList.toggle('active', key === name);
+  });
+  // 说明区只显示当前界面的条目
+  document.querySelectorAll('.note-item[data-screen]').forEach((el) => {
+    el.style.display = el.dataset.screen === name ? '' : 'none';
+  });
+  document.getElementById('main').scrollTop = 0;
+  requestAnimationFrame(drawLines);
+}
+
+function goScope(planName) {
+  if (planName) document.getElementById('scope-plan-name').textContent = planName;
+  showScreen('scope');
+}
+
+function goResult() {
+  showScreen('result');
+}
+
+/* ================= 文档清单渲染 ================= */
+function renderDocs() {
+  const tbody = document.getElementById('doc-tbody');
+  tbody.innerHTML = DOCS.map((doc) => {
+    const tags = doc.tags.length
+      ? doc.tags.map((t) => `<span class="mini-tag">${t}</span>`).join(' ')
+      : '<span style="color:var(--text-3);font-size:11.5px;">无标签</span>';
+    const words = doc.skipped ? '<span style="color:var(--warning);">跳过</span>' : doc.words.toLocaleString();
+    return `
+      <tr class="${doc.checked ? '' : 'unchecked'}" data-id="${doc.id}">
+        <td><input class="ck" type="checkbox" ${doc.checked ? 'checked' : ''} ${doc.skipped ? 'disabled' : ''} onchange="toggleDoc(${doc.id}, this.checked)" /></td>
+        <td>
+          <div class="doc-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+            <span>${doc.title}</span>
+            ${doc.skipped ? `<span class="mini-tag" style="background:#fff4e6;color:#b45309;">${doc.skipped}</span>` : ''}
+          </div>
+        </td>
+        <td>${tags}</td>
+        <td style="color:var(--text-3);font-size:12px;">${doc.time}</td>
+        <td style="text-align:right;color:var(--text-3);font-size:12px;">${words}</td>
+      </tr>`;
+  }).join('');
+  updateSelected();
+}
+
+function toggleDoc(id, checked) {
+  const doc = DOCS.find((d) => d.id === id);
+  if (!doc || doc.skipped) return;
+  doc.checked = checked;
+  const row = document.querySelector(`#doc-tbody tr[data-id="${id}"]`);
+  if (row) row.classList.toggle('unchecked', !checked);
+  updateSelected();
+}
+
+function updateSelected() {
+  const count = DOCS.filter((d) => d.checked && !d.skipped).length;
+  document.getElementById('stat-selected').textContent = count;
+}
+
+function toggleTag(btn) {
+  btn.classList.toggle('on');
+}
+
+/* ================= 抽屉与提示 ================= */
+function openDrawer() {
+  document.getElementById('drawer-mask').classList.add('show');
+}
+function closeDrawer() {
+  document.getElementById('drawer-mask').classList.remove('show');
+}
+
+let toastTimer = null;
+function toast(message) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* ================= 生成过程模拟 ================= */
+const GEN_STEPS = [
+  { p: 18, text: '阶段 1 / 2 · 正在压缩文档要点（1 / 8）' },
+  { p: 46, text: '阶段 1 / 2 · 正在压缩文档要点（5 / 8）' },
+  { p: 68, text: '阶段 1 / 2 · 正在压缩文档要点（8 / 8）' },
+  { p: 84, text: '阶段 2 / 2 · 正在按模板汇总生成' },
+  { p: 100, text: '阶段 2 / 2 · 正在整理覆盖文档与引用' },
+];
+
+function startGenerate() {
+  const planName = document.getElementById('scope-plan-name').textContent || '工作周报';
+  const mask = document.getElementById('gen-mask');
+  const bar = document.getElementById('gen-progress');
+  const desc = document.getElementById('gen-desc');
+  document.getElementById('gen-title').textContent = '正在生成' + planName;
+
+  mask.classList.add('show');
+  bar.style.width = '8%';
+  let i = 0;
+  const timer = setInterval(() => {
+    if (i >= GEN_STEPS.length) {
+      clearInterval(timer);
+      setTimeout(() => {
+        mask.classList.remove('show');
+        showScreen('result');
+        toast('生成完成，已保留历史记录');
+      }, 320);
+      return;
+    }
+    bar.style.width = GEN_STEPS[i].p + '%';
+    desc.textContent = GEN_STEPS[i].text;
+    i++;
+  }, 520);
+}
+
+/* ================= 连线计算 =================
+   坐标直接使用 getBoundingClientRect 的视口坐标；
+   SVG 固定覆盖视口，因此不参与任何滚动容器的坐标换算。 */
+const svg = document.getElementById('lines');
+const NS = 'http://www.w3.org/2000/svg';
+
+function clearLines() {
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+}
+
+function drawLines() {
+  clearLines();
+  svg.setAttribute('width', window.innerWidth);
+  svg.setAttribute('height', window.innerHeight);
+  if (window.innerWidth <= 1180) return;
+
+  const screen = document.querySelector('.screen.active');
+  if (!screen) return;
+
+  screen.querySelectorAll('[data-note]').forEach((target) => {
+    const note = document.querySelector(
+      `.note-item[data-note-id="${target.dataset.note}"][data-screen="${screen.id.replace('screen-', '')}"]`
+    );
+    if (!note) return;
+    const a = target.getBoundingClientRect();
+    const b = note.getBoundingClientRect();
+    // 元素滚出视口时不画线
+    if (a.bottom < 0 || a.top > window.innerHeight) return;
+
+    const startX = a.right;
+    const startY = a.top + Math.min(a.height / 2, 26);
+    const endX = b.left - 6;
+    const endY = b.top + Math.min(b.height / 2, 26);
+    const dx = Math.max(26, (endX - startX) * 0.45);
+
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', `M ${startX} ${startY} C ${startX + dx} ${startY}, ${endX - dx} ${endY}, ${endX} ${endY}`);
+    path.dataset.note = target.dataset.note;
+    svg.appendChild(path);
+  });
+}
+
+/* 悬停联动：左侧元素 ↔ 右侧说明 ↔ 连线 */
+function bindHover() {
+  document.querySelectorAll('[data-note]').forEach((el) => {
+    el.addEventListener('mouseenter', () => setHot(el.dataset.note, true));
+    el.addEventListener('mouseleave', () => setHot(el.dataset.note, false));
+  });
+  document.querySelectorAll('.note-item[data-note-id]').forEach((el) => {
+    el.addEventListener('mouseenter', () => setHot(el.dataset.noteId, true));
+    el.addEventListener('mouseleave', () => setHot(el.dataset.noteId, false));
+  });
+}
+
+function setHot(noteId, on) {
+  document.querySelectorAll('[data-note="' + noteId + '"]').forEach((el) => el.classList.toggle('hot', on));
+  document.querySelectorAll('.note-item[data-note-id="' + noteId + '"]').forEach((el) => el.classList.toggle('hot', on));
+  svg.querySelectorAll('path[data-note="' + noteId + '"]').forEach((p) => p.classList.toggle('hot', on));
+}
+
+/* 滚动与尺寸变化都重算（去抖） */
+let rafTimer = null;
+function scheduleDraw() {
+  clearTimeout(rafTimer);
+  rafTimer = setTimeout(drawLines, 120);
+}
+
+window.addEventListener('resize', scheduleDraw);
+window.addEventListener('scroll', scheduleDraw, true);
+
+/* ================= 初始化 ================= */
+renderDocs();
+showScreen('plans');
+bindHover();
+window.addEventListener('load', () => setTimeout(drawLines, 60));
+</script>
+</body>
+</html>

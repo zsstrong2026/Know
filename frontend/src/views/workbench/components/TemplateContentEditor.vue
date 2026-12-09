@@ -112,6 +112,8 @@ let closing = false
  * 那不是用户编辑，等一帧再开始记录，避免一打开就显示「有未保存的修改」。
  */
 let armed = false
+/** 存量模板缺失 text_content：首次打开时自动投影回写，用户无需手动保存。 */
+let pendingTextBackfill = false
 
 const saveLabel = computed(() => {
   if (saving.value) return t('workbench.templates.content.saving')
@@ -130,6 +132,8 @@ async function mountEditorWithContent() {
     let snapshotBytes: Uint8Array | null = null
     if (!creating.value) {
       const content = await getWorkbenchTemplateContent(props.templateId)
+      // 存量模板没有纯文本投影：挂载后自动回填一次，避免「总结」误判模板缺失。
+      pendingTextBackfill = !content.text_content?.trim()
       const snapshot = prepareTemplateSnapshot({
         name: content.name,
         ydoc: content.ydoc,
@@ -161,6 +165,7 @@ async function mountEditorWithContent() {
     // 首帧的就地改写不算用户编辑；下一帧之后才开始记录 dirty。
     requestAnimationFrame(() => {
       armed = true
+      if (pendingTextBackfill) void backfillTemplateText()
     })
   } catch (error) {
     loadError.value = true
@@ -172,23 +177,52 @@ async function mountEditorWithContent() {
   }
 }
 
+/**
+ * 懒回填：把当前快照投影出的文本写回 text_content。
+ *
+ * 静默执行，不弹提示、不标记 dirty；失败也不打断编辑，
+ * 用户下次保存模板时会再次带上文本。
+ */
+async function backfillTemplateText() {
+  if (!editor || creating.value) return
+  try {
+    const { projectMarkdown } = await import('@/workbench/editor/projection')
+    const textContent = projectMarkdown(editor.store).markdown
+    if (!textContent.trim()) return
+    await updateWorkbenchTemplateContent(props.templateId, {
+      ydoc: encodeTemplateBase64(editor.getSnapshot()),
+      text_content: textContent,
+      editor_schema_version: schemaVersion.value,
+    })
+    pendingTextBackfill = false
+  } catch {
+    // 懒回填失败不影响编辑；保留待办状态，下次打开重试。
+  }
+}
+
 async function save() {
   if (saving.value || !editor) return
   saving.value = true
   try {
     const ydoc = encodeTemplateBase64(editor.getSnapshot())
+    // 模板正文投影随快照一起提交：「总结」直接读这份文本，不解析 Y.Doc。
+    const { projectMarkdown } = await import('@/workbench/editor/projection')
+    const textContent = projectMarkdown(editor.store).markdown
     const summary = creating.value
       ? await createWorkbenchTemplate({
           name: props.templateName,
           description: props.templateDescription,
           ydoc,
+          text_content: textContent,
           editor_schema_version: schemaVersion.value,
         })
       : await updateWorkbenchTemplateContent(props.templateId, {
           ydoc,
+          text_content: textContent,
           editor_schema_version: schemaVersion.value,
         })
     dirty.value = false
+    pendingTextBackfill = false
     MessagePlugin.success(
       creating.value
         ? t('workbench.templates.manage.created')

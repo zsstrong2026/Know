@@ -87,6 +87,22 @@ func hashCode(tenantID uint64, code string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// IsCodeFormat reports whether text looks like a bare binding code (exactly the
+// configured number of decimal digits). The settings page asks users to send
+// "绑定 <code>", but many copy only the digits; this lets a bare code redeem too.
+func (s *BindingService) IsCodeFormat(text string) bool {
+	text = strings.TrimSpace(text)
+	if len(text) != s.cfg.CodeDigits {
+		return false
+	}
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // randomDigits draws n cryptographically random decimal digits.
 func randomDigits(n int) (string, error) {
 	out := make([]byte, n)

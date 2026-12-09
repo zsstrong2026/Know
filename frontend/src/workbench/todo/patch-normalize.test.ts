@@ -34,13 +34,13 @@ const columns: NormalizeColumn[] = [
   },
 ]
 
-test('add_row：cells 的列 id key 换成列名，值保持原样', () => {
+test('add_row：cells 的列 id key 换成列名，下拉值按选项 id 反查文案', () => {
   const patch = {
     ops: [{ op: 'add_row', title: '交周报', cells: { 'wb-col-origin': 'wb-src-ai' } }],
   }
   const next = normalizeTodoPatch(patch, columns)
   const op = next.ops[0] as { cells: Record<string, string> }
-  assert.deepEqual(op.cells, { 来源: 'wb-src-ai' })
+  assert.deepEqual(op.cells, { 来源: 'AI 识别' })
 })
 
 test('add_row：列名 key 也接受（幂等）', () => {

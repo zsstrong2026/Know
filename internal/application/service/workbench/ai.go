@@ -77,6 +77,9 @@ type AIService struct {
 	// todoReminders 供到期提醒调度使用；未注入时 RunTodoReminders 直接返回，
 	// 调度器即使被接线也不会做任何事。
 	todoReminders *TodoReminderDeps
+	// docSource 供「章节文档归档后识别事项」取任务与渲染正文；未注入时
+	// source_type=doc 的识别返回 not found，不影响条目来源的识别。
+	docSource DocArchiveSource
 }
 
 // NewAIService 构造内联 AI 服务。
@@ -87,6 +90,12 @@ func NewAIService(
 	prompts aiPromptResolver,
 ) *AIService {
 	return &AIService{repo: repo, models: models, agents: agents, prompts: prompts}
+}
+
+// WithDocArchive 注入章节文档来源，供归档后识别事项时渲染正文。
+func (s *AIService) WithDocArchive(src DocArchiveSource) *AIService {
+	s.docSource = src
+	return s
 }
 
 // WithAskLane 注入问答车道所需的检索与工作知识库依赖。

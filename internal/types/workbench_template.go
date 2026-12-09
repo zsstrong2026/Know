@@ -26,12 +26,15 @@ const (
 
 // WorkbenchTemplate 用户模板；YDoc 只存字节，不出现在列表响应里。
 type WorkbenchTemplate struct {
-	ID                  string `json:"-" gorm:"type:varchar(36);primaryKey"`
-	TenantID            uint64 `json:"-" gorm:"not null"`
-	OwnerID             string `json:"-" gorm:"type:varchar(36);not null"`
-	Name                string `json:"name" gorm:"type:varchar(60);not null"`
-	Description         string `json:"description" gorm:"type:varchar(200);not null;default:''"`
-	YDoc                []byte `json:"-" gorm:"column:ydoc;type:bytea;not null"`
+	ID          string `json:"-" gorm:"type:varchar(36);primaryKey"`
+	TenantID    uint64 `json:"-" gorm:"not null"`
+	OwnerID     string `json:"-" gorm:"type:varchar(36);not null"`
+	Name        string `json:"name" gorm:"type:varchar(60);not null"`
+	Description string `json:"description" gorm:"type:varchar(200);not null;default:''"`
+	YDoc        []byte `json:"-" gorm:"column:ydoc;type:bytea;not null"`
+	// TextContent 是编辑器投影后的纯文本，供「总结」直接作为模板使用；
+	// 服务端不解析 Y.Doc，存量行由前端保存模板时懒回填。
+	TextContent         string `json:"-" gorm:"column:text_content;type:text;not null;default:''"`
 	SizeBytes           int    `json:"size_bytes" gorm:"not null"`
 	EditorSchemaVersion int    `json:"editor_schema_version" gorm:"not null;default:1"`
 	// 只做溯源，不建外键、不级联：源条目删除不影响模板。
@@ -74,6 +77,7 @@ type WorkbenchTemplateContent struct {
 	ID                  string `json:"id"`
 	Name                string `json:"name"`
 	YDoc                string `json:"ydoc"`
+	TextContent         string `json:"text_content"`
 	EditorSchemaVersion int    `json:"editor_schema_version"`
 	SizeBytes           int    `json:"size_bytes"`
 }
@@ -88,6 +92,8 @@ type CreateWorkbenchTemplateRequest struct {
 	Description  string `json:"description"`
 	// YDoc 仅在没有源文档时使用，base64 编码的 Y.Doc 字节。
 	YDoc string `json:"ydoc"`
+	// TextContent 与 YDoc 配套的纯文本投影，供「总结」直接引用。
+	TextContent string `json:"text_content"`
 	// EditorSchemaVersion 与 YDoc 配套，缺省视为非法版本。
 	EditorSchemaVersion int `json:"editor_schema_version"`
 }
@@ -123,7 +129,9 @@ func (r *CreateWorkbenchTemplateRequest) Validate() error {
 // 与「创建模板」不同：创建时服务端从已落盘条目复制字节，不接受客户端上传；
 // 而「编辑模板内容」是用户在模板管理页直接改模板，只能由客户端提交快照。
 type UpdateWorkbenchTemplateContentRequest struct {
-	YDoc                string `json:"ydoc"`
+	YDoc string `json:"ydoc"`
+	// TextContent 由编辑器 projection 投影后提交；允许为空（纯附件模板）。
+	TextContent         string `json:"text_content"`
 	EditorSchemaVersion int    `json:"editor_schema_version"`
 }
 

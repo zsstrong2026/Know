@@ -216,6 +216,13 @@ func (m *memWorkbenchRepo) ListLiveBySources(
 	return map[string][]*types.WorkbenchArchive{}, nil
 }
 
+// DeletePendingBySource 删除条目时候选池的清理：内存替身不维护候选，直接成功。
+func (m *memWorkbenchRepo) DeletePendingBySource(
+	context.Context, uint64, string, string, string,
+) (int64, error) {
+	return 0, nil
+}
+
 // ListTagsByItems 与列表批量填充标签同口径：内存仓储不维护标签关联，返回空 map。
 func (m *memWorkbenchRepo) ListTagsByItems(
 	_ context.Context, _ uint64, _ string, itemIDs []string,

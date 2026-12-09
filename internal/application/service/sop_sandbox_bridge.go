@@ -69,9 +69,13 @@ func (b *soSandboxBridge) PrepareNodeSandbox(
 		InputsDir:     layout.InputDir,
 		OutDir:        layout.OutputDir,
 	}
-	if err := b.uploadInputs(ctx, store, sessionID, tb, paths); err != nil {
+	kept, err := b.uploadInputs(ctx, store, sessionID, tb, paths)
+	if err != nil {
 		return executor.SandboxPaths{}, err
 	}
+	// 输入目录还会被智能体回合的附件暂存清理一次：把本次写入的文件声明为
+	// 保留路径，避免刚推进去的上游产物被当成陈旧附件删除。
+	paths.KeepInputPaths = kept
 	return paths, nil
 }
 
@@ -146,7 +150,8 @@ func (b *soSandboxBridge) resolve(
 	return sessionSandboxFileStore(mgr), layout, nil
 }
 
-// uploadInputs 把宿主机输入目录与项目简报推进沙箱输入目录。
+// uploadInputs 把宿主机输入目录与项目简报推进沙箱输入目录，并返回写入的
+// 沙箱路径，供调用方在智能体回合中声明保留。
 //
 // 只覆盖推送，不删除沙箱里已有的文件：沙箱可能残留上一次尝试的内容，清理
 // 属于会话生命周期的事，这里不做。
@@ -156,8 +161,8 @@ func (b *soSandboxBridge) uploadInputs(
 	sessionID string,
 	tb executor.TaskBook,
 	paths executor.SandboxPaths,
-) error {
-	wrote := false
+) ([]string, error) {
+	kept := make([]string, 0, 4)
 	hostInputs := strings.TrimSpace(tb.InputsDir)
 	// 首个节点没有上游产物，输入目录可能压根没建：这不是错误，跳过即可。
 	if info, statErr := os.Stat(hostInputs); hostInputs != "" && statErr == nil && info.IsDir() {
@@ -177,11 +182,11 @@ func (b *soSandboxBridge) uploadInputs(
 			if err := store.WriteSessionInputFile(ctx, sessionID, target, content); err != nil {
 				return fmt.Errorf("上传输入 %s 失败：%w", target, err)
 			}
-			wrote = true
+			kept = append(kept, target)
 			return nil
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// 项目简报在运行根的 inputs/ 下，与节点输入目录不是同一级，单独推一次。
@@ -190,13 +195,13 @@ func (b *soSandboxBridge) uploadInputs(
 		if content, err := os.ReadFile(brief); err == nil {
 			target := path.Join(paths.InputsDir, "project-brief.md")
 			if err := store.WriteSessionInputFile(ctx, sessionID, target, content); err != nil {
-				return fmt.Errorf("上传项目简报失败：%w", err)
+				return nil, fmt.Errorf("上传项目简报失败：%w", err)
 			}
-			wrote = true
+			kept = append(kept, target)
 		}
 	}
-	if wrote {
-		return nil
+	if len(kept) > 0 {
+		return kept, nil
 	}
 	// 一处都没写时也要触发一次：WriteSessionInputFile 是唯一会按需启动沙箱的
 	// 入口，不写就不会有 live sandbox，后续 read_file / write_sandbox_file
@@ -204,9 +209,9 @@ func (b *soSandboxBridge) uploadInputs(
 	target := path.Join(paths.InputsDir, "no-upstream-inputs.md")
 	if err := store.WriteSessionInputFile(ctx, sessionID, target,
 		[]byte("# 无上游产物\n\n本次节点没有上游产物文件。\n")); err != nil {
-		return fmt.Errorf("初始化沙箱输入目录失败：%w", err)
+		return nil, fmt.Errorf("初始化沙箱输入目录失败：%w", err)
 	}
-	return nil
+	return []string{target}, nil
 }
 
 // hostOutRel 取节点产物目录相对运行根的斜杠路径（如 out/<node>），

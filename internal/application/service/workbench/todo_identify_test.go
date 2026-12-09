@@ -145,6 +145,39 @@ func TestIdentifyIMTodoBuildsCandidate(t *testing.T) {
 	assert.Same(t, candidate, repo.created[0])
 }
 
+// 识别到截止日时：补丁写入 wb-col-date，提醒镜像才能算出 remind_at。
+func TestIdentifyIMTodoWritesDueDate(t *testing.T) {
+	repo := &fakeTodoRepo{}
+	svc := todoServiceWithModel(`{"is_todo":true,"title":"交周报","due_date":"2026-12-11","confidence":0.9}`).
+		WithTodoRepo(repo)
+
+	candidate, err := svc.IdentifyIMTodo(inlineCtx(), imTodoRequest())
+	require.NoError(t, err)
+	require.NotNil(t, candidate)
+
+	var patch types.WorkbenchAIDatabasePatch
+	require.NoError(t, json.Unmarshal(candidate.PatchJSON, &patch))
+	require.Len(t, patch.Ops, 1)
+	assert.Equal(t, "2026-12-11", patch.Ops[0].Cells["wb-col-date"])
+}
+
+// 模型给出非规范日期（如「周五」）时丢弃该值，不写脏单元格。
+func TestIdentifyIMTodoDropsInvalidDueDate(t *testing.T) {
+	repo := &fakeTodoRepo{}
+	svc := todoServiceWithModel(`{"is_todo":true,"title":"交周报","due_date":"周五","confidence":0.9}`).
+		WithTodoRepo(repo)
+
+	candidate, err := svc.IdentifyIMTodo(inlineCtx(), imTodoRequest())
+	require.NoError(t, err)
+	require.NotNil(t, candidate)
+
+	var patch types.WorkbenchAIDatabasePatch
+	require.NoError(t, json.Unmarshal(candidate.PatchJSON, &patch))
+	require.Len(t, patch.Ops, 1)
+	_, hasDate := patch.Ops[0].Cells["wb-col-date"]
+	assert.False(t, hasDate, "非法日期不应写入补丁")
+}
+
 // 置信度不足：不产出候选，也不写库。
 func TestIdentifyIMTodoRejectsLowConfidence(t *testing.T) {
 	repo := &fakeTodoRepo{}

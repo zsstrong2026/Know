@@ -67,6 +67,7 @@ func (r *workbenchRepository) CreateTemplate(
 		"name":                  tpl.Name,
 		"description":           tpl.Description,
 		"ydoc":                  tpl.YDoc,
+		"text_content":          tpl.TextContent,
 		"size_bytes":            tpl.SizeBytes,
 		"editor_schema_version": tpl.EditorSchemaVersion,
 		"source_item_id":        sourceID,
@@ -143,13 +144,14 @@ func (r *workbenchRepository) UpdateTemplate(
 // UpdateTemplateContent 只替换正文快照相关列；名称/描述/来源条目保持原值。
 func (r *workbenchRepository) UpdateTemplateContent(
 	ctx context.Context, tenantID uint64, ownerID, id string,
-	ydoc []byte, sizeBytes, schemaVersion int,
+	ydoc []byte, text string, sizeBytes, schemaVersion int,
 ) (*types.WorkbenchTemplate, error) {
 	result := r.db.WithContext(ctx).
 		Table("workbench_templates").
 		Where("id = ? AND tenant_id = ? AND owner_id = ?", id, tenantID, ownerID).
 		Updates(map[string]any{
 			"ydoc":                  ydoc,
+			"text_content":          text,
 			"size_bytes":            sizeBytes,
 			"editor_schema_version": schemaVersion,
 			"updated_at":            time.Now().UTC(),

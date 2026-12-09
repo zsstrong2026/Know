@@ -382,6 +382,14 @@ const router = createRouter({
               meta: { requiresInit: true, requiresAuth: true },
             },
             {
+              // 总结：画布文档 → 方案/范围确认/SSE 生成/历史；
+              // 服务端按 AI && 模板派生门禁，关闭时侧栏入口不出现。
+              path: "summaries",
+              name: "workbenchSummaries",
+              component: () => import("../views/workbench/SummariesView.vue"),
+              meta: { requiresInit: true, requiresAuth: true },
+            },
+            {
               // 会议记录列表：录音转写 + 纪要，卡片按状态轮询
               path: "meetings",
               name: "workbenchMeetings",

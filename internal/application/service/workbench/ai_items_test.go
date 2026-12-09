@@ -37,6 +37,29 @@ func TestExtractItems_ParsesFencedJSON(t *testing.T) {
 	assert.Equal(t, "m1", result.ModelID)
 }
 
+// 章节文档来源：正文由服务端按最新版本渲染，前端不必传 markdown。
+func TestExtractItems_DocSourceRendersMarkdown(t *testing.T) {
+	models := &fakeModels{
+		model:  &fakeChat{modelID: "m1", chunks: []string{`{"items":[{"title":"补充章节"}]}`}},
+		models: []*types.Model{{ID: "m1", Type: types.ModelTypeKnowledgeQA}},
+	}
+	doc := &stubDocArchive{
+		task:     &types.DocGenerationTask{ID: "task-1", Theme: "季度规划"},
+		docs:     []*types.DocDocument{{ID: "doc-1", TaskID: "task-1", Version: 3}},
+		markdown: "## 计划\n需要补充章节",
+	}
+	svc := newInlineService(models, &fakeAgents{}, nil).WithDocArchive(doc)
+
+	result, err := svc.ExtractItems(inlineCtx(), types.WorkbenchAIItemsRequest{
+		ItemID:     "task-1",
+		SourceType: types.WorkbenchCandidateSourceDoc,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Items, 1)
+	assert.Equal(t, "补充章节", result.Items[0].Title)
+}
+
 // 模型输出非法：按 9010 返回，前端提示重新识别。
 func TestExtractItems_RejectsInvalidOutput(t *testing.T) {
 	cases := map[string]string{

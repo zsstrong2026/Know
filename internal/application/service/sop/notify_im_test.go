@@ -14,10 +14,18 @@ import (
 // fakePusher 记录每次推送，可配置返回错误以验证「失败不外抛」。
 type fakePusher struct {
 	calls [][3]string // platform, imUserID, text
+	kinds []string    // progress / approval
 	err   error
 }
 
-func (f *fakePusher) PushText(_ context.Context, _ uint64, platform, imUserID, text string) error {
+func (f *fakePusher) PushProgress(_ context.Context, _ uint64, platform, imUserID, text string) error {
+	f.kinds = append(f.kinds, "progress")
+	f.calls = append(f.calls, [3]string{platform, imUserID, text})
+	return f.err
+}
+
+func (f *fakePusher) PushApproval(_ context.Context, _ uint64, platform, imUserID, text string) error {
+	f.kinds = append(f.kinds, "approval")
 	f.calls = append(f.calls, [3]string{platform, imUserID, text})
 	return f.err
 }
@@ -76,6 +84,18 @@ func TestNotifyIMFailedIncludesBody(t *testing.T) {
 
 	require.Len(t, pusher.calls, 1)
 	require.Contains(t, pusher.calls[0][2], "节点 draft 超时")
+}
+
+// 待审批事件走审批通道（可穿透夜间免打扰），终态走进展通道。
+func TestNotifyIMApprovalUsesApprovalChannel(t *testing.T) {
+	pusher := &fakePusher{}
+
+	NotifyIM(context.Background(), pusher, boundRepo("wecom", "zhangsan"), NotifyInput{
+		TenantID: 1, CreatorID: "user-1", Kind: "sop_approval",
+		Title: "发布审批", RefID: "run-1",
+	})
+
+	require.Equal(t, []string{"approval"}, pusher.kinds)
 }
 
 func TestNotifyIMApprovalIncludesWebLink(t *testing.T) {

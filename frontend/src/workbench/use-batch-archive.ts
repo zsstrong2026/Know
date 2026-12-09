@@ -6,7 +6,8 @@
  *   - 每条只走单条归档端点，不新增 /archives/batch；
  *   - 部分失败不阻塞其他条目，也不回滚已成功的条目。
  */
-import { createArchive, getWorkbenchContent, refreshArchive } from '@/api/workbench'
+import { createArchive, getArchiveState, getWorkbenchContent, refreshArchive } from '@/api/workbench'
+import { stageItemsAfterArchive } from '@/workbench/item-extract'
 import {
   capBatchSelection,
   planBatchArchive,
@@ -32,6 +33,12 @@ export interface BatchArchiveRunOptions {
   onProgress?: (done: number, total: number) => void
   /** 逐条产出结果，供对话框实时更新行状态 */
   onResult?: (result: BatchArchiveResult) => void
+  /** 归档成功后是否识别待办并写入候选池（AI 关闭时传 false） */
+  recognizeItems?: boolean
+  /** 识别使用的智能体；空表示由服务端取默认 */
+  agentId?: string
+  /** 单条识别完成回调，供调用方汇总成一次提示 */
+  onRecognized?: (count: number) => void
 }
 
 export interface BatchArchivePlanPrep {
@@ -80,7 +87,7 @@ export async function runBatchArchive(
     while (!aborted) {
       const item = nextItem()
       if (!item) return
-      const result = await runOne(item, options.signal)
+      const result = await runOne(item, options)
       results.push(result)
       options.onResult?.(result)
       done += 1
@@ -129,17 +136,18 @@ function singleOp(status: BatchArchiveCandidate['status']): BatchArchiveOp | nul
  */
 export async function runSingleArchive(
   candidate: BatchArchiveCandidate,
+  options: BatchArchiveRunOptions = {},
 ): Promise<BatchArchiveResult> {
   const op = singleOp(candidate.status)
   if (!op) {
     return { key: candidate.key, title: candidate.title, status: 'skipped', reason: 'up_to_date' }
   }
   const target = { ...candidate, op } as BatchArchivePlan['actionable'][number]
-  const result = await runOne(target)
+  const result = await runOne(target, options)
   if (result.reason !== 'changed') return result
   try {
     const content = await getWorkbenchContent(candidate.sourceId)
-    return await runOne({ ...target, baseVersion: content.snapshot_version })
+    return await runOne({ ...target, baseVersion: content.snapshot_version }, options)
   } catch {
     return result
   }
@@ -148,7 +156,7 @@ export async function runSingleArchive(
 /** 执行单条：create/recreate 走 createArchive，update/retry 走 refreshArchive。 */
 async function runOne(
   item: BatchArchivePlan['actionable'][number],
-  signal?: AbortSignal,
+  options: BatchArchiveRunOptions = {},
 ): Promise<BatchArchiveResult> {
   try {
     // 画布/数据库的归档必须带 markdown；列表页没有 Y.Doc，只能取服务端已存的
@@ -174,9 +182,11 @@ async function runOne(
         }
       },
       PER_ITEM_TIMEOUT_MS,
-      signal,
+      options.signal,
     )
-    return { key: item.key, title: item.title, status: 'archived' }
+    const recognized = await recognizeArchivedItems(item, markdown, options)
+    options.onRecognized?.(recognized)
+    return { key: item.key, title: item.title, status: 'archived', recognized }
   } catch (err) {
     if (isAbort(err)) {
       return { key: item.key, title: item.title, status: 'failed', reason: 'network' }
@@ -190,6 +200,38 @@ async function runOne(
       message: String(code),
     }
   }
+}
+
+/**
+ * 归档成功后识别待办并写入候选池。
+ *
+ * 章节文档的正文由服务端按最新版本渲染，这里只传来源与归档版本；
+ * 版本取不到时退回基线版本，不影响识别内容本身。
+ */
+async function recognizeArchivedItems(
+  item: BatchArchivePlan['actionable'][number],
+  markdown: string | undefined,
+  options: BatchArchiveRunOptions,
+): Promise<number> {
+  if (!options.recognizeItems) return 0
+  let sourceVersion = item.baseVersion
+  if (item.sourceType === 'doc') {
+    try {
+      const state = await getArchiveState('doc', item.sourceId)
+      sourceVersion = state.archived_version ?? sourceVersion
+    } catch {
+      // 状态查询失败不阻塞识别：候选记录的来源版本可能落后一版。
+    }
+  }
+  const outcome = await stageItemsAfterArchive({
+    sourceType: item.sourceType,
+    sourceId: item.sourceId,
+    sourceTitle: item.title,
+    sourceVersion: Math.max(0, sourceVersion),
+    markdown: item.sourceType === 'item' ? markdown : undefined,
+    agentId: options.agentId || undefined,
+  })
+  return outcome.error ? 0 : outcome.inserted + outcome.updated
 }
 
 /**

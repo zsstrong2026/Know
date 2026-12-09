@@ -76,6 +76,11 @@ func newWorkbenchAssetHandlerForTest() *handler.WorkbenchAssetHandler {
 	return handler.NewWorkbenchAssetHandler(workbench.NewService(emptyWorkbenchRepo{}))
 }
 
+// newWorkbenchCandidateHandlerForTest 只为注册候选路由；未注入仓储实现时端点返回 404/500。
+func newWorkbenchCandidateHandlerForTest() *handler.WorkbenchItemCandidateHandler {
+	return handler.NewWorkbenchItemCandidateHandler(workbench.NewService(emptyWorkbenchRepo{}))
+}
+
 // workbenchTestEngine 复刻 rbac 测试引擎：注入租户/用户/角色，可选 API Key scope。
 func workbenchTestEngine(t *testing.T, apiKeyScope *types.TenantAPIKeyScope) *gin.Engine {
 	t.Helper()
@@ -102,6 +107,7 @@ func workbenchTestEngine(t *testing.T, apiKeyScope *types.TenantAPIKeyScope) *gi
 		newWorkbenchArchiveHandlerForTest(), newWorkbenchJournalHandlerForTest(),
 		newWorkbenchNoticeHandlerForTest(), newWorkbenchAIHandlerForTest(),
 		newWorkbenchTemplateHandlerForTest(), newWorkbenchAssetHandlerForTest(), nil,
+		newWorkbenchCandidateHandlerForTest(), nil,
 		// 测试引擎把总开关与三个子门禁全部打开，覆盖到所有子路由。
 		WorkbenchFeatureFlags{Enabled: true, Templates: true, Journals: true, AI: true}, guards)
 	RegisterWorkbenchNoticeRoutes(r.Group("/api/v1"), newWorkbenchNoticeHandlerForTest())
@@ -188,7 +194,8 @@ func workbenchGatedEngine(t *testing.T, flags WorkbenchFeatureFlags) *gin.Engine
 	RegisterWorkbenchRoutes(r.Group("/api/v1"), h, newWorkbenchFolderHandlerForTest(),
 		newWorkbenchArchiveHandlerForTest(), newWorkbenchJournalHandlerForTest(),
 		newWorkbenchNoticeHandlerForTest(), newWorkbenchAIHandlerForTest(),
-		newWorkbenchTemplateHandlerForTest(), newWorkbenchAssetHandlerForTest(), nil, flags, guards)
+		newWorkbenchTemplateHandlerForTest(), newWorkbenchAssetHandlerForTest(), nil,
+		newWorkbenchCandidateHandlerForTest(), nil, flags, guards)
 	return r
 }
 

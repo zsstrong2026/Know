@@ -141,6 +141,17 @@ affine-slash-menu {
   --affine-v2-icon-primary: var(--td-text-color-secondary);
   --affine-v2-icon-secondary: var(--td-text-color-placeholder);
 
+  /**
+   * 气泡（`affine-tooltip`）的前景/背景。
+   *
+   * 组件内部取 `--affine-v2-tooltips-background`（兜底 `--affine-tooltip`），
+   * 两者都来自未引入的主题表：值为空时气泡没有底图，白字直接压在表格文字上，
+   * 表现为「悬停气泡文字看不清」。取上游浅色主题的纯黑底 + 白字。
+   */
+  --affine-v2-tooltips-background: #000000;
+  --affine-v2-tooltips-foreground: #ffffff;
+  --affine-tooltip: var(--affine-v2-tooltips-background);
+
   /* 弹层阴影：视图设置等浮层用 `unsafeCSSVar('overlayPanelShadow')`，同样缺定义。 */
   --affine-overlay-panel-shadow: var(--td-shadow-2);
 
@@ -192,6 +203,8 @@ affine-slash-menu {
   --affine-text-highlight-foreground-blue: rgba(128, 183, 251, 1);
   --affine-text-highlight-foreground-purple: rgba(205, 157, 253, 1);
   --affine-text-highlight-foreground-grey: rgba(86, 86, 86, 1);
+  /* 深色主题下气泡改用上游的深灰底，纯黑会与页面背景混在一起。 */
+  --affine-v2-tooltips-background: #414141;
 }
 
 /**
@@ -504,6 +517,27 @@ affine-database
   > *:first-child:empty {
   padding-left: 0;
   background-image: none;
+}
+
+/**
+ * 标题列（事项）最多显示两行，超出用省略号；完整内容由装饰层在悬停时用
+ * affine-tooltip 气泡展示（见 database-cell-decorator.ts）。
+ *
+ * 钳制落点必须是 `rich-text` 里的 `.inline-editor`：文本行由它承载，
+ * 上游给它写了 `height:100%`，不改回 auto 会让 line-clamp 失效。
+ * 编辑态（data-editing="true"）不钳制，保证光标与全文正常显示。
+ */
+affine-database
+  .affine-database-block-row
+  dv-table-view-cell-container[data-column-id='wb-col-title'][data-editing='false']
+  rich-text
+  .inline-editor {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  height: auto;
+  max-height: calc(2 * var(--data-view-cell-text-line-height));
 }
 
 /**

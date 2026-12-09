@@ -226,7 +226,12 @@ func (s *Service) DeleteItem(ctx context.Context, id string, purge bool) error {
 		// 先取资产路径再 PurgeItem：PurgeItem 会连带删掉 asset 行，
 		// 之后查不到 storage_path，物理文件就永久孤儿了。
 		s.purgeItemAssets(ctx, tenantID, ownerID, id)
-		return mapItemError(s.repo.PurgeItem(ctx, tenantID, ownerID, id))
+		if err := mapItemError(s.repo.PurgeItem(ctx, tenantID, ownerID, id)); err != nil {
+			return err
+		}
+		// 来源文档彻底删除：未确认的候选失去判断依据，一并清理。
+		s.dropPendingCandidatesForItem(ctx, tenantID, ownerID, id)
+		return nil
 	}
 
 	if _, err := s.repo.GetItemMeta(ctx, tenantID, ownerID, id); err != nil {
@@ -239,7 +244,12 @@ func (s *Service) DeleteItem(ctx context.Context, id string, purge bool) error {
 		}
 		return err
 	}
-	return mapItemError(s.repo.TrashItem(ctx, tenantID, ownerID, id))
+	if err := mapItemError(s.repo.TrashItem(ctx, tenantID, ownerID, id)); err != nil {
+		return err
+	}
+	// 进回收站即视为来源失效：清掉未确认候选；已确认的事项不受影响。
+	s.dropPendingCandidatesForItem(ctx, tenantID, ownerID, id)
+	return nil
 }
 
 // RestoreItem 从回收站恢复。
@@ -289,6 +299,10 @@ func (s *Service) EmptyTrash(ctx context.Context) (int, error) {
 		removed, err := s.repo.PurgeTrashedItems(ctx, tenantID, ownerID, ids)
 		if err != nil {
 			return purged, err
+		}
+		// 永久删除的条目不再需要待确认候选。
+		for _, id := range ids {
+			s.dropPendingCandidatesForItem(ctx, tenantID, ownerID, id)
 		}
 		purged += int(removed)
 		// 没有实际删除（并发恢复/删除）时直接结束，避免死循环。

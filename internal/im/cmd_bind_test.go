@@ -48,6 +48,30 @@ func TestHandleBindingTextBindsAndUnbinds(t *testing.T) {
 	require.Contains(t, reply, "已解绑")
 }
 
+func TestHandleBindingTextAcceptsBareCode(t *testing.T) {
+	svc, _ := newBinding(t, true)
+	s := &Service{binding: svc}
+	channel := &IMChannel{ID: "ch-1", TenantID: 1}
+
+	code, _, err := svc.GenerateCode(context.Background(), 1, "user-a")
+	require.NoError(t, err)
+
+	// 只发送验证码本身（漏掉「绑定」前缀）也应完成绑定
+	handled, reply := s.handleBindingText(context.Background(),
+		&IncomingMessage{Platform: PlatformWeChat, UserID: "wx-1", Content: code}, channel)
+	require.True(t, handled)
+	require.Contains(t, reply, "绑定成功")
+}
+
+func TestHandleBindingTextIgnoresDigitsWhenBindingDisabled(t *testing.T) {
+	// 绑定服务未启用时，纯数字消息不应被拦截，仍走正常问答
+	s := &Service{}
+	handled, _ := s.handleBindingText(context.Background(),
+		&IncomingMessage{Platform: PlatformWeChat, UserID: "wx-1", Content: "123456"},
+		&IMChannel{ID: "ch-1", TenantID: 1})
+	require.False(t, handled)
+}
+
 func TestHandleBindingTextIgnoresNormalMessage(t *testing.T) {
 	s := &Service{}
 	handled, _ := s.handleBindingText(context.Background(),

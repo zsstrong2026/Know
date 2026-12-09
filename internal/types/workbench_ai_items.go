@@ -1,4 +1,4 @@
-﻿package types
+package types
 
 import (
 	"errors"
@@ -33,14 +33,17 @@ var ErrWorkbenchAIItemsBadPayload = errors.New("workbench items ai: model output
 
 // WorkbenchAIItemsRequest 一次事项抽取请求。
 //
-// ItemID 是来源文档条目 id（用于归属校验与来源回填），必填；
+// ItemID 是来源 id（条目 id 或章节文档任务 id，用于归属校验与来源回填），必填；
+// SourceType 区分来源类型，空值按条目（item）处理；
 // StatusOptions / PriorityOptions 是事项表当前语言的选项值，模型只能从中挑。
 type WorkbenchAIItemsRequest struct {
 	ItemID  string `json:"item_id" binding:"required"`
 	AgentID string `json:"agent_id"`
+	// SourceType 是来源类型：item（墨匣条目）/ doc（章节文档任务）。
+	SourceType string `json:"source_type"`
 	// SourceTitle 是来源文档标题，写进候选的「来源文档」列。
 	SourceTitle string `json:"source_title"`
-	// Markdown 是文档正文（前端用 projection 投影得到）。
+	// Markdown 是文档正文（条目由前端投影得到；章节文档由服务端渲染）。
 	Markdown string `json:"markdown"`
 	// StatusOptions / PriorityOptions 允许的取值；空表示不限制。
 	StatusOptions   []string `json:"status_options"`
@@ -85,6 +88,7 @@ func (r *WorkbenchAIItemsRequest) Normalize() {
 	}
 	r.ItemID = strings.TrimSpace(r.ItemID)
 	r.AgentID = strings.TrimSpace(r.AgentID)
+	r.SourceType = strings.TrimSpace(r.SourceType)
 	r.SourceTitle = strings.TrimSpace(r.SourceTitle)
 	r.Markdown = strings.TrimSpace(r.Markdown)
 	if r.Limit <= 0 {

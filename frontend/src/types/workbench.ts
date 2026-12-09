@@ -71,6 +71,8 @@ export interface WorkbenchFeatureToggles {
   dual_mode: boolean
   /** 会议记录：与 WEKNORA_WORKBENCH_MEETINGS_ENABLED 同源，关闭时侧栏不出现入口 */
   meetings: boolean
+  /** 墨匣「总结」：服务端按 AI && 模板派生，前端只读 */
+  summaries: boolean
 }
 
 export interface WorkbenchBootstrap {
@@ -208,6 +210,8 @@ export interface WorkbenchTemplateContent {
   id: string
   name: string
   ydoc: string
+  /** 编辑器投影后的模板文本；「总结」直接引用，无需解析 Y.Doc */
+  text_content: string
   editor_schema_version: number
   size_bytes: number
 }

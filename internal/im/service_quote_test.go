@@ -1,10 +1,19 @@
 package im
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
+
+func TestBuildIMQARequestCarriesAssistantRunNote(t *testing.T) {
+	// IM 回合必须带上墨匣助手说明，避免模型把“提醒我……”当成生成文档任务
+	req := buildIMQARequest(&types.Session{ID: "s1"}, "提醒我周五交周报", "a1", "u1", nil, nil, nil)
+	if !strings.Contains(req.RunNote, "墨匣待办") {
+		t.Fatalf("expected IM assistant run note, got %q", req.RunNote)
+	}
+}
 
 func TestFormatQuotedContext(t *testing.T) {
 	tests := []struct {

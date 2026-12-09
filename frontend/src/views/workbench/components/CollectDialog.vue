@@ -1,8 +1,8 @@
 <template>
-  <!-- 识别事项：AI 识别 / 正文待办 的候选 → 预览勾选（可编辑）→ 确认后同步到「事项」库 -->
+  <!-- 识别事项：AI 识别 / 归档候选 / 正文待办 的候选 → 预览勾选（可编辑）→ 确认后同步到「事项」库 -->
   <t-dialog
     :visible="visible"
-    :header="t('workbench.collect.title')"
+    :header="dialogTitle"
     width="640px"
     :confirm-btn="t('workbench.collect.confirm')"
     :cancel-btn="t('workbench.collect.cancel')"
@@ -23,6 +23,9 @@
             {{ t('workbench.collect.count', { selected: selectedCount, total: rows.length }) }}
           </span>
           <div class="collect-head-actions">
+            <t-button v-if="allowIgnore" variant="text" size="small" @click="onIgnoreAll">
+              {{ t('workbench.candidates.ignoreAll') }}
+            </t-button>
             <t-button variant="text" size="small" @click="selectAll(true)">
               {{ t('workbench.collect.selectAll') }}
             </t-button>
@@ -32,25 +35,57 @@
           </div>
         </div>
 
-        <ul class="collect-list">
-          <li v-for="(row, index) in rows" :key="index" :class="{ 'is-off': !checked[index] }">
-            <label class="collect-row">
-              <t-checkbox v-model="checked[index]" />
-              <!-- 标题就地可改：AI 给出的措辞常常需要用户润色后才入库 -->
-              <input
-                v-model="row.title"
-                class="collect-title"
-                :aria-label="t('workbench.collect.titleField')"
-              />
-            </label>
-            <div class="collect-meta">
-              <span v-if="row.due" class="collect-chip">{{ t('workbench.database.columns.date') }} {{ row.due }}</span>
-              <span v-if="row.owner" class="collect-chip">{{ row.owner }}</span>
-              <span v-if="row.priority" class="collect-chip">{{ row.priority }}</span>
-            </div>
-            <p v-if="row.evidence" class="collect-evidence">{{ row.evidence }}</p>
-          </li>
-        </ul>
+        <div class="collect-body">
+          <section v-for="group in groups" :key="group.key" class="collect-group">
+            <!-- 归档候选按来源文档分组：用户能一眼看出这条安排出自哪篇文档 -->
+            <p v-if="group.title" class="collect-group-title">
+              {{ group.title }}
+              <span>{{ t('workbench.candidates.groupCount', { count: group.count }) }}</span>
+            </p>
+            <ul class="collect-list">
+              <li
+                v-for="entry in group.rows"
+                :key="entry.index"
+                :class="{ 'is-off': !checked[entry.index] }"
+              >
+                <label class="collect-row">
+                  <t-checkbox v-model="checked[entry.index]" />
+                  <!-- 标题就地可改：AI 给出的措辞常常需要用户润色后才入库 -->
+                  <input
+                    v-model="rows[entry.index].title"
+                    class="collect-title"
+                    :aria-label="t('workbench.collect.titleField')"
+                  />
+                </label>
+                <div class="collect-meta">
+                  <!-- 归档候选允许就地改截止日：格式不合法时确认阶段会清空该字段 -->
+                  <input
+                    v-if="editableDue"
+                    v-model="rows[entry.index].due"
+                    class="collect-due"
+                    :aria-label="t('workbench.database.columns.date')"
+                    :placeholder="t('workbench.candidates.duePlaceholder')"
+                  />
+                  <span v-else-if="entry.row.due" class="collect-chip">
+                    {{ t('workbench.database.columns.date') }} {{ entry.row.due }}
+                  </span>
+                  <span v-if="entry.row.owner" class="collect-chip">{{ entry.row.owner }}</span>
+                  <span v-if="entry.row.priority" class="collect-chip">{{ entry.row.priority }}</span>
+                  <t-button
+                    v-if="allowIgnore"
+                    class="collect-ignore"
+                    variant="text"
+                    size="small"
+                    @click.prevent="onIgnore(entry.row)"
+                  >
+                    {{ t('workbench.candidates.ignore') }}
+                  </t-button>
+                </div>
+                <p v-if="entry.row.evidence" class="collect-evidence">{{ entry.row.evidence }}</p>
+              </li>
+            </ul>
+          </section>
+        </div>
       </template>
     </div>
   </t-dialog>
@@ -60,8 +95,8 @@
 /**
  * 识别事项预览弹窗。
  *
- * 责任边界：只做「展示 + 勾选 + 编辑标题 + 确认」，不写编辑器、不写事项库。
- * 候选来源可以是 AI 抽取，也可以是正文待办规则路径；写入由所属页面负责。
+ * 责任边界：只做「展示 + 勾选 + 编辑标题/截止日 + 确认/忽略」，不写编辑器、不写事项库。
+ * 候选来源可以是 AI 抽取、归档候选池，也可以是正文待办规则路径；写入由所属页面负责。
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -75,11 +110,19 @@ const props = defineProps<{
   loading?: boolean
   /** 候选来源：决定提示语与空态文案 */
   origin?: 'ai' | 'archive' | 'todo'
+  /** 按来源文档分组展示（归档候选池） */
+  grouped?: boolean
+  /** 允许就地编辑截止日 */
+  editableDue?: boolean
+  /** 允许逐条 / 全部忽略（归档候选池） */
+  allowIgnore?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:visible': [value: boolean]
   confirm: [candidates: ItemCandidate[]]
+  ignore: [candidate: ItemCandidate]
+  'ignore-all': []
 }>()
 
 const { t } = useI18n()
@@ -91,12 +134,46 @@ const checked = ref<boolean[]>([])
 
 const hint = computed(() => {
   if (props.origin === 'todo') return t('workbench.collect.hintTodo')
+  if (props.origin === 'archive') {
+    return props.loading ? t('workbench.candidates.applying') : t('workbench.candidates.hint')
+  }
   return t('workbench.collect.hint')
 })
+
+const dialogTitle = computed(() =>
+  props.origin === 'archive'
+    ? t('workbench.candidates.dialogTitle')
+    : t('workbench.collect.title'),
+)
 
 const emptyText = computed(() =>
   props.origin === 'todo' ? t('workbench.collect.empty') : t('workbench.collect.emptyAi'),
 )
+
+/** 分组视图：未开启分组时退化为单个无标题分组，保持旧调用方的渲染结果。 */
+const groups = computed(() => {
+  const list = rows.value.map((row, index) => ({ row, index }))
+  if (!props.grouped) {
+    return [{ key: 'all', title: '', count: list.length, rows: list }]
+  }
+  const buckets = new Map<
+    string,
+    { key: string; title: string; count: number; rows: typeof list }
+  >()
+  for (const entry of list) {
+    const key = entry.row.sourceId || entry.row.sourceTitle || 'unknown'
+    const bucket = buckets.get(key) ?? {
+      key,
+      title: entry.row.sourceTitle ?? '',
+      count: 0,
+      rows: [],
+    }
+    bucket.rows.push(entry)
+    bucket.count += 1
+    buckets.set(key, bucket)
+  }
+  return [...buckets.values()]
+})
 
 watch(
   () => [props.visible, props.candidates] as const,
@@ -121,12 +198,30 @@ function close() {
   emit('update:visible', false)
 }
 
+/** 截止日只接受 YYYY-MM-DD；用户输入其它写法时清空，不把脏值写进日期列。 */
+function normalizeDue(value: string | undefined): string {
+  const text = (value ?? '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return ''
+  const month = Number(text.slice(5, 7))
+  const day = Number(text.slice(8, 10))
+  if (month < 1 || month > 12 || day < 1 || day > 31) return ''
+  return text
+}
+
 function onConfirm() {
   const picked = rows.value
     .filter((row, index) => checked.value[index] && row.title.trim())
-    .map((row) => ({ ...row, title: row.title.trim() }))
+    .map((row) => ({ ...row, title: row.title.trim(), due: normalizeDue(row.due) }))
   if (picked.length === 0) return
   emit('confirm', picked)
+}
+
+function onIgnore(candidate: ItemCandidate) {
+  emit('ignore', { ...candidate })
+}
+
+function onIgnoreAll() {
+  emit('ignore-all')
 }
 </script>
 
@@ -158,11 +253,33 @@ function onConfirm() {
   gap: var(--app-space-1);
 }
 
+.collect-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.collect-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--app-space-1);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-2xs);
+  font-weight: 600;
+}
+
+.collect-group-title span {
+  font-weight: 400;
+  color: var(--td-text-color-placeholder);
+}
+
 .collect-list {
-  max-height: 380px;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
+  overflow: hidden;
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-md);
   list-style: none;
@@ -209,6 +326,7 @@ function onConfirm() {
 .collect-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--app-space-1);
   margin: 4px 0 0 26px;
 }
@@ -220,6 +338,26 @@ function onConfirm() {
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-2xs);
   line-height: 18px;
+}
+
+.collect-due {
+  width: 118px;
+  padding: 2px 6px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-xs);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-2xs);
+  font-family: inherit;
+
+  &:focus {
+    border-color: var(--td-brand-color);
+    outline: none;
+  }
+}
+
+.collect-ignore {
+  margin-left: auto;
 }
 
 .collect-evidence {

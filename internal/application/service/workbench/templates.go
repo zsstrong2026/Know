@@ -82,6 +82,7 @@ func (s *Service) createTemplateFromSnapshot(
 		Name:                req.Name,
 		Description:         req.Description,
 		YDoc:                ydoc,
+		TextContent:         req.TextContent,
 		SizeBytes:           len(ydoc),
 		EditorSchemaVersion: req.EditorSchemaVersion,
 		CreatedAt:           now,
@@ -133,6 +134,7 @@ func (s *Service) createTemplateFromItem(
 		Name:                req.Name,
 		Description:         req.Description,
 		YDoc:                source.YDoc,
+		TextContent:         source.TextContent,
 		SizeBytes:           len(source.YDoc),
 		EditorSchemaVersion: source.EditorSchemaVersion,
 		SourceItemID:        &sourceID,
@@ -201,7 +203,7 @@ func (s *Service) UpdateTemplateContent(
 		return nil, err
 	}
 	updated, err := s.repo.UpdateTemplateContent(
-		ctx, tenantID, ownerID, id, ydoc, len(ydoc), req.EditorSchemaVersion,
+		ctx, tenantID, ownerID, id, ydoc, req.TextContent, len(ydoc), req.EditorSchemaVersion,
 	)
 	if err != nil {
 		return nil, err
@@ -259,6 +261,7 @@ func (s *Service) GetTemplateContent(
 		ID:                  tpl.ID,
 		Name:                tpl.Name,
 		YDoc:                base64.StdEncoding.EncodeToString(tpl.YDoc),
+		TextContent:         tpl.TextContent,
 		EditorSchemaVersion: tpl.EditorSchemaVersion,
 		SizeBytes:           len(tpl.YDoc),
 	}, nil

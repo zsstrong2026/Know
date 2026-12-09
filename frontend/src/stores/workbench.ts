@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import i18n from '@/i18n'
 import {
+  countArchiveItemCandidates,
   createWorkbenchItem,
   deleteWorkbenchFolder,
   deleteWorkbenchItem,
@@ -132,6 +133,14 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
   const notices = ref<WorkbenchNotice[]>([])
   const unreadNotices = computed(() => notices.value.filter((row) => row.read_at === null).length)
 
+  /**
+   * 归档识别出的待确认候选数量：左侧导航「事项」角标与工具条入口共用。
+   * 只在进入工作台/事项页与候选处理完后刷新，不做实时推送。
+   */
+  const pendingCandidateCount = ref(0)
+  /** 归档 Toast 的「去确认」：置位后由事项页消费并打开确认弹窗。 */
+  const openCandidatesRequested = ref(false)
+
   /** 工作知识库 id：bootstrap 未成功时为空，界面隐藏“打开知识库”入口。 */
   const workKbId = computed(() => bootstrap.value?.work_kb.id ?? '')
 
@@ -145,6 +154,7 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
     ai: false,
     dual_mode: false,
     meetings: false,
+    summaries: false,
   })
 
   async function fetchBootstrap() {
@@ -215,6 +225,27 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
     } catch {
       // 被移出 workspace 时 tenantless 读取失败也只降级为无通知。
     }
+  }
+
+  /** 刷新待确认候选计数；失败静默，角标保持上一次的值。 */
+  async function fetchPendingCandidateCount() {
+    try {
+      pendingCandidateCount.value = await countArchiveItemCandidates()
+    } catch {
+      // 网络失败不影响主流程：下一次进入事项页会再拉一次。
+    }
+  }
+
+  /** 归档 Toast「去确认」：标记请求，事项页加载后打开弹窗。 */
+  function requestOpenCandidates() {
+    openCandidatesRequested.value = true
+  }
+
+  /** 取出并清空「打开候选弹窗」请求。 */
+  function takeOpenCandidatesRequest(): boolean {
+    const requested = openCandidatesRequested.value
+    openCandidatesRequested.value = false
+    return requested
   }
 
   /** 标记单条已读：本地先移除，失败回滚由下次拉取修正。 */
@@ -497,6 +528,10 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
     journalPanelOpen,
     notices,
     unreadNotices,
+    pendingCandidateCount,
+    fetchPendingCandidateCount,
+    requestOpenCandidates,
+    takeOpenCandidatesRequest,
     workKbId,
     features,
     fetchBootstrap,

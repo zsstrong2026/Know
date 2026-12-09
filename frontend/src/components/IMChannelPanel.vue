@@ -915,6 +915,8 @@ async function pollOnce() {
       wechatQRContent.value = '';
       wechatQRImgUrl.value = '';
       MessagePlugin.success(t('agentEditor.im.wechatBindSuccess'));
+      // 扫码会作废旧 bot，新凭据必须立即落库，否则渠道仍持旧 token 会静默停摆
+      await persistWeChatCredentials();
       return;
     }
     if (statusRes.data.status === 'expired') {
@@ -935,6 +937,29 @@ function stopWeChatPolling() {
   if (wechatPollTimer) {
     clearTimeout(wechatPollTimer);
     wechatPollTimer = null;
+  }
+}
+
+// persistWeChatCredentials 在扫码确认后立即保存已有渠道的新凭据，避免用户漏点「保存」
+// 导致渠道继续使用已被作废的旧 token（长轮询会停摆，消息无响应）。
+async function persistWeChatCredentials() {
+  if (!editingChannel.value) return; // 新建渠道仍由抽屉「保存」完成创建
+  try {
+    await updateIMChannel(editingChannel.value.id, {
+      name: resolvedChannelName(),
+      mode: formData.value.mode,
+      output_mode: formData.value.output_mode,
+      locale: formData.value.locale,
+      session_mode: formData.value.session_mode,
+      knowledge_base_id: normalizeOptionalString(formData.value.knowledge_base_id),
+      credentials: formData.value.credentials,
+      enabled: editingEnabled.value,
+      ...(formData.value.target_agent_id ? { agent_id: formData.value.target_agent_id } : {}),
+    });
+    await loadChannels();
+  } catch (e: any) {
+    const msg = e?.message || (typeof e?.error === 'string' ? e.error : null) || t('common.operationFailed');
+    MessagePlugin.error(msg);
   }
 }
 

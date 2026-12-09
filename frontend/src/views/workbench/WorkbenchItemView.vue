@@ -175,8 +175,16 @@
       :goal-entry-visible="isDatabase && canUseAI && !dbState.readonly"
       :goal-entry-disabled="aiDisabled || !dbState.ready"
       :gantt-open="ganttOpen"
+      :pending-candidate-count="workbenchStore.pendingCandidateCount"
+      :todo-entry-visible="isDatabase && canUseAI && !dbState.readonly"
+      :todo-candidate-count="todoCounts.candidates"
+      :todo-update-count="todoCounts.updates"
       @goal-ai="goalAIOpen = true"
       @toggle-gantt="toggleGantt"
+      @open-candidates="openCandidateDialog"
+      @todo-candidates="runTodoLane('todo-candidates')"
+      @todo-updates="runTodoLane('todo-updates')"
+      @todo-sync="runTodoLane('todo-sync')"
     />
 
     <!-- 行详情抽屉：自研只读版，数据来自同一个 dataSource（原型 .db-drawer） -->
@@ -367,6 +375,20 @@
       :origin="collectOrigin"
       @confirm="onCollectConfirm"
     />
+
+    <!-- 归档候选：识别结果先落后端候选池，这里按来源文档分组做人工确认 -->
+    <CollectDialog
+      v-model:visible="candidateOpen"
+      :candidates="candidateRows"
+      :origin="'archive'"
+      :loading="candidateApplying"
+      grouped
+      editable-due
+      allow-ignore
+      @confirm="onCandidateConfirm"
+      @ignore="onCandidateIgnore"
+      @ignore-all="onCandidateIgnoreAll"
+    />
   </section>
 </template>
 
@@ -404,12 +426,16 @@ import ImportMaterialDialog from './components/ImportMaterialDialog.vue'
 import CollectDialog from './components/CollectDialog.vue'
 import GoalAIDialog from './components/GoalAIDialog.vue'
 import {
+  consumeArchiveItemCandidates,
   createArchive,
   createWorkbenchTemplate,
+  dismissArchiveItemCandidates,
   getArchiveState,
   getWorkbenchItem,
+  listArchiveItemCandidates,
   listWorkbenchTemplates,
   refreshArchive,
+  reopenArchiveItemCandidates,
   requestItemCandidates,
   requestWorkbenchRelations,
   restoreWorkbenchVersion,
@@ -425,6 +451,7 @@ import { captureWorkbenchThumbnail } from '@/workbench/thumbnail'
 import { WB_NOTE_DETAIL_EVENT, noteCardTitle } from '@/workbench/editor/note-events'
 import { createPageAIAdapter, type PageAIAdapterOptions } from '@/workbench/ai/editor-adapter'
 import { useWorkbenchPrefs } from '@/workbench/use-workbench-prefs'
+import { useArchiveItemSync } from '@/workbench/use-archive-item-sync'
 import { useWorkbenchStore } from '@/stores/workbench'
 import { type ArchiveBadgeAction } from '@/workbench/archive-status'
 import { resolveWorkbenchBack } from '@/workbench/back-target'
@@ -641,6 +668,18 @@ const importOpen = ref(false)
 /** 识别事项：预览弹窗、候选列表与加载态 */
 const collectOpen = ref(false)
 const collectCandidates = ref<ItemCandidate[]>([])
+
+/**
+ * 归档候选确认弹窗：归档时识别结果先落后端候选池，进入事项页后在这里人工确认。
+ * 与「识别事项」弹窗共用组件，但来源、分组和忽略能力不同。
+ */
+const candidateOpen = ref(false)
+const candidateRows = ref<ItemCandidate[]>([])
+const candidateApplying = ref(false)
+/** 本次页面生命周期是否已做过自动弹窗判断，避免 onUpdate 高频重复触发 */
+let candidatePromptChecked = false
+/** 同一标签页会话只自动弹一次；关掉后靠角标 / 工具条入口再次打开 */
+const CANDIDATE_PROMPT_SESSION_KEY = 'workbench:candidates-prompted'
 const collectLoading = ref(false)
 const collectOrigin = ref<ItemCandidateOrigin>('ai')
 /** AI 新建目标：弹窗开关（落库由 applyGoalPlan 统一执行） */
@@ -689,6 +728,7 @@ watch(title, (value) => {
  * 不解构 store：Pinia 解构会 unwrap computed，之后不能再取 .value。
  */
 const workbenchStore = useWorkbenchStore()
+const { stageAfterArchive, notifyRecognized } = useArchiveItemSync()
 const templateEnabled = computed(() => workbenchStore.features.templates)
 const aiFeatureEnabled = computed(() => workbenchStore.features.ai)
 
@@ -899,22 +939,6 @@ const dbMenuActions = computed<Array<{ value: string; label: string; disabled?: 
     label: t('workbench.database.ai.entry'),
     disabled: aiDisabled.value || !dbState.value.ready,
   },
-  // IM 待办助手三条车道：候选确认 / 应用变更 / 同步到提醒。只读或数据库未就绪时禁用。
-  {
-    value: 'todo-candidates',
-    label: t('workbench.database.toolbar.todoCandidates', { count: todoCounts.value.candidates }),
-    disabled: aiDisabled.value || !dbState.value.ready,
-  },
-  {
-    value: 'todo-updates',
-    label: t('workbench.database.toolbar.todoUpdates', { count: todoCounts.value.updates }),
-    disabled: aiDisabled.value || !dbState.value.ready,
-  },
-  {
-    value: 'todo-sync',
-    label: t('workbench.database.toolbar.todoSync'),
-    disabled: aiDisabled.value || !dbState.value.ready,
-  },
 ])
 
 /** 工具条菜单的动作复用同一个分派函数，避免两处行为漂移。 */
@@ -938,17 +962,80 @@ async function refreshTodoCounts() {
   const counts = await helper.refresh()
   todoCounts.value = { candidates: counts.candidates, updates: counts.updates }
 }
+/**
+ * 三条车道执行前的确认弹窗。
+ *
+ * 这三点都会改动库内数据或对外同步提醒，不能点一下就直接生效；
+ * 用 DialogPlugin 保持与项目内其它危险操作一致的交互。
+ */
+function confirmTodoLane(value: string): Promise<boolean> {
+  const isCandidates = value === 'todo-candidates'
+  const isUpdates = value === 'todo-updates'
+  const header = isCandidates
+    ? t('workbench.database.toolbar.todoCandidatesConfirmTitle')
+    : isUpdates
+      ? t('workbench.database.toolbar.todoUpdatesConfirmTitle')
+      : t('workbench.database.toolbar.todoSyncConfirmTitle')
+  const body = isCandidates
+    ? t('workbench.database.toolbar.todoCandidatesConfirmBody', {
+        count: todoCounts.value.candidates,
+      })
+    : isUpdates
+      ? t('workbench.database.toolbar.todoUpdatesConfirmBody', {
+          count: todoCounts.value.updates,
+        })
+      : t('workbench.database.toolbar.todoSyncConfirmBody')
+  const confirmText = isCandidates
+    ? t('workbench.database.toolbar.todoCandidatesConfirmAction')
+    : isUpdates
+      ? t('workbench.database.toolbar.todoUpdatesConfirmAction')
+      : t('workbench.database.toolbar.todoSyncConfirmAction')
+
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (confirmed: boolean) => {
+      if (settled) return
+      settled = true
+      resolve(confirmed)
+    }
+    const dialog = DialogPlugin.confirm({
+      header,
+      body,
+      confirmBtn: confirmText,
+      cancelBtn: t('workbench.database.toolbar.todoCancel'),
+      onConfirm: () => {
+        dialog.hide()
+        finish(true)
+      },
+      onCancel: () => {
+        dialog.hide()
+        finish(false)
+      },
+      onClose: () => finish(false),
+    })
+  })
+}
+
 async function runTodoLane(value: string) {
   const helper = currentTodoAssistant()
   if (!helper) {
     MessagePlugin.warning(t('workbench.database.toolbar.todoFailed'))
     return
   }
+  // 先确认再执行：取消时不能触达任何写库 / 同步接口。
+  if (!(await confirmTodoLane(value))) return
   try {
     if (value === 'todo-candidates') {
       const outcome = await helper.applyCandidates()
       if (outcome.applied > 0) {
         MessagePlugin.success(t('workbench.database.toolbar.todoCandidatesDone', { count: outcome.applied }))
+        // 确认候选后自动同步一次提醒，用户无需再手动点「同步到提醒」；
+        // 失败不阻塞行写入，仍可用工具条的同步入口重试。
+        try {
+          await helper.syncToReminders()
+        } catch (err) {
+          void err
+        }
       } else {
         MessagePlugin.info(t('workbench.database.toolbar.todoNone'))
       }
@@ -1915,46 +2002,24 @@ async function submitArchive(action: ArchiveBadgeAction, options: { silent?: boo
 }
 
 /**
- * 归档后自动同步事项（用户确认的口径：直接入库，不做二次确认）。
+ * 归档后把正文里的安排识别为「待确认候选」。
  *
  * 三条边界：
  *   - 事项表自身归档不触发（否则会把自己的行再识别一遍）；
  *   - AI 关闭时不做（识别依赖模型，规则路径只认正文待办，归档场景收益低）；
- *   - 全程异步：归档已经成功，任何失败都只影响这次同步，不回滚归档、不弹错误。
- * 成功后给一张带「撤销」的通知卡片，撤销按本次写入的行 id 删除。
+ *   - 全程异步：归档已经成功，任何失败都只影响这次识别，不回滚归档、不弹错误。
+ * 成功后只提示「有新事项待确认」，真正的落表由用户在事项模块确认。
  */
 function scheduleItemSync(markdown: string) {
-  if (isDatabase.value || !canUseAI.value) return
+  if (isDatabase.value) return
   void (async () => {
-    const { syncItemsAfterArchive, undoItemSync } = await import('@/workbench/item-extract')
-    const outcome = await syncItemsAfterArchive({
-      itemId: itemId.value,
+    const recognized = await stageAfterArchive({
+      sourceId: itemId.value,
       sourceTitle: title.value,
+      sourceVersion: Math.max(0, archivedVersion.value ?? 0),
       markdown,
-      agentId: aiPrefs.value.defaultAgentId || undefined,
     })
-    if (outcome.rows <= 0) return
-    NotifyPlugin.info({
-      title: t('workbench.collect.title'),
-      content: t('workbench.database.itemExtract.applied', { title: title.value, count: outcome.rows }),
-      duration: 8000,
-      closeBtn: true,
-      footer: () =>
-        h(
-          't-button',
-          {
-            size: 'small',
-            variant: 'text',
-            onClick: async () => {
-              const removed = await undoItemSync(outcome.rowIds)
-              if (removed > 0) {
-                MessagePlugin.success(t('workbench.database.itemExtract.undone', { count: removed }))
-              }
-            },
-          },
-          () => t('workbench.database.itemExtract.undo'),
-        ),
-    })
+    await notifyRecognized(recognized)
   })()
 }
 
@@ -2038,6 +2103,8 @@ async function restoreVersion(version: number) {
 
 onMounted(async () => {
   window.addEventListener(WB_NOTE_DETAIL_EVENT, openNoteDetail)
+  // 角标点击可能发生在事项页自身：监听事件直接打开候选弹窗。
+  window.addEventListener('workbench:open-candidates', onOpenCandidatesEvent)
   // 归档状态与条目元数据互不依赖：并行发起，避免把它夹在两次 await 之间
   // 白等一个往返。refreshArchiveState 自己吞掉错误，也不会抛，这里直接丢弃句柄。
   void refreshArchiveState()
@@ -2248,11 +2315,14 @@ async function setupDatabaseTools(handle: NonNullable<typeof session.editor.valu
       dbState.value = { ...controller.state }
       // 数据视图晚于控制器就绪：状态一变就尝试消费「收集事项」暂存。
       void applyPendingCollect(controller)
+      // 首次就绪时判断是否需要自动弹出归档候选确认框。
+      void maybePromptCandidates(controller)
     })
     dbState.value = { ...controller.state }
     dbController.value = controller
     // 首次 derive 可能早于 onUpdate 注册：补一次，避免错过已经就绪的时机。
     void applyPendingCollect(controller)
+    void maybePromptCandidates(controller)
   } catch {
     // 数据库块缺失（历史条目/模板异常）时不显示工具条，不影响编辑与保存。
     dbController.value = null
@@ -2351,6 +2421,231 @@ async function applyPendingCollect(controller: DatabaseToolbarController) {
     return
   }
   MessagePlugin.success(t('workbench.collect.applied', { count: outcome.rows }))
+}
+
+/** 后端候选行 → 弹窗可编辑的候选结构：保留 candidateId 供确认/忽略回写状态。 */
+function mapArchiveCandidate(row: {
+  id: string
+  source_id: string
+  source_title: string
+  title: string
+  due_date: string
+  owner_name: string
+  priority: string
+  relation: string
+  relation_href: string
+  evidence: string
+  confidence: number
+}): ItemCandidate {
+  return {
+    title: row.title,
+    due: row.due_date,
+    owner: row.owner_name,
+    priority: row.priority,
+    relation: row.relation,
+    relationHref: row.relation_href,
+    evidence: row.evidence,
+    confidence: row.confidence,
+    candidateId: row.id,
+    sourceId: row.source_id,
+    sourceTitle: row.source_title,
+  }
+}
+
+/** 手动打开候选弹窗（工具条入口 / 角标点击 / Toast 跳转）。 */
+async function openCandidateDialog() {
+  const controller = dbController.value
+  if (!isDatabase.value || !controller?.state.ready) return
+  try {
+    const rows = await listArchiveItemCandidates('pending')
+    candidateRows.value = rows.map(mapArchiveCandidate)
+    if (!candidateRows.value.length) {
+      candidateOpen.value = false
+      await workbenchStore.fetchPendingCandidateCount()
+      return
+    }
+    candidateOpen.value = true
+  } catch {
+    // 拉取失败不打扰用户；角标保留，下次进入事项页会重试。
+  }
+}
+
+/**
+ * 进入事项页时的自动提示：有未处理候选才弹，同一标签页会话只自动弹一次。
+ * 关闭弹窗不改变角标：只有候选全部处理完才消失。
+ */
+async function maybePromptCandidates(controller: DatabaseToolbarController) {
+  if (!isDatabase.value || !controller.state.ready) return
+  if (workbenchStore.takeOpenCandidatesRequest()) {
+    await openCandidateDialog()
+    return
+  }
+  if (candidatePromptChecked) return
+  candidatePromptChecked = true
+  await workbenchStore.fetchPendingCandidateCount()
+  if (!workbenchStore.pendingCandidateCount) return
+  if (sessionStorage.getItem(CANDIDATE_PROMPT_SESSION_KEY) === '1') return
+  sessionStorage.setItem(CANDIDATE_PROMPT_SESSION_KEY, '1')
+  await openCandidateDialog()
+}
+
+/**
+ * 确认归档候选：按来源文档分组写事项表，再回写候选状态。
+ *
+ * 写入与状态回写不是原子操作：中途失败时保留 pending 候选，
+ * 下次确认会被事项表指纹去重拦住，不会产生重复行。
+ */
+async function onCandidateConfirm(picked: ItemCandidate[]) {
+  const controller = dbController.value
+  if (!controller || candidateApplying.value) return
+  candidateApplying.value = true
+  try {
+    const { kept } = dedupeCandidates(picked, controller.existingFingerprints())
+    const keptIds = new Set(kept.map((row) => row.candidateId).filter(Boolean))
+    // 表内已存在的事项不再写入，并把对应候选标为忽略，避免每次进事项页都重复提示。
+    const duplicateIds = picked
+      .map((row) => row.candidateId)
+      .filter((id): id is string => Boolean(id) && !keptIds.has(id))
+    if (!kept.length) {
+      try {
+        if (duplicateIds.length) {
+          await dismissArchiveItemCandidates(duplicateIds)
+          await workbenchStore.fetchPendingCandidateCount()
+        }
+      } catch {
+        // 去重记录失败不影响弹窗关闭，下次仍会被表内指纹拦住。
+      }
+      candidateRows.value = []
+      candidateOpen.value = false
+      MessagePlugin.info(t('workbench.candidates.allExisted'))
+      return
+    }
+
+    // 按来源文档分组：来源列要写真实文档标题，不能把多篇文档混成一行。
+    const groups = new Map<string, ItemCandidate[]>()
+    for (const row of kept) {
+      const key = row.sourceId || row.sourceTitle || 'unknown'
+      const bucket = groups.get(key) ?? []
+      bucket.push(row)
+      groups.set(key, bucket)
+    }
+
+    const consumedIds: string[] = []
+    const writtenRowIds: string[] = []
+    // candidateId → 新行 id：applyAiPatch 的 rowIds 与本次写入顺序一致。
+    const rowIdByCandidate = new Map<string, string>()
+    for (const rows of groups.values()) {
+      const schema = controller.itemWriteSchema(rows[0]?.sourceTitle)
+      if (!schema) {
+        MessagePlugin.warning(t('workbench.candidates.notReady'))
+        return
+      }
+      schema.sourceLabel = controller.sourceLabel('archive')
+      const patch = buildItemPatch(await attachRelationLinks(rows, itemId.value), schema)
+      const outcome = controller.applyAiPatch(patch, false)
+      if (!outcome) {
+        MessagePlugin.warning(t('workbench.candidates.notReady'))
+        return
+      }
+      outcome.rowIds.forEach((rowId, index) => {
+        const candidateId = rows[index]?.candidateId
+        if (!candidateId) return
+        rowIdByCandidate.set(candidateId, rowId)
+        consumedIds.push(candidateId)
+        writtenRowIds.push(rowId)
+      })
+    }
+
+    await consumeArchiveItemCandidates(
+      kept
+        .filter((row) => row.candidateId && rowIdByCandidate.has(row.candidateId))
+        .map((row) => ({
+          id: row.candidateId as string,
+          row_id: rowIdByCandidate.get(row.candidateId as string) as string,
+          title: row.title,
+          due: row.due,
+        })),
+    )
+    await workbenchStore.fetchPendingCandidateCount()
+    candidateOpen.value = false
+    candidateRows.value = []
+    if (duplicateIds.length) {
+      // 与写入解耦：即使去重记录失败，也不能影响已经落表的事项。
+      try {
+        await dismissArchiveItemCandidates(duplicateIds)
+        await workbenchStore.fetchPendingCandidateCount()
+        MessagePlugin.info(t('workbench.candidates.skipped', { count: duplicateIds.length }))
+      } catch {
+        // 忽略失败只影响下一次提示，不影响本次同步结果。
+      }
+    }
+    // 撤销：删刚写入的行 + 候选退回 pending，与手动识别的反悔体验保持一致。
+    NotifyPlugin.info({
+      title: t('workbench.candidates.appliedTitle'),
+      content: t('workbench.candidates.appliedContent', { count: writtenRowIds.length }),
+      duration: 8000,
+      closeBtn: true,
+      footer: () =>
+        h(
+          't-button',
+          {
+            size: 'small',
+            variant: 'text',
+            onClick: async () => {
+              const removed = controller.deleteRows(writtenRowIds)
+              if (removed <= 0) return
+              await reopenArchiveItemCandidates(consumedIds)
+              await workbenchStore.fetchPendingCandidateCount()
+              MessagePlugin.success(t('workbench.candidates.undone', { count: removed }))
+            },
+          },
+          () => t('workbench.candidates.undo'),
+        ),
+    })
+  } catch {
+    MessagePlugin.error(t('workbench.candidates.applyFailed'))
+  } finally {
+    candidateApplying.value = false
+  }
+}
+
+/** 忽略单条候选：记录 dismissed，后续重新归档不再提示同一件事。 */
+async function onCandidateIgnore(candidate: ItemCandidate) {
+  if (!candidate.candidateId) return
+  try {
+    const dismissed = await dismissArchiveItemCandidates([candidate.candidateId])
+    if (dismissed > 0) {
+      candidateRows.value = candidateRows.value.filter(
+        (row) => row.candidateId !== candidate.candidateId,
+      )
+      await workbenchStore.fetchPendingCandidateCount()
+    }
+    if (!candidateRows.value.length) candidateOpen.value = false
+  } catch {
+    MessagePlugin.error(t('workbench.candidates.dismissFailed'))
+  }
+}
+
+/** 全部忽略：用户明确表示这批候选都不需要。 */
+async function onCandidateIgnoreAll() {
+  const ids = candidateRows.value
+    .map((row) => row.candidateId)
+    .filter((id): id is string => Boolean(id))
+  if (!ids.length) return
+  try {
+    await dismissArchiveItemCandidates(ids)
+    await workbenchStore.fetchPendingCandidateCount()
+    candidateRows.value = []
+    candidateOpen.value = false
+    MessagePlugin.success(t('workbench.candidates.dismissedAll', { count: ids.length }))
+  } catch {
+    MessagePlugin.error(t('workbench.candidates.dismissFailed'))
+  }
+}
+
+/** 角标点击（跨组件事件）：事项页已就绪时直接打开弹窗。 */
+function onOpenCandidatesEvent() {
+  void openCandidateDialog()
 }
 
 /**
@@ -2530,6 +2825,7 @@ function teardownDatabaseTools() {
 
 onBeforeUnmount(() => {
   window.removeEventListener(WB_NOTE_DETAIL_EVENT, openNoteDetail)
+  window.removeEventListener('workbench:open-candidates', onOpenCandidatesEvent)
   // 待触发的自动同步直接丢弃：离开页面时 flush 与归档提交会互相抢 base_version，
   // 一旦 409 就变成「离开时报错」。下次进来徽标仍是「归档已过期」，手动点一下即可。
   if (autoSyncTimer) {

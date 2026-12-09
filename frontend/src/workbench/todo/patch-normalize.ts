@@ -13,6 +13,9 @@
  *    名为 "done" 的选项（看板多出一列，Task-7 记录的已知偏差）。这里按选项 id 反查
  *    真实文案，`cancelled` 归到「已完成」档（该行不再参与提醒；取消语义由镜像状态承载）。
  *
+ * 3. **其它下拉列同理**：服务端补丁写的是选项 id（如 `wb-src-ai`），必须按 id 反查
+ *    文案，否则会新建一个名为 "wb-src-ai" 的脏选项。
+ *
  * 纯函数、不依赖 BlockSuite，可在 `tsx --test` 里直接跑（见 patch-normalize.test.ts）。
  */
 import { normalizeStatus } from './reminder-sync'
@@ -78,6 +81,13 @@ export function normalizeTodoPatch<T extends { ops: unknown[] }>(patch: T, colum
         }
         if (column.id === WORKBENCH_DB_COLUMNS.status) {
           cells[column.name] = statusLabel(value) ?? value
+          continue
+        }
+        // 其它下拉列（来源/负责人等）：服务端写的是选项 id，写入层只按选项文案匹配，
+        // 直接把 id 塞进去会新建一个名为 "wb-src-ai" 的脏选项。这里按 id 反查文案。
+        if (column.type === 'select' || column.type === 'multi-select') {
+          const matched = (column.options ?? []).find((option) => option.id === value)
+          cells[column.name] = matched ? matched.value : value
           continue
         }
         cells[column.name] = value
