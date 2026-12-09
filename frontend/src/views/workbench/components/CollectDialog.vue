@@ -50,12 +50,15 @@
               >
                 <label class="collect-row">
                   <t-checkbox v-model="checked[entry.index]" />
-                  <!-- 标题就地可改：AI 给出的措辞常常需要用户润色后才入库 -->
+                  <!-- 标题就地可改：AI 给出的措辞常常需要用户润色后才入库；
+                       IM 待办候选写的是服务端补丁，标题只读，避免「改了不生效」的误解 -->
                   <input
+                    v-if="!readonlyTitle"
                     v-model="rows[entry.index].title"
                     class="collect-title"
                     :aria-label="t('workbench.collect.titleField')"
                   />
+                  <span v-else class="collect-title-text">{{ entry.row.title }}</span>
                 </label>
                 <div class="collect-meta">
                   <!-- 归档候选允许就地改截止日：格式不合法时确认阶段会清空该字段 -->
@@ -116,6 +119,12 @@ const props = defineProps<{
   editableDue?: boolean
   /** 允许逐条 / 全部忽略（归档候选池） */
   allowIgnore?: boolean
+  /** 覆盖默认标题（IM 待办候选复用本组件但标题语义不同） */
+  title?: string
+  /** 覆盖默认提示语 */
+  hint?: string
+  /** 标题只读：候选写入的是服务端补丁，就地改标题不会生效 */
+  readonlyTitle?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -133,6 +142,7 @@ const rows = ref<ItemCandidate[]>([])
 const checked = ref<boolean[]>([])
 
 const hint = computed(() => {
+  if (props.hint) return props.hint
   if (props.origin === 'todo') return t('workbench.collect.hintTodo')
   if (props.origin === 'archive') {
     return props.loading ? t('workbench.candidates.applying') : t('workbench.candidates.hint')
@@ -140,11 +150,12 @@ const hint = computed(() => {
   return t('workbench.collect.hint')
 })
 
-const dialogTitle = computed(() =>
-  props.origin === 'archive'
+const dialogTitle = computed(() => {
+  if (props.title) return props.title
+  return props.origin === 'archive'
     ? t('workbench.candidates.dialogTitle')
-    : t('workbench.collect.title'),
-)
+    : t('workbench.collect.title')
+})
 
 const emptyText = computed(() =>
   props.origin === 'todo' ? t('workbench.collect.empty') : t('workbench.collect.emptyAi'),
@@ -321,6 +332,15 @@ function onIgnoreAll() {
     background: var(--td-bg-color-container);
     outline: none;
   }
+}
+
+/* 只读标题：与行内输入同样字号，但不显示可编辑的边框与悬停反馈 */
+.collect-title-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-sm);
+  word-break: break-word;
 }
 
 .collect-meta {

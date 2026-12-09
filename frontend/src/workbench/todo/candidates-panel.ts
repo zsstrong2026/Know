@@ -124,13 +124,19 @@ export interface CandidateLaneOutcome {
  * 顺序很重要：**先 apply 成功、再 consume**。反过来的话，网络抖动会让候选
  * 已消费但行没写进去，用户永远看不到那条待办。
  */
-export async function applyTodoCandidates(deps: TodoLaneDeps): Promise<CandidateLaneOutcome> {
+export async function applyTodoCandidates(
+  deps: TodoLaneDeps,
+  /** 只写入这些候选；不传表示应用队列里的全部候选 */
+  onlyIds?: ReadonlySet<string>,
+): Promise<CandidateLaneOutcome> {
   let items: TodoCandidate[] = []
   try {
     items = (await deps.fetchCandidates()).items ?? []
   } catch (error) {
     return { total: 0, applied: 0, skipped: 0, error: String(error) }
   }
+  // 预览弹窗里未勾选的候选本次不入表：保留 pending，用户下次仍可确认。
+  if (onlyIds) items = items.filter((candidate) => onlyIds.has(candidate.id))
 
   let applied = 0
   let skipped = 0

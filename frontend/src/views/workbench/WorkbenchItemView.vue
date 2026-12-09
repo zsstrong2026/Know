@@ -389,6 +389,21 @@
       @ignore="onCandidateIgnore"
       @ignore-all="onCandidateIgnoreAll"
     />
+
+    <!-- IM 待办候选：先列出具体待办再决定是否入表；取消勾选 / 忽略都不会写库 -->
+    <CollectDialog
+      v-model:visible="todoCandidatesOpen"
+      :title="$t('workbench.database.toolbar.todoCandidatesConfirmTitle')"
+      :hint="$t('workbench.database.toolbar.todoCandidatesDialogHint')"
+      :candidates="todoCandidateRows"
+      :origin="'todo'"
+      :loading="todoCandidatesApplying"
+      readonly-title
+      allow-ignore
+      @confirm="onTodoCandidateConfirm"
+      @ignore="onTodoCandidateIgnore"
+      @ignore-all="onTodoCandidateIgnoreAll"
+    />
   </section>
 </template>
 
@@ -963,33 +978,24 @@ async function refreshTodoCounts() {
   todoCounts.value = { candidates: counts.candidates, updates: counts.updates }
 }
 /**
- * 三条车道执行前的确认弹窗。
+ * 应用变更 / 同步提醒前的确认弹窗。
  *
- * 这三点都会改动库内数据或对外同步提醒，不能点一下就直接生效；
+ * 这两条车道会覆盖库内已有值或对外同步提醒，不能点一下就直接生效；
  * 用 DialogPlugin 保持与项目内其它危险操作一致的交互。
  */
 function confirmTodoLane(value: string): Promise<boolean> {
-  const isCandidates = value === 'todo-candidates'
   const isUpdates = value === 'todo-updates'
-  const header = isCandidates
-    ? t('workbench.database.toolbar.todoCandidatesConfirmTitle')
-    : isUpdates
-      ? t('workbench.database.toolbar.todoUpdatesConfirmTitle')
-      : t('workbench.database.toolbar.todoSyncConfirmTitle')
-  const body = isCandidates
-    ? t('workbench.database.toolbar.todoCandidatesConfirmBody', {
-        count: todoCounts.value.candidates,
+  const header = isUpdates
+    ? t('workbench.database.toolbar.todoUpdatesConfirmTitle')
+    : t('workbench.database.toolbar.todoSyncConfirmTitle')
+  const body = isUpdates
+    ? t('workbench.database.toolbar.todoUpdatesConfirmBody', {
+        count: todoCounts.value.updates,
       })
-    : isUpdates
-      ? t('workbench.database.toolbar.todoUpdatesConfirmBody', {
-          count: todoCounts.value.updates,
-        })
-      : t('workbench.database.toolbar.todoSyncConfirmBody')
-  const confirmText = isCandidates
-    ? t('workbench.database.toolbar.todoCandidatesConfirmAction')
-    : isUpdates
-      ? t('workbench.database.toolbar.todoUpdatesConfirmAction')
-      : t('workbench.database.toolbar.todoSyncConfirmAction')
+    : t('workbench.database.toolbar.todoSyncConfirmBody')
+  const confirmText = isUpdates
+    ? t('workbench.database.toolbar.todoUpdatesConfirmAction')
+    : t('workbench.database.toolbar.todoSyncConfirmAction')
 
   return new Promise((resolve) => {
     let settled = false
@@ -1017,6 +1023,11 @@ function confirmTodoLane(value: string): Promise<boolean> {
 }
 
 async function runTodoLane(value: string) {
+  // 候选先列出具体待办：用户在预览里勾选 / 忽略后才知道哪些会入表。
+  if (value === 'todo-candidates') {
+    await openTodoCandidatesDialog()
+    return
+  }
   const helper = currentTodoAssistant()
   if (!helper) {
     MessagePlugin.warning(t('workbench.database.toolbar.todoFailed'))
@@ -1025,21 +1036,7 @@ async function runTodoLane(value: string) {
   // 先确认再执行：取消时不能触达任何写库 / 同步接口。
   if (!(await confirmTodoLane(value))) return
   try {
-    if (value === 'todo-candidates') {
-      const outcome = await helper.applyCandidates()
-      if (outcome.applied > 0) {
-        MessagePlugin.success(t('workbench.database.toolbar.todoCandidatesDone', { count: outcome.applied }))
-        // 确认候选后自动同步一次提醒，用户无需再手动点「同步到提醒」；
-        // 失败不阻塞行写入，仍可用工具条的同步入口重试。
-        try {
-          await helper.syncToReminders()
-        } catch (err) {
-          void err
-        }
-      } else {
-        MessagePlugin.info(t('workbench.database.toolbar.todoNone'))
-      }
-    } else if (value === 'todo-updates') {
+    if (value === 'todo-updates') {
       const outcome = await helper.applyUpdates()
       if (outcome.applied > 0) {
         MessagePlugin.success(t('workbench.database.toolbar.todoUpdatesDone', { count: outcome.applied }))
@@ -1054,6 +1051,120 @@ async function runTodoLane(value: string) {
   } catch (err) {
     MessagePlugin.error(t('workbench.database.toolbar.todoFailed'))
     void err
+  }
+}
+
+/** IM 待办候选预览：先看到具体待办，再决定哪些入表、哪些忽略。 */
+const todoCandidatesOpen = ref(false)
+const todoCandidateRows = ref<ItemCandidate[]>([])
+const todoCandidatesApplying = ref(false)
+
+/** 从候选补丁的 add_row 里取截止日；cells 以列 id 为 key，解析失败按空处理。 */
+function todoCandidateDue(patch: unknown): string {
+  let root = patch
+  if (typeof root === 'string') {
+    try {
+      root = JSON.parse(root)
+    } catch {
+      return ''
+    }
+  }
+  const ops = (root as { ops?: Array<{ op?: string; cells?: Record<string, unknown> }> } | null)?.ops
+  const addRow = ops?.find((op) => op?.op === 'add_row')
+  const value = addRow?.cells?.['wb-col-date']
+  return typeof value === 'string' ? value : ''
+}
+
+/** 打开前拉一次最新队列：角标可能已过期（IM 侧刚识别出新待办）。 */
+async function openTodoCandidatesDialog() {
+  const helper = currentTodoAssistant()
+  if (!helper) {
+    MessagePlugin.warning(t('workbench.database.toolbar.todoFailed'))
+    return
+  }
+  const counts = await helper.refresh()
+  if (counts.error) MessagePlugin.warning(t('workbench.database.toolbar.todoFailed'))
+  todoCandidateRows.value = helper.pending().candidates.map((candidate) => ({
+    title: candidate.title,
+    due: todoCandidateDue(candidate.patch_json),
+    confidence: candidate.confidence,
+    candidateId: candidate.id,
+  }))
+  if (!todoCandidateRows.value.length) {
+    MessagePlugin.info(t('workbench.database.toolbar.todoNone'))
+    return
+  }
+  todoCandidatesOpen.value = true
+}
+
+/** 写入勾选的候选；未勾选的保留在队列里，下次仍可确认。 */
+async function onTodoCandidateConfirm(picked: ItemCandidate[]) {
+  const helper = currentTodoAssistant()
+  if (!helper || todoCandidatesApplying.value) return
+  const ids = picked
+    .map((row) => row.candidateId)
+    .filter((id): id is string => Boolean(id))
+  if (!ids.length) return
+  todoCandidatesApplying.value = true
+  try {
+    const outcome = await helper.applyCandidates(ids)
+    if (outcome.applied > 0) {
+      MessagePlugin.success(t('workbench.database.toolbar.todoCandidatesDone', { count: outcome.applied }))
+      // 写入后自动同步一次提醒；失败不阻塞行写入，仍可手动点「同步到提醒」。
+      try {
+        await helper.syncToReminders()
+      } catch (err) {
+        void err
+      }
+    } else {
+      MessagePlugin.info(t('workbench.database.toolbar.todoNone'))
+    }
+    const appliedIds = new Set(ids)
+    todoCandidateRows.value = todoCandidateRows.value.filter(
+      (row) => !appliedIds.has(row.candidateId ?? ''),
+    )
+    if (!todoCandidateRows.value.length) todoCandidatesOpen.value = false
+    await refreshTodoCounts()
+  } catch (err) {
+    MessagePlugin.error(t('workbench.database.toolbar.todoFailed'))
+    void err
+  } finally {
+    todoCandidatesApplying.value = false
+  }
+}
+
+/** 忽略单条候选：标记 dismissed，后续不再出现。 */
+async function onTodoCandidateIgnore(candidate: ItemCandidate) {
+  const helper = currentTodoAssistant()
+  if (!helper || !candidate.candidateId) return
+  try {
+    await helper.dismissCandidate(candidate.candidateId)
+    todoCandidateRows.value = todoCandidateRows.value.filter(
+      (row) => row.candidateId !== candidate.candidateId,
+    )
+    if (!todoCandidateRows.value.length) todoCandidatesOpen.value = false
+    await refreshTodoCounts()
+  } catch {
+    MessagePlugin.error(t('workbench.candidates.dismissFailed'))
+  }
+}
+
+/** 全部忽略：这批候选都不入表。 */
+async function onTodoCandidateIgnoreAll() {
+  const helper = currentTodoAssistant()
+  if (!helper) return
+  const ids = todoCandidateRows.value
+    .map((row) => row.candidateId)
+    .filter((id): id is string => Boolean(id))
+  if (!ids.length) return
+  try {
+    await helper.dismissCandidates(ids)
+    todoCandidateRows.value = []
+    todoCandidatesOpen.value = false
+    await refreshTodoCounts()
+    MessagePlugin.success(t('workbench.candidates.dismissedAll', { count: ids.length }))
+  } catch {
+    MessagePlugin.error(t('workbench.candidates.dismissFailed'))
   }
 }
 
