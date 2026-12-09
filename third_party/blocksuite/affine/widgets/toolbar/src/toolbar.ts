@@ -86,15 +86,6 @@ export class AffineToolbarWidget extends WidgetComponent {
       transition-timing-function: ease;
     }
 
-    /**
-     * AI 组贴在工具条右侧时（PageAILayer 写入该标记），
-     * 右侧圆角让给 AI 组，两者拼成一条连续的浮条，接缝处不会出现两个圆角。
-     */
-    editor-toolbar[data-wb-ai-attached] {
-      border-top-right-radius: 0;
-      border-bottom-right-radius: 0;
-    }
-
     editor-toolbar[data-placement='inner'] {
       background-color: unset;
       box-shadow: unset;
@@ -299,6 +290,18 @@ export class AffineToolbarWidget extends WidgetComponent {
     const { flags, flavour$, message$, placement$ } = toolbarRegistry;
     const context = new ToolbarContext(std);
 
+    /**
+     * AI 组挂载点。
+     *
+     * 宿主页面（PageAILayer）把 AI 按钮 Teleport 到这里，格式组与 AI 组
+     * 才是同一条浮条；每次 renderToolbar 重建内容后要把它补回去。
+     */
+    const aiSlot = document.createElement('span');
+    aiSlot.dataset.wbAiSlot = 'true';
+    const ensureAiSlot = () => {
+      if (aiSlot.parentElement !== toolbar) toolbar.append(aiSlot);
+    };
+
     const isNativeTextSelection = () => {
       const dbSel = std.selection.find(DatabaseSelection);
       const dbViewSel = dbSel?.viewSelection;
@@ -319,6 +322,7 @@ export class AffineToolbarWidget extends WidgetComponent {
     if (IS_MOBILE) {
       toolbar.dataset.mobile = 'true';
       this.shadowRoot!.append(toolbar);
+      ensureAiSlot();
 
       // Position toolbar above virtual keyboard using Visual Viewport API
       updateMobilePosition = () => {
@@ -402,6 +406,7 @@ export class AffineToolbarWidget extends WidgetComponent {
       updateMobilePosition?.();
     } else {
       this.shadowRoot!.append(toolbar);
+      ensureAiSlot();
     }
 
     // Formatting
@@ -763,10 +768,55 @@ export class AffineToolbarWidget extends WidgetComponent {
         // 4. `Flag.Hovering`: inline links in note/database/table
         // 5. `Flag.Surface`: elements in edgeless
         renderToolbar(toolbar, context, flavour);
+        // renderToolbar 会重建工具条内容，AI 组挂载点要补回去
+        ensureAiSlot();
       })
     );
 
     let abortController = new AbortController();
+
+    /**
+     * 把工具条的视口矩形广播给宿主页面。
+     *
+     * 工具条在编辑器 shadow DOM 内，页面层（PageAILayer）拿不到它的位置，
+     * 也就无法把菜单挂到浮条下方；这里在每次定位/显隐变化后广播一次，
+     * 同时把 AI 组挂载点交给页面层做 Teleport。
+     */
+    const broadcastToolbarRect = () => {
+      const visible = toolbar.dataset.open === 'true';
+      const rect = visible ? toolbar.getBoundingClientRect() : null;
+      document.dispatchEvent(
+        new CustomEvent('wb:format-toolbar-rect', {
+          detail:
+            rect && rect.height > 0
+              ? {
+                  visible: true,
+                  element: toolbar,
+                  slot: aiSlot,
+                  top: rect.top,
+                  bottom: rect.bottom,
+                  right: rect.right,
+                  height: rect.height,
+                }
+              : { visible: false },
+        })
+      );
+    };
+    const rectObserver = new MutationObserver(broadcastToolbarRect);
+    // 定位是写 transform、显隐是切 data-open，两种变化都要通知页面层
+    rectObserver.observe(toolbar, {
+      attributes: true,
+      attributeFilter: ['style', 'data-open'],
+    });
+    disposables.add(() => rectObserver.disconnect());
+    // 组件销毁时通知页面层收起贴附，避免 AI 组停在旧位置
+    disposables.add(() => {
+      document.dispatchEvent(
+        new CustomEvent('wb:format-toolbar-rect', { detail: { visible: false } })
+      );
+    });
+    // 首帧补一次：工具条可能在观察者挂上之前就已完成定位
+    nextTick().then(broadcastToolbarRect).catch(console.error);
 
     disposables.add(
       effect(() => {

@@ -19,28 +19,34 @@
       <span>{{ t('workbench.pageAi.bar.ai') }}</span>
     </button>
 
-    <!-- AI 组：贴在格式工具条右侧（同一条浮条），选区消失即收起 -->
-    <div
-      v-if="barVisible"
-      class="pai-bar"
-      :class="{ 'is-attached': barAttached }"
-      :style="barStyle"
-      role="toolbar"
-      :aria-label="t('workbench.pageAi.bar.ai')"
-    >
-      <span class="pai-brand"><t-icon name="star" size="11px" />{{ t('workbench.pageAi.bar.ai') }}</span>
-      <span class="pai-sep" />
-      <!-- 主位只留「润色」；去 AI 味、翻译等低频动作收进「更多」二级菜单 -->
-      <button type="button" :disabled="codeOnlyActive" @click="quickAction('edit.polish')">
-        {{ t('workbench.pageAi.action.polish') }}
-      </button>
-      <button ref="moreBtnEl" type="button" :aria-expanded="menuOpen" @click="toggleMenu">
-        {{ t('workbench.pageAi.bar.more') }}
-      </button>
-      <span class="pai-sep" />
-      <button type="button" @click="openPanel">{{ t('workbench.pageAi.bar.ask') }}</button>
-      <span v-if="tooLong" class="pai-warn">{{ t('workbench.pageAi.state.tooLong') }}</span>
-    </div>
+    <!--
+      AI 组：Teleport 进编辑器格式工具条内的挂载点（toolbar.ts 广播，见 onToolbarRect）。
+      这样格式组与 AI 组是同一个容器里的一条浮条；样式由 injectAiBarStyles 注入
+      挂载点所在的 shadow root。菜单是弹出层，仍留在页面上。
+    -->
+    <Teleport v-if="aiSlot" :to="aiSlot">
+      <div
+        v-if="barVisible"
+        class="wb-ai-bar"
+        role="toolbar"
+        :aria-label="t('workbench.pageAi.bar.ai')"
+        @mousedown.prevent
+        @pointerdown.prevent
+      >
+        <span class="wb-ai-brand"><t-icon name="star" size="11px" />{{ t('workbench.pageAi.bar.ai') }}</span>
+        <span class="wb-ai-sep" />
+        <!-- 主位只留「润色」；去 AI 味、翻译等低频动作收进「更多」二级菜单 -->
+        <button type="button" :disabled="codeOnlyActive" @click="quickAction('edit.polish')">
+          {{ t('workbench.pageAi.action.polish') }}
+        </button>
+        <button ref="moreBtnEl" type="button" :aria-expanded="menuOpen" @click="toggleMenu">
+          {{ t('workbench.pageAi.bar.more') }}
+        </button>
+        <span class="wb-ai-sep" />
+        <button type="button" @click="openPanel">{{ t('workbench.pageAi.bar.ask') }}</button>
+        <span v-if="tooLong" class="wb-ai-warn">{{ t('workbench.pageAi.state.tooLong') }}</span>
+      </div>
+    </Teleport>
 
     <PageAIMenu
       v-if="menuOpen"
@@ -375,166 +381,88 @@ const barVisible = computed(() => props.editable && hasSelection.value)
 /** 代码块判定以编辑器实况为准，props.codeOnly 只是补充信号。 */
 const codeOnlyActive = computed(() => inCodeBlock.value || Boolean(props.codeOnly))
 
-// ---- 浮条定位：贴附编辑器格式工具条 ----
+// ---- AI 组挂载：Teleport 进编辑器格式工具条 ----
 const rootEl = ref<HTMLElement | null>(null)
-/** 落点，坐标相对 .page-ai 容器；null 表示暂未定位 */
-const anchor = ref<{ left: number; top: number; mode: 'attached' | 'below' | 'above' } | null>(null)
-/** 上一次已知落点：浮条收起后二级菜单仍停在原处，不会跳到容器左上角 */
-let lastAnchor: typeof anchor.value = null
-/** 记录落点并留下最后一次位置，供菜单在浮条收起后继续使用 */
-function setAnchor(point: typeof anchor.value) {
-  anchor.value = point
-  if (point) lastAnchor = point
+/** 格式工具条里的 AI 组挂载点；拿到后把 AI 组 Teleport 过去 */
+const aiSlot = ref<HTMLElement | null>(null)
+/** 菜单锚点：格式工具条右下角，坐标相对 .page-ai 容器 */
+const menuAnchor = ref<{ left: number; top: number } | null>(null)
+
+/** 编辑器广播的格式工具条矩形（见 toolbar.ts 的 broadcastToolbarRect） */
+interface FormatToolbarRect {
+  visible: boolean
+  /** AI 组挂载点：格式工具条内的固定插槽 */
+  slot?: HTMLElement
+  top?: number
+  bottom?: number
+  right?: number
+  height?: number
 }
-/** 贴附在格式工具条右侧时才让出左侧圆角，两条描边拼成一条浮条 */
-const barAttached = computed(() => anchor.value?.mode === 'attached')
-/** 与格式工具条同高，接缝处才对得齐 */
-const barHeight = ref(34)
-/** AI 组的粗略宽度：用来判断工具条右侧是否还有空位放下它 */
-const AI_BAR_WIDTH = 210
-/** 工具条缓存：跨 shadow root 查找较贵，节点被重建后再重找 */
-let formatToolbar: HTMLElement | null = null
-/** 未找到时的重试节流：滚动会高频触发，避免反复全量扫描 shadow DOM */
-let toolbarMissAt = 0
 
 /**
- * 在文档（含各层 shadow root）里查找 BlockSuite 的格式工具条。
- * 工具条由编辑器组件渲染在 shadow DOM 内，document.querySelector 够不到。
+ * AI 组样式。
+ *
+ * Teleport 之后这些节点位于编辑器的 shadow root 内，页面里的 scoped 样式够不到，
+ * 因此单独注入一段；只作用于 .wb-ai-* 前缀，不碰编辑器自己的样式。
  */
-function findFormatToolbar(): HTMLElement | null {
-  if (formatToolbar?.isConnected) return formatToolbar
-  if (Date.now() - toolbarMissAt < 500) return null
-  const search = (root: ParentNode): HTMLElement | null => {
-    const hit = root.querySelector<HTMLElement>('editor-toolbar')
-    if (hit) return hit
-    for (const el of Array.from(root.querySelectorAll('*'))) {
-      if (!el.shadowRoot) continue
-      const deep = search(el.shadowRoot)
-      if (deep) return deep
-    }
-    return null
+const AI_BAR_CSS = `
+.wb-ai-bar { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 4px; font-size: 12px; line-height: 1; color: var(--affine-text-primary-color, rgba(0,0,0,.9)); }
+.wb-ai-brand { display: inline-flex; align-items: center; gap: 3px; color: var(--affine-primary-color, #07c05f); white-space: nowrap; }
+/* shadow root 内拿不到 TDesign 的 .t-icon 基础样式，图标颜色要自己兜住 */
+.wb-ai-brand svg { fill: currentColor; width: 11px; height: 11px; }
+.wb-ai-sep { width: 1px; height: 14px; margin: 0 2px; background: var(--affine-border-color, rgba(0,0,0,.12)); }
+.wb-ai-bar button { height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.wb-ai-bar button:hover:not(:disabled) { background: var(--affine-hover-color, rgba(0,0,0,.06)); }
+.wb-ai-bar button:disabled { opacity: .45; cursor: default; }
+.wb-ai-warn { margin-left: 2px; color: var(--td-warning-color, #e37318); white-space: nowrap; }
+`
+
+/** 把 AI 组样式注入挂载点所在 shadow root（同一个 root 只注入一次）。 */
+function injectAiBarStyles(slot: HTMLElement) {
+  const root = slot.getRootNode()
+  if (!(root instanceof ShadowRoot)) return
+  if (root.querySelector('style[data-wb-ai-bar]')) return
+  const style = document.createElement('style')
+  style.setAttribute('data-wb-ai-bar', '')
+  style.textContent = AI_BAR_CSS
+  root.append(style)
+}
+
+/**
+ * 接收编辑器广播：交出挂载点做 Teleport，并按工具条右下角定位菜单。
+ * 工具条隐藏时清空挂载点，AI 组随之卸载。
+ */
+function onToolbarRect(event: Event) {
+  const detail = (event as CustomEvent<FormatToolbarRect>).detail
+  if (!detail?.visible || !detail.slot) {
+    aiSlot.value = null
+    menuAnchor.value = null
+    return
   }
-  formatToolbar = search(document)
-  if (!formatToolbar) toolbarMissAt = Date.now()
-  return formatToolbar
-}
-
-/** 去掉工具条上的圆角让位标记（浮条收起或改为跟随选区时）。 */
-function detachFormatToolbar() {
-  formatToolbar?.removeAttribute('data-wb-ai-attached')
-}
-
-/**
- * 计算浮条落点。
- * 优先贴在格式工具条右端，让「格式组 + AI 组」看起来是一条浮条；
- * 拿不到工具条时退回「选区上方 8px、水平居中」，与设计原型一致。
- */
-function updateBarAnchor() {
   const root = rootEl.value
-  if (!root) return
-  if (!barVisible.value) {
-    setAnchor(null)
-    detachFormatToolbar()
-    return
-  }
-  const rootRect = root.getBoundingClientRect()
-  const toolbar = findFormatToolbar()
-  // data-open 由工具条自身维护：只有它确实显示时才贴上去
-  if (toolbar?.dataset.open === 'true') {
-    const rect = toolbar.getBoundingClientRect()
-    if (rect.width > 1 && rect.height > 1) {
-      barHeight.value = Math.round(rect.height)
-      const left = rect.right - rootRect.left - 1
-      // 右侧放得下就拼成一条浮条；放不下则退到工具条下方右侧，避免溢出编辑区
-      if (left + AI_BAR_WIDTH <= rootRect.width) {
-        toolbar.setAttribute('data-wb-ai-attached', 'true')
-        setAnchor({
-          // 减 1px：两条 1px 描边重叠，接缝处不出现双线
-          left,
-          top: rect.top - rootRect.top,
-          mode: 'attached',
-        })
-      } else {
-        detachFormatToolbar()
-        setAnchor({
-          left: rect.right - rootRect.left,
-          top: rect.bottom - rootRect.top + 8,
-          mode: 'below',
-        })
-      }
-      return
+  if (root && detail.right !== undefined && detail.bottom !== undefined) {
+    const rootRect = root.getBoundingClientRect()
+    // 菜单右对齐工具条右端，贴在下方 8px
+    menuAnchor.value = {
+      left: detail.right - rootRect.left,
+      top: detail.bottom - rootRect.top + 8,
     }
   }
-  detachFormatToolbar()
-  const selection = window.getSelection()
-  const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null
-  const rect = range && !range.collapsed ? range.getBoundingClientRect() : null
-  if (!rect || !rect.width) {
-    setAnchor(null)
-    return
-  }
-  setAnchor({
-    left: rect.left + rect.width / 2 - rootRect.left,
-    top: rect.top - rootRect.top - 8,
-    mode: 'above',
-  })
+  if (aiSlot.value === detail.slot) return
+  aiSlot.value = detail.slot
+  injectAiBarStyles(detail.slot)
 }
 
-let anchorFrame = 0
-let anchorTimer = 0
-/**
- * 延迟量取落点：格式工具条由 floating-ui 异步定位，
- * 选区刚变化时立即读会拿到上一帧坐标，因此在下一帧和稍后再各算一次。
- */
-function scheduleAnchorUpdate() {
-  if (anchorFrame) cancelAnimationFrame(anchorFrame)
-  if (anchorTimer) window.clearTimeout(anchorTimer)
-  anchorFrame = requestAnimationFrame(() => {
-    anchorFrame = 0
-    updateBarAnchor()
-  })
-  anchorTimer = window.setTimeout(() => {
-    anchorTimer = 0
-    updateBarAnchor()
-  }, 80)
-}
-
-const barStyle = computed(() => {
-  const point = anchor.value
-  if (!point) return undefined
-  const base = { left: `${point.left}px`, top: `${point.top}px` }
-  if (point.mode === 'attached') {
-    return { ...base, height: `${barHeight.value}px`, transform: 'none' }
-  }
-  // below：右对齐到工具条右端；above：居中于选区、整体落在选区上方
-  return {
-    ...base,
-    height: `${barHeight.value}px`,
-    transform: point.mode === 'below' ? 'translateX(-100%)' : 'translate(-50%, -100%)',
-  }
-})
-
-/** 更多菜单 / 技能面板：挂在浮条下方 8px；工具条收起后沿用最后一次落点 */
-const menuStyle = computed(() => {
-  const point = anchor.value ?? lastAnchor
-  if (!point) return undefined
-  const top = point.mode === 'above' ? point.top + 8 : point.top + barHeight.value + 8
-  const transform =
-    point.mode === 'attached' ? 'none' : point.mode === 'below' ? 'translateX(-100%)' : 'translateX(-50%)'
-  return { left: `${point.left}px`, top: `${top}px`, transform }
-})
-
-/** 选区出现或编辑器尺寸变化时重算落点；滚动也走这里（捕获阶段，覆盖内部滚动容器）。 */
-function onViewportChange() {
-  if (barVisible.value) scheduleAnchorUpdate()
-}
-
+/** 选区收起时菜单锚点一并失效，避免菜单停在旧位置。 */
 watch(barVisible, (visible) => {
-  if (visible) scheduleAnchorUpdate()
-  else {
-    setAnchor(null)
-    detachFormatToolbar()
-  }
+  if (!visible) menuAnchor.value = null
+})
+
+/** 更多菜单 / 技能面板：挂在格式工具条右下角下方 8px */
+const menuStyle = computed(() => {
+  const point = menuAnchor.value
+  if (!point) return undefined
+  return { left: `${point.left}px`, top: `${point.top}px`, transform: 'translateX(-100%)' }
 })
 
 // ---- 智能体选择（与设置页共用同一份 aiPrefs） ----
@@ -809,8 +737,6 @@ function refreshSelection() {
   selectionLength.value = snapshot?.text.length ?? 0
   // 代码块内只保留「解释选中」（§9.15.1），由编辑器实际位置决定，不靠 props 猜。
   inCodeBlock.value = Boolean(snapshot && adapter?.isCodeBlock?.())
-  // 选区变了浮条要跟着挪：格式工具条稍后才完成定位，这里只排队不直接量
-  scheduleAnchorUpdate()
 }
 
 /**
@@ -826,9 +752,8 @@ function onDocumentSelectionChange() {
 
 onMounted(() => {
   document.addEventListener('selectionchange', onDocumentSelectionChange)
-  // 滚动 / 缩放都要求浮条跟随：捕获阶段才能监听到编辑器内部的滚动容器
-  window.addEventListener('scroll', onViewportChange, true)
-  window.addEventListener('resize', onViewportChange)
+  // 格式工具条在编辑器 shadow DOM 内，挂载点与矩形都由编辑器广播（见 toolbar.ts）
+  document.addEventListener('wb:format-toolbar-rect', onToolbarRect)
   refreshSelection()
   // 侧栏默认展开，进入编辑页即拉一次智能体列表供下拉使用。
   void loadAgents()
@@ -856,10 +781,11 @@ function toggleMenu() {
  * 冒泡阶段会漏掉点击空白的情况。菜单内部与触发按钮自身不关闭。
  */
 function onDocumentPointerDown(event: PointerEvent) {
-  const target = event.target as Node | null
-  if (!target) return
-  if (menuEl.value?.$el?.contains(target)) return
-  if (moreBtnEl.value?.contains(target)) return
+  // AI 组 Teleport 进编辑器 shadow DOM 后，event.target 会被重定向到宿主元素，
+  // 必须用 composedPath 才能认出真实点击点，否则点「更多」会先被当成外部点击关掉。
+  const path = event.composedPath()
+  if (menuEl.value?.$el && path.includes(menuEl.value.$el as EventTarget)) return
+  if (moreBtnEl.value && path.includes(moreBtnEl.value)) return
   menuOpen.value = false
 }
 
@@ -1207,12 +1133,8 @@ function openPanel() {
 
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', onDocumentSelectionChange)
+  document.removeEventListener('wb:format-toolbar-rect', onToolbarRect)
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  window.removeEventListener('scroll', onViewportChange, true)
-  window.removeEventListener('resize', onViewportChange)
-  if (anchorFrame) cancelAnimationFrame(anchorFrame)
-  if (anchorTimer) window.clearTimeout(anchorTimer)
-  detachFormatToolbar()
   chatController?.abort()
   ai.abort()
 })
@@ -1220,8 +1142,6 @@ onBeforeUnmount(() => {
 /** 侧栏开合只上报布局；对话记录保留，关掉再打开能看到之前的提问与回答。 */
 watch(panelOpen, (open) => {
   emit('panel-change', open)
-  // 侧栏开合会改变编辑区宽度，工具条随之换位，浮条要重新贴上去
-  scheduleAnchorUpdate()
   if (!open) {
     slashOpen.value = false
     // 收起侧栏时中止进行中的回答，避免用户看不到却继续烧 token。
@@ -1255,67 +1175,7 @@ defineExpose({
   }
 }
 
-.pai-bar {
-  position: absolute;
-  /* 落点由脚本写入 inline left/top：贴在格式工具条右侧，两者拼成一条浮条；
-     拿不到工具条时退回选区上方居中（inline transform 负责翻转） */
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-1);
-  /* 高度由脚本按格式工具条实测值写入，box-sizing 必须含描边才对得齐 */
-  box-sizing: border-box;
-  height: 34px;
-  padding: 0 var(--app-space-1);
-  white-space: nowrap;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
-  box-shadow: var(--td-shadow-2);
-  font-size: var(--app-text-2xs);
-  /* 不参与拖放：避免用户从工具条上起拖时把按钮拖进编辑器 */
-  user-select: none;
-
-  /* 接在格式工具条右侧：左侧圆角让出去，接缝处保持一条连续浮条 */
-  &.is-attached {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-  }
-
-  button {
-    height: 26px;
-    padding: 0 var(--app-space-2);
-    border-radius: var(--app-radius-xs);
-    color: var(--td-text-color-primary);
-
-    &:hover:not(:disabled) {
-      background: var(--td-brand-color-1);
-      color: var(--td-brand-color);
-    }
-
-    &:disabled {
-      color: var(--td-text-color-disabled);
-    }
-  }
-}
-
-.pai-brand {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 var(--app-space-1);
-  color: var(--td-brand-color);
-}
-
-.pai-sep {
-  width: 1px;
-  height: 14px;
-  background: var(--td-component-stroke);
-}
-
-.pai-warn {
-  margin-left: var(--app-space-2);
-  color: var(--td-warning-color);
-}
+/* 浮条本体已 Teleport 进编辑器格式工具条，样式见脚本里的 AI_BAR_CSS */
 
 .pai-menu-host {
   position: absolute;
