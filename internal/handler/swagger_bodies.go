@@ -259,6 +259,14 @@ type FolderMoveData struct {
 	FolderPath string `json:"folder_path" extensions:"x-agent"`
 }
 
+// FolderDeleteData is the data object of a knowledge-folder delete.
+type FolderDeleteData struct {
+	// AffectedCount counts the documents deleted or moved up.
+	AffectedCount int    `json:"affected_count" extensions:"x-agent"`
+	Mode          string `json:"mode"           extensions:"x-agent"`
+	FolderPath    string `json:"folder_path"    extensions:"x-agent"`
+}
+
 // SubmittedTaskData is the data object of an async knowledge batch task.
 // task_id is omitted when the knowledge base was already empty.
 type SubmittedTaskData struct {

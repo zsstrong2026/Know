@@ -7,6 +7,16 @@
           :title="t('knowledgeBase.folderTree.totalDocuments', { count: tree.total_document_count })">
           {{ t('knowledgeBase.folderTree.totalDocuments', { count: tree.total_document_count }) }}
         </span>
+        <t-tooltip v-if="canEdit" :content="t('knowledgeBase.folderTree.createFolder')" placement="top">
+          <button
+            type="button"
+            class="kb-folder-tree__icon-btn"
+            :aria-label="t('knowledgeBase.folderTree.createFolder')"
+            @click="startCreate(selectedPath)"
+          >
+            <t-icon name="add" size="16px" />
+          </button>
+        </t-tooltip>
         <t-tooltip :content="t('knowledgeBase.folderTree.collapse')" placement="top">
           <button
             type="button"
@@ -37,96 +47,125 @@
         </div>
       </template>
       <template v-else>
-        <div
-          v-for="row in rows"
-          :key="row.path || '__root__'"
-          class="kb-folder-row"
-          :class="{
-            active: selectedPath === row.path,
-            'is-root': row.kind === 'root',
-            'is-editable': canEdit && row.kind === 'folder',
-            'is-menu-open': menuOpenPath === row.path,
-          }"
-          :style="{ '--kb-folder-depth': row.depth }"
-          :title="row.kind === 'root' ? t('knowledgeBase.folderTree.rootRowTip') : row.path"
-          role="button"
-          tabindex="0"
-          @click="emit('select', row.path)"
-          @keydown.enter.self="emit('select', row.path)"
-          @keydown.space.self.prevent="emit('select', row.path)"
+        <template
+          v-for="row in displayRows"
+          :key="row.kind === 'create' ? '__create__' : (row.path || '__root__')"
         >
-          <span
-            v-if="row.hasChildren"
-            class="kb-folder-row__toggle"
+          <div v-if="row.kind === 'create'" class="kb-folder-create">
+            <div class="kb-folder-row is-create" :style="{ '--kb-folder-depth': row.depth }" @click.stop>
+              <span class="kb-folder-row__toggle-placeholder" aria-hidden="true" />
+              <t-icon name="folder" class="kb-folder-row__icon" />
+              <input
+                ref="createInputRef"
+                v-model="createValue"
+                class="kb-folder-row__rename"
+                :placeholder="t('knowledgeBase.folderTree.createPlaceholder')"
+                @click.stop
+                @keydown.enter.stop="commitCreate"
+                @keydown.esc.stop="cancelCreate"
+                @blur="commitCreate"
+              />
+            </div>
+            <p v-if="createError" class="kb-folder-create__error">{{ createError }}</p>
+          </div>
+          <div
+            v-else
+            class="kb-folder-row"
+            :class="{
+              active: selectedPath === row.path,
+              'is-root': row.kind === 'root',
+              'is-editable': canEdit && row.kind === 'folder',
+              'is-menu-open': menuOpenPath === row.path,
+            }"
+            :style="{ '--kb-folder-depth': row.depth }"
+            :title="row.kind === 'root' ? t('knowledgeBase.folderTree.rootRowTip') : row.path"
             role="button"
             tabindex="0"
-            :aria-expanded="isExpanded(row.path)"
-            @keydown.enter.stop.prevent="toggle(row.path)"
-            @keydown.space.stop.prevent="toggle(row.path)"
-            :aria-label="t(isExpanded(row.path)
-              ? 'knowledgeBase.folderTree.collapseFolder'
-              : 'knowledgeBase.folderTree.expandFolder')"
-            @click.stop="toggle(row.path)"
+            @click="emit('select', row.path)"
+            @keydown.enter.self="emit('select', row.path)"
+            @keydown.space.self.prevent="emit('select', row.path)"
           >
-            <t-icon :name="isExpanded(row.path) ? 'chevron-down' : 'chevron-right'" />
-          </span>
-          <span v-else class="kb-folder-row__toggle-placeholder" aria-hidden="true" />
-
-          <t-icon
-            :name="row.kind === 'root' || (row.hasChildren && isExpanded(row.path)) ? 'folder-open' : 'folder'"
-            class="kb-folder-row__icon"
-          />
-
-          <input
-            v-if="isRenaming(row)"
-            ref="renameInputRef"
-            v-model="renameValue"
-            class="kb-folder-row__rename"
-            :placeholder="t('knowledgeBase.folderTree.renamePlaceholder')"
-            @click.stop
-            @keydown.enter="commitRename(row)"
-            @keydown.esc="cancelRename"
-            @blur="commitRename(row)"
-          />
-          <template v-else>
-            <span class="kb-folder-row__label">
-              {{ row.kind === 'root' ? (rootLabel || t('knowledgeBase.folderTree.rootRow')) : row.name }}
+            <span
+              v-if="row.hasChildren"
+              class="kb-folder-row__toggle"
+              role="button"
+              tabindex="0"
+              :aria-expanded="isExpanded(row.path)"
+              @keydown.enter.stop.prevent="toggle(row.path)"
+              @keydown.space.stop.prevent="toggle(row.path)"
+              :aria-label="t(isExpanded(row.path)
+                ? 'knowledgeBase.folderTree.collapseFolder'
+                : 'knowledgeBase.folderTree.expandFolder')"
+              @click.stop="toggle(row.path)"
+            >
+              <t-icon :name="isExpanded(row.path) ? 'chevron-down' : 'chevron-right'" />
             </span>
-            <span class="kb-folder-row__trailing">
-              <span class="kb-folder-row__count"
-                :title="t('knowledgeBase.folderTree.countHint', { direct: row.documentCount, total: row.totalCount })">
-                {{ row.totalCount }}
+            <span v-else class="kb-folder-row__toggle-placeholder" aria-hidden="true" />
+
+            <t-icon
+              :name="row.kind === 'root' || (row.hasChildren && isExpanded(row.path)) ? 'folder-open' : 'folder'"
+              class="kb-folder-row__icon"
+            />
+
+            <input
+              v-if="isRenaming(row)"
+              ref="renameInputRef"
+              v-model="renameValue"
+              class="kb-folder-row__rename"
+              :placeholder="t('knowledgeBase.folderTree.renamePlaceholder')"
+              @click.stop
+              @keydown.enter="commitRename(row)"
+              @keydown.esc="cancelRename"
+              @blur="commitRename(row)"
+            />
+            <template v-else>
+              <span class="kb-folder-row__label">
+                {{ row.kind === 'root' ? (rootLabel || t('knowledgeBase.folderTree.rootRow')) : row.name }}
               </span>
-              <t-popup
-                v-if="canEdit && row.kind === 'folder'"
-                :visible="menuOpenPath === row.path"
-                trigger="click"
-                placement="bottom-right"
-                destroy-on-close
-                overlay-class-name="card-more-popup"
-                @visible-change="(visible: boolean) => onFolderMenuVisible(row.path, visible)"
-              >
-                <button
-                  type="button"
-                  class="kb-folder-row__more"
-                  :class="{ 'is-open': menuOpenPath === row.path }"
-                  :aria-label="t('knowledgeBase.columnActions')"
-                  @click.stop
+              <span class="kb-folder-row__trailing">
+                <span class="kb-folder-row__count"
+                  :title="t('knowledgeBase.folderTree.countHint', { direct: row.documentCount, total: row.totalCount })">
+                  {{ row.totalCount }}
+                </span>
+                <t-popup
+                  v-if="canEdit && row.kind === 'folder'"
+                  :visible="menuOpenPath === row.path"
+                  trigger="click"
+                  placement="bottom-right"
+                  destroy-on-close
+                  overlay-class-name="card-more-popup"
+                  @visible-change="(visible: boolean) => onFolderMenuVisible(row.path, visible)"
                 >
-                  <t-icon name="more" />
-                </button>
-                <template #content>
-                  <div class="popup-menu kb-folder-row__menu" @click.stop>
-                    <div class="popup-menu-item" @click="onFolderMenuRename(row)">
-                      <t-icon name="edit" class="menu-icon" />
-                      <span>{{ t('knowledgeBase.folderTree.rename') }}</span>
+                  <button
+                    type="button"
+                    class="kb-folder-row__more"
+                    :class="{ 'is-open': menuOpenPath === row.path }"
+                    :aria-label="t('knowledgeBase.columnActions')"
+                    @click.stop
+                  >
+                    <t-icon name="more" />
+                  </button>
+                  <template #content>
+                    <div class="popup-menu kb-folder-row__menu" @click.stop>
+                      <div class="popup-menu-item" @click="onFolderMenuCreate(row)">
+                        <t-icon name="folder-add" class="menu-icon" />
+                        <span>{{ t('knowledgeBase.folderTree.createSubfolder') }}</span>
+                      </div>
+                      <div class="popup-menu-item" @click="onFolderMenuRename(row)">
+                        <t-icon name="edit" class="menu-icon" />
+                        <span>{{ t('knowledgeBase.folderTree.rename') }}</span>
+                      </div>
+                      <div class="popup-menu-item danger" @click="onFolderMenuDelete(row)">
+                        <t-icon name="delete" class="menu-icon" />
+                        <span>{{ t('knowledgeBase.folderTree.delete') }}</span>
+                      </div>
                     </div>
-                  </div>
-                </template>
-              </t-popup>
-            </span>
-          </template>
-        </div>
+                  </template>
+                </t-popup>
+              </span>
+            </template>
+          </div>
+        </template>
       </template>
     </div>
   </aside>
@@ -139,6 +178,7 @@ import type { KnowledgeFolderTree } from '@/api/knowledge-base/index'
 import {
   buildFolderRows,
   folderAncestorPaths,
+  folderPathExists,
   joinFolderPath,
   ROOT_FOLDER_PATH,
   type FolderRow,
@@ -162,6 +202,8 @@ const emit = defineEmits<{
   select: [path: string]
   'update:collapsed': [collapsed: boolean]
   rename: [payload: { from: string; to: string }]
+  create: [payload: { parent: string; name: string }]
+  delete: [payload: { path: string; name: string; totalCount: number }]
 }>()
 
 const { t } = useI18n()
@@ -175,7 +217,51 @@ const menuOpenPath = ref<string | null>(null)
 const renameValue = ref('')
 const renameInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
 
+// Inline creation: the parent path whose child is being typed, plus the draft
+// name and an inline validation message. null means no creation row is shown.
+const creatingParent = ref<string | null>(null)
+const createValue = ref('')
+const createError = ref('')
+const createInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
+
+// A creation row reuses the folder row shape so the template can render both
+// from one list; only `kind` and the counts differ.
+type CreateRow = {
+  kind: 'create'
+  parentPath: string
+  path: string
+  name: string
+  depth: number
+  documentCount: number
+  totalCount: number
+  hasChildren: boolean
+}
+
+type FolderDisplayRow = FolderRow | CreateRow
+
 const rows = computed(() => buildFolderRows(props.tree, expanded.value))
+
+// Insert the draft row directly under its parent, matching where the folder
+// will land once created.
+const displayRows = computed<FolderDisplayRow[]>(() => {
+  const base = rows.value
+  const parentPath = creatingParent.value
+  if (parentPath === null) return base
+  const parentIndex = base.findIndex((row) => row.path === parentPath)
+  const depth = parentIndex >= 0 ? base[parentIndex].depth + 1 : 1
+  const createRow: CreateRow = {
+    kind: 'create',
+    path: '',
+    name: '',
+    depth,
+    documentCount: 0,
+    totalCount: 0,
+    hasChildren: false,
+    parentPath,
+  }
+  if (parentIndex < 0) return [createRow, ...base]
+  return [...base.slice(0, parentIndex + 1), createRow, ...base.slice(parentIndex + 1)]
+})
 
 const isExpanded = (path: string) => expanded.value.has(path)
 
@@ -208,6 +294,16 @@ const onFolderMenuRename = async (row: FolderRow) => {
   await startRename(row)
 }
 
+const onFolderMenuCreate = (row: FolderRow) => {
+  menuOpenPath.value = null
+  void startCreate(row.path)
+}
+
+const onFolderMenuDelete = (row: FolderRow) => {
+  menuOpenPath.value = null
+  emit('delete', { path: row.path, name: row.name, totalCount: row.totalCount })
+}
+
 const cancelRename = () => {
   renamingPath.value = null
   renameValue.value = ''
@@ -221,6 +317,55 @@ const commitRename = (row: FolderRow) => {
   if (!name || name === row.name) return
   const parent = row.path.slice(0, Math.max(0, row.path.length - row.name.length - 1))
   emit('rename', { from: row.path, to: joinFolderPath(parent, name) })
+}
+
+// Start inline creation under parentPath ('' creates a top-level folder). The
+// parent is expanded so the draft row is visible immediately.
+const startCreate = async (parentPath: string) => {
+  const next = new Set(expanded.value)
+  next.add(parentPath)
+  expanded.value = next
+  renamingPath.value = null
+  creatingParent.value = parentPath
+  createValue.value = ''
+  createError.value = ''
+  await nextTick()
+  const input = Array.isArray(createInputRef.value) ? createInputRef.value[0] : createInputRef.value
+  input?.focus()
+}
+
+const cancelCreate = () => {
+  creatingParent.value = null
+  createValue.value = ''
+  createError.value = ''
+}
+
+const commitCreate = () => {
+  if (creatingParent.value === null) return
+  const parentPath = creatingParent.value
+  const name = createValue.value.trim()
+  // An empty draft is a cancel, matching the rename interaction.
+  if (!name) {
+    cancelCreate()
+    return
+  }
+  if (/[\\/]/.test(name)) {
+    createError.value = t('knowledgeBase.folderTree.createInvalidName')
+    return
+  }
+  const path = joinFolderPath(parentPath, name)
+  if (!path) {
+    cancelCreate()
+    return
+  }
+  // A folder can also exist implicitly through document paths, so check the
+  // whole tree rather than only the explicit records.
+  if (folderPathExists(props.tree?.folders ?? [], path)) {
+    createError.value = t('knowledgeBase.folderTree.createDuplicate')
+    return
+  }
+  cancelCreate()
+  emit('create', { parent: parentPath, name })
 }
 
 // Keep the selected folder reachable: expand the root and every folder above
@@ -515,7 +660,24 @@ watch(
 }
 
 .kb-folder-row__menu {
-  min-width: 140px;
+  min-width: 168px;
+}
+
+/* 新建行没有可点击的目标，保留行高但去掉手型。 */
+.kb-folder-row.is-create {
+  cursor: default;
+
+  &:hover {
+    background: transparent;
+  }
+}
+
+.kb-folder-create__error {
+  margin: 2px 0 4px;
+  padding-left: calc(4px + 24px);
+  color: var(--td-error-color);
+  font-size: var(--app-text-xs);
+  line-height: 16px;
 }
 
 .kb-folder-row__rename {

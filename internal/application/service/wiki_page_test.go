@@ -871,6 +871,8 @@ func TestMovePagesMovesAllIntoFolder(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&types.WikiFolder{}, &types.WikiPage{}, &types.WikiPageRevision{}))
+	// 页面写入会校验所属知识库仍然存在，测试库必须先有这条知识库记录。
+	seedWikiTestKnowledgeBase(t, db, "kb-batch", 1)
 
 	ctx := context.Background()
 	repo := repository.NewWikiPageRepository(db)
@@ -908,6 +910,8 @@ func TestMovePagesRejectsWholeBatchOnUnknownSlug(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&types.WikiFolder{}, &types.WikiPage{}, &types.WikiPageRevision{}))
+	// 页面写入会校验所属知识库仍然存在，测试库必须先有这条知识库记录。
+	seedWikiTestKnowledgeBase(t, db, "kb-batch", 1)
 
 	ctx := context.Background()
 	repo := repository.NewWikiPageRepository(db)
@@ -935,6 +939,8 @@ func TestMovePagesRejectsUnknownFolder(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&types.WikiFolder{}, &types.WikiPage{}, &types.WikiPageRevision{}))
+	// 页面写入会校验所属知识库仍然存在，测试库必须先有这条知识库记录。
+	seedWikiTestKnowledgeBase(t, db, "kb-batch", 1)
 
 	ctx := context.Background()
 	repo := repository.NewWikiPageRepository(db)
@@ -959,6 +965,8 @@ func TestMovePagesToRootClearsFolder(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&types.WikiFolder{}, &types.WikiPage{}, &types.WikiPageRevision{}))
+	// 页面写入会校验所属知识库仍然存在，测试库必须先有这条知识库记录。
+	seedWikiTestKnowledgeBase(t, db, "kb-batch", 1)
 
 	ctx := context.Background()
 	repo := repository.NewWikiPageRepository(db)

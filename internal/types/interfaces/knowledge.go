@@ -114,6 +114,14 @@ type KnowledgeService interface {
 	) (int64, error)
 	// RenameKnowledgeFolder moves a folder and everything below it to a new path.
 	RenameKnowledgeFolder(ctx context.Context, kbID string, from string, to string) (int64, error)
+	// CreateKnowledgeFolder registers a folder that exists before any document
+	// is filed into it, so an empty folder is visible in the sidebar.
+	CreateKnowledgeFolder(ctx context.Context, kbID string, folderPath string) error
+	// DeleteKnowledgeFolder removes a folder and its whole subtree. mode
+	// "delete" deletes the documents inside; anything else dissolves the folder
+	// and moves its documents up to the parent. Returns the affected document
+	// count.
+	DeleteKnowledgeFolder(ctx context.Context, kbID string, folderPath string, mode string) (int64, error)
 	// DeleteKnowledge deletes knowledge by ID.
 	DeleteKnowledge(ctx context.Context, id string) error
 	// DeleteKnowledgeList requires an explicit write grant for every affected KB.
@@ -321,6 +329,35 @@ type KnowledgeRepository interface {
 		from string,
 		to string,
 	) (int64, error)
+	// ListKnowledgeFolderPaths lists explicitly created folders, which stay in
+	// the tree even when they contain no documents.
+	ListKnowledgeFolderPaths(ctx context.Context, tenantID uint64, kbID string) ([]string, error)
+	// CreateKnowledgeFolder registers an explicitly created folder path.
+	CreateKnowledgeFolder(ctx context.Context, tenantID uint64, kbID string, path string) error
+	// KnowledgeFolderPathTaken reports whether path already exists, either as an
+	// explicit folder or as a folder implied by a document path (the path itself
+	// or an ancestor of one).
+	KnowledgeFolderPathTaken(ctx context.Context, tenantID uint64, kbID string, path string) (bool, error)
+	// ListKnowledgeIDsInFolderSubtree lists the documents stored in path and in
+	// every folder below it.
+	ListKnowledgeIDsInFolderSubtree(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+		path string,
+	) ([]string, error)
+	// FlattenKnowledgeFolderSubtree moves the documents of path and its
+	// descendants up to the parent folder and drops the folder records, i.e.
+	// dissolves the folder while keeping its documents.
+	FlattenKnowledgeFolderSubtree(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+		path string,
+	) (int64, error)
+	// DeleteKnowledgeFolderSubtree removes the folder records for path and
+	// everything below it.
+	DeleteKnowledgeFolderSubtree(ctx context.Context, tenantID uint64, kbID string, path string) error
 	// AminusB returns the IDs of knowledge in A that have no counterpart in B,
 	// comparing file_hash as a multiset (so duplicate-count differences and
 	// NULL/empty hashes are handled correctly, letting a clone converge).

@@ -727,12 +727,17 @@ func (s *knowledgeService) ListPagedKnowledgeByKnowledgeBaseID(ctx context.Conte
 func (s *knowledgeService) ListKnowledgeFolderTree(ctx context.Context,
 	kbID string,
 ) (*types.KnowledgeFolderTree, error) {
-	counts, err := s.repo.ListKnowledgeFolderCounts(ctx,
-		ctx.Value(types.TenantIDContextKey).(uint64), kbID)
+	tenantID := ctx.Value(types.TenantIDContextKey).(uint64)
+	counts, err := s.repo.ListKnowledgeFolderCounts(ctx, tenantID, kbID)
 	if err != nil {
 		return nil, err
 	}
-	return types.BuildKnowledgeFolderTree(counts), nil
+	// 显式创建的文件夹可能没有任何文档，需要并入目录树，否则空文件夹不可见。
+	explicitPaths, err := s.repo.ListKnowledgeFolderPaths(ctx, tenantID, kbID)
+	if err != nil {
+		return nil, err
+	}
+	return types.BuildKnowledgeFolderTree(counts, explicitPaths...), nil
 }
 
 // MoveKnowledgeToFolder re-files knowledge entries under folderPath. Since
@@ -813,6 +818,99 @@ func (s *knowledgeService) RenameKnowledgeFolder(ctx context.Context,
 	}
 	logger.Infof(ctx, "Renamed folder %q to %q in kb %s, %d entries affected",
 		source, target, kbID, affected)
+	return affected, nil
+}
+
+// CreateKnowledgeFolder registers a folder before it has any document, so an
+// empty folder shows up in the sidebar tree.
+func (s *knowledgeService) CreateKnowledgeFolder(ctx context.Context,
+	kbID string, folderPath string,
+) error {
+	path, err := normalizeTargetFolderPath(ctx, folderPath)
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		return werrors.NewBadRequestError("文件夹名称不能为空")
+	}
+
+	kb, err := s.kbService.GetKnowledgeBaseByID(ctx, kbID)
+	if err != nil {
+		return err
+	}
+	if kb == nil || kb.ID != kbID {
+		return werrors.NewNotFoundError("knowledge base not found")
+	}
+	ctx, err = requireKBWrite(ctx, kb)
+	if err != nil {
+		return err
+	}
+
+	// 文档派生出的目录同样算已存在，避免同名文件夹在树上出现两次。
+	taken, err := s.repo.KnowledgeFolderPathTaken(ctx, kb.TenantID, kbID, path)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return werrors.NewBadRequestError("同级已存在同名文件夹")
+	}
+
+	if err := s.repo.CreateKnowledgeFolder(ctx, kb.TenantID, kbID, path); err != nil {
+		logger.Errorf(ctx, "Failed to create folder %q: %v", path, err)
+		return err
+	}
+	logger.Infof(ctx, "Created knowledge folder %q in kb %s", path, kbID)
+	return nil
+}
+
+// DeleteKnowledgeFolder removes a folder together with its subtree. In "delete"
+// mode the documents inside are deleted too; otherwise the folder is dissolved
+// and its documents move up to the parent, keeping the content.
+func (s *knowledgeService) DeleteKnowledgeFolder(ctx context.Context,
+	kbID string, folderPath string, mode string,
+) (int64, error) {
+	path := types.NormalizeKnowledgeFolderPath(folderPath)
+	if path == "" {
+		return 0, werrors.NewBadRequestError("文件夹路径不能为空")
+	}
+
+	kb, err := s.kbService.GetKnowledgeBaseByID(ctx, kbID)
+	if err != nil {
+		return 0, err
+	}
+	if kb == nil || kb.ID != kbID {
+		return 0, werrors.NewNotFoundError("knowledge base not found")
+	}
+	ctx, err = requireKBWrite(ctx, kb)
+	if err != nil {
+		return 0, err
+	}
+	tenantID := kb.TenantID
+
+	if mode == "delete" {
+		ids, err := s.repo.ListKnowledgeIDsInFolderSubtree(ctx, tenantID, kbID, path)
+		if err != nil {
+			return 0, err
+		}
+		if len(ids) > 0 {
+			// 复用既有的异步删除管道，保证向量、分块与原始文件一起清理。
+			if err := s.DeleteKnowledgeList(ctx, ids); err != nil {
+				return 0, err
+			}
+		}
+		if err := s.repo.DeleteKnowledgeFolderSubtree(ctx, tenantID, kbID, path); err != nil {
+			return 0, err
+		}
+		logger.Infof(ctx, "Deleted folder %q and %d documents in kb %s", path, len(ids), kbID)
+		return int64(len(ids)), nil
+	}
+
+	affected, err := s.repo.FlattenKnowledgeFolderSubtree(ctx, tenantID, kbID, path)
+	if err != nil {
+		logger.Errorf(ctx, "Failed to dissolve folder %q: %v", path, err)
+		return 0, err
+	}
+	logger.Infof(ctx, "Dissolved folder %q, moved %d documents up in kb %s", path, affected, kbID)
 	return affected, nil
 }
 

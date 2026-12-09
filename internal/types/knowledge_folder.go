@@ -3,6 +3,7 @@ package types
 import (
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -112,6 +113,24 @@ func KnowledgeFolderParent(path string) string {
 	return ""
 }
 
+// KnowledgeFolder is an explicitly created folder record.
+//
+// Folder paths are otherwise derived from knowledges.folder_path, which means a
+// folder with no documents cannot exist. This table keeps those empty folders
+// alive: the tree is the union of the derived paths and these rows.
+type KnowledgeFolder struct {
+	ID              string    `json:"id"                 gorm:"primaryKey;column:id"`
+	TenantID        uint64    `json:"tenant_id"          gorm:"column:tenant_id"`
+	KnowledgeBaseID string    `json:"knowledge_base_id"  gorm:"column:knowledge_base_id"`
+	Path            string    `json:"path"               gorm:"column:path"`
+	CreatedAt       time.Time `json:"created_at"         gorm:"column:created_at"`
+	UpdatedAt       time.Time `json:"updated_at"         gorm:"column:updated_at"`
+}
+
+// TableName pins the table name so GORM's pluralization cannot drift from the
+// migration.
+func (KnowledgeFolder) TableName() string { return "knowledge_folders" }
+
 // KnowledgeFolderCount is one row of the folder aggregation query: the number
 // of knowledge entries stored directly in a folder path.
 type KnowledgeFolderCount struct {
@@ -151,7 +170,14 @@ type KnowledgeFolderTree struct {
 // BuildKnowledgeFolderTree turns the flat per-folder counts returned by the
 // repository into a tree. Intermediate folders that hold no documents of their
 // own (only sub-folders) are materialized so the hierarchy stays connected.
-func BuildKnowledgeFolderTree(counts []*KnowledgeFolderCount) *KnowledgeFolderTree {
+//
+// explicitPaths are folders stored in knowledge_folders, i.e. folders that were
+// created directly and may contain no documents at all. They are materialized
+// the same way so an empty folder still shows up in the sidebar.
+func BuildKnowledgeFolderTree(
+	counts []*KnowledgeFolderCount,
+	explicitPaths ...string,
+) *KnowledgeFolderTree {
 	tree := &KnowledgeFolderTree{Folders: []*KnowledgeFolderNode{}}
 	nodes := map[string]*KnowledgeFolderNode{}
 	children := map[string][]*KnowledgeFolderNode{}
@@ -185,6 +211,14 @@ func BuildKnowledgeFolderTree(counts []*KnowledgeFolderCount) *KnowledgeFolderTr
 			continue
 		}
 		ensure(path).DocumentCount += row.Count
+	}
+
+	// Explicitly created folders contribute no documents but must still render,
+	// including any empty ancestors they imply.
+	for _, raw := range explicitPaths {
+		if path := NormalizeKnowledgeFolderPath(raw); path != "" {
+			ensure(path)
+		}
 	}
 
 	// Roll descendant counts up. Deepest paths first so a parent always sees

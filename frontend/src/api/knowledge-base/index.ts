@@ -613,6 +613,19 @@ export function renameKnowledgeFolder(kbId: string, from: string, to: string) {
   return put(`/api/v1/knowledge-bases/${kbId}/knowledge/folders`, { from, to });
 }
 
+/** Create a folder that may still be empty, so it shows up in the sidebar. */
+export function createKnowledgeFolder(kbId: string, path: string) {
+  return post(`/api/v1/knowledge-bases/${kbId}/knowledge/folders`, { path });
+}
+
+/**
+ * Delete a folder and its subtree. mode 'keep' (default) moves its documents up
+ * to the parent; mode 'delete' deletes them as well.
+ */
+export function deleteKnowledgeFolder(kbId: string, path: string, mode: 'keep' | 'delete' = 'keep') {
+  return del(`/api/v1/knowledge-bases/${kbId}/knowledge/folders`, { path, mode });
+}
+
 export function getKnowledgeDetails(id: string, options?: { agent_id?: string; agent_source_tenant_id?: string }) {
   const query = new URLSearchParams();
   if (options?.agent_id) query.set('agent_id', options.agent_id);

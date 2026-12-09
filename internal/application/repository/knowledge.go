@@ -312,8 +312,6 @@ func (r *knowledgeRepository) RenameKnowledgeFolderPath(
 		return 0, errors.New("source folder path is required")
 	}
 
-	// The rewrite is done row by row rather than with SQL string functions so it
-	// behaves identically on PostgreSQL and SQLite.
 	var rows []*types.Knowledge
 	if err := r.db.WithContext(ctx).
 		Select("id", "folder_path").
@@ -322,16 +320,13 @@ func (r *knowledgeRepository) RenameKnowledgeFolderPath(
 		Find(&rows).Error; err != nil {
 		return 0, err
 	}
-	if len(rows) == 0 {
-		return 0, nil
-	}
 
 	// Group by destination so each distinct rewrite is a single UPDATE.
 	byTarget := map[string][]string{}
 	for _, row := range rows {
 		suffix := strings.TrimPrefix(row.FolderPath, from)
-		byTarget[types.NormalizeKnowledgeFolderPath(to+suffix)] = append(
-			byTarget[types.NormalizeKnowledgeFolderPath(to+suffix)], row.ID)
+		target := types.NormalizeKnowledgeFolderPath(to + suffix)
+		byTarget[target] = append(byTarget[target], row.ID)
 	}
 
 	var affected int64
@@ -345,7 +340,8 @@ func (r *knowledgeRepository) RenameKnowledgeFolderPath(
 			}
 			affected += result.RowsAffected
 		}
-		return nil
+		// 显式文件夹记录同样要跟着走，否则重命名后空文件夹会以旧名字残留。
+		return renameKnowledgeFolderRecords(tx, tenantID, kbID, from, to)
 	})
 	if err != nil {
 		return 0, err

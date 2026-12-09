@@ -1750,6 +1750,150 @@ func (h *KnowledgeHandler) RenameKnowledgeFolder(c *gin.Context) {
 	})
 }
 
+// CreateKnowledgeFolderRequest is the body schema for
+// POST /knowledge-bases/:id/knowledge/folders.
+type CreateKnowledgeFolderRequest struct {
+	// Folder path relative to the knowledge base, e.g. "docs/spec".
+	Path string `json:"path" binding:"required" extensions:"x-agent=folder_path"`
+}
+
+// CreateKnowledgeFolder godoc
+// @Summary      新建知识库文件夹
+// @Description  创建一个可以暂时没有文档的文件夹，使其立即出现在目录树中。路径不存在时按 "/" 分隔自动补齐父级目录
+// @Tags         知识管理
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                       true  "知识库ID"  extensions(x-agent=knowledge_base_id)
+// @Param        request  body      CreateKnowledgeFolderRequest true  "新建文件夹请求"
+// @Success      200      {object}  handler.DataResponse{data=handler.FolderMoveData}  "创建成功"
+// @Failure      400      {object}  errors.AppError              "路径为空或同级已存在同名文件夹"
+// @Failure      403      {object}  errors.AppError              "权限不足"
+// @Security     Bearer
+// @Security     ApiKeyAuth
+// @x-agent      {"id":"knowledge.create_folder","risk":"write","target":"knowledge_base.get","label":"name"}
+// @x-agent-hint "Creates a folder such as docs/spec so it is visible before any document is uploaded into it."
+// @Router       /knowledge-bases/{id}/knowledge/folders [post]
+func (h *KnowledgeHandler) CreateKnowledgeFolder(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var req CreateKnowledgeFolderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(errors.NewBadRequestError("Invalid request parameters: " + err.Error()))
+		return
+	}
+
+	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+		c.Error(errors.NewForbiddenError("No permission to modify knowledge"))
+		return
+	}
+	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
+		c.Error(err)
+		return
+	}
+	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
+
+	if err := h.kgService.CreateKnowledgeFolder(ctx, kbID, req.Path); err != nil {
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+			return
+		}
+		logger.ErrorWithFields(ctx, err, nil)
+		c.Error(errors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"folder_path": types.NormalizeKnowledgeFolderPath(req.Path),
+		},
+	})
+}
+
+// DeleteKnowledgeFolderRequest is the body schema for
+// DELETE /knowledge-bases/:id/knowledge/folders.
+type DeleteKnowledgeFolderRequest struct {
+	// Folder path to delete, together with everything below it.
+	Path string `json:"path" binding:"required" extensions:"x-agent=folder_path"`
+	// "keep" (default) dissolves the folder and moves its documents to the
+	// parent; "delete" deletes the documents as well.
+	Mode string `json:"mode" extensions:"x-agent"`
+}
+
+// DeleteKnowledgeFolder godoc
+// @Summary      删除知识库文件夹
+// @Description  删除一个文件夹及其所有子目录。mode=keep（默认）保留文档并上移到父级，mode=delete 连同文档一起删除
+// @Tags         知识管理
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                       true  "知识库ID"  extensions(x-agent=knowledge_base_id)
+// @Param        request  body      DeleteKnowledgeFolderRequest true  "删除文件夹请求"
+// @Success      200      {object}  handler.DataResponse{data=handler.FolderDeleteData}  "删除成功"
+// @Failure      400      {object}  errors.AppError              "请求参数错误"
+// @Failure      403      {object}  errors.AppError              "权限不足"
+// @Security     Bearer
+// @Security     ApiKeyAuth
+// @x-agent      {"id":"knowledge.delete_folder","risk":"write","target":"knowledge_base.get","label":"name"}
+// @x-agent-hint "Deletes a folder subtree. Default mode keep moves its documents to the parent folder; mode delete also deletes those documents irreversibly."
+// @Router       /knowledge-bases/{id}/knowledge/folders [delete]
+func (h *KnowledgeHandler) DeleteKnowledgeFolder(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var req DeleteKnowledgeFolderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(errors.NewBadRequestError("Invalid request parameters: " + err.Error()))
+		return
+	}
+	mode := strings.TrimSpace(req.Mode)
+	if mode == "" {
+		mode = "keep"
+	}
+	if mode != "keep" && mode != "delete" {
+		c.Error(errors.NewBadRequestError("mode must be keep or delete"))
+		return
+	}
+
+	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+		c.Error(errors.NewForbiddenError("No permission to modify knowledge"))
+		return
+	}
+	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
+		c.Error(err)
+		return
+	}
+	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
+
+	affected, err := h.kgService.DeleteKnowledgeFolder(ctx, kbID, req.Path, mode)
+	if err != nil {
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+			return
+		}
+		logger.ErrorWithFields(ctx, err, nil)
+		c.Error(errors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"affected_count": affected,
+			"mode":           mode,
+			"folder_path":    types.NormalizeKnowledgeFolderPath(req.Path),
+		},
+	})
+}
+
 // dedupeKnowledgeIDs trims, drops empty and de-duplicates a batch of IDs while
 // preserving the caller's order.
 func dedupeKnowledgeIDs(raw []string) []string {

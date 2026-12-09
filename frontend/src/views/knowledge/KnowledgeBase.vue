@@ -41,6 +41,8 @@ import {
   listKnowledgeFolders,
   moveKnowledgeToFolder,
   renameKnowledgeFolder,
+  createKnowledgeFolder,
+  deleteKnowledgeFolder,
   downKnowledgeDetails,
   type KnowledgeFolderTree,
 } from "@/api/knowledge-base/index";
@@ -77,6 +79,7 @@ import {
   folderDocumentCounts,
   folderPathExists as folderExistsInTree,
   isFilteringDocuments,
+  joinFolderPath,
   ROOT_FOLDER_PATH,
 } from './folderTree';
 import {
@@ -845,7 +848,9 @@ const folderTreeCollapsed = ref(readStoredFlag(FOLDER_TREE_COLLAPSED_KEY));
 const hasFolders = computed(() => (folderTree.value?.folders?.length ?? 0) > 0);
 // The folder column only earns its space once the knowledge base actually has
 // folders, so knowledge bases filled with single-file uploads look unchanged.
-const showFolderTree = computed(() => !isFAQ.value && hasFolders.value);
+// Editors are the exception: they need the column (and its "new folder" button)
+// even when the knowledge base is still empty.
+const showFolderTree = computed(() => !isFAQ.value && (hasFolders.value || canEdit.value));
 // Browsing lists one folder's own contents; filtering searches its whole
 // subtree. There is no mode switch: the list follows what the user is doing.
 const isFiltering = computed(() =>
@@ -1045,13 +1050,8 @@ const handleFolderRename = async ({ from, to }: { from: string; to: string }) =>
     return;
   }
   try {
-    const res: any = await renameKnowledgeFolder(kbId.value, from, to);
-    const movedCount = res?.data?.moved_count ?? 0;
-    if (movedCount === 0) {
-      MessagePlugin.warning(t('knowledgeBase.folderTree.renameFailed'));
-      await loadFolderTree(kbId.value);
-      return;
-    }
+    await renameKnowledgeFolder(kbId.value, from, to);
+    // 空文件夹没有文档，moved_count 为 0 属于正常结果，不能据此判定失败。
     MessagePlugin.success(t('knowledgeBase.folderTree.renameSuccess'));
     // Follow the folder to its new path so the user stays where they were.
     if (selectedFolderPath.value === from) {
@@ -1064,6 +1064,67 @@ const handleFolderRename = async ({ from, to }: { from: string; to: string }) =>
     await loadFolderTree(kbId.value);
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.renameFailed'));
+  }
+};
+
+const handleFolderCreate = async ({ parent, name }: { parent: string; name: string }) => {
+  if (!kbId.value) return;
+  const path = joinFolderPath(parent, name);
+  if (!path) return;
+  try {
+    await createKnowledgeFolder(kbId.value, path);
+    MessagePlugin.success(t('knowledgeBase.folderTree.createSuccess'));
+    // 先刷新目录树，再选中新目录，避免选中项在旧树里找不到而被重置。
+    await loadFolderTree(kbId.value);
+    selectedFolderPath.value = path;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.createFailed'));
+  }
+};
+
+// ── 删除文件夹 ──
+// 非空文件夹先弹窗让用户选择保留文档（上移到父级）还是连同文档一起删除。
+const deleteFolderDialogVisible = ref(false);
+const deleteFolderTarget = ref<{ path: string; name: string; totalCount: number } | null>(null);
+const deleteFolderMode = ref<'keep' | 'delete'>('keep');
+// 删除文档不可恢复，需要用户显式勾选确认。
+const deleteFolderAcknowledged = ref(false);
+const deleteFolderSubmitting = ref(false);
+
+const canConfirmDeleteFolder = computed(
+  () => deleteFolderMode.value === 'keep' || deleteFolderAcknowledged.value,
+);
+
+const handleFolderDelete = (payload: { path: string; name: string; totalCount: number }) => {
+  deleteFolderTarget.value = payload;
+  deleteFolderMode.value = 'keep';
+  deleteFolderAcknowledged.value = false;
+  deleteFolderDialogVisible.value = true;
+};
+
+const submitFolderDelete = async () => {
+  const target = deleteFolderTarget.value;
+  if (!kbId.value || !target || !canConfirmDeleteFolder.value) return;
+  deleteFolderSubmitting.value = true;
+  try {
+    await deleteKnowledgeFolder(kbId.value, target.path, deleteFolderMode.value);
+    MessagePlugin.success(t('knowledgeBase.folderTree.deleteSuccess'));
+    // 被删目录或其祖先正被浏览时，回退到它的父级。
+    const parentPath = target.path.split('/').slice(0, -1).join('/');
+    if (
+      selectedFolderPath.value === target.path ||
+      selectedFolderPath.value.startsWith(`${target.path}/`)
+    ) {
+      selectedFolderPath.value = parentPath;
+    }
+    deleteFolderDialogVisible.value = false;
+    resetPage();
+    await loadKnowledgeFiles(kbId.value);
+    await loadFolderTree(kbId.value);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.deleteFailed'));
+  } finally {
+    deleteFolderSubmitting.value = false;
   }
 };
 
@@ -2570,7 +2631,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           <KbFolderTree v-if="showFolderTree && !folderTreeCollapsed" :tree="folderTree" :selected-path="selectedFolderPath"
             :loading="folderTreeLoading" :can-edit="canEdit" :root-label="kbInfo?.name"
             @select="handleFolderSelect" @update:collapsed="handleFolderTreeCollapsedChange"
-            @rename="handleFolderRename" />
+            @rename="handleFolderRename" @create="handleFolderCreate" @delete="handleFolderDelete" />
           <div class="tag-content">
             <div class="doc-card-area">
               <div class="doc-filter-bar">
@@ -2873,6 +2934,38 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
     :pre-selected-tag-ids="batchTagPreSelectedIds"
     :confirm-loading="batchTagging"
     @update:visible="batchTagDialogVisible = $event" @confirm="onBatchTagConfirm" />
+
+  <!-- 删除文件夹确认：非空时二选一，删除文档需显式勾选确认 -->
+  <t-dialog v-model:visible="deleteFolderDialogVisible" :header="t('knowledgeBase.folderTree.deleteTitle')"
+    width="460px" :footer="false" dialog-class-name="kb-folder-delete-dialog"
+    @close="deleteFolderDialogVisible = false">
+    <div v-if="deleteFolderTarget" class="kb-folder-delete">
+      <p class="kb-folder-delete__desc">
+        {{ t('knowledgeBase.folderTree.deleteDescription', { name: deleteFolderTarget.name }) }}
+      </p>
+      <t-radio-group v-model="deleteFolderMode" class="kb-folder-delete__modes">
+        <t-radio value="keep">
+          {{ t('knowledgeBase.folderTree.deleteKeepDocuments', { count: deleteFolderTarget.totalCount }) }}
+        </t-radio>
+        <t-radio value="delete">
+          {{ t('knowledgeBase.folderTree.deleteWithDocuments', { count: deleteFolderTarget.totalCount }) }}
+        </t-radio>
+      </t-radio-group>
+      <t-checkbox v-if="deleteFolderMode === 'delete'" v-model="deleteFolderAcknowledged"
+        class="kb-folder-delete__ack">
+        {{ t('knowledgeBase.folderTree.deleteIrreversibleAck') }}
+      </t-checkbox>
+    </div>
+    <div class="kb-folder-delete__footer">
+      <t-button variant="outline" @click="deleteFolderDialogVisible = false">
+        {{ t('common.cancel') }}
+      </t-button>
+      <t-button theme="danger" :loading="deleteFolderSubmitting" :disabled="!canConfirmDeleteFolder"
+        @click="submitFolderDelete">
+        {{ t('knowledgeBase.folderTree.deleteConfirm') }}
+      </t-button>
+    </div>
+  </t-dialog>
 
 </template>
 <style>
@@ -3680,6 +3773,39 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
 
 .knowledge-card:hover {
   background: var(--td-bg-color-container-hover);
+}
+
+/* 删除文件夹弹窗 */
+.kb-folder-delete {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kb-folder-delete__desc {
+  margin: 0;
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-md);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.kb-folder-delete__modes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.kb-folder-delete__ack {
+  align-self: flex-start;
+}
+
+.kb-folder-delete__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
 }
 
 </style>
