@@ -95,7 +95,7 @@
                         <div class="menu_item-box">
                             <div class="menu_icon" :class="`menu_icon--${item.icon}`">
                                 <img class="icon"
-                                    :src="getImgSrc(item.icon == 'doc-assistant' ? docAssistantIcon : item.icon == 'zhishiku' ? knowledgeIcon : item.icon == 'workbench' ? workbenchIcon : item.icon == 'agent' ? agentIcon : item.icon == 'meeting' ? meetingIcon : item.icon == 'artifact' ? artifactIcon : item.icon == 'sop' ? sopIcon : item.icon == 'automation' ? automationIcon : item.icon == 'toolbox' ? toolboxIcon : item.icon == 'organization' ? organizationIcon : item.icon == 'logout' ? logoutIcon : item.icon == 'setting' ? settingIcon : prefixIcon)"
+                                    :src="getImgSrc(item.icon == 'doc-assistant' ? docAssistantIcon : item.icon == 'zhishiku' ? knowledgeIcon : item.icon == 'workbench' ? workbenchIcon : item.icon == 'myra' ? myraIcon : item.icon == 'agent' ? agentIcon : item.icon == 'meeting' ? meetingIcon : item.icon == 'artifact' ? artifactIcon : item.icon == 'sop' ? sopIcon : item.icon == 'automation' ? automationIcon : item.icon == 'toolbox' ? toolboxIcon : item.icon == 'organization' ? organizationIcon : item.icon == 'logout' ? logoutIcon : item.icon == 'setting' ? settingIcon : prefixIcon)"
                                     alt="">
                             </div>
                             <template v-if="!uiStore.sidebarCollapsed">
@@ -1172,6 +1172,8 @@ let prefixIcon = ref('prefixIcon.svg');
 let logoutIcon = ref('logout.svg');
 let settingIcon = ref('setting.svg');
 let agentIcon = ref('agent.svg');
+// Myra 助手独立图标（选中态使用绿色版本）
+let myraIcon = ref('myra.svg');
 let meetingIcon = ref('meeting.svg');
 let artifactIcon = ref('artifact.svg');
 let toolboxIcon = ref('toolbox.svg');
@@ -1202,6 +1204,10 @@ const getIcon = (path: string) => {
 
     // 智能体图标：只在智能体页面显示绿色
     agentIcon.value = agentsActiveState ? 'agent-green.svg' : 'agent.svg';
+
+    // Myra 助手图标：只在助手页面（assistantOverview/Profile/Log）显示绿色
+    myraIcon.value = typeof route.name === 'string' && route.name.startsWith('assistant')
+        ? 'myra-green.svg' : 'myra.svg';
 
     // 会议室图标：只在会议室列表/详情页显示绿色
     meetingIcon.value = meetingsActiveState ? 'meeting-green.svg' : 'meeting.svg';
