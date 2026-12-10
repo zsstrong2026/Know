@@ -131,13 +131,19 @@ const mirrors = ref<TodoMirrorView[]>([])
 const updates = ref<TodoUpdate[]>([])
 const runs = ref<SopRunBrief[]>([])
 
-const categories = computed(() => [
-  { key: 'push' as const, label: t('assistant.log.catPush'), count: pushes.value.length },
-  { key: 'candidate' as const, label: t('assistant.log.catCandidate'), count: candidates.value.length },
-  { key: 'mirror' as const, label: t('assistant.log.catMirror'), count: mirrors.value.length },
-  { key: 'update' as const, label: t('assistant.log.catUpdate'), count: updates.value.length },
-  { key: 'run' as const, label: t('assistant.log.catRun'), count: runs.value.length },
-])
+// 已点击过的分类：只有点击后才展示统计数，初始状态不显示
+const clickedCategories = ref<Set<Category>>(new Set())
+
+const categories = computed(() => {
+  const rows = [
+    { key: 'push' as const, label: t('assistant.log.catPush'), count: pushes.value.length },
+    { key: 'candidate' as const, label: t('assistant.log.catCandidate'), count: candidates.value.length },
+    { key: 'mirror' as const, label: t('assistant.log.catMirror'), count: mirrors.value.length },
+    { key: 'update' as const, label: t('assistant.log.catUpdate'), count: updates.value.length },
+    { key: 'run' as const, label: t('assistant.log.catRun'), count: runs.value.length },
+  ]
+  return rows.map((c) => ({ ...c, count: clickedCategories.value.has(c.key) ? c.count : null }))
+})
 
 const pushRows = computed(() =>
   blockedOnly.value ? pushes.value.filter((r) => r.outcome !== 'sent') : pushes.value,
@@ -227,6 +233,7 @@ async function loadCategory(cat: Category) {
 
 function switchCategory(cat: Category) {
   activeCategory.value = cat
+  clickedCategories.value.add(cat) // 点击后该分类才展示统计数
   void loadCategory(cat)
 }
 

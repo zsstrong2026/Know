@@ -224,7 +224,8 @@ async function load() {
   loading.value = true
   try {
     const res = await getProfile()
-    domains.value = res.domains
+    // 兜底：后端/缓存可能返回 null 的 items，统一成数组，避免模板取 length 报错
+    domains.value = (res.domains ?? []).map((d) => ({ ...d, items: d.items ?? [] }))
   } catch {
     paused.value = true
   } finally {

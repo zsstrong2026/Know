@@ -90,8 +90,8 @@ const subtitle = computed(() => {
 async function loadPending() {
   try {
     const res = await getProfileSummary()
-    pendingCount.value = res.domains.reduce(
-      (n, d) => n + d.items.filter((it) => it.unconfirmed).length,
+    pendingCount.value = (res.domains ?? []).reduce(
+      (n, d) => n + (d.items ?? []).filter((it) => it.unconfirmed).length,
       0,
     )
   } catch {
