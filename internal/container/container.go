@@ -3410,15 +3410,17 @@ func sopWorkspaceRoot() string {
 // 让日常行为持续喂养画像。任一处未装配时不注入，行为不变。
 func wireProfileDirtyHooks(
 	profileSvc *profilesvc.Service,
-	memSvc *memory.Service,
+	memSvc interfaces.MemoryService,
 	insightSvc *insightsvc.Service,
 	aiSvc *workbenchservice.AIService,
 ) {
 	if profileSvc == nil {
 		return
 	}
-	if memSvc != nil {
-		memSvc.WithProfileDirty(profileSvc)
+	// memory.NewMemoryService 返回接口；WithProfileDirty 是具体实现上的方法，
+	// 用类型断言取能力，避免把 setter 塞进庞大的 MemoryService 接口。
+	if svc, ok := memSvc.(*memory.Service); ok && svc != nil {
+		svc.WithProfileDirty(profileSvc)
 	}
 	if insightSvc != nil {
 		insightSvc.WithProfileDirty(profileSvc)

@@ -238,3 +238,32 @@ func filterEvidenceByIDs(provided []types.ProfileEvidence, ids []string) []types
 	}
 	return out
 }
+
+// evidenceForFacet 按校验后的 id 组装该 facet 的证据列表：
+// 优先取本 facet 的候选证据，本 facet 没有的（来自同批其它来源）用全局池补足。
+// 这样既保留「本 facet 相关性」的展示语义，又不因模型跨 facet 引用而丢失证据。
+func evidenceForFacet(facetEv, allEv []types.ProfileEvidence, ids []string) []types.ProfileEvidence {
+	keep := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		keep[id] = struct{}{}
+	}
+	out := make([]types.ProfileEvidence, 0, len(ids))
+	used := make(map[string]struct{}, len(ids))
+	for _, p := range facetEv {
+		if _, ok := keep[p.ID]; ok {
+			out = append(out, p)
+			used[p.ID] = struct{}{}
+		}
+	}
+	for _, p := range allEv {
+		if _, ok := keep[p.ID]; !ok {
+			continue
+		}
+		if _, done := used[p.ID]; done {
+			continue
+		}
+		out = append(out, p)
+		used[p.ID] = struct{}{}
+	}
+	return out
+}

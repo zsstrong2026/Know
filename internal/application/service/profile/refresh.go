@@ -182,6 +182,20 @@ func (s *Service) refreshOne(
 	if !maxEvidenceAt.IsZero() {
 		st.LastSourceCursor = maxEvidenceAt.Format(time.RFC3339Nano)
 	}
+	// 全局证据池：本批次所有候选证据的并集。模型在一批证据上综合提炼，
+	// 跨 facet 引用证据是正常的；只要 id 来自本批输入即合法，仍能防编造。
+	allEvidence := make([]types.ProfileEvidence, 0, len(refs))
+	seenEv := map[string]struct{}{}
+	for _, specEv := range evByKey {
+		for _, e := range specEv {
+			if _, ok := seenEv[e.ID]; ok {
+				continue
+			}
+			seenEv[e.ID] = struct{}{}
+			allEvidence = append(allEvidence, e)
+		}
+	}
+
 	written := false
 	for _, d := range filterDrafts(drafts, specsOf(plans)) {
 		spec, ok := types.LookupFacetSpec(d.FacetKey)
@@ -189,7 +203,7 @@ func (s *Service) refreshOne(
 			continue
 		}
 		ev := evByKey[d.FacetKey]
-		ids, valid := validateEvidenceIDs(d.EvidenceIDs, ev)
+		ids, valid := validateEvidenceIDs(d.EvidenceIDs, allEvidence)
 		if !valid {
 			logger.Warnf(ctx, "[profile] draft %s references foreign evidence, dropped", d.FacetKey)
 			continue
@@ -220,7 +234,7 @@ func (s *Service) refreshOne(
 			Value:               types.JSON(value),
 			Confidence:          d.Confidence,
 			Status:              status,
-			Evidence:            filterEvidenceByIDs(ev, ids),
+			Evidence:            evidenceForFacet(ev, allEvidence, ids),
 			EvidenceFingerprint: fp,
 			UpdatedFrom:         st.Source,
 		}

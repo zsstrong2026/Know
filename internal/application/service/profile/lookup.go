@@ -64,6 +64,10 @@ func (s *Service) Lookup(ctx context.Context, tenantID uint64, ownerID, domain, 
 	out := &LookupResult{}
 	for _, d := range []string{types.ProfileDomainPerson, types.ProfileDomainWork, types.ProfileDomainResource} {
 		items := byDomain[d]
+		// 空域显式返回空数组（非 nil），避免 JSON 序列化成 null 导致前端渲染异常
+		if items == nil {
+			items = []FacetView{}
+		}
 		sort.SliceStable(items, func(i, j int) bool { return items[i].Key < items[j].Key })
 		if len(items) > 10 {
 			items = items[:10]

@@ -323,3 +323,13 @@ func TestParserRejectsAndAccepts(t *testing.T) {
 	_ = json.Valid
 	_ = strings.TrimSpace
 }
+
+func (r *fakeRepo) SetFacetStatus(_ context.Context, _ uint64, _ string, id, status string) error {
+	for _, f := range r.facets {
+		if f.ID == id {
+			f.Status = status
+			return nil
+		}
+	}
+	return nil
+}

@@ -134,6 +134,9 @@ workbench:
   journals_enabled: false
   ai_enabled: false
   dual_mode_enabled: false
+  # 用户画像（Myra）：从记忆/洞察/行为增量提炼画像 facet。
+  # 开启后后台每 15 分钟一轮，有证据变化才调模型。
+  profile_enabled: true
   # 会议记录开关（录音转写）：控制「墨匣 · 回声」入口是否注册。
   # ASR sidecar 默认不启动（compose profile: meetings），需要时在回声页按提示执行
   # docker compose --profile meetings up -d asr-sidecar；启动后会占约 4GB 内存。
