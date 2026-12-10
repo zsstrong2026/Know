@@ -162,7 +162,11 @@ const navEntries = computed(() =>
     { name: 'workbenchFavorites', labelKey: 'workbench.nav.favorites', icon: 'star', match: 'workbenchFavorites' },
     { name: 'workbenchTemplates', labelKey: 'workbench.nav.templates', icon: 'template', match: 'workbenchTemplates', gate: 'templates' },
     { name: 'workbenchTrash', labelKey: 'workbench.nav.trash', icon: 'delete', match: 'workbenchTrash' },
-  ].filter((entry) => !entry.gate || store.features[entry.gate as keyof typeof store.features]),
+  ].filter((entry) => {
+    // 模板页同时承载人工模板与 AI 模板：任一能力开启即可见。
+    if (entry.gate === 'templates') return store.features.templates || store.features.ai
+    return !entry.gate || store.features[entry.gate as keyof typeof store.features]
+  }),
 )
 
 /** 角标文案：超过 99 收敛为 99+，避免数字撑破导航列宽。 */
@@ -236,9 +240,9 @@ async function createDocument() {
     await router.push({
       name: 'workbenchItem',
       params: { itemId: item.id },
-      ...(store.features.templates ? { query: { template: '1' } } : {}),
+      ...(store.features.templates || store.features.ai ? { query: { template: '1' } } : {}),
       // 标记这次是「新建跳转」：模板弹窗点关闭时要据此撤销这条空文档
-      state: { wbCreated: store.features.templates },
+      state: { wbCreated: store.features.templates || store.features.ai },
     })
   } catch {
     MessagePlugin.error(t('workbench.editor.loadFailed'))
@@ -329,9 +333,9 @@ async function onCreateItemInFolder(payload: { folderId: string }) {
     await router.push({
       name: 'workbenchItem',
       params: { itemId: item.id },
-      ...(store.features.templates ? { query: { template: '1' } } : {}),
+      ...(store.features.templates || store.features.ai ? { query: { template: '1' } } : {}),
       // 文件夹视图新建同样标记，关闭模板弹窗时撤销空文档
-      state: { wbCreated: store.features.templates },
+      state: { wbCreated: store.features.templates || store.features.ai },
     })
   } catch {
     MessagePlugin.error(t('workbench.editor.loadFailed'))

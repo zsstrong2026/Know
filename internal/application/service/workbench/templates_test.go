@@ -101,13 +101,14 @@ func (m *memTemplateRepo) UpdateTemplate(
 
 func (m *memTemplateRepo) UpdateTemplateContent(
 	_ context.Context, tenantID uint64, ownerID, id string,
-	ydoc []byte, sizeBytes, schemaVersion int,
+	ydoc []byte, text string, sizeBytes, schemaVersion int,
 ) (*types.WorkbenchTemplate, error) {
 	row, ok := m.rows[id]
 	if !ok || row.TenantID != tenantID || row.OwnerID != ownerID {
 		return nil, nil
 	}
 	row.YDoc = ydoc
+	row.TextContent = text
 	row.SizeBytes = sizeBytes
 	row.EditorSchemaVersion = schemaVersion
 	row.UpdatedAt = time.Now().UTC()
@@ -207,9 +208,9 @@ func (c *combinedRepo) UpdateTemplate(
 
 func (c *combinedRepo) UpdateTemplateContent(
 	ctx context.Context, tenantID uint64, ownerID, id string,
-	ydoc []byte, sizeBytes, schemaVersion int,
+	ydoc []byte, text string, sizeBytes, schemaVersion int,
 ) (*types.WorkbenchTemplate, error) {
-	return c.templates.UpdateTemplateContent(ctx, tenantID, ownerID, id, ydoc, sizeBytes, schemaVersion)
+	return c.templates.UpdateTemplateContent(ctx, tenantID, ownerID, id, ydoc, text, sizeBytes, schemaVersion)
 }
 
 func (c *combinedRepo) DeleteTemplate(

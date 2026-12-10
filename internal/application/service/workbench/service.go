@@ -60,6 +60,8 @@ type Service struct {
 	knowledge archiveKnowledgeService
 	// 章节文档计数（离开预览、bootstrap）；未注入时按 0 处理。
 	docTasks docTaskLister
+	// AI 模板列表（墨匣模板聚合用）；未注入或 AI 门禁关闭时不参与聚合。
+	docTemplates docTemplateLister
 	// 章节文档归档（§6.2/§6.9）：未注入时 doc 来源的归档端点返回 2400。
 	docArchive DocArchiveSource
 	// 语义索引（§5.4/§7.8）：未注入时 enable 端点返回 503、bootstrap 不提示。
@@ -91,6 +93,20 @@ func (s *Service) WithArchiveServices(
 // WithDocTasks 注入章节文档列表（离开预览与 bootstrap 计数用），返回自身便于链式装配。
 func (s *Service) WithDocTasks(tasks docTaskLister) *Service {
 	s.docTasks = tasks
+	return s
+}
+
+// docTemplateLister 是 AI 模板聚合所需的最小能力面（只读列表，不加载正文）。
+type docTemplateLister interface {
+	ListTemplates(ctx context.Context) ([]*types.DocTemplate, error)
+}
+
+// WithDocTemplates 注入 AI 模板列表，返回自身便于链式装配。
+//
+// 与 WithDocTasks 同理：workbench 包只依赖窄接口，方向仍是 workbench -> docAssistant。
+// 实际是否聚合还取决于 AI 发布门禁（features.AI）。
+func (s *Service) WithDocTemplates(list docTemplateLister) *Service {
+	s.docTemplates = list
 	return s
 }
 

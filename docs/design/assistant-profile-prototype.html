@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨匣 · 助手工作台（概览 / 画像 / 记录）原型</title>
+<style>
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: #16201a;
+    background:
+      radial-gradient(900px 420px at 8% -6%, rgba(7, 192, 95, .10), transparent 62%),
+      radial-gradient(700px 380px at 96% 4%, rgba(9, 244, 121, .07), transparent 60%),
+      #f1f3f1;
+  }
+  .doc { max-width: 1260px; margin: 0 auto; padding: 54px 24px 88px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11px; font-weight: 600; letter-spacing: .16em;
+    color: #04813b; text-transform: uppercase;
+  }
+  .eyebrow::before { content: ""; width: 22px; height: 1px; background: #07c05f; }
+  h1 { margin: 14px 0 0; font-size: 34px; line-height: 1.25; letter-spacing: -.02em; font-weight: 650; }
+  h1 em { font-style: normal; color: #07a94f; }
+  .lead { margin: 14px 0 0; max-width: 900px; font-size: 13.5px; line-height: 1.85; color: rgba(22, 32, 26, .62); }
+  .facts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+  .fact {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 30px; padding: 0 12px;
+    border: 1px solid rgba(18, 40, 26, .10); border-radius: 999px;
+    background: rgba(255, 255, 255, .7);
+    font-size: 11.5px; color: rgba(22, 32, 26, .66);
+  }
+  .fact .dot { width: 7px; height: 7px; border-radius: 50%; background: #07c05f; box-shadow: 0 0 0 3px rgba(7, 192, 95, .14); }
+
+  .proposal {
+    margin-top: 24px; padding: 22px 22px 18px;
+    border: 1px solid rgba(18, 40, 26, .09); border-radius: 22px;
+    background: rgba(255, 255, 255, .78);
+    box-shadow: 0 1px 2px rgba(18, 40, 26, .03), 0 18px 40px -30px rgba(18, 40, 26, .28);
+  }
+  .proposal-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; margin-bottom: 14px; }
+  .proposal-title { display: flex; align-items: center; gap: 9px; }
+  .proposal-title h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+  .badge {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 9px;
+    border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    background: rgba(18, 40, 26, .06); color: rgba(22, 32, 26, .62);
+  }
+  .badge.rec { background: #e9f8ec; color: #04813b; }
+  .badge.warn { background: #fdf3e6; color: #a86412; }
+  .proposal-desc { flex-basis: 100%; margin: 0; max-width: 960px; font-size: 12.5px; line-height: 1.8; color: rgba(22, 32, 26, .58); }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .tag {
+    height: 22px; display: inline-flex; align-items: center; padding: 0 9px;
+    border-radius: 999px; font-size: 10.5px; color: rgba(22, 32, 26, .56);
+    background: rgba(18, 40, 26, .045);
+  }
+
+  .mock { overflow-x: auto; padding-bottom: 2px; }
+  .window {
+    --m-page: #eef0ee; --m-sidebar: #f9f9f9; --m-container: #fff;
+    --m-subtle: #f3f5f3; --m-line: #e7e9e7;
+    --m-text: rgba(0,0,0,.90); --m-text-2: rgba(0,0,0,.60); --m-text-3: rgba(0,0,0,.40);
+    --m-brand: #07c05f; --m-brand-strong: #049b38; --m-brand-soft: #e9f8ec;
+    width: 1180px; min-width: 1180px;
+    border: 1px solid rgba(18, 40, 26, .12); border-radius: 16px;
+    overflow: hidden; background: var(--m-container);
+    box-shadow: 0 30px 60px -34px rgba(18, 40, 26, .38), 0 2px 4px rgba(18, 40, 26, .04);
+  }
+  .window-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 30px; padding: 0 12px;
+    background: var(--m-sidebar); border-bottom: 1px solid var(--m-line);
+  }
+  .dots { display: flex; gap: 5px; }
+  .dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(0,0,0,.13); }
+  .window-url {
+    flex: 1; max-width: 430px; height: 18px; border-radius: 5px;
+    background: rgba(0,0,0,.045); font-size: 9.5px; color: var(--m-text-3);
+    display: flex; align-items: center; padding: 0 7px; font-family: ui-monospace, monospace;
+  }
+
+  .app { display: flex; height: 720px; }
+  .side {
+    width: 196px; flex: 0 0 196px; padding: 12px 10px;
+    background: var(--m-sidebar); border-right: 1px solid var(--m-line);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .side-brand { display: flex; align-items: center; gap: 7px; padding: 4px 8px 12px; }
+  .side-brand span { font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+  .side-brand .logo {
+    width: 20px; height: 20px; border-radius: 6px;
+    background: linear-gradient(135deg, #08dd6e, #049b38);
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 8px;
+    height: 32px; padding: 0 10px; border-radius: 8px;
+    font-size: 12px; color: var(--m-text-2); cursor: default;
+  }
+  .nav-item:hover { background: rgba(0,0,0,.035); }
+  .nav-item .ico {
+    width: 13px; height: 13px; border-radius: 4px; background: rgba(0,0,0,.13);
+  }
+  .nav-item.on { background: #eef1ee; color: var(--m-text); font-weight: 550; }
+  .nav-item .cnt {
+    margin-left: auto; min-width: 16px; height: 16px; padding: 0 5px;
+    border-radius: 999px; background: #07c05f; color: #fff;
+    font-size: 9.5px; font-weight: 600; display: flex; align-items: center; justify-content: center;
+  }
+  /* 一级模块导航（左侧竖直，与现有产品一致） */
+  .topnav {
+    width: 176px; flex: 0 0 176px;
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 10px 9px;
+    background: var(--m-sidebar); border-right: 1px solid var(--m-line);
+  }
+  .tn-brand { display: flex; align-items: center; gap: 7px; padding: 2px 7px 12px; }
+  .tn-brand .logo { width: 19px; height: 19px; border-radius: 6px; background: linear-gradient(135deg,#08dd6e,#049b38); }
+  .tn-brand span { font-size: 12.5px; font-weight: 650; letter-spacing: -.01em; }
+  .tn-item {
+    height: 30px; padding: 0 9px; border-radius: 8px;
+    font-size: 12px; color: var(--m-text-2);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .tn-item .ico { width: 13px; height: 13px; border-radius: 4px; background: rgba(0,0,0,.13); }
+  .tn-item:hover { background: rgba(0,0,0,.035); }
+  .tn-item.on { background: #eef1ee; color: var(--m-text); font-weight: 550; }
+  .tn-item.on .ico { background: #07c05f; }
+  .tn-item .tncnt {
+    margin-left: auto; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 999px;
+    background: #07c05f; color: #fff; font-size: 9.5px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* 页内顶部 tab（不再有二级侧栏） */
+  .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--m-line); }
+  .tab {
+    height: 34px; padding: 0 10px; font-size: 12px; color: var(--m-text-2);
+    display: flex; align-items: center; gap: 6px;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab.on { color: #047a3a; font-weight: 600; border-bottom-color: #07c05f; }
+  .tab .tcnt {
+    min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px;
+    background: #e8a33d; color: #fff; font-size: 9px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--m-container); }
+  .page-head {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 16px 20px 12px; border-bottom: 1px solid var(--m-line);
+  }
+  .page-head h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .page-head .sub { margin-top: 3px; font-size: 11px; color: var(--m-text-3); }
+  .head-actions { margin-left: auto; display: flex; gap: 6px; }
+  .btn {
+    height: 26px; padding: 0 10px; border-radius: 7px;
+    border: 1px solid var(--m-line); background: #fff;
+    font-size: 11.5px; color: var(--m-text-2); cursor: default;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn.primary { background: #07c05f; border-color: #07c05f; color: #fff; font-weight: 550; }
+  .btn.ghost { border-color: transparent; background: transparent; }
+  .btn.sm { height: 22px; padding: 0 8px; font-size: 10.5px; border-radius: 6px; }
+
+  .body { flex: 1; overflow: hidden; display: flex; }
+  .col { padding: 14px 16px; overflow: hidden; }
+  .row2 { display: grid; grid-template-columns: 1fr 306px; gap: 0; }
+  .card {
+    border: 1px solid var(--m-line); border-radius: 12px;
+    background: #fff; padding: 13px 14px; margin-bottom: 11px;
+  }
+  .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .card-head h4 { margin: 0; font-size: 12.5px; font-weight: 600; }
+  .card-head .more { margin-left: auto; font-size: 11px; color: #049b38; }
+  .card-head .hint { font-size: 10.5px; color: var(--m-text-3); }
+
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    height: 24px; padding: 0 9px; border-radius: 999px;
+    border: 1px solid var(--m-line); background: #fff;
+    font-size: 11px; color: var(--m-text-2); display: inline-flex; align-items: center; gap: 5px;
+  }
+  .chip b { font-weight: 600; color: var(--m-text); }
+  .chip.on { background: #16201a; border-color: #16201a; color: #fff; }
+
+  .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 11px; }
+  .stat {
+    border: 1px solid var(--m-line); border-radius: 10px; padding: 9px 11px; background: #fff;
+  }
+  .stat .k { font-size: 10.5px; color: var(--m-text-3); }
+  .stat .v { margin-top: 4px; font-size: 19px; font-weight: 650; letter-spacing: -.02em; }
+  .stat .v small { font-size: 10.5px; font-weight: 500; color: var(--m-text-3); margin-left: 3px; }
+  .stat.alert .v { color: #b4690e; }
+
+  .line { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-top: 1px dashed var(--m-line); font-size: 11.5px; }
+  .line:first-of-type { border-top: 0; }
+  .line .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m-text); }
+  .line .meta { font-size: 10.5px; color: var(--m-text-3); white-space: nowrap; }
+  .line .acts { display: flex; gap: 4px; opacity: .95; }
+  .dotk { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; }
+  .dotk.g { background: #07c05f; }
+  .dotk.a { background: #e8a33d; }
+  .dotk.r { background: #d8564a; }
+  .dotk.n { background: rgba(0,0,0,.18); }
+  .pill {
+    display: inline-flex; align-items: center; height: 18px; padding: 0 7px;
+    border-radius: 999px; font-size: 9.5px; font-weight: 550;
+  }
+  .pill.g { background: #e9f8ec; color: #047a3a; }
+  .pill.a { background: #fdf3e6; color: #a86412; }
+  .pill.r { background: #fdecea; color: #b23a2e; }
+  .pill.n { background: rgba(0,0,0,.05); color: rgba(0,0,0,.46); }
+  .pill.b { background: #eaf1fe; color: #2b5bb7; }
+
+  /* 头部绑定状态小标 */
+  .bind-state {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 26px; padding: 0 9px; border-radius: 999px;
+    background: #fff; border: 1px solid var(--m-line);
+    font-size: 11px; color: var(--m-text-2);
+  }
+  .bs-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .bs-dot.ok { background: #07c05f; }
+  .bs-dot.no { background: #b9bfb9; }
+  .bs-dot.wait { background: #e8a33d; }
+
+  /* 绑定弹窗 */
+  .overlay {
+    position: absolute; inset: 0; z-index: 20;
+    background: rgba(16, 24, 18, .34);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal {
+    width: 430px; background: #fff; border-radius: 14px;
+    box-shadow: 0 24px 60px -24px rgba(16,24,18,.45);
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 15px 17px 12px; border-bottom: 1px solid var(--m-line);
+  }
+  .modal-head h4 { margin: 0; font-size: 13.5px; font-weight: 650; }
+  .modal-head .desc { margin-top: 4px; font-size: 10.5px; color: var(--m-text-3); line-height: 1.7; }
+  .modal-head .x { margin-left: auto; font-size: 13px; color: var(--m-text-3); }
+  .modal-body { padding: 15px 17px; }
+  .code-box {
+    display: flex; align-items: center; gap: 14px;
+    padding: 13px 14px; border-radius: 10px;
+    background: #fffdf8; border: 1px solid #f0dcbd;
+  }
+  .code-box .num {
+    font-size: 26px; font-weight: 700; letter-spacing: .22em;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+  }
+  .code-box .meta { font-size: 10.5px; color: var(--m-text-3); line-height: 1.8; }
+  .modal-foot {
+    display: flex; align-items: center; gap: 6px;
+    padding: 12px 17px; border-top: 1px solid var(--m-line);
+  }
+  .modal-foot .spacer { margin-left: auto; }
+
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="eyebrow">助手 · 交互原型 v1</div>
+  <h1>助手：<em>一个入口</em>看懂它在记什么、忙什么、说过什么</h1>
+  <p class="lead">
+    三页 hub —— 概览（现在要我处理什么）、画像（它怎么理解我）、记录（它做过什么、为什么）。画像按人 / 事 / 物组织，每条都能点开证据回到原文；待确认的内容永远不伪装成事实。
+  </p>
+  <div class="facts">
+    <span class="fact"><i class="dot"></i>画像 = 记忆与洞察的结构化投影，不是第三份真相</span>
+    <span class="fact"><i class="dot"></i>每条结论带证据指针，可下钻回原文</span>
+    <span class="fact"><i class="dot"></i>证据没变就不重算（成本命门）</span>
+    <span class="fact"><i class="dot"></i>画像不进每轮提示词，按需读取</span>
+  </div>
+</div>
+
+
+<!-- ==================== 屏幕 1：概览 ==================== -->
+<div class="proposal">
+  <div class="proposal-head">
+    <div class="proposal-title"><h2>① 概览</h2><span class="badge rec">默认落地页</span></div>
+    <p class="proposal-desc">回答「现在有什么要我处理或决定」。画像压缩成一张摘要卡（每域 Top 3），点进去才是完整画像；待办与推送细节收纳在下方卡片与「记录」页。</p>
+    <div class="tags"><span class="tag">/platform/assistant</span><span class="tag">徽标 = 待确认 + 待应用</span></div>
+  </div>
+
+  <div class="mock">
+  <div class="window">
+    <div class="window-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="window-url">/platform/assistant</div>
+    </div>
+
+    <div class="app">
+      <div class="topnav">
+        <div class="tn-brand"><div class="logo"></div><span>墨匣</span></div>
+        <div class="tn-item"><div class="ico"></div>创作对话</div>
+        <div class="tn-item"><div class="ico"></div>知识库</div>
+        <div class="tn-item"><div class="ico"></div>墨匣</div>
+        <div class="tn-item"><div class="ico"></div>方案助手</div>
+        <div class="tn-item on"><div class="ico"></div>助手<span class="tncnt">7</span></div>
+        <div class="tn-item"><div class="ico"></div>会议室</div>
+        <div class="tn-item"><div class="ico"></div>SOP 工作台</div>
+        <div class="tn-item"><div class="ico"></div>自动化</div>
+        <div class="tn-item"><div class="ico"></div>工具箱</div>
+      </div>
+      
+      <div class="main">
+        <div class="page-head">
+          <div>
+            <h3>助手</h3>
+            <div class="sub">画像更新于 07:55 · 上次推送 22:47</div>
+          </div>
+          <div class="head-actions">
+            <span class="bind-state"><i class="bs-dot ok"></i>已绑定 wechat</span>
+            <button class="btn sm">微信绑定</button>
+            <button class="btn sm primary">刷新画像</button>
+          </div>
+        </div>
+
+        <div class="tabs"><div class="tab on">概览</div><div class="tab">画像<span class="tcnt">2</span></div><div class="tab">记录</div></div>
+        <div class="body" style="display:block; overflow-y:auto;">
+          <div class="col">
+            <!-- 画像摘要卡 -->
+            <div class="card">
+              <div class="card-head">
+                <h4>它眼中的你</h4>
+                <span class="hint">来自 5 条记忆 · 1 份洞察 · 近 30 天行为</span>
+                <span class="more" style="margin-left:auto">查看完整画像 →</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;">
+                <div>
+                  <div style="font-size:10.5px;color:var(--m-text-3);margin-bottom:6px;letter-spacing:.08em;">人</div>
+                  <div class="line" style="padding:5px 0"><span class="t">沟通偏好</span><span class="meta">结论先行</span></div>
+                  <div class="line" style="padding:5px 0"><span class="t">决策风格</span><span class="meta">快速定调</span></div>
+                  <div class="line" style="padding:5px 0"><span class="t">作息与节奏</span><span class="pill a">待确认</span></div>
+                </div>
+                <div>
+                  <div style="font-size:10.5px;color:var(--m-text-3);margin-bottom:6px;letter-spacing:.08em;">事</div>
+                  <div class="line" style="padding:5px 0"><span class="t">当前主线</span><span class="meta">医疗影像后端</span></div>
+                  <div class="line" style="padding:5px 0"><span class="t">拖延倾向</span><span class="meta">周报类 +2.3 天</span></div>
+                  <div class="line" style="padding:5px 0"><span class="t">周期性事务</span><span class="meta">周一评审</span></div>
+                </div>
+                <div>
+                  <div style="font-size:10.5px;color:var(--m-text-3);margin-bottom:6px;letter-spacing:.08em;">物</div>
+                  <div class="line" style="padding:5px 0"><span class="t">在用工具</span><span class="meta">Go · PG · 飞书</span></div>
+                  <div class="line" style="padding:5px 0"><span class="t">资源约束</span><span class="meta">单人开发</span></div>
+                  <div class="line" style="padding:5px 0"><span class="t">常用资料</span><span class="meta">架构文档库</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="stat-row">
+              <div class="stat"><div class="k">待确认</div><div class="v">2<small>条</small></div></div>
+              <div class="stat"><div class="k">待应用变更</div><div class="v">3<small>条</small></div></div>
+              <div class="stat"><div class="k">提醒条目</div><div class="v">9<small>条</small></div></div>
+              <div class="stat alert"><div class="k">今日推送被免打扰拦下</div><div class="v">1<small>条</small></div></div>
+            </div>
+
+            <!-- 待确认 -->
+            <div class="card">
+              <div class="card-head"><h4>待确认的记忆</h4><span class="hint">置信度不足，需你点头</span><span class="more" style="margin-left:auto">全部 2 条</span></div>
+              <div class="line">
+                <span class="dotk a"></span>
+                <span class="t">作息与节奏 · 你通常在 09:30–12:00 深度工作</span>
+                <span class="meta">置信度 0.62</span>
+                <span class="acts"><button class="btn sm">忽略</button><button class="btn sm primary">确认</button></span>
+              </div>
+              <div class="line">
+                <span class="dotk a"></span>
+                <span class="t">性格倾向 · 略偏内向、审慎（来自 MBTI 倾向报告）</span>
+                <span class="meta">置信度 0.55</span>
+                <span class="acts"><button class="btn sm">忽略</button><button class="btn sm primary">确认</button></span>
+              </div>
+            </div>
+
+            <!-- 待办候选 -->
+            <div class="card">
+              <div class="card-head"><h4>从聊天里记下的待办</h4><span class="hint">确认后落入待办库</span><span class="more" style="margin-left:auto">去墨匣确认 →</span></div>
+              <div class="line">
+                <span class="dotk g"></span>
+                <span class="t">周五交季度报表</span>
+                <span class="meta">微信 · 今天 09:12</span>
+                <span class="acts"><button class="btn sm">忽略</button><button class="btn sm primary">确认</button></span>
+              </div>
+              <div class="line">
+                <span class="dotk g"></span>
+                <span class="t">跟进 P-12 评审意见</span>
+                <span class="meta">微信 · 今天 08:40</span>
+                <span class="acts"><button class="btn sm">忽略</button><button class="btn sm primary">确认</button></span>
+              </div>
+            </div>
+
+            <!-- 进行中 -->
+            <div class="card">
+              <div class="card-head"><h4>正在进行的运行</h4><span class="more" style="margin-left:auto">全部 →</span></div>
+              <div class="line">
+                <span class="dotk n" style="background:#2b5bb7"></span>
+                <span class="t">周报生成 · 节点 3/5</span>
+                <span class="meta">预计 2 分钟</span>
+                <span class="pill b">运行中</span>
+              </div>
+              <div class="line">
+                <span class="dotk a"></span>
+                <span class="t">预算单审批 · 等待你处理</span>
+                <span class="meta">已等 3 小时</span>
+                <span class="pill a">待审批</span>
+              </div>
+            </div>
+
+            <div style="font-size:10.5px;color:var(--m-text-3);margin-top:4px;">
+              注：审批提示只以文字出现在这里；真正穿透夜间免打扰的只有审批通道本身。
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+<!-- ==================== 屏幕 1b：微信绑定弹窗 ==================== -->
+<div class="proposal">
+  <div class="proposal-head">
+    <div class="proposal-title"><h2>①b 微信绑定弹窗</h2><span class="badge rec">由「微信绑定」按钮唤起</span></div>
+    <p class="proposal-desc">绑定不再固定占位。头部按钮左侧的小标显示当前状态（已绑定 / 未绑定 / 待验证），点按钮打开弹窗完成全部操作。三态内容与之前一致，只是收进弹窗。</p>
+    <div class="tags"><span class="tag">复用 IMAccountBindingCard</span><span class="tag">设置里已移除</span></div>
+  </div>
+  <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:-4px 0 14px;font-size:11.5px;color:rgba(22,32,26,.6);">
+    <span style="display:flex;align-items:center;gap:8px;"><b style="font-weight:600;color:#16201a;">头部三态：</b></span>
+    <span style="display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;background:#fff;border:1px solid #e7e9e7;font-size:11px;">
+      <i style="width:6px;height:6px;border-radius:50%;background:#b9bfb9;"></i>未绑定
+    </span>
+    <span style="display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;background:#fff;border:1px solid #e7e9e7;font-size:11px;">
+      <i style="width:6px;height:6px;border-radius:50%;background:#e8a33d;"></i>待验证 09:41
+    </span>
+    <span style="display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;background:#fff;border:1px solid #e7e9e7;font-size:11px;">
+      <i style="width:6px;height:6px;border-radius:50%;background:#07c05f;"></i>已绑定 wechat
+    </span>
+    <span style="color:#8a938c;">按钮文案随态变化：未绑定 → 「去绑定微信」；其余 → 「微信绑定」</span>
+  </div>
+
+  <div class="mock">
+  <div class="window">
+    <div class="window-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="window-url">/platform/assistant · 微信绑定弹窗</div>
+    </div>
+
+    <div class="app">
+      <div class="topnav">
+        <div class="tn-brand"><div class="logo"></div><span>墨匣</span></div>
+        <div class="tn-item"><div class="ico"></div>创作对话</div>
+        <div class="tn-item"><div class="ico"></div>知识库</div>
+        <div class="tn-item"><div class="ico"></div>墨匣</div>
+        <div class="tn-item"><div class="ico"></div>方案助手</div>
+        <div class="tn-item on"><div class="ico"></div>助手<span class="tncnt">7</span></div>
+        <div class="tn-item"><div class="ico"></div>会议室</div>
+        <div class="tn-item"><div class="ico"></div>SOP 工作台</div>
+        <div class="tn-item"><div class="ico"></div>自动化</div>
+        <div class="tn-item"><div class="ico"></div>工具箱</div>
+      </div>
+
+      <div class="main" style="position:relative;">
+        <div class="page-head">
+          <div>
+            <h3>助手</h3>
+            <div class="sub">画像更新于 07:55 · 上次推送 22:47</div>
+          </div>
+          <div class="head-actions">
+            <span class="bind-state"><i class="bs-dot ok"></i>已绑定 wechat</span>
+            <button class="btn sm">微信绑定</button>
+            <button class="btn sm primary">刷新画像</button>
+          </div>
+        </div>
+        <div class="tabs"><div class="tab on">概览</div><div class="tab">画像<span class="tcnt">2</span></div><div class="tab">记录</div></div>
+        <div class="body" style="display:block;opacity:.32;">
+          <div class="col">
+            <div class="card" style="margin-bottom:11px;">
+              <div class="card-head"><h4>它眼中的你</h4><span class="hint">来自 5 条记忆 · 1 份洞察 · 近 30 天行为</span></div>
+              <div class="line"><span class="t" style="flex:0 0 80px">沟通偏好</span><span class="t">结论先行，不喜欢铺垫</span></div>
+              <div class="line"><span class="t" style="flex:0 0 80px">当前主线</span><span class="t">医疗影像后端重构</span></div>
+            </div>
+            <div class="stat-row">
+              <div class="stat"><div class="k">待确认</div><div class="v">2<small>条</small></div></div>
+              <div class="stat"><div class="k">待应用变更</div><div class="v">3<small>条</small></div></div>
+              <div class="stat"><div class="k">提醒条目</div><div class="v">9<small>条</small></div></div>
+              <div class="stat alert"><div class="k">被免打扰拦下</div><div class="v">1<small>条</small></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 弹窗 -->
+        <div class="overlay">
+          <div class="modal">
+            <div class="modal-head">
+              <div>
+                <h4>微信绑定</h4>
+                <div class="desc">绑定后可直接在微信里与助手对话；助手会以你的网页账号身份执行操作，提醒与简报也会推到微信。</div>
+              </div>
+              <div class="x">✕</div>
+            </div>
+
+            <div class="modal-body">
+              <!-- 已绑定态 -->
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+                <span class="pill g">已绑定 wechat</span>
+                <span style="font-size:10.5px;color:var(--m-text-3);">绑定于 2026-11-20 · 最近同步 今天 09:12</span>
+              </div>
+
+              <div style="font-size:10.5px;letter-spacing:.08em;color:var(--m-text-3);margin-bottom:8px;">重新绑定 / 首次绑定</div>
+              <!-- 待验证态：短码 -->
+              <div class="code-box">
+                <div class="num">482913</div>
+                <div class="meta">
+                  在微信发送「绑定 482913」<br>
+                  剩余 <span style="color:#a86412;font-weight:600;">09:41</span> 失效
+                </div>
+              </div>
+              <div style="margin-top:10px;font-size:10.5px;color:var(--m-text-3);line-height:1.8;">
+                验证码是一次性短码，10 分钟内有效；绑定时会以你的当前网页账号身份绑定，换绑会自动解除旧绑定。
+              </div>
+            </div>
+
+            <div class="modal-foot">
+              <span style="font-size:10.5px;color:#b23a2e;">解绑</span>
+              <span class="spacer"></span>
+              <button class="btn sm">关闭</button>
+              <button class="btn sm primary">生成新码</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+<!-- ==================== 屏幕 2：画像 ==================== -->
+<div class="proposal">
+  <div class="proposal-head">
+    <div class="proposal-title"><h2>② 画像</h2><span class="badge">人 / 事 / 物</span></div>
+    <p class="proposal-desc">完整画像。每行可编辑、遗忘；待确认行有显式标记，不伪装成事实。点开任一行看证据，点证据跳回原文（记忆条目 / 洞察报告 / 待办或运行详情）。</p>
+    <div class="tags"><span class="tag">/platform/assistant/profile</span><span class="tag">白名单 19 个 facet</span></div>
+  </div>
+
+  <div class="mock">
+  <div class="window">
+    <div class="window-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="window-url">/platform/assistant/profile</div>
+    </div>
+
+    <div class="app">
+      <div class="topnav">
+        <div class="tn-brand"><div class="logo"></div><span>墨匣</span></div>
+        <div class="tn-item"><div class="ico"></div>创作对话</div>
+        <div class="tn-item"><div class="ico"></div>知识库</div>
+        <div class="tn-item"><div class="ico"></div>墨匣</div>
+        <div class="tn-item"><div class="ico"></div>方案助手</div>
+        <div class="tn-item on"><div class="ico"></div>助手<span class="tncnt">7</span></div>
+        <div class="tn-item"><div class="ico"></div>会议室</div>
+        <div class="tn-item"><div class="ico"></div>SOP 工作台</div>
+        <div class="tn-item"><div class="ico"></div>自动化</div>
+        <div class="tn-item"><div class="ico"></div>工具箱</div>
+      </div>
+      
+      <div class="main">
+        <div class="page-head">
+          <div>
+            <h3>画像</h3>
+            <div class="sub">更新于 07:55 · 下次自动刷新约 30 分钟后 · 待确认 2</div>
+          </div>
+        
+        
+          <div class="head-actions">
+            <button class="btn sm">为什么这样判断</button>
+            <button class="btn sm primary">立即刷新</button>
+          </div>
+        </div>
+
+        <div class="tabs"><div class="tab">概览</div><div class="tab on">画像<span class="tcnt">2</span></div><div class="tab">记录</div></div>
+        <div class="body" style="display:block;overflow-y:auto;">
+          <div class="col">
+            <div class="chips" style="margin-bottom:12px;">
+              <span class="chip on">全部</span>
+              <span class="chip">人 <b>9</b></span>
+              <span class="chip">事 <b>6</b></span>
+              <span class="chip">物 <b>4</b></span>
+              <span class="chip" style="margin-left:auto">仅看待确认</span>
+            </div>
+
+            <!-- 人 -->
+            <div class="card">
+              <div class="card-head"><h4>人</h4><span class="hint">角色 · 偏好 · 习惯 · 性格 · 关系</span><span class="more" style="margin-left:auto">收起</span></div>
+
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">角色与职责</span>
+                <span class="t">医疗影像后端负责人，带 3 人小组</span>
+                <span class="meta">3 条证据</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">沟通偏好</span>
+                <span class="t">结论先行，不喜欢铺垫</span>
+                <span class="meta">5 条证据 · 手改</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">决策风格</span>
+                <span class="t">快速定调，事后校验</span>
+                <span class="meta">来源：思维模式</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">作息与节奏</span>
+                <span class="t">09:30–12:00 深度工作；周二下午会议密集</span>
+                <span class="pill a">待确认 0.62</span>
+                <span class="acts"><button class="btn sm">忽略</button><button class="btn sm primary">确认</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">性格倾向</span>
+                <span class="t" style="color:var(--m-text-2)">略偏内向、审慎 <span style="color:var(--m-text-3)">（仅影响措辞，不作类型判定）</span></span>
+                <span class="pill n">低置信 0.55</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">协作关系</span>
+                <span class="t">与 @李静（测试）、@王涛（产品）高频协作</span>
+                <span class="meta">只记角色</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+            </div>
+
+            <!-- 事 -->
+            <div class="card">
+              <div class="card-head"><h4>事</h4><span class="hint">主线 · 模式 · 拖延 · 周期 · 流程</span><span class="more" style="margin-left:auto">收起</span></div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">当前主线</span>
+                <span class="t">医疗影像后端重构 · 支付流程迁移</span>
+                <span class="meta">近 30 天</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">做事模式</span>
+                <span class="t">先调研再动手；收尾偏慢</span>
+                <span class="meta">来源：SOP 节点耗时</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">拖延倾向</span>
+                <span class="t">周报类平均延后 2.3 天 <span class="pill n" style="margin-left:4px">喂给主动追问</span></span>
+                <span class="meta">3 条证据</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">周期性事务</span>
+                <span class="t">每周一代码评审 · 双周汇报</span>
+                <span class="meta">重复 SOP</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+            </div>
+
+            <!-- 物 -->
+            <div class="card" style="margin-bottom:6px;">
+              <div class="card-head"><h4>物</h4><span class="hint">工具 · 资源 · 资料 · 约束</span><span class="more" style="margin-left:auto">收起</span></div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">在用工具</span>
+                <span class="t">Go · PostgreSQL · 飞书 · Cursor</span>
+                <span class="meta">4 条证据</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">资源约束</span>
+                <span class="t">单人开发，无专职测试</span>
+                <span class="meta">你主动提及</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+              <div class="line">
+                <span class="t" style="flex:0 0 108px;color:var(--m-text-3);font-size:11px;">常用资料</span>
+                <span class="t">架构文档库 · 支付迁移笔记</span>
+                <span class="meta">引用 ≥2 次</span>
+                <span class="acts"><button class="btn sm ghost">⋯</button></span>
+              </div>
+            </div>
+
+            <div style="font-size:10.5px;color:var(--m-text-3);display:flex;gap:14px;flex-wrap:wrap;">
+              <span>健康 / 家庭 / 财务不进入画像</span><span>·</span>
+              <span>关系只记协作角色，不记对方私事</span><span>·</span>
+              <span>不做人格评分</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+
+<!-- ==================== 屏幕 3：记录 ==================== -->
+<div class="proposal">
+  <div class="proposal-head">
+    <div class="proposal-title"><h2>③ 记录</h2><span class="badge">推送审计 + 明细</span></div>
+    <p class="proposal-desc">回答「它做过什么、为什么我没收到」。每一行都是一次真实推送尝试——包括被免打扰、超预算、未绑定拦下的。点行看引用了哪条待办 / 哪次运行。</p>
+    <div class="tags"><span class="tag">/platform/assistant/log</span><span class="tag">/platform/assistant/log</span></div>
+  </div>
+
+  <div class="mock">
+  <div class="window">
+    <div class="window-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="window-url">/platform/assistant/log</div>
+    </div>
+
+    <div class="app">
+      <div class="topnav">
+        <div class="tn-brand"><div class="logo"></div><span>墨匣</span></div>
+        <div class="tn-item"><div class="ico"></div>创作对话</div>
+        <div class="tn-item"><div class="ico"></div>知识库</div>
+        <div class="tn-item"><div class="ico"></div>墨匣</div>
+        <div class="tn-item"><div class="ico"></div>方案助手</div>
+        <div class="tn-item on"><div class="ico"></div>助手<span class="tncnt">7</span></div>
+        <div class="tn-item"><div class="ico"></div>会议室</div>
+        <div class="tn-item"><div class="ico"></div>SOP 工作台</div>
+        <div class="tn-item"><div class="ico"></div>自动化</div>
+        <div class="tn-item"><div class="ico"></div>工具箱</div>
+      </div>
+      
+      <div class="main">
+        <div class="page-head">
+          <div>
+            <h3>记录</h3>
+            <div class="sub">最近 7 天 · 推送 23 条（送达 18 / 被拦 5）</div>
+          </div>
+        
+        
+          <div class="head-actions">
+            <button class="btn sm">只看被拦</button>
+            <button class="btn sm">导出</button>
+          </div>
+        </div>
+
+        <div class="tabs"><div class="tab">概览</div><div class="tab">画像<span class="tcnt">2</span></div><div class="tab on">记录</div></div>
+        <div class="body" style="display:block;overflow-y:auto;">
+          <div class="col">
+            <div class="chips" style="margin-bottom:12px;">
+              <span class="chip on">推送</span>
+              <span class="chip">待办候选</span>
+              <span class="chip">提醒清单</span>
+              <span class="chip">待应用变更</span>
+              <span class="chip">运行</span>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h4>今天</h4><span class="hint">6 次尝试</span></div>
+              <div class="line">
+                <span class="dotk g"></span>
+                <span class="t">【今日简报】3 条到期 · 2 个 SOP 完成 · 1 项审批</span>
+                <span class="pill g">已送达</span>
+                <span class="meta">08:10</span>
+              </div>
+              <div class="line">
+                <span class="dotk a"></span>
+                <span class="t">待办提醒：交季度报表（截止 12-11）</span>
+                <span class="pill r">免打扰拦下</span>
+                <span class="meta">07:02</span>
+              </div>
+              <div class="line" style="padding-left:26px;font-size:10.5px;color:var(--m-text-3);">
+                ↳ 22:47 触发，落在免打扰 22:00–08:00 内，延后到 08:05 补发 → 已送达
+              </div>
+              <div class="line">
+                <span class="dotk g"></span>
+                <span class="t">任务进展：周报生成失败，可在网页重试</span>
+                <span class="pill g">已送达</span>
+                <span class="meta">07:40</span>
+              </div>
+              <div class="line">
+                <span class="dotk a"></span>
+                <span class="t">你之前有 2 条待办提醒了 3 次都没处理…</span>
+                <span class="pill g">已送达</span>
+                <span class="meta">09:15</span>
+              </div>
+              <div class="line">
+                <span class="dotk n"></span>
+                <span class="t">候选追问：3 条从聊天记下的待办还没确认</span>
+                <span class="pill n">未推送 · 未绑定</span>
+                <span class="meta">09:30</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h4>昨天</h4><span class="hint">9 次尝试</span><span class="more" style="margin-left:auto">展开</span></div>
+              <div class="line">
+                <span class="dotk g"></span>
+                <span class="t">【今日简报】5 条到期 · 无完成 · 无审批</span>
+                <span class="pill g">已送达</span>
+                <span class="meta">08:10</span>
+              </div>
+              <div class="line">
+                <span class="dotk a"></span>
+                <span class="t">待办提醒：跟进 P-12 评审（截止 12-09）</span>
+                <span class="pill a">超预算 · 次日补发</span>
+                <span class="meta">11:20</span>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom:6px;">
+              <div class="card-head"><h4>推送结果说明</h4></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 20px;font-size:11px;color:var(--m-text-2);line-height:1.9;">
+                <div><span class="pill g" style="margin-right:6px">已送达</span>真正发到了微信</div>
+                <div><span class="pill r" style="margin-right:6px">免打扰</span>夜间被拦，窗口结束后补发</div>
+                <div><span class="pill a" style="margin-right:6px">超预算</span>当日 20 条用尽，次日补发</div>
+                <div><span class="pill n" style="margin-right:6px">未绑定</span>用户没绑微信，无收件箱</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+<!-- ==================== 屏幕 4：证据下钻浮层 ==================== -->
+<div class="proposal">
+  <div class="proposal-head">
+    <div class="proposal-title"><h2>④ 证据下钻</h2><span class="badge">画像行点开</span></div>
+    <p class="proposal-desc">每条画像结论都能回答「凭什么」。证据只存指针，点进去回到原文——记忆条目 / 洞察报告 / 待办与运行详情。不做「画像里再存一份原文」。</p>
+    <div class="tags"><span class="tag">可回溯</span><span class="tag">手改优先</span></div>
+  </div>
+
+  <div class="mock">
+  <div class="window" style="width:1180px;">
+    <div class="window-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="window-url">/platform/assistant/profile · 证据抽屉</div>
+    </div>
+    <div class="app" style="height:470px;">
+      <div class="main" style="position:relative;">
+        <div class="page-head">
+          <div><h3>画像</h3><div class="sub">更新于 07:55</div></div>
+        
+        
+        </div>
+        <div class="body" style="display:block;padding:14px 16px;opacity:.35;">
+          <div class="line"><span class="t" style="flex:0 0 108px">沟通偏好</span><span class="t">结论先行，不喜欢铺垫</span></div>
+          <div class="line"><span class="t" style="flex:0 0 108px">决策风格</span><span class="t">快速定调，事后校验</span></div>
+        </div>
+
+        <div style="position:absolute;top:0;right:0;bottom:0;width:520px;background:#fff;border-left:1px solid var(--m-line);box-shadow:-16px 0 40px -24px rgba(18,40,26,.28);display:flex;flex-direction:column;">
+          <div style="padding:16px 18px;border-bottom:1px solid var(--m-line);">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <h4 style="margin:0;font-size:14px;font-weight:650;">沟通偏好</h4>
+              <span class="pill n">手改 · 置信度 1.0</span>
+              <button class="btn sm ghost" style="margin-left:auto;">✕</button>
+            </div>
+            <div style="margin-top:8px;font-size:12px;color:var(--m-text);">结论先行，不喜欢铺垫</div>
+            <div style="margin-top:10px;display:flex;gap:6px;">
+              <button class="btn sm">编辑</button>
+              <button class="btn sm">交还给助手</button>
+              <button class="btn sm" style="color:#b23a2e;">遗忘</button>
+            </div>
+          </div>
+
+          <div style="flex:1;overflow-y:auto;padding:14px 18px;">
+            <div style="font-size:10.5px;letter-spacing:.08em;color:var(--m-text-3);margin-bottom:10px;">证据 · 4 条</div>
+            <div class="line" style="border-top:0;align-items:flex-start;">
+              <span class="pill n" style="margin-top:2px">记忆</span>
+              <div style="flex:1;">
+                <div style="font-size:11.5px;">回答风格 · 「直接给结论，别铺垫那么多」</div>
+                <div style="font-size:10.5px;color:var(--m-text-3);margin-top:3px;">2026-11-28 · 来源会话</div>
+              </div>
+              <span style="font-size:10.5px;color:#049b38;">原文 →</span>
+            </div>
+            <div class="line" style="align-items:flex-start;">
+              <span class="pill n" style="margin-top:2px">记忆</span>
+              <div style="flex:1;">
+                <div style="font-size:11.5px;">表述偏好 · 「先给结论再给理由」</div>
+                <div style="font-size:10.5px;color:var(--m-text-3);margin-top:3px;">2026-12-02 · 来源会话</div>
+              </div>
+              <span style="font-size:10.5px;color:#049b38;">原文 →</span>
+            </div>
+            <div class="line" style="align-items:flex-start;">
+              <span class="pill b" style="margin-top:2px">洞察</span>
+              <div style="flex:1;">
+                <div style="font-size:11.5px;">思维模式 · 推理方式偏演绎，论证讲链条</div>
+                <div style="font-size:10.5px;color:var(--m-text-3);margin-top:3px;">2026-12-05 · 证据 8 条</div>
+              </div>
+              <span style="font-size:10.5px;color:#049b38;">报告 →</span>
+            </div>
+            <div class="line" style="align-items:flex-start;">
+              <span class="pill n" style="margin-top:2px">行为</span>
+              <div style="flex:1;">
+                <div style="font-size:11.5px;">你在 3 次对话里都要求「先说结论」</div>
+                <div style="font-size:10.5px;color:var(--m-text-3);margin-top:3px;">近 30 天</div>
+              </div>
+              <span style="font-size:10.5px;color:#049b38;">记录 →</span>
+            </div>
+            <div style="margin-top:16px;padding:10px 12px;background:var(--m-subtle);border-radius:8px;font-size:10.5px;color:var(--m-text-3);line-height:1.8;">
+              这条你手动改过，后续刷新只更新证据与置信度，不会覆盖你的措辞。点「交还给助手」后才恢复自动更新。
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+<!-- ==================== 屏幕 5：空态与降级 ==================== -->
+<div class="proposal">
+  <div class="proposal-head">
+    <div class="proposal-title"><h2>⑤ 空态与降级</h2><span class="badge warn">三种空态必须区分</span></div>
+    <p class="proposal-desc">从没生成、记忆关闭、生成中——三种空态文案与操作完全不同。混成一句「暂无数据」是这类页面最常见的错误。</p>
+    <div class="tags"><span class="tag">新增用户</span><span class="tag">记忆关闭</span><span class="tag">刷新中</span></div>
+  </div>
+
+  <div class="mock">
+  <div class="window">
+    <div class="window-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="window-url">/platform/assistant/profile</div>
+    </div>
+    <div class="app" style="height:400px;">
+      <div class="main">
+        <div class="page-head"><div><h3>画像</h3><div class="sub">三种空态对照</div></div></div>
+        <div class="body" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px;">
+          <div class="card" style="margin:0;display:flex;flex-direction:column;">
+            <div class="card-head"><h4>从没生成过</h4></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:14px 10px;gap:8px;">
+              <div style="width:34px;height:34px;border-radius:50%;background:var(--m-brand-soft);display:flex;align-items:center;justify-content:center;color:#04813b;font-size:15px;">✦</div>
+              <div style="font-size:12px;font-weight:550;">助手会慢慢了解你</div>
+              <div style="font-size:10.5px;color:var(--m-text-3);line-height:1.8;">在日常对话与工作里积累几轮后，这里会出现人 / 事 / 物的画像，每条都可核对。</div>
+              <button class="btn sm" style="margin-top:4px;">去对话</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin:0;display:flex;flex-direction:column;">
+            <div class="card-head"><h4>记忆已关闭</h4><span class="pill n">暂停更新</span></div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:14px 10px;gap:8px;">
+              <div style="width:34px;height:34px;border-radius:50%;background:#fdf3e6;display:flex;align-items:center;justify-content:center;color:#a86412;font-size:15px;">!</div>
+              <div style="font-size:12px;font-weight:550;">画像已暂停</div>
+              <div style="font-size:10.5px;color:var(--m-text-3);line-height:1.8;">工作区记忆开关已关闭，画像不再更新。已有内容仍可查看，不会被清空。</div>
+              <button class="btn sm" style="margin-top:4px;">去打开记忆</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin:0;display:flex;flex-direction:column;">
+            <div class="card-head"><h4>生成中</h4></div>
+            <div style="flex:1;padding:10px 4px;">
+              <div style="height:9px;width:70%;background:var(--m-subtle);border-radius:5px;margin-bottom:8px;"></div>
+              <div style="height:9px;width:90%;background:var(--m-subtle);border-radius:5px;margin-bottom:8px;"></div>
+              <div style="height:9px;width:55%;background:var(--m-subtle);border-radius:5px;margin-bottom:16px;"></div>
+              <div style="height:9px;width:80%;background:var(--m-subtle);border-radius:5px;margin-bottom:8px;"></div>
+              <div style="height:9px;width:62%;background:var(--m-subtle);border-radius:5px;"></div>
+              <div style="margin-top:18px;font-size:10.5px;color:var(--m-text-3);">正在根据最新证据更新…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+<div style="margin-top:34px;font-size:11.5px;color:rgba(22,32,26,.5);line-height:1.9;max-width:940px;">
+  说明：本原型只表达信息架构与状态，不含真实数据。与 spec 的对应——概览/画像/记录对应
+  <code>2026-12-10-im-assistant-profile-design.md §9</code>；三域 facet 对应 §4 的 19 条白名单；
+  记录页对应 P0 的 <code>im_push_log</code> 审计；空态对应验收第 8 条。
+</div>
+
+</body>
+</html>

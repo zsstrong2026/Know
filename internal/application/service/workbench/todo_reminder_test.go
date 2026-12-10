@@ -178,6 +178,16 @@ func (p *recordingPusher) PushReminder(
 	return p.err
 }
 
+func (p *recordingPusher) PushReminderWithRef(
+	_ context.Context, tenantID uint64, platform, imUserID, text string, _ types.PushRef,
+) error {
+	if p.onPush != nil {
+		p.onPush()
+	}
+	p.calls = append(p.calls, pushCall{tenantID: tenantID, platform: platform, imUserID: imUserID, text: text})
+	return p.err
+}
+
 // newReminderService 装配一个只带提醒依赖的 AIService（其余车道的依赖留空，
 // 本任务不会走到它们）。
 func newReminderService(
@@ -353,4 +363,12 @@ func TestRunTodoRemindersSkipsZeroRemindAt(t *testing.T) {
 	require.Empty(t, pusher.calls)
 	require.Empty(t, todo.bumped)
 	require.Empty(t, todo.claimed)
+}
+
+func (r *reminderTodoRepo) ListMirrors(_ context.Context, _ uint64, _ string, _ int) ([]*types.WorkbenchTodoMirror, error) {
+	return nil, nil
+}
+
+func (r *reminderTodoRepo) ListUpdatesByOwner(_ context.Context, _ uint64, _ string, _ string, _ int) ([]*types.WorkbenchTodoUpdate, error) {
+	return nil, nil
 }

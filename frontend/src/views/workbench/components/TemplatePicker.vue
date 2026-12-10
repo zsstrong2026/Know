@@ -19,7 +19,29 @@
         </button>
       </header>
 
-      <div class="tpl-toolbar">
+      <!-- 创作方式：人工（快照模板） / AI（章节模板生成），只有一种能力时不显示切换 -->
+      <div v-if="showModes" class="tpl-modes" role="tablist" :aria-label="t('workbench.templates.mode.label')">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'manual'"
+          :class="{ 'is-active': mode === 'manual' }"
+          @click="mode = 'manual'"
+        >
+          {{ t('workbench.templates.mode.manual') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'ai'"
+          :class="{ 'is-active': mode === 'ai' }"
+          @click="mode = 'ai'"
+        >
+          {{ t('workbench.templates.mode.ai') }}
+        </button>
+      </div>
+
+      <div v-if="mode === 'manual'" class="tpl-toolbar">
         <t-input
           ref="searchRef"
           v-model="keyword"
@@ -45,7 +67,11 @@
         </div>
       </div>
 
-      <div class="tpl-body">
+      <div v-if="mode === 'ai'" class="tpl-body">
+        <AiGeneratePanel @done="onAiDone" @cancel="onClose" />
+      </div>
+
+      <div v-else class="tpl-body">
         <!-- 我的模板加载失败只影响该标签，内置模板仍可用 -->
         <div v-if="activeTab === 'mine' && mine.error" class="tpl-error">
           <span>{{ t('workbench.templates.mineLoadFailed') }}</span>
@@ -80,7 +106,7 @@
         </div>
       </div>
 
-      <footer class="tpl-foot">
+      <footer v-if="mode === 'manual'" class="tpl-foot">
         <span class="tpl-foot-note">{{ t('workbench.templates.footNote') }}</span>
         <span class="spacer" />
         <span class="tpl-foot-esc">{{ t('workbench.templates.escHint') }}</span>
@@ -102,9 +128,11 @@
  *   3. 关闭（×/遮罩/Esc）= 取消新建，由父组件决定是否撤销刚建的条目；
  *      底部的「从空白文档开始」才是保留条目、不套模板。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TemplateCard from './TemplateCard.vue'
+import AiGeneratePanel from './AiGeneratePanel.vue'
+import { useWorkbenchStore } from '@/stores/workbench'
 import { getWorkbenchTemplateContent, listWorkbenchTemplates } from '@/api/workbench'
 import {
   TEMPLATE_TABS,
@@ -126,9 +154,24 @@ const emit = defineEmits<{
   blank: []
   /** 关闭（×/遮罩/Esc）：取消新建，父组件自行决定是否撤销条目 */
   cancel: []
+  /** AI 生成完成：父组件把 Markdown 落成墨匣文档 */
+  aiDone: [payload: { title: string; markdown: string }]
 }>()
 
 const { t } = useI18n()
+const store = useWorkbenchStore()
+
+/** 人工 / AI 各自受对应门禁控制；只有一种能力时不显示分段控件。 */
+const manualEnabled = computed(() => store.features.templates)
+const aiEnabled = computed(() => store.features.ai)
+const showModes = computed(() => manualEnabled.value && aiEnabled.value)
+const mode = ref<'manual' | 'ai'>(manualEnabled.value ? 'manual' : 'ai')
+
+// 门禁异步到达时校正当前模式，避免停在不可用的半区。
+watch([manualEnabled, aiEnabled], ([manual, ai]) => {
+  if (mode.value === 'manual' && !manual) mode.value = 'ai'
+  if (mode.value === 'ai' && !ai) mode.value = 'manual'
+})
 
 const dialogRef = ref<HTMLElement | null>(null)
 const searchRef = ref<{ focus?: () => void } | null>(null)
@@ -165,6 +208,11 @@ async function onApply(card: TemplateCardItem) {
   } finally {
     applyingKey.value = ''
   }
+}
+
+/** AI 生成完成：把结果交给父组件落库，选择器本身不碰 Y.Doc。 */
+function onAiDone(payload: { title: string; markdown: string }) {
+  emit('aiDone', payload)
 }
 
 function onClose() {
@@ -217,7 +265,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--app-space-6);
+  padding: var(--app-space-4);
   background: rgba(0, 0, 0, 0.35);
 }
 
@@ -226,7 +274,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: 920px;
   max-width: 100%;
-  max-height: min(720px, calc(100% - 96px));
+  /* 高度上限按视口留白 24px 计算，两列表单与底部操作区可完整展示 */
+  max-height: min(780px, calc(100% - 48px));
   border-radius: var(--app-radius-lg);
   background: var(--td-bg-color-container);
   box-shadow: var(--td-shadow-3);
@@ -265,6 +314,26 @@ onBeforeUnmount(() => {
   &:hover {
     background: var(--td-bg-color-container-hover);
     color: var(--td-text-color-primary);
+  }
+}
+
+/* 创作方式分段控件：与下方的场景 Tab 是两个维度 */
+.tpl-modes {
+  display: flex;
+  gap: var(--app-space-1);
+  padding: var(--app-space-3) var(--app-space-5) 0;
+
+  button {
+    padding: var(--app-space-1) var(--app-space-3);
+    border-radius: var(--app-radius-sm);
+    font-size: var(--app-text-sm);
+    color: var(--td-text-color-secondary);
+    background: var(--td-bg-color-secondarycontainer);
+
+    &.is-active {
+      background: var(--td-brand-color);
+      color: var(--td-text-color-anti);
+    }
   }
 }
 

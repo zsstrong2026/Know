@@ -63,6 +63,7 @@ import (
 	insightsvc "github.com/Tencent/WeKnora/internal/application/service/insight"
 	meetingrecordingsvc "github.com/Tencent/WeKnora/internal/application/service/meetingrecording"
 	"github.com/Tencent/WeKnora/internal/application/service/memory"
+	profilesvc "github.com/Tencent/WeKnora/internal/application/service/profile"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/application/service/sandboxalloc"
 	sop "github.com/Tencent/WeKnora/internal/application/service/sop"
@@ -743,6 +744,41 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// SessionService is created after AgentService and passes itself to AgentService.CreateAgentEngine when needed
 	logger.Debugf(ctx, "[Container] Registering memory service...")
 	must(container.Provide(memory.NewMemoryService))
+	// 用户画像：仓储 + 来源适配器 + 服务（增量刷新）。
+	must(container.Provide(repository.NewUserProfileRepository))
+	must(container.Provide(func(
+		profileRepo interfaces.UserProfileRepository,
+		memRepo interfaces.MemoryRepository,
+		insightRepo interfaces.InsightRepository,
+		todoRepo interfaces.WorkbenchTodoRepository,
+		runs interfaces.SopRunRepository,
+		modelService interfaces.ModelService,
+		db *gorm.DB,
+		cfg *config.Config,
+	) *profilesvc.Service {
+		var minInterval time.Duration
+		var pending, discard float64
+		if cfg != nil && cfg.Workbench != nil {
+			if cfg.Workbench.ProfileMinIntervalMinutes > 0 {
+				minInterval = time.Duration(cfg.Workbench.ProfileMinIntervalMinutes) * time.Minute
+			}
+			pending = cfg.Workbench.ProfilePendingThreshold
+			discard = cfg.Workbench.ProfileDiscardThreshold
+		}
+		return profilesvc.NewService(profilesvc.Deps{
+			Repo:    profileRepo,
+			Sources: profilesvc.NewRepoSources(profilesvc.SourcesDeps{
+				Memory: memRepo, Insights: insightRepo, Todo: todoRepo, Runs: runs,
+			}),
+			ModelFor: func(tenantID uint64) profilesvc.ChatModel {
+				return profilesvc.NewTenantModel(modelService, tenantID)
+			},
+			Tomb:             profilesvc.NewTombstoneRecorder(db),
+			MinInterval:      minInterval,
+			PendingThreshold: pending,
+			DiscardThreshold: discard,
+		})
+	}))
 
 	logger.Debugf(ctx, "[Container] Registering session service...")
 	must(container.Provide(service.NewSessionService))
@@ -1144,7 +1180,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// 路由在 router.go 里按非 nil 注册（Task 8 已就位），所以这个 provider
 	// 一旦缺失就是 404 而不是编译错误——router_wiring_test 与工作台 todo 容器
 	// 测试都断言它非 nil。
-	must(container.Provide(handler.NewWorkbenchTodoHandler))
+	must(container.Provide(func(
+		svc *workbenchservice.AIService,
+		pl *repository.PushLogRepository,
+		runs interfaces.SopRunRepository,
+	) *handler.WorkbenchTodoHandler {
+		return handler.NewWorkbenchTodoHandler(svc).WithPushLog(pl).WithSopRuns(sopRunReaderAdapter{runs: runs})
+	}))
+	must(container.Provide(handler.NewUserProfileHandler))
 	// 工作台清理器：回收站 30 天硬删、孤儿清理与 7 天预警、归档对账（§5.6）。
 	must(container.Provide(workbenchservice.NewCleanupRunner))
 	must(container.Invoke(startWorkbenchCleanup))
@@ -1167,6 +1210,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	) {
 		svc.WithDocTasks(docAssistant)
 		svc.WithDocArchive(docAssistant)
+		// AI 模板聚合：墨匣模板列表统一展示人工 + AI 模板（AI 门禁关闭时不生效）。
+		svc.WithDocTemplates(docAssistant)
 		// 章节文档归档后的待办识别：识别服务也要能按任务 id 取到服务端渲染正文。
 		if aiSvc != nil {
 			aiSvc.WithDocArchive(docAssistant)
@@ -1212,6 +1257,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(
 		bindings interfaces.IMBindingRepository,
 		imService *imPkg.Service,
+		audit *repository.PushLogRepository,
 		cfg *config.Config,
 		rdb *redis.Client,
 	) *imPkg.PushService {
@@ -1224,9 +1270,12 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			logger.Warnf(context.Background(), "[IM] 主动推送打扰策略配置非法，已回落默认：%v", err)
 		}
 		// Redis 让每日打扰预算在多副本间共享；未配置 Redis 时退化为进程内计数。
-		return imPkg.NewPushService(bindings, imService).WithPolicy(policy).WithRedis(rdb)
+		return imPkg.NewPushService(bindings, imService).WithPolicy(policy).WithRedis(rdb).WithAudit(audit)
 	}))
+	// 推送审计仓储（实现 types.PushLogWriter）；同时供推送写入与记录页读取。
+	must(container.Provide(repository.NewPushLogRepository))
 	must(container.Invoke(registerIMService))
+	must(container.Invoke(wireProfileDirtyHooks))
 	// IM 主动触发：进程内周期任务调度，当前注册待办到期提醒（每 5 分钟一批）。
 	must(container.Invoke(startBackgroundJobs))
 	must(container.Provide(handler.NewIMHandler))
@@ -1372,6 +1421,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		return sop.NewAssistant(projects, templates, runs, runSvc, itemSvc)
 	}))
 	must(container.Invoke(wireSOPToolsToAgents))
+	must(container.Invoke(wireProfileToolsToAgents))
 	// 项目黑板与简报（T59/T60/T61）：黑板是唯一事实来源，简报只是它的投影。
 	// 依赖方向固定为 BriefService ← NotesService ← Engine.OnRunFinal，无环。
 	must(container.Provide(func(
@@ -3261,17 +3311,37 @@ const (
 // 追加一个 scheduler.NewJob 即可，不必再各自写一套 ticker + panic 恢复 + 停机
 // 清理。首轮延迟一个周期由调度器保证：启动阶段 IM 通道可能还在建连，此时扫
 // 到期行只会把「无可用通道」的静默跳过刷一遍日志。
-func startBackgroundJobs(ai *workbenchservice.AIService, cleaner interfaces.ResourceCleaner, cfg *config.Config) {
-	if ai == nil || cleaner == nil {
+func startBackgroundJobs(
+	ai *workbenchservice.AIService,
+	profileSvc *profilesvc.Service,
+	pushLog *repository.PushLogRepository,
+	cleaner interfaces.ResourceCleaner,
+	cfg *config.Config,
+) {
+	if cleaner == nil {
 		return
 	}
-	// 与 HTTP 车道、识别/反馈接线一致：工作台关闭时不起提醒循环。
 	if cfg == nil || cfg.Workbench == nil || !cfg.Workbench.Enabled {
 		return
 	}
-	runner := scheduler.NewRunner(
-		scheduler.NewJob(todoReminderJobName, todoReminderInterval, ai.RunTodoReminders),
-	)
+	var jobs []scheduler.Job
+	if ai != nil {
+		jobs = append(jobs, scheduler.NewJob(todoReminderJobName, todoReminderInterval, ai.RunTodoReminders))
+	}
+	// 画像增量刷新：证据变化驱动，15 分钟一轮；开关关时不注册。
+	if profileSvc != nil && cfg.Workbench.ProfileEnabled {
+		jobs = append(jobs,
+			scheduler.NewJob("workbench-profile-refresh", 15*time.Minute, profileSvc.RunRefresh))
+	}
+	// 推送审计清理：每日一次，删 30 天前的行，避免无限增长。
+	if pushLog != nil {
+		jobs = append(jobs, scheduler.NewJob("im-push-log-purge", 24*time.Hour,
+			func(ctx context.Context, now time.Time) error {
+				_, err := pushLog.PurgeBefore(ctx, now.AddDate(0, 0, -30))
+				return err
+			}))
+	}
+	runner := scheduler.NewRunner(jobs...)
 	runner.Start(context.Background())
 	cleaner.RegisterWithName("BackgroundJobs", func() error {
 		runner.Stop()
@@ -3334,4 +3404,52 @@ func sopWorkspaceRoot() string {
 		return "/sop-workspaces"
 	}
 	return filepath.Join(config.ConfigDir(), "data", "sop-workspaces")
+}
+
+// wireProfileDirtyHooks 把画像刷新触发器注入三个来源（记忆/洞察/工作台），
+// 让日常行为持续喂养画像。任一处未装配时不注入，行为不变。
+func wireProfileDirtyHooks(
+	profileSvc *profilesvc.Service,
+	memSvc *memory.Service,
+	insightSvc *insightsvc.Service,
+	aiSvc *workbenchservice.AIService,
+) {
+	if profileSvc == nil {
+		return
+	}
+	if memSvc != nil {
+		memSvc.WithProfileDirty(profileSvc)
+	}
+	if insightSvc != nil {
+		insightSvc.WithProfileDirty(profileSvc)
+	}
+	if aiSvc != nil {
+		aiSvc.WithProfileDirty(profileSvc)
+	}
+}
+
+// sopRunReaderAdapter 把 SopRunRepository 适配成 handler.sopRunReader：
+// 按 created_by 过滤本人发起的运行，供记录页「运行」分类。
+type sopRunReaderAdapter struct {
+	runs interfaces.SopRunRepository
+}
+
+func (a sopRunReaderAdapter) ListMyRuns(
+	ctx context.Context, tenantID uint64, userID string, limit int,
+) ([]handler.SopRunBrief, error) {
+	if a.runs == nil {
+		return nil, nil
+	}
+	list, err := a.runs.ListRuns(ctx, tenantID,
+		types.SopRunFilter{CreatedBy: userID}, 1, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]handler.SopRunBrief, 0, len(list))
+	for _, r := range list {
+		out = append(out, handler.SopRunBrief{
+			ID: r.ID, Status: r.Status, ItemID: r.ItemID, CreatedAt: r.CreatedAt,
+		})
+	}
+	return out, nil
 }

@@ -145,10 +145,14 @@ func RegisterWorkbenchRoutes(
 		group.POST("/item-candidates/dismiss", g.Viewer(), candidateHandler.Dismiss)
 		group.POST("/item-candidates/reopen", g.Viewer(), candidateHandler.Reopen)
 	}
+	// 模板列表同时承载人工模板与 AI 模板：AI 门禁开启时即便人工模板关闭，
+	// 也要能列出 AI 模板（人工部分由服务层按门禁裁剪）。
+	if templateHandler != nil && (flags.Templates || flags.AI) {
+		group.GET("/templates", g.Viewer(), templateHandler.ListTemplates)
+	}
 	if templateHandler != nil && flags.Templates {
 		// 文档模板（§9.16）：个人资源，按 tenant_id + owner_id 隔离；
 		// 没有 apply-template 端点——套用由客户端取快照后走普通保存链路。
-		group.GET("/templates", g.Viewer(), templateHandler.ListTemplates)
 		group.POST("/templates", g.Viewer(), templateHandler.CreateTemplate)
 		group.PATCH("/templates/:id", g.Viewer(), templateHandler.UpdateTemplate)
 		group.DELETE("/templates/:id", g.Viewer(), templateHandler.DeleteTemplate)

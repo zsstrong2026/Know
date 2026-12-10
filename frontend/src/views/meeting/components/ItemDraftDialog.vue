@@ -137,8 +137,8 @@ async function load() {
   try {
     const [rows, projectsRes] = await Promise.all([listItemDrafts(props.roomId), listProjects()]);
     applyRows(rows);
-    projects.value = projectsRes;
-    if (!projectId.value && projectsRes.length) projectId.value = projectsRes[0].id;
+    projects.value = projectsRes ?? [];
+    if (!projectId.value && projects.value.length) projectId.value = projects.value[0].id;
   } catch (e) {
     MessagePlugin.error((e as Error)?.message || t('meeting.itemDraftsLoadFailed'));
   } finally {
@@ -146,10 +146,12 @@ async function load() {
   }
 }
 
-function applyRows(rows: MeetingItemDraft[]) {
-  drafts.value = rows;
-  checked.value = new Set(rows.filter((d) => d.status === 'draft').map((d) => d.id));
-  snapshot = new Map(rows.map((d) => [d.id, rowKey(d)]));
+function applyRows(rows: MeetingItemDraft[] | null | undefined) {
+  // 后端空数据可能回 null，这里统一兜底为空数组
+  const list = rows ?? [];
+  drafts.value = list;
+  checked.value = new Set(list.filter((d) => d.status === 'draft').map((d) => d.id));
+  snapshot = new Map(list.map((d) => [d.id, rowKey(d)]));
   mode.value = props.hasSource ? 'both' : 'create';
 }
 

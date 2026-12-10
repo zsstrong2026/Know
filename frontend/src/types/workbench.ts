@@ -205,6 +205,35 @@ export interface WorkbenchTemplateSummary {
   updated_at: string
 }
 
+/** 统一模板视图：人工模板（Y.Doc）与 AI 模板（章节）聚合后的列表项。 */
+export type WorkbenchTemplateType = 'manual' | 'ai'
+export type WorkbenchTemplateSource = 'builtin' | 'user'
+
+/** AI 模板的全局配置摘要（与方案助手一致）。 */
+export interface WorkbenchAIGlobalConfig {
+  default_tone?: string
+  target_audience?: string
+  default_extra_requirement?: string
+  top_k?: number
+}
+
+export interface WorkbenchTemplateItem {
+  id: string
+  name: string
+  description: string
+  type: WorkbenchTemplateType
+  source: WorkbenchTemplateSource
+  /** 人工模板专有 */
+  size_bytes?: number
+  editor_schema_version?: number
+  source_item_id?: string
+  /** AI 模板专有 */
+  chapters_count?: number
+  global_config?: WorkbenchAIGlobalConfig
+  created_at: string
+  updated_at: string
+}
+
 /** 套用模板时取到的快照；ydoc 为 base64。 */
 export interface WorkbenchTemplateContent {
   id: string

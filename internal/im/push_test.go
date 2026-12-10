@@ -125,3 +125,47 @@ func TestPushDailyLimit(t *testing.T) {
 	require.NoError(t, ps.PushApproval(context.Background(), 1, "wechat", "wx-1", "待授权"))
 	require.Equal(t, 3, len(a.sent))
 }
+
+// recordingAudit 收集每次落库的审计，用于断言每个分支都写一条。
+type recordingAudit struct{ entries []types.PushLogEntry }
+
+func (r *recordingAudit) WritePushLog(_ context.Context, e types.PushLogEntry) {
+	r.entries = append(r.entries, e)
+}
+
+func TestPushAuditRecordsEveryBranch(t *testing.T) {
+	// 成功分支
+	a := &stubAdapter{}
+	ps := boundPushService(t, a)
+	audit := &recordingAudit{}
+	ps.WithAudit(audit)
+	require.NoError(t, ps.PushReminderWithRef(context.Background(), 1, "wechat", "wx-1", "提醒",
+		types.PushRef{SourceType: "todo_mirror", SourceID: "m1"}))
+	require.Len(t, audit.entries, 1)
+	require.Equal(t, types.PushOutcomeSent, audit.entries[0].Outcome)
+	require.Equal(t, "u1", audit.entries[0].OwnerID)
+	require.Equal(t, "todo_mirror", audit.entries[0].Ref.SourceType)
+
+	// 未绑定分支：也应落审计
+	ps2 := boundPushService(t, a)
+	audit2 := &recordingAudit{}
+	ps2.WithAudit(audit2)
+	require.NoError(t, ps2.PushProgress(context.Background(), 1, "wechat", "wx-9", "x"))
+	require.Len(t, audit2.entries, 1)
+	require.Equal(t, types.PushOutcomeUnbound, audit2.entries[0].Outcome)
+
+	// 免打扰分支
+	ps3 := boundPushService(t, a)
+	ps3.clock = func() time.Time { return time.Date(2026, 12, 9, 23, 0, 0, 0, time.Local) }
+	audit3 := &recordingAudit{}
+	ps3.WithAudit(audit3)
+	require.ErrorIs(t, ps3.PushReminder(context.Background(), 1, "wechat", "wx-1", "提醒"), ErrPushQuietHours)
+	require.Len(t, audit3.entries, 1)
+	require.Equal(t, types.PushOutcomeQuietHours, audit3.entries[0].Outcome)
+}
+
+func TestPushAuditNilDoesNotPanic(t *testing.T) {
+	ps := boundPushService(t, &stubAdapter{})
+	// 未注入审计：推送照常，不 panic。
+	require.NoError(t, ps.PushReminder(context.Background(), 1, "wechat", "wx-1", "提醒"))
+}

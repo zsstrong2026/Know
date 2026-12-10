@@ -47,6 +47,19 @@ type Service struct {
 	modelService interfaces.ModelService
 	enqueuer     interfaces.TaskEnqueuer
 	config       *config.Config
+	// dirtyMarkable 供抽取成功后置画像 dirty（画像需刷新）。可为 nil。
+	dirtyMarkable profileDirtyMarkable
+}
+
+// profileDirtyMarkable 是画像刷新的窄接口（避免 memory 包 import profile 包）。
+type profileDirtyMarkable interface {
+	MarkDirty(ctx context.Context, tenantID uint64, ownerID, source string) error
+}
+
+// WithProfileDirty 注入画像刷新触发器；未注入时抽取行为不变。
+func (s *Service) WithProfileDirty(m profileDirtyMarkable) *Service {
+	s.dirtyMarkable = m
+	return s
 }
 
 // NewMemoryService builds the long-term memory service.

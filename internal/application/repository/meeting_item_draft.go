@@ -26,7 +26,8 @@ func (r *meetingItemDraftRepository) CreateBatch(ctx context.Context, drafts []*
 }
 
 func (r *meetingItemDraftRepository) ListByRoom(ctx context.Context, roomID string) ([]*types.MeetingItemDraft, error) {
-	var rows []*types.MeetingItemDraft
+	// 初始化为空切片而非 nil：JSON 序列化为 []，避免前端对 null 做 filter 报错
+	rows := make([]*types.MeetingItemDraft, 0)
 	err := r.db.WithContext(ctx).
 		Where("meeting_room_id = ?", roomID).
 		Order("batch_no ASC, seq ASC").Find(&rows).Error
@@ -36,10 +37,13 @@ func (r *meetingItemDraftRepository) ListByRoom(ctx context.Context, roomID stri
 // ListLatestBatch 取最新批次：先求房间内最大 batch_no，再按 seq 升序取该批。
 func (r *meetingItemDraftRepository) ListLatestBatch(ctx context.Context, roomID string) ([]*types.MeetingItemDraft, error) {
 	maxBatch, err := r.MaxBatchNo(ctx, roomID)
-	if err != nil || maxBatch == 0 {
+	if err != nil {
 		return nil, err
 	}
-	var rows []*types.MeetingItemDraft
+	if maxBatch == 0 {
+		return make([]*types.MeetingItemDraft, 0), nil
+	}
+	rows := make([]*types.MeetingItemDraft, 0)
 	err = r.db.WithContext(ctx).
 		Where("meeting_room_id = ? AND batch_no = ?", roomID, maxBatch).
 		Order("seq ASC").Find(&rows).Error

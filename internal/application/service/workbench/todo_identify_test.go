@@ -246,3 +246,11 @@ func TestIdentifyIMTodoReturnsRepoError(t *testing.T) {
 
 // 编译期断言：假实现满足仓储接口。
 var _ interfaces.WorkbenchTodoRepository = (*fakeTodoRepo)(nil)
+
+func (r *fakeTodoRepo) ListMirrors(_ context.Context, _ uint64, _ string, _ int) ([]*types.WorkbenchTodoMirror, error) {
+	return nil, nil
+}
+
+func (r *fakeTodoRepo) ListUpdatesByOwner(_ context.Context, _ uint64, _ string, _ string, _ int) ([]*types.WorkbenchTodoUpdate, error) {
+	return nil, nil
+}

@@ -195,6 +195,10 @@ func (s *AIService) HandleTodoFeedback(
 			logger.Warnf(ctx, "workbench todo feedback: update mirror status failed: row=%s err=%v",
 				matched.RowID, err)
 		}
+		// 待办完成/取消是行为证据 → 置画像 dirty。旁路，失败不影响反馈。
+		if s.profileDirty != nil && req.OwnerID != "" {
+			_ = s.profileDirty.MarkDirty(ctx, req.TenantID, req.OwnerID, "behavior")
+		}
 	}
 
 	return FeedbackResult{Applied: true, MatchedTitle: matched.Title}, nil

@@ -112,3 +112,65 @@ export function markUpdateApplied(
     {},
   ).then((r) => r.data)
 }
+
+// 推送审计（GET /workbench/todo/pushes?days=7）。P0 方案落地后由后端提供；
+// 未提供时该端点 404，调用方应降级为空列表（记录页显示空态）。
+export interface PushLogEntry {
+  id: string
+  kind: string
+  outcome: string
+  text: string
+  source_type: string
+  source_id: string
+  /** 展示用的 HH:mm，前端格式化 */
+  time: string
+  created_at: string
+}
+
+export async function listPushes(days = 7): Promise<{ items: PushLogEntry[] }> {
+  const res = await get<{ items: PushLogEntry[] }>(`${BASE}/pushes?days=${days}`)
+  const items = (res as any)?.items ?? []
+  return { items }
+}
+
+/** 本人全部提醒镜像（不限状态，最新优先），记录页用。 */
+export function listMirrors(): Promise<{ items: TodoMirrorView[] }> {
+  return get<{ success: boolean; data: { items: TodoMirrorView[] } }>(`${BASE}/mirror`).then(
+    (r) => r.data,
+  )
+}
+
+/** 本人跨表全部变更（最新优先），记录页用。 */
+export function listAllUpdates(): Promise<{ items: TodoUpdate[] }> {
+  return get<{ success: boolean; data: { items: TodoUpdate[] } }>(`${BASE}/updates/all`).then(
+    (r) => r.data,
+  )
+}
+
+/** 提醒镜像的展示视图。 */
+export interface TodoMirrorView {
+  id: string
+  item_id: string
+  row_id: string
+  title: string
+  status: string
+  priority: string
+  due_date: string
+  remind_at: string
+  reminders_sent: number
+  synced_at: string
+}
+
+/** 本人发起的 SOP 运行摘要，记录页「运行」分类用。 */
+export interface SopRunBrief {
+  id: string
+  status: string
+  item_id: string
+  created_at: string
+}
+
+export function listMyRuns(): Promise<{ items: SopRunBrief[] }> {
+  return get<{ success: boolean; data: { items: SopRunBrief[] } }>(`${BASE}/runs`).then(
+    (r) => r.data,
+  )
+}

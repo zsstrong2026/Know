@@ -258,6 +258,8 @@ type SopRunFilter struct {
 	TemplateID string `json:"template_id"`
 	// Q 模糊搜索：匹配运行 id（事项标题/编号与 SOP 名由调用方先解析成 ID 入 filter）。
 	Q string `json:"q"`
+	// CreatedBy 非空时只返回该用户创建/发起的运行（记录页「运行」分类用）。
+	CreatedBy string `json:"created_by"`
 }
 
 // SopRunStats 运行统计摘要（运行记录页头口径）。

@@ -8,6 +8,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
@@ -44,6 +45,8 @@ type PushService struct {
 	channels channelsLoader
 	policy   PushPolicy
 	budget   *pushBudget
+	// audit 供每个推送分支落审计；nil 时跳过（审计失败不影响推送）。
+	audit types.PushLogWriter
 	// clock 只为测试注入时间；生产走 time.Now。
 	clock func() time.Time
 }
@@ -67,6 +70,14 @@ func (s *PushService) WithPolicy(p PushPolicy) *PushService {
 	return s
 }
 
+// WithAudit 注入推送审计写入；未注入时审计为 no-op。
+func (s *PushService) WithAudit(a types.PushLogWriter) *PushService {
+	if s != nil {
+		s.audit = a
+	}
+	return s
+}
+
 // WithRedis 让每日预算在多副本间共享；rdb 为 nil 时退回进程内计数。
 func (s *PushService) WithRedis(rdb *redis.Client) *PushService {
 	if s != nil {
@@ -77,47 +88,73 @@ func (s *PushService) WithRedis(rdb *redis.Client) *PushService {
 
 // PushReminder 推送用户显式设置的提醒（受免打扰与每日预算约束）。
 func (s *PushService) PushReminder(ctx context.Context, tenantID uint64, platform, imUserID, text string) error {
-	return s.push(ctx, tenantID, platform, imUserID, PushKindReminder, text)
+	return s.push(ctx, tenantID, platform, imUserID, PushKindReminder, text, types.PushRef{})
 }
 
 // PushProgress 推送长任务的实质进展或终态（受免打扰与每日预算约束）。
 func (s *PushService) PushProgress(ctx context.Context, tenantID uint64, platform, imUserID, text string) error {
-	return s.push(ctx, tenantID, platform, imUserID, PushKindProgress, text)
+	return s.push(ctx, tenantID, platform, imUserID, PushKindProgress, text, types.PushRef{})
 }
 
 // PushApproval 推送需要用户授权的动作：穿透免打扰，也不占每日预算。
 func (s *PushService) PushApproval(ctx context.Context, tenantID uint64, platform, imUserID, text string) error {
-	return s.push(ctx, tenantID, platform, imUserID, PushKindApproval, text)
+	return s.push(ctx, tenantID, platform, imUserID, PushKindApproval, text, types.PushRef{})
+}
+
+// PushReminderWithRef / PushProgressWithRef / PushApprovalWithRef 是带来源引用的入口，
+// 供待办提醒与 SOP 回传标注 source，便于审计页回溯。
+func (s *PushService) PushReminderWithRef(ctx context.Context, tenantID uint64, platform, imUserID, text string, ref types.PushRef) error {
+	return s.push(ctx, tenantID, platform, imUserID, PushKindReminder, text, ref)
+}
+
+func (s *PushService) PushProgressWithRef(ctx context.Context, tenantID uint64, platform, imUserID, text string, ref types.PushRef) error {
+	return s.push(ctx, tenantID, platform, imUserID, PushKindProgress, text, ref)
+}
+
+func (s *PushService) PushApprovalWithRef(ctx context.Context, tenantID uint64, platform, imUserID, text string, ref types.PushRef) error {
+	return s.push(ctx, tenantID, platform, imUserID, PushKindApproval, text, ref)
 }
 
 // push 是三种入口的共同实现：先过打扰策略与绑定/通道检查，再发送并记账。
+// 每个退出分支都落一条审计（经 s.record），把「为什么没收到」也记下来。
 func (s *PushService) push(
-	ctx context.Context, tenantID uint64, platform, imUserID string, kind PushKind, text string,
+	ctx context.Context, tenantID uint64, platform, imUserID string, kind PushKind, text string, ref types.PushRef,
 ) error {
+	base := types.PushLogEntry{
+		TenantID: tenantID, Platform: platform, IMUserID: imUserID,
+		Kind: string(kind), Text: text, Ref: ref, CreatedAt: s.now(),
+	}
 	if s == nil || s.bindings == nil || s.channels == nil {
 		return nil
 	}
 	if strings.TrimSpace(text) == "" {
+		s.record(ctx, base, types.PushOutcomeEmptyText, "")
 		return errEmptyPushText
 	}
 	now := s.now()
+	base.CreatedAt = now
 	// 免打扰放在最前：夜间被拦下的提醒不该先查绑定、更不该占用预算。
 	if s.policy.suppresses(kind, now) {
+		s.record(ctx, base, types.PushOutcomeQuietHours, "")
 		return ErrPushQuietHours
 	}
 
 	binding, err := s.bindings.FindActiveBinding(ctx, tenantID, platform, imUserID)
 	if err != nil {
+		s.record(ctx, base, types.PushOutcomeSendError, err.Error())
 		return err
 	}
 	if binding == nil {
 		// Unbound user: no inbox, nothing to deliver.
+		s.record(ctx, base, types.PushOutcomeUnbound, "")
 		return nil
 	}
+	base.OwnerID = binding.UserID
 	adapter, ok := s.channels.ChannelAdapter(ctx, tenantID, platform)
 	if !ok || adapter == nil {
 		// No live channel on this instance; another replica may own it or the
 		// channel may be stopped. Not an error for a scheduled push.
+		s.record(ctx, base, types.PushOutcomeNoChannel, "")
 		return nil
 	}
 
@@ -126,6 +163,7 @@ func (s *PushService) push(
 	if s.policy.counts(kind) {
 		budgetKey = s.policy.budgetKey(tenantID, platform, imUserID, now)
 		if err := s.budget.check(ctx, s.policy.day(now), budgetKey, s.policy.dailyLimit); err != nil {
+			s.record(ctx, base, types.PushOutcomeDailyLimit, "")
 			return err
 		}
 	}
@@ -133,14 +171,40 @@ func (s *PushService) push(
 	incoming := &IncomingMessage{Platform: Platform(platform), UserID: imUserID}
 	if err := adapter.SendReply(ctx, incoming, &ReplyMessage{Content: text, IsFinal: true}); err != nil {
 		if isExpiredCredentialError(err) {
+			s.record(ctx, base, types.PushOutcomeTokenExpired, "")
 			return ErrWeChatTokenExpired
 		}
+		s.record(ctx, base, types.PushOutcomeSendError, err.Error())
 		return err
 	}
 	if budgetKey != "" {
 		s.budget.commit(ctx, s.policy.day(now), budgetKey)
 	}
+	s.record(ctx, base, types.PushOutcomeSent, "")
 	return nil
+}
+
+// record 落一条审计。audit 为 nil 时跳过；截断正文避免单条日志过大。
+func (s *PushService) record(ctx context.Context, e types.PushLogEntry, outcome, detail string) {
+	if s == nil || s.audit == nil {
+		return
+	}
+	e.Outcome = outcome
+	e.Detail = clipRunes(detail, 200)
+	e.Text = clipRunes(e.Text, 2000)
+	s.audit.WritePushLog(ctx, e)
+}
+
+// clipRunes 按字符截断（超长追加省略号）。
+func clipRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
 }
 
 // now 统一取时钟，测试可替换。

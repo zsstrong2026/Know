@@ -272,3 +272,11 @@ func TestWorkbenchTodoHandler_InternalErrorIs500(t *testing.T) {
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/workbench/todo/candidates", nil))
 	require.Equal(t, http.StatusInternalServerError, rec.Code, "body=%s", rec.Body.String())
 }
+
+func (f *fakeTodoService) ListTodoMirrors(_ context.Context) ([]*types.WorkbenchTodoMirror, error) {
+	return nil, nil
+}
+
+func (f *fakeTodoService) ListTodoUpdatesAll(_ context.Context) ([]*types.WorkbenchTodoUpdate, error) {
+	return nil, nil
+}

@@ -90,6 +90,9 @@ func (r *SopRunRepo) ListRuns(
 		like := "%" + strings.ToLower(escapeLike(f.Q)) + "%"
 		q = q.Where("LOWER(id) LIKE ? ESCAPE ?", like, likeEscapeChar)
 	}
+	if f.CreatedBy != "" {
+		q = q.Where("created_by = ?", f.CreatedBy)
+	}
 	if pageSize > 0 {
 		if page <= 0 {
 			page = 1

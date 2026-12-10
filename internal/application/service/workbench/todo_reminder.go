@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -44,6 +45,8 @@ var todoReminderSkipStatuses = map[string]struct{}{
 // 让测试不必构造完整的 *im.PushService；免打扰与每日预算由推送实现负责。
 type TodoPusher interface {
 	PushReminder(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
+	// PushReminderWithRef 是带来源引用的版本，审计页据此回溯到具体镜像行。
+	PushReminderWithRef(ctx context.Context, tenantID uint64, platform, imUserID, text string, ref types.PushRef) error
 }
 
 // TodoReminderDeps 是一次提醒调度需要的全部依赖。
@@ -112,7 +115,8 @@ func (s *AIService) RunTodoReminders(ctx context.Context, now time.Time) error {
 			// 别的副本已经认领（或计数已变）：不重复推。
 			continue
 		}
-		if pushErr := deps.Pusher.PushReminder(ctx, row.TenantID, binding.Platform, binding.IMUserID, text); pushErr != nil {
+		ref := types.PushRef{SourceType: "todo_mirror", SourceID: row.ID}
+		if pushErr := deps.Pusher.PushReminderWithRef(ctx, row.TenantID, binding.Platform, binding.IMUserID, text, ref); pushErr != nil {
 			// 推失败就把名额还回去：这一轮不计数，下一轮还能重试。
 			if relErr := deps.Todo.ReleaseReminder(ctx, row.ID); relErr != nil {
 				logger.Warnf(ctx, "workbench todo reminder: release failed: tenant=%d mirror=%s err=%v",

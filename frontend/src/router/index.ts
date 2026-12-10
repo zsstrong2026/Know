@@ -289,35 +289,6 @@ const router = createRouter({
           meta: { requiresInit: true, requiresAuth: true }
         },
         {
-          path: "doc-assistant",
-          redirect: "/platform/doc-assistant/tasks",
-          meta: { requiresInit: true, requiresAuth: true }
-        },
-        {
-          path: "doc-assistant/templates",
-          name: "docAssistantTemplates",
-          component: () => import("../views/doc-assistant/TemplateList.vue"),
-          meta: { requiresInit: true, requiresAuth: true }
-        },
-        {
-          path: "doc-assistant/generate",
-          name: "docAssistantGenerate",
-          component: () => import("../views/doc-assistant/GenerateDocument.vue"),
-          meta: { requiresInit: true, requiresAuth: true }
-        },
-        {
-          path: "doc-assistant/tasks",
-          name: "docAssistantTasks",
-          component: () => import("../views/doc-assistant/TaskHistory.vue"),
-          meta: { requiresInit: true, requiresAuth: true }
-        },
-        {
-          path: "doc-assistant/documents/:id",
-          name: "docAssistantDocumentDetail",
-          component: () => import("../views/doc-assistant/DocumentDetail.vue"),
-          meta: { requiresInit: true, requiresAuth: true }
-        },
-        {
           path: "chat/:chatid",
           name: "chat",
           component: () => import("../views/chat/index.vue"),
@@ -355,6 +326,19 @@ const router = createRouter({
           name: "systemQueues",
           redirect: { path: "/platform/settings", query: { section: "runtime-queues" } },
           meta: { requiresInit: true, requiresAuth: true, requiresSystemAdmin: true },
+        },
+        {
+          // 助手：与墨匣同级的一级模块；概览 / 画像 / 记录 用顶部 tab 切换。
+          // 与工作台同口径受 workbench_enabled 门控。
+          path: "assistant",
+          component: () => import("../views/assistant/AssistantLayout.vue"),
+          redirect: "/platform/assistant/overview",
+          meta: { requiresInit: true, requiresAuth: true, requiresWorkbench: true },
+          children: [
+            { path: "overview", name: "assistantOverview", component: () => import("../views/assistant/AssistantOverview.vue"), meta: { requiresInit: true, requiresAuth: true } },
+            { path: "profile", name: "assistantProfile", component: () => import("../views/assistant/AssistantProfileView.vue"), meta: { requiresInit: true, requiresAuth: true } },
+            { path: "log", name: "assistantLog", component: () => import("../views/assistant/AssistantLog.vue"), meta: { requiresInit: true, requiresAuth: true } },
+          ],
         },
         {
           // 工作台：左侧工作台二级导航 + 右侧内容区；BlockSuite 只随 workbenchItem 异步加载。
@@ -418,13 +402,6 @@ const router = createRouter({
               name: "workbenchJournalDay",
               component: () => import("../views/workbench/JournalsView.vue"),
               props: (route: RouteLocationNormalized) => ({ date: String(route.params.date || "") }),
-              meta: { requiresInit: true, requiresAuth: true },
-            },
-            {
-              // 章节文档：入口在工作知识库详情页，不挂二级导航（§9.9）
-              path: "docs",
-              name: "workbenchDocs",
-              component: () => import("../views/workbench/WorkbenchDocs.vue"),
               meta: { requiresInit: true, requiresAuth: true },
             },
             {

@@ -52,6 +52,19 @@ type Service struct {
 	knowledge KnowledgeProvider
 	chunks    ChunkProvider
 	models    ModelProvider
+	// profileDirty 供报告生成成功后置画像 dirty。可为 nil。
+	profileDirty ProfileDirtyMarker
+}
+
+// ProfileDirtyMarker 是画像刷新的窄接口（避免 insight 包 import profile 包）。
+type ProfileDirtyMarker interface {
+	MarkDirty(ctx context.Context, tenantID uint64, ownerID, source string) error
+}
+
+// WithProfileDirty 注入画像刷新触发器；未注入时行为不变。
+func (s *Service) WithProfileDirty(m ProfileDirtyMarker) *Service {
+	s.profileDirty = m
+	return s
 }
 
 // NewService 构造洞察服务。

@@ -9,7 +9,7 @@
  */
 import { BUILTIN_TEMPLATES, loadBuiltinTemplate, type BuiltinTemplate } from './builtin'
 import { prepareTemplateSnapshot, type PreparedTemplateSnapshot } from './apply'
-import type { WorkbenchTemplateSummary } from '@/types/workbench'
+import type { WorkbenchTemplateItem, WorkbenchTemplateSummary } from '@/types/workbench'
 
 /** 选择器的分类标签：推荐 + 三个分类 + 我的模板。 */
 export type TemplateTab = 'recommended' | 'work' | 'record' | 'writing' | 'mine'
@@ -26,7 +26,7 @@ export const TEMPLATE_TABS: readonly TemplateTab[] = [
 export interface TemplateCardItem {
   /** 内置模板用 id，我的模板用 `mine:<uuid>` */
   key: string
-  kind: 'builtin' | 'mine'
+  kind: 'builtin' | 'mine' | 'ai'
   /** 展示名（我的模板直接用名称，内置模板走 i18n） */
   name: string
   nameKey?: string
@@ -37,6 +37,8 @@ export interface TemplateCardItem {
   builtin?: BuiltinTemplate
   /** 我的模板：元数据 */
   mine?: WorkbenchTemplateSummary
+  /** AI 模板：统一视图项（不含章节正文） */
+  ai?: WorkbenchTemplateItem
 }
 
 /** 按分类过滤内置模板；推荐只取 recommended=true 的 4 个。 */
@@ -64,6 +66,18 @@ export function mineCards(list: WorkbenchTemplateSummary[]): TemplateCardItem[] 
     name: tpl.name,
     description: tpl.description,
     mine: tpl,
+  }))
+}
+
+/** AI 模板卡片：选中后进入生成表单，不直接套用快照。 */
+export function aiCards(list: WorkbenchTemplateItem[]): TemplateCardItem[] {
+  return list.map((tpl) => ({
+    key: `ai:${tpl.id}`,
+    kind: 'ai',
+    name: tpl.name,
+    description: tpl.description,
+    category: 'ai',
+    ai: tpl,
   }))
 }
 

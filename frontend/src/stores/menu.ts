@@ -34,7 +34,8 @@ export const useMenuStore = defineStore('menuStore', () => {
     // 工作台：个人私有的画布/数据库/日历。入口靠后端 workbench 路由自身鉴权，
     // 不做能力位过滤（P1 不引入 workbench_enabled 开关）。
     { title: '', titleKey: 'menu.workbench', icon: 'workbench', path: 'workbench' },
-    { title: '', titleKey: 'menu.docAssistant', icon: 'doc-assistant', path: 'doc-assistant' },
+    // 助手：与墨匣同级的一级模块（概览/画像/记录）。
+    { title: '', titleKey: 'menu.assistant', icon: 'agent', path: 'assistant' },
     // Artifacts only exist where skills run in a sandbox.
     { title: '', titleKey: 'menu.artifacts', icon: 'artifact', path: 'artifacts', requiredCapability: 'settings.sandbox' },
     { title: '', titleKey: 'menu.agents', icon: 'agent', path: 'agents', requiredCapability: 'agents' },

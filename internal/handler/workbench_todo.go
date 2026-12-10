@@ -9,10 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service/workbench"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -28,16 +30,52 @@ type todoService interface {
 	// MarkTodoUpdateApplied 需要 itemID 才能列出本人待应用集合并校验归属，
 	// 因此比「只给 id」多一个参数（见 todo_api.go 的说明）。
 	MarkTodoUpdateApplied(ctx context.Context, itemID, id string) error
+	ListTodoMirrors(ctx context.Context) ([]*types.WorkbenchTodoMirror, error)
+	ListTodoUpdatesAll(ctx context.Context) ([]*types.WorkbenchTodoUpdate, error)
 }
 
 // WorkbenchTodoHandler 待办候选 / 镜像 / 变更的 HTTP 入口。
 type WorkbenchTodoHandler struct {
 	svc todoService
+	// pushLog 供记录页读推送审计；nil 时该端点返回空列表。
+	pushLog pushLogReader
+	// sopRuns 供记录页「运行」分类读取本人发起的 SOP 运行；nil 时返回空。
+	sopRuns sopRunReader
+}
+
+// sopRunReader 是 SOP 运行读取的最小接口（适配器在 container 组装）。
+type sopRunReader interface {
+	ListMyRuns(ctx context.Context, tenantID uint64, userID string, limit int) ([]SopRunBrief, error)
+}
+
+// SopRunBrief 是记录页用的运行摘要。
+type SopRunBrief struct {
+	ID        string    `json:"id"`
+	Status    string    `json:"status"`
+	ItemID    string    `json:"item_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// pushLogReader 是审计读取的最小接口（*repository.PushLogRepository 满足）。
+type pushLogReader interface {
+	ListByOwner(ctx context.Context, tenantID uint64, ownerID string, days, limit int) ([]repository.PushLogView, error)
 }
 
 // NewWorkbenchTodoHandler 构造 handler；*workbench.AIService 满足 todoService。
 func NewWorkbenchTodoHandler(svc *workbench.AIService) *WorkbenchTodoHandler {
 	return &WorkbenchTodoHandler{svc: svc}
+}
+
+// WithPushLog 注入推送审计读取；未注入时 ListPushes 返回空列表。
+func (h *WorkbenchTodoHandler) WithPushLog(r pushLogReader) *WorkbenchTodoHandler {
+	h.pushLog = r
+	return h
+}
+
+// WithSopRuns 注入 SOP 运行读取；未注入时「运行」分类返回空列表。
+func (h *WorkbenchTodoHandler) WithSopRuns(r sopRunReader) *WorkbenchTodoHandler {
+	h.sopRuns = r
+	return h
 }
 
 // syncMirrorRequest 是镜像同步的请求体。
@@ -138,6 +176,47 @@ func (h *WorkbenchTodoHandler) SyncMirror(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"synced": len(rows)}})
 }
 
+// ListMyRuns GET /api/v1/workbench/todo/runs
+//
+// 记录页「运行」分类：本人发起的 SOP 运行摘要。
+func (h *WorkbenchTodoHandler) ListMyRuns(c *gin.Context) {
+	if h.sopRuns == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": []any{}}})
+		return
+	}
+	caller := types.CallerFromContext(c.Request.Context())
+	if caller.TenantID == 0 || caller.UserID == "" || types.IsSyntheticUserID(caller.UserID) {
+		c.Error(apperrors.NewUnauthorizedError("requires a real user"))
+		return
+	}
+	items, err := h.sopRuns.ListMyRuns(c.Request.Context(), caller.TenantID, caller.UserID, 50)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": items}})
+}
+
+// ListMirrors GET /api/v1/workbench/todo/mirror
+func (h *WorkbenchTodoHandler) ListMirrors(c *gin.Context) {
+	rows, err := h.svc.ListTodoMirrors(c.Request.Context())
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": rows}})
+}
+
+// ListAllUpdates GET /api/v1/workbench/todo/updates/all
+func (h *WorkbenchTodoHandler) ListAllUpdates(c *gin.Context) {
+	rows, err := h.svc.ListTodoUpdatesAll(c.Request.Context())
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": rows}})
+}
+
 // ListUpdates GET /api/v1/workbench/todo/updates?item_id=
 func (h *WorkbenchTodoHandler) ListUpdates(c *gin.Context) {
 	rows, err := h.svc.ListTodoUpdates(c.Request.Context(), c.Query("item_id"))
@@ -192,4 +271,27 @@ func candidateTitle(patch types.JSON) string {
 		}
 	}
 	return ""
+}
+
+// ListPushes GET /api/v1/workbench/todo/pushes?days=7
+//
+// 推送审计：读本人最近 days 天的推送尝试（含被拦下的）。数据由 PushService 经
+// PushLogWriter 落库；未注入仓储时返回空列表。
+func (h *WorkbenchTodoHandler) ListPushes(c *gin.Context) {
+	days, _ := strconv.Atoi(c.DefaultQuery("days", "7"))
+	if h.pushLog == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": []any{}}})
+		return
+	}
+	caller := types.CallerFromContext(c.Request.Context())
+	if caller.TenantID == 0 || caller.UserID == "" || types.IsSyntheticUserID(caller.UserID) {
+		c.Error(apperrors.NewUnauthorizedError("profile requires a real user"))
+		return
+	}
+	items, err := h.pushLog.ListByOwner(c.Request.Context(), caller.TenantID, caller.UserID, days, 100)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": items}})
 }

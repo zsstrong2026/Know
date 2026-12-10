@@ -1,17 +1,16 @@
 import { computed, ref, watch, type Ref } from 'vue'
-import { listDocDocumentsGlobal } from '@/api/doc-assistant'
 import { listWorkbenchItems } from '@/api/workbench'
 import i18n from '@/i18n'
 import { itemCaption } from '@/workbench/item-display'
 import type { WorkbenchItem } from '@/types/workbench'
 
-/** ⌘K 里的一条工作台结果：条目（画布/数据库）或章节文档。 */
+/** ⌘K 里的一条工作台结果（墨匣条目）。 */
 export interface CmdkWorkbenchHit {
   key: string
-  kind: 'item' | 'document'
+  kind: 'item'
   id: string
   title: string
-  /** 条目类型或文档版本，用于副标题 */
+  /** 条目类型，用于副标题 */
   subtitle: string
 }
 
@@ -19,9 +18,9 @@ export interface CmdkWorkbenchHit {
  * 工作台搜索（P3-6）。
  *
  * 复用既有列表接口而不是新增 `/workbench/search`：
- *   - `GET /workbench/items?q=` 已同时匹配标题与正文投影（`text_content`）；
- *   - `GET /doc-assistant/documents?q=` 匹配章节文档标题。
+ *   - `GET /workbench/items?q=` 已同时匹配标题与正文投影（`text_content`）。
  * 归档知识本身是工作知识库里的知识，已在「知识库文件」分组命中，这里不重复列。
+ * 章节文档已并入墨匣（AI 产物即普通墨匣文档），不再单独检索。
  *
  * `query` 由调用方传入（⌘K 的输入框），本组合只负责防抖、并发与过期响应丢弃。
  */
@@ -39,26 +38,13 @@ export function useCmdkWorkbench(
 
   const runSearch = async (q: string, seq: number) => {
     loading.value = true
-    const [itemsRes, docsRes] = await Promise.all([
-      listWorkbenchItems({ q, limit }).catch(() => null),
-      listDocDocumentsGlobal({ q, limit }).catch(() => null),
-    ])
+    const itemsRes = await listWorkbenchItems({ q, limit }).catch(() => null)
     // 过期响应直接丢弃：快速连打时只保留最后一次查询结果。
     if (seq !== requestSeq) return
 
     const out: CmdkWorkbenchHit[] = []
     for (const item of itemsRes?.items ?? []) {
       out.push(toHit(item))
-    }
-    for (const doc of docsRes?.data?.documents ?? []) {
-      out.push({
-        key: `doc:${doc.id}`,
-        kind: 'document',
-        id: doc.id,
-        title: doc.title,
-        // 版本号让同一任务的多个版本可区分（latest_only 默认只返回最新）。
-        subtitle: `v${doc.version}`,
-      })
     }
     hits.value = out.slice(0, limit)
     loading.value = false

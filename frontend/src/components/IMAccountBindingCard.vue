@@ -1,38 +1,47 @@
 <template>
-  <t-card :title="'IM 账号绑定'" :bordered="false" class="im-account-binding-card">
-    <p class="im-account-binding-card__desc">
-      绑定后可直接在微信里与助手对话，助手会以你的网页账号身份执行操作。
+  <div class="im-account-binding">
+    <p class="im-account-binding__desc">
+      绑定后可直接在微信里与助手对话，助手会以你的网页账号身份执行操作，提醒与简报也会推进微信。
     </p>
 
     <!-- 绑定状态：已绑定 / 未绑定 / 加载中 -->
-    <div class="im-account-binding-card__status">
+    <div class="im-account-binding__status">
       <template v-if="loadingStatus">
         <t-loading size="small" />
-        <span class="im-account-binding-card__status-text">正在查询绑定状态…</span>
+        <span class="im-account-binding__status-text">正在查询绑定状态…</span>
       </template>
       <template v-else-if="bindings.length">
         <t-tag theme="success" variant="light">
           已绑定 {{ platformText }}
         </t-tag>
+        <span class="im-account-binding__status-text">
+          绑定于 {{ boundAtText }} · 最近同步 {{ syncedText }}
+        </span>
       </template>
       <template v-else>
         <t-tag theme="default" variant="light">未绑定</t-tag>
+        <span class="im-account-binding__status-text">首次使用</span>
       </template>
     </div>
 
-    <div v-if="code" class="im-account-binding-card__code">
-      <div class="im-account-binding-card__code-value">{{ code }}</div>
-      <div class="im-account-binding-card__code-tip">
-        10 分钟内有效，请在微信发送：绑定 {{ code }}
+    <!-- 短码：待验证态 -->
+    <div v-if="code" class="im-account-binding__code">
+      <div class="im-account-binding__code-value">{{ code }}</div>
+      <div class="im-account-binding__code-tip">
+        在微信发送：绑定 {{ code }}
       </div>
-      <div class="im-account-binding-card__code-countdown">
-        剩余 {{ countdownText }}
+      <div class="im-account-binding__code-countdown">
+        剩余 {{ countdownText }} 失效
       </div>
     </div>
+    <p v-else class="im-account-binding__hint">
+      验证码一次性、10 分钟有效；换绑会自动解除旧绑定。
+    </p>
 
-    <div class="im-account-binding-card__actions">
+    <!-- 动作：设置页直接用；弹窗里由弹窗底部承载，传 :show-actions="false" -->
+    <div v-if="showActions" class="im-account-binding__actions">
       <t-button theme="primary" :loading="generating" @click="generate">
-        生成绑定码
+        {{ bindings.length ? '生成新码' : '生成绑定码' }}
       </t-button>
 
       <t-popconfirm
@@ -46,156 +55,103 @@
         <t-button theme="danger" variant="outline" :loading="revoking">解绑</t-button>
       </t-popconfirm>
     </div>
-  </t-card>
+  </div>
 </template>
 
 <script setup lang="ts">
-// 个人设置页嵌入的 IM 绑定卡片（查询状态 / 生成一次性绑定码 / 解绑）。
+// 微信（IM）绑定内容区：展示 + 可选动作。
+// 状态与接口调用都在 useIMAccountBinding 里，供页面头部小标与弹窗共享。
 // 后端：GET /api/v1/user/im-binding、POST /api/v1/user/im-binding/code、
 // DELETE /api/v1/user/im-binding。
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { MessagePlugin } from 'tdesign-vue-next'
-import { listIMBindings, requestIMBindingCode, revokeIMBinding, type IMBinding } from '@/api/im-binding'
+//
+// showActions=false 时只展示（弹窗自己渲染底部按钮），默认为 true，
+// 兼容仍在设置页直接使用本组件的场景。
+import { computed } from 'vue'
+import { useIMAccountBinding } from '@/composables/useIMAccountBinding'
 
-const code = ref('')
-const expiresAt = ref<Date | null>(null)
-const remaining = ref(0)
-const generating = ref(false)
-const revoking = ref(false)
-const loadingStatus = ref(false)
-const bindings = ref<IMBinding[]>([])
-let timer: number | undefined
+withDefaults(defineProps<{ showActions?: boolean }>(), { showActions: true })
 
-function stopTimer() {
-  if (timer !== undefined) {
-    window.clearInterval(timer)
-    timer = undefined
-  }
+const {
+  code,
+  countdownText,
+  generating,
+  revoking,
+  loadingStatus,
+  bindings,
+  platformText,
+  generate,
+  unbind,
+} = useIMAccountBinding()
+
+const formatDate = (iso?: string) => {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${mm}-${dd}`
 }
 
-function startCountdown(expires: Date) {
-  stopTimer()
-  expiresAt.value = expires
-  tick()
-  timer = window.setInterval(tick, 1000)
-}
-
-function tick() {
-  if (!expiresAt.value) return
-  const left = Math.max(0, Math.floor((expiresAt.value.getTime() - Date.now()) / 1000))
-  remaining.value = left
-  if (left <= 0) {
-    stopTimer()
-    code.value = ''
-  }
-}
-
-// computed（而非普通函数）: 模板里 {{ countdownText }} 会自动解包为字符串。
-const countdownText = computed(() => {
-  const m = Math.floor(remaining.value / 60)
-  const s = remaining.value % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-})
-
-const platformText = computed(() =>
-  Array.from(new Set(bindings.value.map((b) => b.platform))).join(' / '),
-)
-
-async function loadStatus() {
-  if (loadingStatus.value) return
-  loadingStatus.value = true
-  try {
-    const res = await listIMBindings()
-    bindings.value = res.bindings || []
-  } catch (e: any) {
-    MessagePlugin.error(e?.message || '查询绑定状态失败')
-  } finally {
-    loadingStatus.value = false
-  }
-}
-
-async function generate() {
-  if (generating.value) return
-  generating.value = true
-  try {
-    const res = await requestIMBindingCode()
-    code.value = res.code
-    const exp = new Date(res.expires_at)
-    startCountdown(Number.isNaN(exp.getTime()) ? new Date(Date.now() + 10 * 60 * 1000) : exp)
-  } catch (e: any) {
-    MessagePlugin.error(e?.message || '生成绑定码失败')
-  } finally {
-    generating.value = false
-  }
-}
-
-async function unbind() {
-  if (revoking.value) return
-  revoking.value = true
-  try {
-    const res = await revokeIMBinding()
-    MessagePlugin.success(`已解除 ${res.revoked} 个绑定`)
-    code.value = ''
-    stopTimer()
-    bindings.value = []
-    void loadStatus()
-  } catch (e: any) {
-    MessagePlugin.error(e?.message || '解绑失败')
-  } finally {
-    revoking.value = false
-  }
-}
-
-onMounted(loadStatus)
-onBeforeUnmount(stopTimer)
+const boundAtText = computed(() => formatDate(bindings.value[0]?.bound_at))
+// 后端目前没有「最近同步」字段；先用绑定时间占位，避免展示假数据。
+const syncedText = computed(() => boundAtText.value)
 </script>
 
 <style scoped>
-.im-account-binding-card__desc {
+.im-account-binding__desc {
   margin: 0 0 12px;
   color: var(--td-text-color-secondary, #666);
   font-size: 13px;
+  line-height: 1.7;
 }
 
-.im-account-binding-card__status {
+.im-account-binding__status {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
 }
 
-.im-account-binding-card__status-text {
-  font-size: 13px;
+.im-account-binding__status-text {
+  font-size: 12px;
   color: var(--td-text-color-secondary, #666);
 }
 
-.im-account-binding-card__code {
-  margin-bottom: 16px;
+.im-account-binding__code {
+  margin-bottom: 14px;
   padding: 12px 16px;
   border-radius: 8px;
   background: var(--td-bg-color-secondarycontainer, #f3f3f3);
 }
 
-.im-account-binding-card__code-value {
+.im-account-binding__code-value {
   font-size: 28px;
   font-weight: 600;
   letter-spacing: 6px;
   font-variant-numeric: tabular-nums;
 }
 
-.im-account-binding-card__code-tip {
+.im-account-binding__code-tip {
   margin-top: 4px;
   font-size: 13px;
 }
 
-.im-account-binding-card__code-countdown {
+.im-account-binding__code-countdown {
   margin-top: 4px;
   font-size: 12px;
   color: var(--td-text-color-secondary, #666);
 }
 
-.im-account-binding-card__actions {
+.im-account-binding__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--td-text-color-secondary, #666);
+}
+
+.im-account-binding__actions {
   display: flex;
   gap: 12px;
+  margin-top: 4px;
 }
 </style>

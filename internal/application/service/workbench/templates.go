@@ -3,7 +3,9 @@ package workbench
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -24,13 +26,83 @@ import (
 //     这条路径的字节同样过 schema / 体积 / base64 校验后才落库；
 //   - 模板硬删，且不参与归档/检索/AI，日志不记录名称、描述与 Y.Doc 内容。
 
-// ListTemplates 取当前用户的模板列表（不含 ydoc）。
-func (s *Service) ListTemplates(ctx context.Context) ([]*types.WorkbenchTemplateSummary, error) {
+// ListTemplates 取当前用户的模板列表（人工 + AI 聚合，不含任何正文）。
+//
+// AI 模板只在 AI 门禁开启且注入了列表能力时参与聚合；AI 侧故障不拖垮
+// 人工模板列表，按空处理并记日志。合并后统一按 updated_at 倒序。
+func (s *Service) ListTemplates(ctx context.Context) ([]*types.WorkbenchTemplateListItem, error) {
 	tenantID, ownerID, err := callerScope(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.ListTemplates(ctx, tenantID, ownerID)
+	manual, err := s.repo.ListTemplates(ctx, tenantID, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]*types.WorkbenchTemplateListItem, 0, len(manual))
+	for _, tpl := range manual {
+		if tpl == nil {
+			continue
+		}
+		items = append(items, manualTemplateListItem(tpl))
+	}
+	if s.docTemplates != nil && s.features.AI {
+		aiTemplates, listErr := s.docTemplates.ListTemplates(ctx)
+		if listErr != nil {
+			logger.Warnf(ctx, "[workbench] list ai templates failed: %v", listErr)
+		} else {
+			for _, tpl := range aiTemplates {
+				if tpl == nil {
+					continue
+				}
+				items = append(items, aiTemplateListItem(tpl))
+			}
+		}
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].UpdatedAt.After(items[j].UpdatedAt)
+	})
+	return items, nil
+}
+
+// manualTemplateListItem 把人工模板摘要投影为统一视图项。
+func manualTemplateListItem(tpl *types.WorkbenchTemplateSummary) *types.WorkbenchTemplateListItem {
+	return &types.WorkbenchTemplateListItem{
+		ID:                  tpl.ID,
+		Name:                tpl.Name,
+		Description:         tpl.Description,
+		Type:                types.WorkbenchTemplateTypeManual,
+		Source:              types.WorkbenchTemplateSourceUser,
+		SizeBytes:           tpl.SizeBytes,
+		EditorSchemaVersion: tpl.EditorSchemaVersion,
+		SourceItemID:        tpl.SourceItemID,
+		CreatedAt:           tpl.CreatedAt,
+		UpdatedAt:           tpl.UpdatedAt,
+	}
+}
+
+// aiTemplateListItem 把 AI 模板投影为统一视图项；章节正文不返回，只给数量。
+func aiTemplateListItem(tpl *types.DocTemplate) *types.WorkbenchTemplateListItem {
+	item := &types.WorkbenchTemplateListItem{
+		ID:          tpl.ID,
+		Name:        tpl.Name,
+		Description: tpl.Description,
+		Type:        types.WorkbenchTemplateTypeAI,
+		// v1 没有内置 AI 模板，来源恒为用户自建。
+		Source:    types.WorkbenchTemplateSourceUser,
+		CreatedAt: tpl.CreatedAt,
+		UpdatedAt: tpl.UpdatedAt,
+	}
+	if len(tpl.GlobalConfig) > 0 {
+		if cfg, err := tpl.DecodeGlobalConfig(); err == nil {
+			item.GlobalConfig = &cfg
+		}
+	}
+	var chapters []types.DocTemplateChapter
+	if len(tpl.Chapters) > 0 && json.Unmarshal(tpl.Chapters, &chapters) == nil {
+		item.ChaptersCount = len(chapters)
+	}
+	return item
 }
 
 // CreateTemplate 创建模板，两种来源：

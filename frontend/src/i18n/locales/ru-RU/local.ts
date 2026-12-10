@@ -270,7 +270,8 @@ export default {
     "docAssistant": "Помощник по решениям",
     "pm": "Рабочее место PM",
     "sop": "SOP-воркбенч",
-    "workbench": "Чернильница"
+    "workbench": "Чернильница",
+    "assistant": "Myra"
   },
   "sop": {
     "shell": {
@@ -1351,6 +1352,111 @@ export default {
       "modeNew": "Создать БЗ «{name}»",
       "modeExisting": "Использовать существующую БЗ",
       "modeNone": "Пока не создавать"
+    }
+  },
+  "assistant": {
+    "title": "Myra",
+    "refreshProfile": "Refresh profile",
+    "refreshQueued": "Queued for refresh",
+    "refreshFailed": "Refresh failed, try again",
+    "domain": {
+      "person": "Person",
+      "work": "Work",
+      "resource": "Resource"
+    },
+    "tab": {
+      "overview": "Overview",
+      "profile": "Profile",
+      "log": "Log"
+    },
+    "subtitle": {
+      "overview": "What needs your attention",
+      "profile": "How the assistant understands you",
+      "log": "What it has done recently"
+    },
+    "binding": {
+      "bind": "Connect WeChat",
+      "manage": "WeChat binding",
+      "unbound": "Not connected",
+      "pending": "Verifying {time}",
+      "bound": "Connected {platform}"
+    },
+    "overview": {
+      "portraitTitle": "How it sees you",
+      "summaryHint": "From memory · insight · 30-day activity",
+      "viewFullProfile": "View full profile",
+      "empty": "No data",
+      "statPending": "Pending",
+      "statCandidates": "To-dos",
+      "statReminders": "Reminders",
+      "statBlocked": "Blocked today",
+      "unit": "",
+      "pendingTitle": "Pending memories",
+      "pendingHint": "Low confidence, needs your OK",
+      "all": "All",
+      "candidatesTitle": "To-dos from chat",
+      "candidatesHint": "Confirm to add",
+      "fromChat": "From chat",
+      "runningTitle": "Running",
+      "untitled": "Untitled",
+      "bindTip": "Connect WeChat to receive reminders and briefings."
+    },
+    "profile": {
+      "onlyPending": "Pending only",
+      "filterAll": "All",
+      "expand": "Expand",
+      "collapse": "Collapse",
+      "pending": "Pending",
+      "pendingWithConf": "Pending {n}",
+      "confidence": "Confidence {n}",
+      "evidenceCount": "{n} evidence",
+      "evidence": "Evidence",
+      "confidence1": "Confidence",
+      "ignore": "Ignore",
+      "confirm": "Confirm",
+      "confirmed": "Confirmed",
+      "rejected": "Ignored",
+      "opFailed": "Operation failed",
+      "edit": "Edit",
+      "forget": "Forget",
+      "forgotten": "Forgotten",
+      "saved": "Saved",
+      "returnToAssistant": "Return to assistant",
+      "viewSource": "Source",
+      "manualNote": "You edited this; refresh only updates evidence and confidence.",
+      "emptyNewTitle": "The assistant will get to know you",
+      "emptyNewDesc": "After a few conversations, a profile of person/work/resource appears here.",
+      "emptyPausedTitle": "Profile paused",
+      "emptyPausedDesc": "Workspace memory is off; profile will not update. Existing content remains.",
+      "hintPerson": "Role · preference · habit · personality · relations",
+      "hintWork": "Focus · pattern · procrastination · rhythm · workflow",
+      "hintResource": "Tools · assets · documents · constraints",
+      "evMemory": "Memory",
+      "evInsight": "Insight",
+      "evBehavior": "Behavior"
+    },
+    "log": {
+      "onlyBlocked": "Blocked only",
+      "today": "Today",
+      "attempts": "{n} attempts",
+      "catPush": "Push",
+      "catCandidate": "Candidates",
+      "catMirror": "Reminders",
+      "catUpdate": "Updates",
+      "catRun": "Runs",
+      "remindersSent": "{n} reminders sent",
+      "updateRow": "Row {row}",
+      "outcomeSent": "Sent",
+      "outcomeQuiet": "Quiet hours",
+      "outcomeLimit": "Over budget",
+      "outcomeUnbound": "Unbound",
+      "outcomeNoChannel": "No channel",
+      "outcomeExpired": "Token expired",
+      "legendTitle": "Legend",
+      "legendSent": "Delivered to WeChat",
+      "legendQuiet": "Held at night, resent later",
+      "legendLimit": "Daily quota used, resent next day",
+      "legendUnbound": "No WeChat binding"
     }
   },
   "workbench": {

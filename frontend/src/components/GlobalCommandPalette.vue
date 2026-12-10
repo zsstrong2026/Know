@@ -75,9 +75,9 @@
               :index="flatIndexFor('workbench', i)"
               :selected="selectedIndex === flatIndexFor('workbench', i)"
               :shortcut="shortcutFor(flatIndexFor('workbench', i))"
-              :icon-name="hit.kind === 'document' ? 'file' : 'artboard'"
+              icon-name="artboard"
               :title="hit.title"
-              :subtitle="hit.kind === 'document' ? t('commandPalette.workbench.document') : t('commandPalette.workbench.item')"
+              :subtitle="t('commandPalette.workbench.item')"
               @primary="openWorkbenchHit(hit)"
               @hover="selectItemAt($event)"
             />
@@ -527,16 +527,11 @@ const openSession = (sessionId: string) => {
 /**
  * 打开工作台结果（P3-6）。
  *
- * 条目走 workbenchItem 编辑页，章节文档走文档详情页；
- * 与工作台自己的列表跳转保持一致，不额外加 query 参数。
+ * 只有墨匣条目，走 workbenchItem 编辑页；与工作台自己的列表跳转保持一致。
  */
 const openWorkbenchHit = (hit: CmdkWorkbenchHit) => {
   commandPaletteStore.pushRecent(query.value)
   commandPaletteStore.closePalette()
-  if (hit.kind === 'document') {
-    router.push({ name: 'docAssistantDocumentDetail', params: { id: hit.id } })
-    return
-  }
   router.push({ name: 'workbenchItem', params: { itemId: hit.id } })
 }
 

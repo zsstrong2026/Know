@@ -285,3 +285,11 @@ func TestTodoAPIServiceRequiresRealCaller(t *testing.T) {
 
 	assert.Empty(t, repo.candidateListCalls, "unauthorized caller must not reach the repo")
 }
+
+func (r *apiTodoRepo) ListMirrors(_ context.Context, _ uint64, _ string, _ int) ([]*types.WorkbenchTodoMirror, error) {
+	return nil, nil
+}
+
+func (r *apiTodoRepo) ListUpdatesByOwner(_ context.Context, _ uint64, _ string, _ string, _ int) ([]*types.WorkbenchTodoUpdate, error) {
+	return nil, nil
+}

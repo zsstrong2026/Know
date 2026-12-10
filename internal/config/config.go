@@ -310,6 +310,14 @@ type WorkbenchConfig struct {
 	DualModeEnabled bool `yaml:"dual_mode_enabled" json:"dual_mode_enabled"`
 	// MeetingsEnabled 会议记录开关；默认关，需 ASR sidecar 就绪后才应打开。
 	MeetingsEnabled bool `yaml:"meetings_enabled" json:"meetings_enabled"`
+	// ProfileEnabled 用户画像开关；默认关，依赖记忆或洞察至少其一。
+	ProfileEnabled bool `yaml:"profile_enabled" json:"profile_enabled"`
+	// ProfileMinIntervalMinutes 两次画像刷新最小间隔（分钟），0 取默认 30。
+	ProfileMinIntervalMinutes int `yaml:"profile_min_interval_minutes" json:"profile_min_interval_minutes"`
+	// ProfilePendingThreshold 置信度 >= 此值直接 active，0 取默认 0.75。
+	ProfilePendingThreshold float64 `yaml:"profile_pending_threshold" json:"profile_pending_threshold"`
+	// ProfileDiscardThreshold 置信度 < 此值丢弃，0 取默认 0.40。
+	ProfileDiscardThreshold float64 `yaml:"profile_discard_threshold" json:"profile_discard_threshold"`
 }
 
 // IsTemplateEnabled 报告文档模板是否开放；nil 视为关闭（发布门禁默认关）。

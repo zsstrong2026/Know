@@ -381,6 +381,13 @@ func (s *Service) Handle(ctx context.Context, task *asynq.Task) error {
 		return retryErr
 	}
 	s.consolidateIfDue(ctx, scope, cfg, s.extractionModelID(ctx, cfg, payload))
+	// 抽取成功后置画像 dirty：记忆是画像的主要来源。旁路，失败不影响抽取。
+	if s.dirtyMarkable != nil && strings.HasPrefix(scope.SubjectID, "web_user:") {
+		owner := strings.TrimPrefix(scope.SubjectID, "web_user:")
+		if strings.TrimSpace(owner) != "" {
+			_ = s.dirtyMarkable.MarkDirty(context.WithoutCancel(ctx), scope.TenantID, owner, "memory")
+		}
+	}
 	return nil
 }
 

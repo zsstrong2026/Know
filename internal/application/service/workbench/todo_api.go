@@ -186,6 +186,36 @@ func (s *AIService) ListTodoUpdates(
 	)
 }
 
+// ListTodoUpdatesAll 跨表列出本人的变更（最新优先），供记录页展示。
+func (s *AIService) ListTodoUpdatesAll(
+	ctx context.Context,
+) ([]*types.WorkbenchTodoUpdate, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := s.todoStore()
+	if err != nil {
+		return nil, err
+	}
+	return repo.ListUpdatesByOwner(ctx, tenantID, ownerID, "", 200)
+}
+
+// ListTodoMirrors 全量列出本人的提醒镜像（不限状态），最新优先，供记录页展示。
+func (s *AIService) ListTodoMirrors(
+	ctx context.Context,
+) ([]*types.WorkbenchTodoMirror, error) {
+	tenantID, ownerID, err := callerScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := s.todoStore()
+	if err != nil {
+		return nil, err
+	}
+	return repo.ListMirrors(ctx, tenantID, ownerID, 200)
+}
+
 // MarkTodoUpdateApplied 把本人的一条 pending 变更标成 applied。
 //
 // itemID 是归属校验的必需输入：MarkUpdate 只按 id 更新，没有它就列不出

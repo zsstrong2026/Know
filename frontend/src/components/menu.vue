@@ -475,6 +475,9 @@ const isMenuItemActive = (itemPath: string): boolean => {
         case 'workbench':
             // 工作台同样是多级路由（workbenchRecent/workbenchItem/...）
             return typeof currentRoute === 'string' && currentRoute.startsWith('workbench');
+        case 'assistant':
+            // 助手多级路由（assistantOverview/assistantProfile/assistantLog）
+            return typeof currentRoute === 'string' && currentRoute.startsWith('assistant');
         case 'automations':
             return currentRoute === 'automationList';
         case 'organizations':
@@ -507,7 +510,7 @@ const getIconActiveState = (itemPath: string) => {
 
 // 分离上下两部分菜单（使用 visibleMenuArr 以便 lite 模式过滤 logout）
 // 注意：不在 TOP_MENU_PATHS 中的项不会被渲染，新增顶级入口时必须同步加入
-const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'workbench', 'doc-assistant', 'artifacts', 'agents', 'meetings', 'sop', 'automations', 'toolbox', 'organizations']);
+const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'workbench', 'assistant', 'artifacts', 'agents', 'meetings', 'sop', 'automations', 'toolbox', 'organizations']);
 
 const topMenuItems = computed<MenuItem[]>(() => {
     return (visibleMenuArr.value as unknown as MenuItem[]).filter((item: MenuItem) => TOP_MENU_PATHS.has(item.path));

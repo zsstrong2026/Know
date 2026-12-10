@@ -124,6 +124,8 @@ type RouterParams struct {
 	WorkbenchSummaryHandler *handler.WorkbenchSummaryHandler
 	// WorkbenchTodoHandler IM 待办候选 / 镜像 / 变更；未注入时不注册（DI 接线在 Task 10）。
 	WorkbenchTodoHandler *handler.WorkbenchTodoHandler
+	// UserProfileHandler 用户画像；未注入时不注册。
+	UserProfileHandler *handler.UserProfileHandler
 	HostSandbox          service.HostSandboxManager
 	// PMHandler PM 工作站端点聚合（项目/规划/需求/版本/功能清单/任务）
 	PMHandler *handler.PMHandler
@@ -397,6 +399,8 @@ func NewRouter(params RouterParams) *gin.Engine {
 		RegisterWeKnoraCloudRoutes(v1, params.WeKnoraCloudHandler, rbacGuards)
 		RegisterWikiPageRoutes(v1, params.WikiPageHandler, rbacGuards)
 		RegisterMemoryRoutes(v1, params.MemoryHandler, rbacGuards)
+		// 用户画像：个人资源，随记忆同层注册；未注入 no-op。
+		RegisterUserProfileRoutes(v1, params.UserProfileHandler, rbacGuards)
 		RegisterDocAssistantRoutes(v1, params.DocAssistantHandler, rbacGuards)
 		RegisterWorkbenchRoutes(v1, params.WorkbenchItemHandler, params.WorkbenchFolderHandler,
 			params.WorkbenchArchiveHandler, params.WorkbenchJournalHandler,

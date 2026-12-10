@@ -30,6 +30,18 @@ func (f *fakePusher) PushApproval(_ context.Context, _ uint64, platform, imUserI
 	return f.err
 }
 
+func (f *fakePusher) PushProgressWithRef(_ context.Context, _ uint64, platform, imUserID, text string, _ types.PushRef) error {
+	f.kinds = append(f.kinds, "progress")
+	f.calls = append(f.calls, [3]string{platform, imUserID, text})
+	return f.err
+}
+
+func (f *fakePusher) PushApprovalWithRef(_ context.Context, _ uint64, platform, imUserID, text string, _ types.PushRef) error {
+	f.kinds = append(f.kinds, "approval")
+	f.calls = append(f.calls, [3]string{platform, imUserID, text})
+	return f.err
+}
+
 // fakeBindingRepo 只实现 FindActiveBindingByUser，其余方法用嵌入接口兜住（调用即 panic）。
 type fakeBindingRepo struct {
 	interfaces.IMBindingRepository

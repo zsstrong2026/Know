@@ -39,7 +39,10 @@ import type {
   WorkbenchNoticePage,
   WorkbenchReindexResult,
   WorkbenchTemplateContent,
+  WorkbenchTemplateItem,
+  WorkbenchTemplateSource,
   WorkbenchTemplateSummary,
+  WorkbenchTemplateType,
   WorkbenchVersionSummary,
 } from '@/types/workbench'
 
@@ -359,9 +362,24 @@ export function deleteWorkbenchFolder(id: string): Promise<void> {
 // ---- 文档模板（§9.16） ----
 // 没有 apply-template 端点：套用由客户端取快照后走普通保存链路。
 
+/** 只取人工模板（Y.Doc 快照），供套用与「总结」沿用既有口径。 */
 export function listWorkbenchTemplates(): Promise<WorkbenchTemplateSummary[]> {
   return get<{ success: boolean; data: { templates: WorkbenchTemplateSummary[] } }>(
-    `${BASE}/templates`,
+    `${BASE}/templates?type=manual`,
+  ).then((r) => r.data.templates ?? [])
+}
+
+/** 统一模板列表：人工 + AI，可按 type / source 两维筛选。 */
+export function listWorkbenchTemplateItems(params?: {
+  type?: WorkbenchTemplateType
+  source?: WorkbenchTemplateSource
+}): Promise<WorkbenchTemplateItem[]> {
+  const query = new URLSearchParams()
+  if (params?.type) query.set('type', params.type)
+  if (params?.source) query.set('source', params.source)
+  const suffix = query.toString()
+  return get<{ success: boolean; data: { templates: WorkbenchTemplateItem[] } }>(
+    `${BASE}/templates${suffix ? `?${suffix}` : ''}`,
   ).then((r) => r.data.templates ?? [])
 }
 

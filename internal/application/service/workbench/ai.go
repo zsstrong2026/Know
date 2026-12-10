@@ -77,6 +77,8 @@ type AIService struct {
 	// todoReminders 供到期提醒调度使用；未注入时 RunTodoReminders 直接返回，
 	// 调度器即使被接线也不会做任何事。
 	todoReminders *TodoReminderDeps
+	// profileDirty 供待办完成/取消时置画像 dirty（行为是画像来源之一）。可为 nil。
+	profileDirty ProfileDirtyMarker
 	// docSource 供「章节文档归档后识别事项」取任务与渲染正文；未注入时
 	// source_type=doc 的识别返回 not found，不影响条目来源的识别。
 	docSource DocArchiveSource
@@ -471,4 +473,15 @@ func mapInlineValidationError(err error) error {
 		return apperrors.NewBadRequestError(types.WorkbenchAIInvalidActionMessage())
 	}
 	return apperrors.NewBadRequestError(err.Error())
+}
+
+// ProfileDirtyMarker 是画像刷新的窄接口（避免 workbench 包 import profile 包）。
+type ProfileDirtyMarker interface {
+	MarkDirty(ctx context.Context, tenantID uint64, ownerID, source string) error
+}
+
+// WithProfileDirty 注入画像刷新触发器；未注入时行为不变。
+func (s *AIService) WithProfileDirty(m ProfileDirtyMarker) *AIService {
+	s.profileDirty = m
+	return s
 }

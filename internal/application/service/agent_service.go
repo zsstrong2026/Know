@@ -247,6 +247,10 @@ type agentService struct {
 	// late dependency (the SOP services are assembled after the agent service),
 	// so it is installed through WithSOPAssistant rather than the constructor.
 	sopAssistant tools.SOPAssistant
+
+	// profileLookup backs the profile tool handed to signed-in users (Web + bound IM).
+	// Nil when the profile service is not wired; the tool is then not registered.
+	profileLookup tools.ProfileLookup
 }
 
 // shellJobSource is the part of *ShellJobService the agent asks about
@@ -380,6 +384,7 @@ func (s *agentService) CreateAgentEngine(
 	s.registerMCPTools(ctx, toolRegistry, config)
 	s.registerOperationTools(ctx, toolRegistry, config)
 	s.registerSOPToolsForBoundIM(ctx, toolRegistry, config)
+	s.registerProfileTool(ctx, toolRegistry)
 	registerProductDocTools(ctx, toolRegistry, config)
 	s.registerSOPSubmitTool(ctx, toolRegistry, config, sessionID)
 
@@ -744,6 +749,25 @@ func (s *agentService) registerOperationTools(
 // and the constructor already takes too many parameters.
 func (s *agentService) SetSOPAssistant(a tools.SOPAssistant) {
 	s.sopAssistant = a
+}
+
+// SetProfileLookup installs the profile reader for the profile_lookup tool.
+func (s *agentService) SetProfileLookup(p tools.ProfileLookup) {
+	s.profileLookup = p
+}
+
+// registerProfileTool mounts profile_lookup for any signed-in real user
+// (Web console or bound IM). API keys / anonymous visitors get no profile.
+func (s *agentService) registerProfileTool(ctx context.Context, toolRegistry *tools.ToolRegistry) {
+	if toolRegistry == nil || s.profileLookup == nil {
+		return
+	}
+	caller := types.CallerFromContext(ctx)
+	if caller.TenantID == 0 || strings.TrimSpace(caller.UserID) == "" ||
+		types.IsSyntheticUserID(caller.UserID) {
+		return
+	}
+	toolRegistry.RegisterTool(tools.NewProfileLookupTool(s.profileLookup))
 }
 
 // registerSOPToolsForBoundIM grants the SOP tool group to bound IM users only.

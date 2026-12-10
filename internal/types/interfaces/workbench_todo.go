@@ -24,6 +24,8 @@ type WorkbenchTodoRepository interface {
 		ctx context.Context, tenantID uint64, ownerID string, limit int,
 	) ([]*types.WorkbenchTodoMirror, error)
 	DueMirrors(ctx context.Context, now time.Time, limit int) ([]*types.WorkbenchTodoMirror, error)
+	// ListMirrors 全量列出本人镜像（不限状态），最新优先，供记录页展示。
+	ListMirrors(ctx context.Context, tenantID uint64, ownerID string, limit int) ([]*types.WorkbenchTodoMirror, error)
 	BumpRemindersSent(ctx context.Context, id string) error
 	// ClaimReminder atomically reserves one reminder slot for id, succeeding only
 	// when the stored counter still equals expected. It is the multi-replica
@@ -39,4 +41,6 @@ type WorkbenchTodoRepository interface {
 		ctx context.Context, tenantID uint64, ownerID, itemID, status string,
 	) ([]*types.WorkbenchTodoUpdate, error)
 	MarkUpdate(ctx context.Context, id, status string, at time.Time) error
+	// ListUpdatesByOwner 跨表列出本人某状态的变更（最新优先），供记录页展示。
+	ListUpdatesByOwner(ctx context.Context, tenantID uint64, ownerID, status string, limit int) ([]*types.WorkbenchTodoUpdate, error)
 }

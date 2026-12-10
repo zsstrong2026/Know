@@ -127,6 +127,23 @@ func (r *workbenchTodoRepository) FindOpenMirrors(
 	return rows, nil
 }
 
+// ListMirrors 全量列出本人镜像，最新同步优先。
+func (r *workbenchTodoRepository) ListMirrors(
+	ctx context.Context, tenantID uint64, ownerID string, limit int,
+) ([]*types.WorkbenchTodoMirror, error) {
+	q := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+		Order("synced_at DESC")
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	var rows []*types.WorkbenchTodoMirror
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // DueMirrors lists mirrors whose remind_at has passed and that still have
 // reminder budget left, earliest first.
 //
@@ -198,6 +215,26 @@ func (r *workbenchTodoRepository) CreateUpdate(
 	ctx context.Context, u *types.WorkbenchTodoUpdate,
 ) error {
 	return r.db.WithContext(ctx).Create(u).Error
+}
+
+// ListUpdatesByOwner 跨表列出本人某状态的变更，最新优先（记录页用）。
+func (r *workbenchTodoRepository) ListUpdatesByOwner(
+	ctx context.Context, tenantID uint64, ownerID, status string, limit int,
+) ([]*types.WorkbenchTodoUpdate, error) {
+	q := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID)
+	if status != "" {
+		q = q.Where("status = ?", status)
+	}
+	q = q.Order("created_at DESC")
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	var rows []*types.WorkbenchTodoUpdate
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // ListUpdates returns the patches waiting on the frontend for one table

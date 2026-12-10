@@ -272,6 +272,7 @@
         @apply="onTemplateApply"
         @blank="onTemplateBlank"
         @cancel="onTemplateCancel"
+        @ai-done="onTemplateAiDone"
       />
       <!-- Page AI：工具条/菜单/预览/侧栏；只读与回收站不出现（§9.15.1）。
            数据库条目的“页面”是数据视图，没有正文，不挂文档级 AI（数据库有自己的 AI 入口）。 -->
@@ -470,6 +471,7 @@ import { useWorkbenchStore } from '@/stores/workbench'
 import { type ArchiveBadgeAction } from '@/workbench/archive-status'
 import { resolveWorkbenchBack } from '@/workbench/back-target'
 import { shouldAdoptTemplateTitle, type PreparedTemplateSnapshot } from '@/workbench/templates/apply'
+import { saveMarkdownAsWorkbenchDoc } from '@/workbench/insight-export'
 import type { TemplateCardItem } from '@/workbench/templates/picker'
 import type { ArchiveStatus, WorkbenchItem } from '@/types/workbench'
 import type { ItemCandidate, ItemCandidateOrigin } from '@/workbench/ai/item-candidates'
@@ -759,7 +761,8 @@ const templateCount = ref(0)
 /** 只有空文档才允许套模板；已保存过内容的不显示任何模板入口。数据库条目没有正文，不参与。 */
 const canUseTemplate = computed(
   () =>
-    templateEnabled.value &&
+    // 模板入口同时服务人工模板与 AI 创作：任一能力开启即可用。
+    (templateEnabled.value || aiFeatureEnabled.value) &&
     !loadError.value &&
     item.value?.kind === 'canvas' &&
     snapshotVersion.value === 0 &&
@@ -1574,6 +1577,32 @@ async function applyTemplateTitle(nextTitle: string) {
 }
 
 /** 关闭选择器 = 从空白文档开始；延迟首次保存，保留「使用模板」（§9.16.2）。 */
+/**
+ * AI 生成完成：把 Markdown 另存为墨匣文档，并跳到新文档。
+ *
+ * 现有文档在这一刻仍是空的（模板入口只对空文档开放）：若它是本次「新建」
+ * 留下的空壳，删除后再跳转，避免列表里多一条空文档。
+ */
+async function onTemplateAiDone(payload: { title: string; markdown: string }) {
+  const createdByEntry = router.options.history.state.wbCreated === true
+  const isNewEntry = route.query.template === '1' && createdByEntry && snapshotVersion.value === 0
+  const previousId = itemId.value
+  pickerOpen.value = false
+  try {
+    const { itemId: newId } = await saveMarkdownAsWorkbenchDoc({
+      title: payload.title,
+      markdown: payload.markdown,
+    })
+    if (isNewEntry) {
+      await workbenchStore.trashItem(previousId).catch(() => undefined)
+      await workbenchStore.removeItemPermanently(previousId)
+    }
+    await router.replace({ name: 'workbenchItem', params: { itemId: newId } })
+  } catch {
+    MessagePlugin.error(t('workbench.templates.ai.saveFailed'))
+  }
+}
+
 async function onTemplateBlank() {
   pickerOpen.value = false
   stripTemplateQuery()

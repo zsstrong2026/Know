@@ -656,6 +656,10 @@ func (s *Service) executeStageTwo(runID string, tenantID uint64, ownerID string)
 		s.failRun(ctx, tenantID, ownerID, runID, "报告保存失败")
 		return
 	}
+	// 报告落库成功 → 置画像 dirty（洞察是画像来源之一）。旁路，失败不影响运行。
+	if s.profileDirty != nil && ownerID != "" {
+		_ = s.profileDirty.MarkDirty(context.WithoutCancel(ctx), tenantID, ownerID, "insight")
+	}
 	finished := time.Now()
 	if err := s.repo.UpdateRunFields(ctx, tenantID, ownerID, runID, map[string]interface{}{
 		"status":      types.InsightStatusDone,

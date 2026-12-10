@@ -25,8 +25,12 @@ func RegisterWorkbenchTodoRoutes(r *gin.RouterGroup, h *handler.WorkbenchTodoHan
 		grp.GET("/candidates", g.Viewer(), h.ListCandidates)
 		grp.POST("/candidates/:id/consume", g.Viewer(), h.ConsumeCandidate)
 		grp.POST("/candidates/:id/dismiss", g.Viewer(), h.DismissCandidate)
+		grp.GET("/mirror", g.Viewer(), h.ListMirrors)
 		grp.POST("/mirror", g.Viewer(), h.SyncMirror)
+		grp.GET("/updates/all", g.Viewer(), h.ListAllUpdates)
 		grp.GET("/updates", g.Viewer(), h.ListUpdates)
 		grp.POST("/updates/:id/applied", g.Viewer(), h.MarkUpdateApplied)
+		grp.GET("/pushes", g.Viewer(), h.ListPushes)
+		grp.GET("/runs", g.Viewer(), h.ListMyRuns)
 	}
 }

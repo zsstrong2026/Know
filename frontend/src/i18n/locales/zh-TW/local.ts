@@ -270,7 +270,8 @@ export default {
     "docAssistant": "方案助手",
     "pm": "PM 工作站",
     "sop": "SOP 工作台",
-    "workbench": "墨匣"
+    "workbench": "墨匣",
+    "assistant": "Myra"
   },
   "sop": {
     "shell": {
@@ -1351,6 +1352,111 @@ export default {
       "modeNew": "新建「{name}」知識庫",
       "modeExisting": "使用已有知識庫",
       "modeNone": "暫不建立"
+    }
+  },
+  "assistant": {
+    "title": "Myra",
+    "refreshProfile": "重新整理畫像",
+    "refreshQueued": "已加入更新佇列",
+    "refreshFailed": "更新失敗，請稍後再試",
+    "domain": {
+      "person": "人",
+      "work": "事",
+      "resource": "物"
+    },
+    "tab": {
+      "overview": "總覽",
+      "profile": "畫像",
+      "log": "紀錄"
+    },
+    "subtitle": {
+      "overview": "現在有什麼要我處理或決定",
+      "profile": "AI 現在怎麼理解你",
+      "log": "它最近做過什麼"
+    },
+    "binding": {
+      "bind": "去綁定微信",
+      "manage": "微信綁定",
+      "unbound": "未綁定",
+      "pending": "待驗證 {time}",
+      "bound": "已綁定 {platform}"
+    },
+    "overview": {
+      "portraitTitle": "它眼中的你",
+      "summaryHint": "來自記憶 · 洞察 · 近 30 天行為",
+      "viewFullProfile": "查看完整畫像",
+      "empty": "暫無資料",
+      "statPending": "待確認",
+      "statCandidates": "待辦候選",
+      "statReminders": "提醒條目",
+      "statBlocked": "今日推送被免打擾攔下",
+      "unit": "筆",
+      "pendingTitle": "待確認的記憶",
+      "pendingHint": "信心不足，需你點頭",
+      "all": "全部",
+      "candidatesTitle": "從聊天記下的待辦",
+      "candidatesHint": "確認後落入待辦庫",
+      "fromChat": "來自聊天",
+      "runningTitle": "正在進行",
+      "untitled": "未命名",
+      "bindTip": "綁定微信後，提醒與簡報才會送達。"
+    },
+    "profile": {
+      "onlyPending": "僅看待確認",
+      "filterAll": "全部",
+      "expand": "展開",
+      "collapse": "收合",
+      "pending": "待確認",
+      "pendingWithConf": "待確認 {n}",
+      "confidence": "信心 {n}",
+      "evidenceCount": "{n} 條證據",
+      "evidence": "證據",
+      "confidence1": "信心",
+      "ignore": "忽略",
+      "confirm": "確認",
+      "confirmed": "已確認",
+      "rejected": "已忽略",
+      "opFailed": "操作失敗，請重試",
+      "edit": "編輯",
+      "forget": "遺忘",
+      "forgotten": "已遺忘",
+      "saved": "已儲存",
+      "returnToAssistant": "交還給助手",
+      "viewSource": "查看原文",
+      "manualNote": "這條你手動改過，後續更新只改證據與信心。",
+      "emptyNewTitle": "助手會慢慢了解你",
+      "emptyNewDesc": "累積幾輪對話後，人 / 事 / 物的畫像會出現在這裡。",
+      "emptyPausedTitle": "畫像已暫停",
+      "emptyPausedDesc": "工作區記憶已關閉，畫像不再更新。",
+      "hintPerson": "角色 · 偏好 · 習慣 · 性格 · 關係",
+      "hintWork": "主線 · 模式 · 拖延 · 週期 · 流程",
+      "hintResource": "工具 · 資源 · 資料 · 限制",
+      "evMemory": "記憶",
+      "evInsight": "洞察",
+      "evBehavior": "行為"
+    },
+    "log": {
+      "onlyBlocked": "只看被攔",
+      "today": "今天",
+      "attempts": "{n} 次嘗試",
+      "catPush": "推送",
+      "catCandidate": "待辦候選",
+      "catMirror": "提醒清單",
+      "catUpdate": "待應用變更",
+      "catRun": "執行",
+      "remindersSent": "已提醒 {n} 次",
+      "updateRow": "列 {row}",
+      "outcomeSent": "已送達",
+      "outcomeQuiet": "免打擾攔下",
+      "outcomeLimit": "超預算",
+      "outcomeUnbound": "未綁定",
+      "outcomeNoChannel": "無通道",
+      "outcomeExpired": "權杖過期",
+      "legendTitle": "推送結果說明",
+      "legendSent": "確實送到微信",
+      "legendQuiet": "夜間被攔，稍後補送",
+      "legendLimit": "當日額度用盡，次日補送",
+      "legendUnbound": "未綁定微信"
     }
   },
   "workbench": {

@@ -72,6 +72,35 @@ func (t *WorkbenchTemplate) ToSummary() *WorkbenchTemplateSummary {
 	}
 }
 
+// 统一模板视图的类型与来源两维枚举（人工模板 × AI 模板聚合用）。
+const (
+	WorkbenchTemplateTypeManual = "manual"
+	WorkbenchTemplateTypeAI     = "ai"
+
+	WorkbenchTemplateSourceBuiltin = "builtin"
+	WorkbenchTemplateSourceUser    = "user"
+)
+
+// WorkbenchTemplateListItem 统一模板视图：人工模板（Y.Doc 快照）与
+// AI 模板（章节定义）聚合后的列表项，不携带任何正文/快照字节。
+//
+// 人工模板的字段与 WorkbenchTemplateSummary 保持一致，便于既有调用方平滑过渡；
+// AI 模板额外携带 chapters_count 与 global_config 摘要。
+type WorkbenchTemplateListItem struct {
+	ID                  string                   `json:"id"`
+	Name                string                   `json:"name"`
+	Description         string                   `json:"description"`
+	Type                string                   `json:"type"`
+	Source              string                   `json:"source"`
+	SizeBytes           int                      `json:"size_bytes,omitempty"`
+	EditorSchemaVersion int                      `json:"editor_schema_version,omitempty"`
+	SourceItemID        *string                  `json:"source_item_id,omitempty"`
+	ChaptersCount       int                      `json:"chapters_count,omitempty"`
+	GlobalConfig        *DocTemplateGlobalConfig `json:"global_config,omitempty"`
+	CreatedAt           time.Time                `json:"created_at"`
+	UpdatedAt           time.Time                `json:"updated_at"`
+}
+
 // WorkbenchTemplateContent 套用模板时返回的快照；YDoc 为 base64 字符串。
 type WorkbenchTemplateContent struct {
 	ID                  string `json:"id"`

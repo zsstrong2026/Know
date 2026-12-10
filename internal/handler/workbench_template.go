@@ -24,12 +24,30 @@ func NewWorkbenchTemplateHandler(service *workbench.Service) *WorkbenchTemplateH
 	return &WorkbenchTemplateHandler{service: service}
 }
 
-// ListTemplates GET /api/v1/workbench/templates
+// ListTemplates GET /api/v1/workbench/templates?type=&source=
+//
+// 返回人工 + AI 模板的聚合视图；type(manual|ai) 与 source(builtin|user)
+// 是可选的筛选条件，两个维度可组合。
 func (h *WorkbenchTemplateHandler) ListTemplates(c *gin.Context) {
 	items, err := h.service.ListTemplates(c.Request.Context())
 	if err != nil {
 		h.fail(c, err)
 		return
+	}
+	typeFilter := c.Query("type")
+	sourceFilter := c.Query("source")
+	if typeFilter != "" || sourceFilter != "" {
+		filtered := make([]*types.WorkbenchTemplateListItem, 0, len(items))
+		for _, item := range items {
+			if typeFilter != "" && item.Type != typeFilter {
+				continue
+			}
+			if sourceFilter != "" && item.Source != sourceFilter {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		items = filtered
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"templates": items}})
 }

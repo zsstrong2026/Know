@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
@@ -27,6 +28,9 @@ const (
 type IPusher interface {
 	PushProgress(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
 	PushApproval(ctx context.Context, tenantID uint64, platform, imUserID, text string) error
+	// 带来源引用的版本：审计页据此回溯到具体运行。
+	PushProgressWithRef(ctx context.Context, tenantID uint64, platform, imUserID, text string, ref types.PushRef) error
+	PushApprovalWithRef(ctx context.Context, tenantID uint64, platform, imUserID, text string, ref types.PushRef) error
 }
 
 // NotifyInput 是一次回传所需的全部上下文。
@@ -54,12 +58,13 @@ func NotifyIM(ctx context.Context, pushes IPusher, bindings interfaces.IMBinding
 	if err != nil || b == nil || b.Platform == "" || b.IMUserID == "" {
 		return
 	}
-	push := pushes.PushProgress
+	ref := types.PushRef{SourceType: "sop_run", SourceID: in.RefID}
+	push := pushes.PushProgressWithRef
 	if in.Kind == notifyKindApproval {
 		// 审批必须能穿透夜间免打扰：用户不处理，运行会一直卡着。
-		push = pushes.PushApproval
+		push = pushes.PushApprovalWithRef
 	}
-	if perr := push(ctx, in.TenantID, b.Platform, b.IMUserID, text); perr != nil {
+	if perr := push(ctx, in.TenantID, b.Platform, b.IMUserID, text, ref); perr != nil {
 		logger.Warnf(ctx, "[SOP] IM push failed: run=%s kind=%s err=%v", in.RefID, in.Kind, perr)
 	}
 }
