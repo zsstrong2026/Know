@@ -79,6 +79,7 @@ const needsRuleUpgrade = computed(() => {
   if (r.mode === 'free') return false;
   return !r.consensus_detection_enabled
     || !r.agenda_enabled
+    || !r.opening_round_blind
     || !r.web_search_enabled
     || r.routing_mode !== 'host-assign'
     || r.host_every_n_rounds !== 0

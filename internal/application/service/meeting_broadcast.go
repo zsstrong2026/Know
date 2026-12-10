@@ -14,6 +14,8 @@ const (
 	MeetingEventMessageReviewUpdated = "message.review_updated"
 	MeetingEventTurnStarted          = "discussion.turn_started"
 	MeetingEventTurnEnded            = "discussion.turn_ended"
+	// MeetingEventTurnFailed 本轮发言全部失败，前端展示「重试本轮」入口
+	MeetingEventTurnFailed           = "discussion.turn_failed"
 	MeetingEventGuardTriggered       = "guard.triggered"
 	MeetingEventConsensusCreated     = "consensus.created"
 	// MeetingEventAwaitingUser 智能体在讨论中 @用户 提问，讨论暂停等待用户回应

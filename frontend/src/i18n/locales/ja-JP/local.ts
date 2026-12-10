@@ -1149,6 +1149,10 @@ export default {
       "fromChat": "From chat",
       "runningTitle": "Running",
       "untitled": "Untitled",
+      "briefEyebrow": "今日のブリーフ",
+      "briefHeadline": "{n} 件の確認待ち",
+      "briefEmpty": "今日は決めることがありません",
+      "footHint": "プロフィールに書き込まれるのは確認済みの内容だけです · プッシュは1日の上限に従います",
       "bindTip": "Connect WeChat to receive reminders and briefings."
     },
     "profile": {
@@ -3706,6 +3710,8 @@ export default {
     "openingAnalyzing": "進行役が議題を分析しています。まもなくトピック分析と会議の流れが表示されます…",
     "interrupt": "議論を中断",
     "guardNotice": "進行役が介入しました。次の指示をお願いします。",
+    "turnFailedNotice": "このラウンドは全員の発言に失敗し、議論は一時停止しました。",
+    "retryTurn": "このラウンドを再試行",
     "autoRulesHint": "議題分解・合意判定・発言テンポ・Web検索はすべてシステムが自動で調整します。追加設定は不要です。",
     "upgradeRules": "新しいルールにアップグレード",
     "upgradeRulesHint": "現在の既定ルールに切り替えます。過去のメッセージは変更されません。",

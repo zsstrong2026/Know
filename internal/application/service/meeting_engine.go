@@ -44,6 +44,8 @@ type meetingEngine struct {
 	turnLockLease   time.Duration
 	// thinkDelay 发言前的短暂停顿，让节奏更像真人会议；nil 表示不等待（单测精简引擎）
 	thinkDelay func() time.Duration
+	// readMarks 增量上下文（T3）的已读水位表：每个智能体只阅读自己上次已读之后的新消息
+	readMarks meetingReadWatermarks
 
 	messageService    interfaces.MessageService                // 后台会话 assistant 消息落库（产物链路）
 	sandboxConfigRepo repository.TenantSandboxConfigRepository // 租户沙箱配置解析（产物执行沙箱）
@@ -322,64 +324,111 @@ func (e *meetingEngine) runAgentTurns(ctx context.Context, room *types.MeetingRo
 	for _, a := range speakers {
 		tasks = append(tasks, meetingSpeaker{agent: a, replyTo: trigger})
 	}
-	return e.runSpeakerTasks(ctx, room, tasks, nil)
+	msgs, _ := e.runSpeakerTasks(ctx, room, tasks, nil, nil) // 调用方只关心成功消息，失败明细在此丢弃
+	return msgs
 }
 
-// runSpeakerTasks 按广播模式执行一组发言任务，返回成功落库的 agent 消息（顺序确定）
-func (e *meetingEngine) runSpeakerTasks(ctx context.Context, room *types.MeetingRoom, tasks []meetingSpeaker, participants []*types.MeetingParticipant) []*types.MeetingMessage {
+// runSpeakerTasks 按广播模式执行一组发言任务。
+// 返回成功落库的 agent 消息（顺序确定）与整体结果 outcome（失败/弃权明细）。
+// 单次失败不再就地落系统提示，交由调用方按整体结果决定「继续 / 暂停 / 终止」。
+// tc 非空表示首轮盲投：先共用快照统一准备全部发言计划，再执行，保证同子轮内互不可见。
+func (e *meetingEngine) runSpeakerTasks(
+	ctx context.Context, room *types.MeetingRoom, tasks []meetingSpeaker,
+	participants []*types.MeetingParticipant, tc *meetingTurnContext,
+) ([]*types.MeetingMessage, turnOutcome) {
+	outcome := turnOutcome{}
+	var plans []*agentTurnPlan
+	if tc != nil && len(tasks) > 0 {
+		plans = make([]*agentTurnPlan, len(tasks))
+		for i, task := range tasks {
+			plans[i] = e.prepareAgentTurn(ctx, room, task.replyTo, task.agent, participants, task.hint, tc)
+		}
+	}
+	planFor := func(i int) *agentTurnPlan {
+		if plans == nil {
+			return nil // nil 表示执行阶段即时准备，保持非盲投场景的实时上下文
+		}
+		return plans[i]
+	}
 	if shouldRunParallel(room.BroadcastMode, len(tasks)) {
 		if ctx.Err() != nil {
-			return nil // ctx 已取消时不再启动并发发言
+			return nil, outcome // ctx 已取消时不再启动并发发言
 		}
-		slots := make([]*types.MeetingMessage, len(tasks))
+		results := make([]speakResult, len(tasks))
 		var wg sync.WaitGroup
 		for i, task := range tasks {
 			wg.Add(1)
 			go func(i int, task meetingSpeaker) {
 				defer wg.Done()
-				msg, err := e.runAgentTurnWithHint(ctx, room, task.replyTo, task.agent, participants, task.hint)
-				if errors.Is(err, errAgentPass) {
-					return // 弃权：静默跳过，不计失败、不提示
+				msg, err := e.executeTask(ctx, room, task, participants, planFor(i))
+				if err != nil && !errors.Is(err, errAgentPass) {
+					e.handleSpeakFailure(ctx, task.agent, err)
 				}
-				if err != nil {
-					e.handleSpeakFailure(ctx, room, task.agent, err)
-					return
-				}
-				slots[i] = msg // 各 goroutine 写不同下标，无数据竞争
+				results[i] = classifySpeak(task.agent, msg, err) // 各 goroutine 写不同下标，无数据竞争
 			}(i, task)
 		}
 		wg.Wait()
-		return compactMessages(slots)
+		for _, r := range results { // 按下标顺序汇总，保证消息顺序确定
+			outcome.add(r)
+		}
+		return outcome.messages, outcome
 	}
 	// sequential：严格按顺序逐个发言，每个发言前检查打断标记
-	out := make([]*types.MeetingMessage, 0, len(tasks))
-	for _, task := range tasks {
+	for i, task := range tasks {
 		if e.isInterrupted(ctx, room.ID) {
 			logger.Infof(ctx, "meeting turn interrupted. room=%s", room.ID)
-			return out // 打断收尾（系统提示 + 主持人收敛）统一由 RunTurn 处理
+			return outcome.messages, outcome // 打断收尾（系统提示 + 主持人收敛）统一由 RunTurn 处理
 		}
-		msg, err := e.runAgentTurnWithHint(ctx, room, task.replyTo, task.agent, participants, task.hint)
-		if errors.Is(err, errAgentPass) {
-			continue // 弃权：静默跳过，不计失败、不提示
+		msg, err := e.executeTask(ctx, room, task, participants, planFor(i))
+		if err != nil && !errors.Is(err, errAgentPass) {
+			e.handleSpeakFailure(ctx, task.agent, err)
 		}
-		if err != nil {
-			e.handleSpeakFailure(ctx, room, task.agent, err)
-			continue
-		}
-		out = append(out, msg)
+		outcome.add(classifySpeak(task.agent, msg, err))
 	}
-	return out
+	return outcome.messages, outcome
 }
 
-// compactMessages 去掉 nil 槽位，保持成功消息相对顺序
-func compactMessages(in []*types.MeetingMessage) []*types.MeetingMessage {
-	out := make([]*types.MeetingMessage, 0, len(in))
-	for _, m := range in {
-		if m != nil {
-			out = append(out, m)
-		}
+// executeTask 执行单个发言任务：plan 非空时直接执行已定格计划，否则按实时上下文即时准备。
+func (e *meetingEngine) executeTask(
+	ctx context.Context, room *types.MeetingRoom, task meetingSpeaker,
+	participants []*types.MeetingParticipant, plan *agentTurnPlan,
+) (*types.MeetingMessage, error) {
+	if plan == nil {
+		plan = e.prepareAgentTurn(ctx, room, task.replyTo, task.agent, participants, task.hint, nil)
 	}
-	return out
+	return e.executeAgentTurn(ctx, room, plan)
+}
+
+// speakResult 单次发言的归一化结果（成功 / 失败 / 弃权三态互斥）
+type speakResult struct {
+	msg       *types.MeetingMessage
+	failure   *failedSpeaker
+	passedID  string
+	hasPassed bool // 用独立标记区分「弃权」与「零值结果」，避免依赖空 ID 判断
+}
+
+// classifySpeak 把 (msg, err) 归一化为 speakResult，顺序/并发两分支共用同一判定口径
+func classifySpeak(agent *types.CustomAgent, msg *types.MeetingMessage, err error) speakResult {
+	switch {
+	case errors.Is(err, errAgentPass):
+		return speakResult{passedID: agent.ID, hasPassed: true}
+	case err != nil:
+		return speakResult{failure: &failedSpeaker{AgentID: agent.ID, AgentName: agent.Name, Err: err}}
+	default:
+		return speakResult{msg: msg}
+	}
+}
+
+// add 把单次结果并入 outcome，保持消息相对顺序
+func (o *turnOutcome) add(r speakResult) {
+	switch {
+	case r.failure != nil:
+		o.failed = append(o.failed, *r.failure)
+	case r.hasPassed:
+		o.passed = append(o.passed, r.passedID)
+	case r.msg != nil:
+		o.messages = append(o.messages, r.msg)
+	}
 }
 
 // planReplyRound 依据本轮消息的提及关系规划下一子轮：被提及者各自回应"最早提及它的那条消息"。
@@ -449,9 +498,22 @@ func (e *meetingEngine) runDiscussion(
 		if len(tasks) == 0 {
 			return false, currentTrigger.ID
 		}
-		created := e.runSpeakerTasks(ctx, room, tasks, participants)
+		// 首轮盲投：仅在讨论轮的第一个子轮启用，本子轮所有发言者共用开始前的上下文快照；
+		// 后续子轮恢复实时上下文（此时需要看到彼此的发言才能形成讨论）。
+		var blindCtx *meetingTurnContext
+		if round == 0 && room.OpeningRoundBlind {
+			blindCtx = e.captureTurnContext(ctx, room)
+		}
+		created, outcome := e.runSpeakerTasks(ctx, room, tasks, participants, blindCtx)
 		completed++
 		agendaRounds++
+		// 全员发言失败：不再静默跳过整轮（旧行为会让会议看起来"卡住"）。
+		// 落一条系统提示 + turn_failed 事件 + SSE 广播，并 pause 本轮，等待用户点「重试本轮」。
+		// 注意：全员 PASS（created 与 failed 均为空）不算失败，走后续"自然终止"分支。
+		if len(created) == 0 && len(outcome.failed) > 0 {
+			e.pauseTurnOnAllFailed(ctx, room, outcome, currentTrigger.ID)
+			return true, currentTrigger.ID
+		}
 		for _, m := range created {
 			spoken[m.SenderID] = true
 		}
@@ -524,6 +586,42 @@ func (e *meetingEngine) runDiscussion(
 		}
 	}
 	return false, currentTrigger.ID
+}
+
+// pauseTurnOnAllFailed 本轮全体发言者均失败时收尾：系统提示 + 事件 + SSE，供用户「重试本轮」。
+// 失败细节（agent_id/name/error）写入事件 payload，便于运维定位（模型限流、密钥失效等）。
+// triggerID 作为重试锚点下发给前端，用户点击「重试本轮」时原样回传。
+func (e *meetingEngine) pauseTurnOnAllFailed(ctx context.Context, room *types.MeetingRoom, outcome turnOutcome, triggerID string) {
+	// 展示名去重后用「」串联，避免同名智能体重复出现
+	names := dedupStrings(outcome.failedNames())
+	content := fmt.Sprintf("本轮 %s 发言均失败，讨论已暂停，可点击「重试本轮」继续。", joinDisplayNames(names))
+	e.publishSystemMessage(ctx, room.ID, content)
+
+	payload := map[string]any{"trigger_message_id": triggerID, "failed": outcome.failedReports()}
+	e.advancePhase(ctx, room, "", types.MeetingEventTurnFailed,
+		types.MeetingSenderSystem, "", "本轮发言全部失败", payload)
+	e.broadcaster.Publish(room.ID, MeetingEvent{Type: MeetingEventTurnFailed, Data: map[string]interface{}{
+		"room_id": room.ID, "trigger_message_id": triggerID,
+		"failed": outcome.failedReports(), "message": content,
+	}})
+}
+
+// joinDisplayNames 把展示名拼成「「甲」「乙」」形式；空名回退为「所有智能体」
+func joinDisplayNames(names []string) string {
+	if len(names) == 0 {
+		return "所有智能体"
+	}
+	quoted := make([]string, 0, len(names))
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		quoted = append(quoted, "「"+n+"」")
+	}
+	if len(quoted) == 0 {
+		return "所有智能体"
+	}
+	return strings.Join(quoted, "")
 }
 
 // evaluateDiscussion 由独立裁判判定当前议题/整场是否可收束，并按结果决定下一步：
@@ -774,10 +872,11 @@ func (e *meetingEngine) publishHostIntervention(ctx context.Context, room *types
 	}
 }
 
-// handleSpeakFailure 统一处理单个智能体发言失败：记录日志并落库/广播一条系统提示
-func (e *meetingEngine) handleSpeakFailure(ctx context.Context, room *types.MeetingRoom, agent *types.CustomAgent, err error) {
-	logger.Errorf(ctx, "[meeting] agent %s speak failed: %v", agent.ID, err)
-	e.publishSystemMessage(ctx, room.ID, fmt.Sprintf("「%s」发言失败，已跳过", agent.Name))
+// handleSpeakFailure 记录单个智能体发言失败。
+// 只写日志、不再落系统消息：碎片化的「「X」发言失败，已跳过」会干扰阅读，
+// 失败事实由 runSpeakerTasks 汇总为 turnOutcome，交由 runDiscussion 按整体结果统一提示。
+func (e *meetingEngine) handleSpeakFailure(ctx context.Context, agent *types.CustomAgent, err error) {
+	logger.Errorf(ctx, "[meeting] agent %s(%s) speak failed: %v", agent.ID, agent.Name, err)
 }
 
 // Interrupt 强制结束当前讨论轮（释放锁由引擎下一轮进入时自行处理，这里置打断标记）
@@ -825,15 +924,43 @@ func (e *meetingEngine) runAgentTurn(ctx context.Context, room *types.MeetingRoo
 	return e.runAgentTurnWithHint(ctx, room, replyTo, agent, participants, "")
 }
 
-// runAgentTurnWithHint 单个智能体发言，并把主持人点名的具体问题注入 query。
-// hint 为空时等价于普通的"回应上一条发言"。
+// agentTurnPlan 一次发言的准备结果：query 与上下文已定格，执行阶段不再读取本轮新消息。
+// 首轮盲投时先为全部发言者准备计划（共用同一快照），再统一执行。
+type agentTurnPlan struct {
+	agent        *types.CustomAgent // 会议内克隆体（知识库范围已并入会议级配置）
+	query        string
+	kbIDs        []string
+	agendaItemID string
+	replyToID    string // 待回应的消息 ID（落库时记录回复关系）
+	userName     string // 会议创建者用户名，用于判定是否在向用户提问
+	// seenWatermark 本次实际交给模型的最后一条消息 ID；发言成功后提交为该智能体的已读水位。
+	// 失败或弃权不提交，保证下次仍能看到本次未消化的内容。
+	seenWatermark string
+	// participants 参会者快照：解析回复中的 @展示名 → agent ID 时使用
+	participants []*types.MeetingParticipant
+}
+
+// runAgentTurnWithHint 单个智能体发言：实时上下文下准备与执行两步合一。
 func (e *meetingEngine) runAgentTurnWithHint(ctx context.Context, room *types.MeetingRoom, replyTo *types.MeetingMessage, agent *types.CustomAgent, participants []*types.MeetingParticipant, hint string) (*types.MeetingMessage, error) {
+	return e.executeAgentTurn(ctx, room, e.prepareAgentTurn(ctx, room, replyTo, agent, participants, hint, nil))
+}
+
+// prepareAgentTurn 组装发言计划。tc 非空时使用盲投快照，保证同一子轮内后发言者看不到先发言者。
+func (e *meetingEngine) prepareAgentTurn(
+	ctx context.Context, room *types.MeetingRoom, replyTo *types.MeetingMessage,
+	agent *types.CustomAgent, participants []*types.MeetingParticipant, hint string, tc *meetingTurnContext,
+) *agentTurnPlan {
 	meetingAgent := e.cloneAgentForMeeting(agent, room)
 	kbIDs := unionKnowledgeBaseIDs(meetingAgent.Config.KBSelectionMode, meetingAgent.Config.KnowledgeBases, room.KnowledgeBaseIDs)
 
 	// 会议创建者用户名：注入 query 供智能体 @用户名 称呼用户；取不到时退回通用 @用户
 	userName := e.meetingUserName(ctx, room)
-	query, agendaItemID, kbIDs := e.buildTurnQuery(ctx, room, replyTo, participants, kbIDs, userName)
+	built := e.buildTurnQuery(ctx, room, replyTo, agent.ID, participants, kbIDs, userName, tc)
+	query := built.query
+	// 增量上下文：讨论记录被裁剪过时明确告知模型"更早内容已读"，避免重复铺垫
+	if built.trimmed {
+		query += meetingUnseenHint
+	}
 	// 明确告知智能体自己的参会展示名：否则模型不知道自己是谁，容易在 @ 时点到自己
 	if selfName := agentNamesByID(participants)[agent.ID]; selfName != "" {
 		query += "\n【你的参会名】" + selfName + "（不要 @ 自己）"
@@ -841,25 +968,35 @@ func (e *meetingEngine) runAgentTurnWithHint(ctx context.Context, room *types.Me
 	if h := strings.TrimSpace(hint); h != "" {
 		query += "\n【主持人点名】请优先回应这个问题：" + h
 	}
+	return &agentTurnPlan{
+		agent: meetingAgent, query: query, kbIDs: built.kbIDs, agendaItemID: built.agendaItemID,
+		replyToID: replyTo.ID, userName: userName, participants: participants,
+		seenWatermark: built.watermark,
+	}
+}
+
+// executeAgentTurn 执行发言计划：思考提示 → 生成 → 弃权/准入 → 落库 → 广播。
+func (e *meetingEngine) executeAgentTurn(ctx context.Context, room *types.MeetingRoom, plan *agentTurnPlan) (*types.MeetingMessage, error) {
+	agent := plan.agent
 
 	// 先广播"正在思考"并做一次短暂停顿，再发起真实生成：
 	// 用户能看到谁准备发言，整场节奏也不会像接口批量返回。
 	e.broadcaster.Publish(room.ID, MeetingEvent{Type: MeetingEventSpeakerThinking, Data: map[string]interface{}{
-		"room_id": room.ID, "agent_id": agent.ID, "agent_name": agent.Name, "agenda_item_id": agendaItemID,
+		"room_id": room.ID, "agent_id": agent.ID, "agent_name": agent.Name, "agenda_item_id": plan.agendaItemID,
 	}})
 	e.waitThinkDelay(ctx)
 
-	answer, err := e.runAgentOnce(ctx, room, meetingAgent, query, kbIDs)
+	answer, err := e.runAgentOnce(ctx, room, agent, plan.query, plan.kbIDs)
 	if err != nil {
 		return nil, err
 	}
 	// 弃权：智能体以 PASS 表示"无信息增量"，静默跳过（不落库、不广播、不占用讨论产出）
 	if isPassReply(answer) {
-		logger.Infof(ctx, "[meeting] agent %s passed (room=%s, reply_to=%s)", agent.ID, room.ID, replyTo.ID)
+		logger.Infof(ctx, "[meeting] agent %s passed (room=%s, reply_to=%s)", agent.ID, room.ID, plan.replyToID)
 		return nil, errAgentPass
 	}
 	// 发言准入：结构性治理下先判定是否围绕当前议题，未通过时要求重写一次（不丢弃）
-	answer, admissionState, admissionNote := e.admitAnswer(ctx, room, agendaItemID, agent, answer)
+	answer, admissionState, admissionNote := e.admitAnswer(ctx, room, plan.agendaItemID, agent, answer)
 	// 重写后智能体可能自愿弃权：同样按 PASS 静默跳过
 	if isPassReply(answer) {
 		logger.Infof(ctx, "[meeting] agent %s passed after rewrite (room=%s)", agent.ID, room.ID)
@@ -870,16 +1007,16 @@ func (e *meetingEngine) runAgentTurnWithHint(ctx context.Context, room *types.Me
 		MeetingRoomID:     room.ID,
 		SenderKind:        types.MeetingSenderAgent,
 		SenderID:          agent.ID,
-		ReplyToMessageID:  replyTo.ID,
-		MentionedAgentIDs: types.StringList(parseMentionedAgentIDs(answer, participants, agent.ID)),
+		ReplyToMessageID:  plan.replyToID,
+		MentionedAgentIDs: types.StringList(parseMentionedAgentIDs(answer, plan.participants, agent.ID)),
 		Content:           answer,
-		AgendaItemID:      agendaItemID,
+		AgendaItemID:      plan.agendaItemID,
 		ReviewState:       types.ReviewStateNone,
 		AdmissionState:    admissionState,
 		AdmissionNote:     admissionNote,
 	}
 	// 发言里 @用户 或 @用户名 表示在向用户提问：打上 payload 标记，前端据此提示"待你回应"，引擎暂停自动讨论
-	if asksUserByAnswer(answer, userName) {
+	if asksUserByAnswer(answer, plan.userName) {
 		if b, merr := json.Marshal(map[string]bool{"asks_user": true}); merr == nil {
 			msg.Payload = b
 		}
@@ -887,30 +1024,54 @@ func (e *meetingEngine) runAgentTurnWithHint(ctx context.Context, room *types.Me
 	if err := e.messageRepo.Create(ctx, msg); err != nil {
 		return nil, err
 	}
+	// 发言成功才提交已读水位：下次该智能体只读此后新增的消息，减少重复阅读与 token
+	e.readMarks.set(seenWatermarkKey{room.ID, agent.ID, plan.agendaItemID}, plan.seenWatermark)
 	e.broadcaster.Publish(room.ID, MeetingEvent{Type: MeetingEventMessageCreated, Data: msg})
 	return msg, nil
 }
 
+// builtTurnQuery buildTurnQuery 的产物：除 query 外带回议题归属、生效知识库与本次已读水位。
+type builtTurnQuery struct {
+	query        string
+	agendaItemID string
+	kbIDs        []string
+	watermark    string // 本次实际交给模型的最后一条消息 ID（发言成功后提交为已读水位）
+	trimmed      bool   // 是否按已读水位裁剪过（需追加"更早内容已读"提示）
+}
+
 // buildTurnQuery 组装本轮发言 query，并返回该发言归属的议程项 ID（未启用议程时为空）与生效的知识库范围。
 // 启用议程时只带本议题记录 + 其他议题小结；否则退回全房间最近 contextMax 条。
+// 上下文按该智能体的已读水位裁剪（增量上下文）；tc 非空时改用盲投快照，保证同子轮内发言者互不可见。
 func (e *meetingEngine) buildTurnQuery(
-	ctx context.Context, room *types.MeetingRoom, replyTo *types.MeetingMessage,
-	participants []*types.MeetingParticipant, kbIDs []string, userName string,
-) (query string, agendaItemID string, effectiveKBs []string) {
+	ctx context.Context, room *types.MeetingRoom, replyTo *types.MeetingMessage, agentID string,
+	participants []*types.MeetingParticipant, kbIDs []string, userName string, tc *meetingTurnContext,
+) builtTurnQuery {
 	// 会议文件资料前置注入：所有议题的发言都基于同一批用户上传文件
 	attachmentCtx := e.meetingAttachmentContext(ctx, room, replyTo.Content)
+	if tc != nil {
+		return e.buildSnapshotTurnQuery(room, replyTo, agentID, participants, kbIDs, userName, attachmentCtx, tc)
+	}
 	if !room.AgendaEnabled || e.agendaRepo == nil {
 		contextMsgs, err := e.messageRepo.ListRecent(ctx, room.ID, e.contextMax)
 		if err != nil {
 			logger.Warnf(ctx, "meeting context load failed, room=%s err=%v", room.ID, err)
 			contextMsgs = nil
 		}
-		return attachmentCtx + buildMeetingQuery(room, replyTo.Content, contextMsgs, participants, userName), "", kbIDs
+		unseen, watermark, trimmed := e.sliceContext(room.ID, agentID, "", contextMsgs)
+		return builtTurnQuery{
+			query:     attachmentCtx + buildMeetingQuery(room, replyTo.Content, unseen, participants, userName),
+			kbIDs:     kbIDs,
+			watermark: watermark,
+			trimmed:   trimmed,
+		}
 	}
 	items, active := e.ensureActiveAgenda(ctx, room)
 	if active == nil {
 		// 议程已全部覆盖：仍按主题作答，不再注入子议题上下文
-		return attachmentCtx + buildMeetingQuery(room, replyTo.Content, nil, participants, userName), "", kbIDs
+		return builtTurnQuery{
+			query: attachmentCtx + buildMeetingQuery(room, replyTo.Content, nil, participants, userName),
+			kbIDs: kbIDs,
+		}
 	}
 	itemMsgs, err := e.messageRepo.ListByAgendaItem(ctx, room.ID, active.ID, meetingAgendaContextMax)
 	if err != nil {
@@ -921,10 +1082,17 @@ func (e *meetingEngine) buildTurnQuery(
 	if len(active.KnowledgeBaseIDs) > 0 {
 		kbIDs = mergeUnique(kbIDs, active.KnowledgeBaseIDs)
 	}
-	return attachmentCtx + buildAgendaQuery(
-		room, active, items, replyTo.Content, replyToSenderName(replyTo, agentNamesByID(participants)),
-		itemMsgs, participants, userName,
-	), active.ID, kbIDs
+	unseen, watermark, trimmed := e.sliceContext(room.ID, agentID, active.ID, itemMsgs)
+	return builtTurnQuery{
+		query: attachmentCtx + buildAgendaQuery(
+			room, active, items, replyTo.Content, replyToSenderName(replyTo, agentNamesByID(participants)),
+			unseen, participants, userName,
+		),
+		agendaItemID: active.ID,
+		kbIDs:        kbIDs,
+		watermark:    watermark,
+		trimmed:      trimmed,
+	}
 }
 
 // meetingAttachmentContext 把本会议已解析完成的文件内容渲染为发言上下文。
@@ -1029,6 +1197,8 @@ func (e *meetingEngine) runAgentOnce(
 	if isFreeMeeting(room) {
 		runNote += meetingFreeModeRunNote
 	}
+	// 只读约束（T4）：会议是讨论场景，参会智能体不得写入知识库或改动外部状态
+	runNote += meetingReadOnlyRunNote
 	req := &types.QARequest{
 		Session:            &types.Session{ID: uuid.New().String(), TenantID: room.TenantID}, // 内存态会话：AgentQA 不落库消息
 		Query:              query,
@@ -1037,7 +1207,11 @@ func (e *meetingEngine) runAgentOnce(
 		KnowledgeBaseIDs:   kbIDs,
 		// 会议级联网总闸：与 meetingAgent.Config.WebSearchEnabled 同时为真时联网工具才注册
 		WebSearchEnabled: room.WebSearchEnabled,
-		RunNote:          runNote,
+		// 只读参会（T4）：复用共享智能体的只读链路——注册工具时剔除 Wiki 写入类工具、
+		// 不授予可写知识库范围（WritableKBIDs 置空），未显式选择 MCP 时关闭 MCP，
+		// 从机制上禁止智能体在会议中写入知识库或改动外部状态。
+		SharedAgentReadOnly: true,
+		RunNote:             runNote,
 	}
 	if err := e.sessionService.AgentQA(ctx, req, eventBus); err != nil {
 		return "", err
@@ -1281,6 +1455,11 @@ const meetingFreeModeRunNote = "\n【自由讨论补充】本次会议没有主�
 	"请主动说明对议题的理解与假设，信息不足时向用户提出具体问题；" +
 	"可以与其他参会智能体相互追问、补充或反驳；用户输入优先，" +
 	"随时根据用户的最新指示纠正或收束讨论，不要等待主持人点名。"
+
+// meetingReadOnlyRunNote 只读参会协议（T4）：会议只产出讨论，不允许任何副作用。
+const meetingReadOnlyRunNote = "\n【只读参会】你是只读参会者，只能检索、阅读与发言：" +
+	"不得调用任何写入类工具，不得创建、修改或删除知识库、Wiki 页面、文档或其他外部系统数据；" +
+	"需要用户操作时，用 @用户 说明建议，由用户自行决定是否执行。"
 
 // meetingAwaitUserToken 智能体向用户提问的显式标记（提示词协议约定）
 const meetingAwaitUserToken = "@用户"

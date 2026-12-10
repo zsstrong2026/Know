@@ -63,6 +63,8 @@ export interface MeetingRoom {
   consensus_detection_enabled: boolean;
   // 结构性治理总闸：开启后主持人开场拆解子议题、讨论按议题聚焦
   agenda_enabled: boolean;
+  // 首轮盲投：讨论轮第一个子轮内全部智能体共用同一上下文快照独立发言
+  opening_round_blind: boolean;
   // 发言准入模式：off / observe / enforce
   admission_mode: AdmissionMode;
   // 显式讨论阶段（后端状态机写入）：空串表示旧数据未记录
@@ -364,6 +366,12 @@ export async function confirmMeetingFlow(roomId: string): Promise<void> {
 export async function interruptMeeting(roomId: string): Promise<void> {
   const { post } = await loadRequest();
   await post(`/api/v1/meetings/${roomId}/interrupt`, {});
+}
+
+// 重试本轮：本轮发言全部失败后，以指定触发消息为锚点重跑讨论轮（后端 202 异步）
+export async function retryMeetingTurn(roomId: string, triggerMessageId: string): Promise<void> {
+  const { post } = await loadRequest();
+  await post(`/api/v1/meetings/${roomId}/turns/${triggerMessageId}/retry`, {});
 }
 
 // 生成主持人方案消息（后端同步等待 LLM 结果；消息本体经 SSE message.created 回流）

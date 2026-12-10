@@ -1151,6 +1151,10 @@ export default {
       "fromChat": "From chat",
       "runningTitle": "Running",
       "untitled": "Untitled",
+      "briefEyebrow": "Today's brief",
+      "briefHeadline": "{n} items need your decision",
+      "briefEmpty": "Nothing needs your decision today",
+      "footHint": "Only confirmed items are written to your profile · pushes respect the daily cap",
       "bindTip": "Connect WeChat to receive reminders and briefings."
     },
     "profile": {
@@ -3974,6 +3978,8 @@ export default {
     "openingAnalyzing": "The host is analyzing the topic; the topic summary and proposed agenda will appear shortly…",
     "interrupt": "Interrupt",
     "guardNotice": "The host has stepped in. Please advise on next steps.",
+    "turnFailedNotice": "All speakers failed this round. The discussion is paused.",
+    "retryTurn": "Retry this round",
     "autoRulesHint": "Topic breakdown, consensus checks, speaking pace, and web search are arranged automatically — no extra configuration needed.",
     "upgradeRules": "Upgrade to new rules",
     "upgradeRulesHint": "Switch to the current default rules. History stays unchanged.",

@@ -7,7 +7,7 @@ import {
   listAgenda, advanceAgenda as apiAdvanceAgenda,
   appendAgenda as apiAppendAgenda, reopenAgenda as apiReopenAgenda,
   listMeetingAttachments, uploadMeetingAttachment, deleteMeetingAttachment,
-  archiveMeeting, isOpeningAnalyzing,
+  archiveMeeting, isOpeningAnalyzing, retryMeetingTurn,
   type MeetingRoom, type MeetingMessage, type MeetingArtifact, type MeetingAgendaItem,
   type MeetingAttachment, type ArtifactKindType,
 } from '@/api/meeting';
@@ -25,6 +25,8 @@ export const useMeetingStore = defineStore('meetingStore', () => {
   const awaitingUser = ref<MeetingMessage | null>(null); // 智能体 @用户 提问后，等待用户回应
   const guardNotice = ref<unknown>(null); // 护栏触发提示（主持人介入）
   const consensusNotice = ref<unknown>(null); // 裁判判定收敛提示（consensus.created）
+  // 本轮发言全部失败（turn_failed）：保留重试锚点，供「重试本轮」复用同一触发消息
+  const turnFailed = ref<{ trigger_message_id: string; message: string } | null>(null);
   const artifacts = ref<MeetingArtifact[]>([]); // 当前房间产物（solution + generated 统一）
   const agenda = ref<MeetingAgendaItem[]>([]);  // 当前房间议程（结构性治理；未启用时为空）
   const attachments = ref<MeetingAttachment[]>([]); // 当前房间文件（解析状态轮询）
@@ -289,9 +291,18 @@ export const useMeetingStore = defineStore('meetingStore', () => {
       awaitingUser.value = null; // 用户发言后讨论已继续，旧的等待提示失效
       guardNotice.value = null; // 新一轮开始清除旧的护栏提示
       consensusNotice.value = null; // 新一轮开始清除旧的共识提示
+      turnFailed.value = null; // 重试/新一轮开始后清除失败提示
     } else if (event === 'discussion.turn_ended') {
       discussing.value = false;
       thinkingSpeaker.value = null;
+    } else if (event === 'discussion.turn_failed') {
+      // 本轮全部失败：后端已落系统消息，这里只保留重试锚点并解除"讨论中"
+      discussing.value = false;
+      thinkingSpeaker.value = null;
+      const payload = data as { trigger_message_id?: string; message?: string } | null;
+      turnFailed.value = payload?.trigger_message_id
+        ? { trigger_message_id: payload.trigger_message_id, message: payload.message ?? '' }
+        : null;
     } else if (event === 'discussion.awaiting_user') {
       // 智能体 @用户 提问：讨论暂停，输入区提示「待你回应」
       discussing.value = false;
@@ -328,6 +339,16 @@ export const useMeetingStore = defineStore('meetingStore', () => {
     consensusNotice.value = null;
   }
 
+  // 重试本轮：以失败时记录的触发消息为锚点重跑（后端 202 异步，进度经 SSE 回流）
+  async function retryTurn() {
+    const room = currentRoom.value;
+    const failed = turnFailed.value;
+    if (!room || !failed) return;
+    turnFailed.value = null; // 先收起提示，避免重复点击
+    discussing.value = true; // 立即给出"讨论中"反馈，最终状态以 SSE 为准
+    await retryMeetingTurn(room.id, failed.trigger_message_id);
+  }
+
   function leaveRoom() {
     stopAttachmentPolling();
     currentRoom.value = null;
@@ -339,16 +360,17 @@ export const useMeetingStore = defineStore('meetingStore', () => {
     awaitingUser.value = null;
     guardNotice.value = null;
     consensusNotice.value = null;
+    turnFailed.value = null;
     artifacts.value = [];
     agenda.value = [];
     attachments.value = [];
     attachmentUploading.value = false;
   }
 
-  return { rooms, currentRoom, messages, hasMore, discussing, loadingRoom, thinkingSpeaker, awaitingUser, guardNotice, consensusNotice, artifacts,
+  return { rooms, currentRoom, messages, hasMore, discussing, loadingRoom, thinkingSpeaker, awaitingUser, guardNotice, consensusNotice, turnFailed, artifacts,
     agenda, activeAgendaItem, agendaDoneCount, attachments, attachmentUploading,
     needsClarification, openingAnalyzing,
-    fetchRooms, enterRoom, loadEarlier, speak, confirm, archive, rollback, applyStreamEvent, clearGuardNotice, clearConsensusNotice, leaveRoom,
+    fetchRooms, enterRoom, loadEarlier, speak, confirm, archive, rollback, applyStreamEvent, clearGuardNotice, clearConsensusNotice, retryTurn, leaveRoom,
     fetchArtifacts, requestArtifact, regenerateArtifact, advanceAgenda, appendAgenda, reopenAgenda,
     fetchAttachments, uploadAttachment, removeAttachment };
 });

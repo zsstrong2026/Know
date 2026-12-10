@@ -1399,6 +1399,10 @@ export default {
       "fromChat": "來自聊天",
       "runningTitle": "正在進行",
       "untitled": "未命名",
+      "briefEyebrow": "今日簡報",
+      "briefHeadline": "有 {n} 件事等你點頭",
+      "briefEmpty": "今天沒有要你決定的事",
+      "footHint": "助手只在你確認後寫入畫像 · 推送受每日上限約束",
       "bindTip": "綁定微信後，提醒與簡報才會送達。"
     },
     "profile": {
@@ -3956,6 +3960,8 @@ export default {
     "openingAnalyzing": "主持人正在分析議題，稍候將給出主題分析與會議流程…",
     "interrupt": "打斷討論",
     "guardNotice": "主持人已介入，請指示下一步",
+    "turnFailedNotice": "本輪發言全部失敗，討論已暫停",
+    "retryTurn": "重試本輪",
     "autoRulesHint": "議題拆解、共識判斷、發言節奏與聯網檢索均由系統自動安排，無需額外設定。",
     "upgradeRules": "升級為新規則",
     "upgradeRulesHint": "將治理規則切換為目前預設；不影響歷史訊息。",

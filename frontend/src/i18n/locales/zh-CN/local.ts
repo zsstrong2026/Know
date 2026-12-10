@@ -1393,6 +1393,10 @@ export default {
       "fromChat": "来自聊天",
       "runningTitle": "正在进行的运行",
       "untitled": "未命名",
+      "briefEyebrow": "今日简报",
+      "briefHeadline": "有 {n} 件事等你点头",
+      "briefEmpty": "今天没有要你决定的事",
+      "footHint": "助手只在你确认后写入画像 · 推送受每日上限约束",
       "bindTip": "绑定微信后，提醒与简报才会送达。"
     },
     "profile": {
@@ -4216,6 +4220,8 @@ export default {
     "openingAnalyzing": "主持人正在分析议题，稍候将给出主题分析与会议流程…",
     "interrupt": "打断讨论",
     "guardNotice": "主持人已介入，请指示下一步",
+    "turnFailedNotice": "本轮发言全部失败，讨论已暂停",
+    "retryTurn": "重试本轮",
     "agendaProgress": "讨论进度 {current}/{total}",
     "endAgenda": "结束议题",
     "admissionObserved": "准入：已记录",

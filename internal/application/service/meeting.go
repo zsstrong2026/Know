@@ -86,6 +86,8 @@ func applyRuleDefaults(room *types.MeetingRoom) {
 	room.HostEveryNRounds = 0
 	room.WebSearchEnabled = true
 	room.KnowledgeBaseIDs = nil
+	// 首轮盲投：两种模式都启用，保证第一个子轮是各智能体的独立观点，而非对首位发言者的附和
+	room.OpeningRoundBlind = true
 	if isFreeMeeting(room) {
 		// 自由模式：没有主持人拆题、点名与裁判判定，全员自由发言
 		room.RoutingMode = types.MeetingRoutingFree

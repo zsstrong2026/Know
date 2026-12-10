@@ -50,6 +50,7 @@ type createMeetingRequest struct {
 	HostEveryNRounds          int      `json:"host_every_n_rounds"`
 	ConsensusDetectionEnabled bool     `json:"consensus_detection_enabled"`
 	AgendaEnabled             bool     `json:"agenda_enabled"`
+	OpeningRoundBlind         bool     `json:"opening_round_blind"`
 	AdmissionMode             string   `json:"admission_mode"`
 	KnowledgeBaseIDs          []string `json:"knowledge_base_ids"`
 	WebSearchEnabled          bool     `json:"web_search_enabled"`
@@ -76,6 +77,7 @@ func (h *MeetingHandler) CreateMeeting(c *gin.Context) {
 		RoutingMode: req.RoutingMode, HostEveryNRounds: req.HostEveryNRounds,
 		ConsensusDetectionEnabled: req.ConsensusDetectionEnabled,
 		AgendaEnabled:             req.AgendaEnabled,
+		OpeningRoundBlind:         req.OpeningRoundBlind,
 		AdmissionMode:             req.AdmissionMode,
 		KnowledgeBaseIDs:          types.StringList(req.KnowledgeBaseIDs),
 		WebSearchEnabled:          req.WebSearchEnabled,
@@ -138,6 +140,8 @@ type updateMeetingRequest struct {
 	ConsensusDetectionEnabled *bool `json:"consensus_detection_enabled"`
 	// 结构性治理开关：指针区分「未传」与显式设置
 	AgendaEnabled *bool `json:"agenda_enabled"`
+	// 首轮盲投开关：指针区分「未传」（保留原值）与显式设置
+	OpeningRoundBlind *bool `json:"opening_round_blind"`
 	// 发言准入模式：off / observe / enforce（空 = 保留原值）
 	AdmissionMode string `json:"admission_mode" binding:"omitempty,oneof=off observe enforce"`
 	// ResetRules 旧会议显式升级：把治理参数重置为当前内置默认（保留标题/描述/成员/状态）
@@ -189,6 +193,10 @@ func (h *MeetingHandler) UpdateMeeting(c *gin.Context) {
 	// 结构性治理开关与准入模式：未传时保留原值
 	if req.AgendaEnabled != nil {
 		room.AgendaEnabled = *req.AgendaEnabled
+	}
+	// 首轮盲投开关为可选字段：未传（nil）时保留原值
+	if req.OpeningRoundBlind != nil {
+		room.OpeningRoundBlind = *req.OpeningRoundBlind
 	}
 	if req.AdmissionMode != "" {
 		room.AdmissionMode = req.AdmissionMode
@@ -517,6 +525,43 @@ func (h *MeetingHandler) Interrupt(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": gin.H{"room_id": c.Param("id"), "interrupted": true}})
+}
+
+// RetryTurn POST /api/v1/meetings/:id/turns/:trigger_id/retry —— 重跑指定触发消息的讨论轮。
+// 用于「本轮发言全部失败」后用户手动重试：直接复用 RunTurn，不新增引擎方法。
+func (h *MeetingHandler) RetryTurn(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, _ := types.TenantIDFromContext(ctx)
+	roomID := c.Param("id")
+	triggerID := c.Param("trigger_id")
+	room, _, err := h.meetingService.GetMeeting(ctx, tenantID, roomID) // 租户归属校验
+	if err != nil {
+		c.Error(errors.NewNotFoundError("meeting not found"))
+		return
+	}
+	if room.Status == types.MeetingStatusArchived {
+		c.Error(errors.NewForbiddenError("会议已归档，仅可查看"))
+		return
+	}
+	if h.engine == nil {
+		c.Error(errors.NewInternalServerError("meeting engine unavailable"))
+		return
+	}
+	// 异步执行：讨论轮是长耗时重管线，不能阻塞 HTTP 响应；CloneContext 保留 trace 且不受请求取消影响
+	go func() {
+		bgCtx := logger.CloneContext(ctx)
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Errorf(bgCtx, "meeting retry turn panic, room=%s trigger=%s recover=%v", roomID, triggerID, r)
+			}
+		}()
+		if err := h.engine.RunTurn(bgCtx, roomID, triggerID); err != nil {
+			logger.Errorf(bgCtx, "meeting retry turn failed, room=%s trigger=%s err=%v", roomID, triggerID, err)
+		}
+	}()
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": gin.H{
+		"room_id": roomID, "trigger_message_id": triggerID, "retrying": true,
+	}})
 }
 
 type updateReviewRequest struct {

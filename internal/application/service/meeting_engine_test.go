@@ -267,8 +267,9 @@ func TestRunAgentTurnsParallelConcurrent(t *testing.T) {
 	assert.Equal(t, int32(2), atomic.LoadInt32(&entered))
 }
 
-// TestRunAgentTurnsParallelFailureDegrades 验证 parallel 单个智能体失败时降级但不影响其余发言
-func TestRunAgentTurnsParallelFailureDegrades(t *testing.T) {
+// TestRunSpeakerTasksParallelFailureDegrades 验证 parallel 单个智能体失败时不阻断其余发言，
+// 且失败事实通过 turnOutcome 返回（不再就地落碎片化的失败系统提示）。
+func TestRunSpeakerTasksParallelFailureDegrades(t *testing.T) {
 	repo := &fakeMeetingMessageRepo{}
 	room := &types.MeetingRoom{ID: "r-par-fail", BroadcastMode: types.MeetingBroadcastParallel}
 	trigger := triggerFixture("议题")
@@ -282,15 +283,19 @@ func TestRunAgentTurnsParallelFailureDegrades(t *testing.T) {
 	}
 	e := &meetingEngine{messageRepo: repo, sessionService: sess, redis: nil, broadcaster: NewMeetingBroadcaster(), contextMax: 50}
 
-	e.runAgentTurns(context.Background(), room, trigger,
-		[]*types.CustomAgent{agentFixture("a1", "甲"), agentFixture("a2", "乙")})
+	_, outcome := e.runSpeakerTasks(context.Background(), room, []meetingSpeaker{
+		{agent: agentFixture("a1", "甲"), replyTo: trigger},
+		{agent: agentFixture("a2", "乙"), replyTo: trigger},
+	}, nil, nil)
 
 	msgs := repo.snapshot()
 	assert.Equal(t, 1, countByKind(msgs, types.MeetingSenderAgent), "成功者仍应完成发言")
-	sysMsgs := messagesByKind(msgs, types.MeetingSenderSystem)
-	require.Len(t, sysMsgs, 1, "失败者应产生恰好一条系统提示")
-	assert.Contains(t, sysMsgs[0].Content, "乙", "系统提示应包含失败者名称")
-	assert.Contains(t, sysMsgs[0].Content, "发言失败")
+	assert.Equal(t, 0, countByKind(msgs, types.MeetingSenderSystem), "单点失败不再就地落系统提示")
+	require.Len(t, outcome.messages, 1, "成功消息应回传给调用方")
+	require.Len(t, outcome.failed, 1, "失败明细应回传给调用方")
+	assert.Equal(t, "a2", outcome.failed[0].AgentID)
+	assert.Equal(t, "乙", outcome.failed[0].AgentName)
+	assert.Empty(t, outcome.passed, "未弃权者不应记入 passed")
 }
 
 // TestRunSpeakerTasksSequentialInterruptedStopsSilently 验证 sequential 在打断标记存在时静默终止：不调用 AgentQA、不落任何消息
@@ -318,6 +323,171 @@ func TestRunSpeakerTasksSequentialInterruptedStopsSilently(t *testing.T) {
 
 	assert.Equal(t, int32(0), atomic.LoadInt32(&calls), "打断后不应调用 AgentQA")
 	assert.Empty(t, repo.snapshot(), "runSpeakerTasks 不再落库，打断收尾统一由 RunTurn 处理")
+}
+
+// ---- 发言失败不静默（T1）----
+
+// newPlainDiscussionFixture 组装"无议程、非自由模式"的极简讨论引擎：
+// 单个子轮内所有发言者都发言一次，之后因 canAutoContinue=false 自然终止，便于精确断言。
+func newPlainDiscussionFixture(t *testing.T, roomID string) (*meetingEngine, *fakeMeetingMessageRepo, *types.MeetingRoom, []*types.CustomAgent, []*types.MeetingParticipant) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+
+	repo := &fakeMeetingMessageRepo{}
+	e := &meetingEngine{
+		messageRepo:   repo,
+		redis:         rdb,
+		broadcaster:   NewMeetingBroadcaster(),
+		contextMax:    50,
+		turnLockLease: 5 * time.Minute,
+	}
+	room := &types.MeetingRoom{
+		ID: roomID, TenantID: 1, Title: "方案评审", Status: types.MeetingStatusActive,
+		BroadcastMode: types.MeetingBroadcastSequential,
+	}
+	agents := []*types.CustomAgent{agentFixture("agent-A", "甲"), agentFixture("agent-B", "乙")}
+	participants := []*types.MeetingParticipant{
+		{MeetingRoomID: roomID, Kind: types.ParticipantKindAgent, AgentID: "agent-A", DisplayName: "甲"},
+		{MeetingRoomID: roomID, Kind: types.ParticipantKindAgent, AgentID: "agent-B", DisplayName: "乙"},
+	}
+	return e, repo, room, agents, participants
+}
+
+// TestRunDiscussionAllFailPauses 全员发言失败：落一条系统提示（含失败者与重试入口）、
+// 广播 discussion.turn_failed，并暂停本轮（返回 stopTurn=true）。
+func TestRunDiscussionAllFailPauses(t *testing.T) {
+	e, repo, room, agents, participants := newPlainDiscussionFixture(t, "room-all-fail")
+	e.sessionService = &fakeMeetingSession{agentQA: func(_ context.Context, _ *types.QARequest, _ *event.EventBus) error {
+		return errors.New("model unavailable")
+	}}
+	ch, unsub := e.broadcaster.Subscribe(room.ID)
+	defer unsub()
+
+	stop, triggerID := e.runDiscussion(context.Background(), room, triggerFixture("议题"), agents, agents, participants)
+
+	assert.True(t, stop, "全员失败应暂停本轮，而不是静默结束")
+	assert.Equal(t, "trig", triggerID, "暂停后仍以当前触发消息作为重试锚点")
+
+	msgs := repo.snapshot()
+	assert.Equal(t, 0, countByKind(msgs, types.MeetingSenderAgent), "失败者不应产生 agent 消息")
+	sysMsgs := messagesByKind(msgs, types.MeetingSenderSystem)
+	require.Len(t, sysMsgs, 1, "应落且仅落一条汇总系统提示")
+	assert.Contains(t, sysMsgs[0].Content, "甲")
+	assert.Contains(t, sysMsgs[0].Content, "乙")
+	assert.Contains(t, sysMsgs[0].Content, "发言均失败")
+	assert.Contains(t, sysMsgs[0].Content, "重试本轮", "提示中必须给出可操作入口")
+
+	var sawFailed bool
+	for len(ch) > 0 {
+		if evt := <-ch; evt.Type == MeetingEventTurnFailed {
+			sawFailed = true
+		}
+	}
+	assert.True(t, sawFailed, "应广播 discussion.turn_failed")
+}
+
+// TestRunDiscussionPartialFailContinues 部分失败：成功者正常发言，不落系统提示、不暂停。
+func TestRunDiscussionPartialFailContinues(t *testing.T) {
+	e, repo, room, agents, participants := newPlainDiscussionFixture(t, "room-part-fail")
+	e.sessionService = &fakeMeetingSession{agentQA: func(_ context.Context, req *types.QARequest, bus *event.EventBus) error {
+		if req.CustomAgent.ID == "agent-B" {
+			return errors.New("boom")
+		}
+		return bus.Emit(context.Background(), event.Event{
+			Type: event.EventAgentFinalAnswer,
+			Data: event.AgentFinalAnswerData{Content: "我的观点"},
+		})
+	}}
+	ch, unsub := e.broadcaster.Subscribe(room.ID)
+	defer unsub()
+
+	stop, _ := e.runDiscussion(context.Background(), room, triggerFixture("议题"), agents, agents, participants)
+
+	assert.False(t, stop, "部分失败不应暂停讨论")
+	msgs := repo.snapshot()
+	assert.Equal(t, 1, countByKind(msgs, types.MeetingSenderAgent), "成功者仍应完成发言")
+	assert.Equal(t, 0, countByKind(msgs, types.MeetingSenderSystem), "部分失败不再产生碎片化系统提示")
+	for len(ch) > 0 {
+		assert.NotEqual(t, MeetingEventTurnFailed, (<-ch).Type, "部分失败不应广播 turn_failed")
+	}
+}
+
+// TestRunDiscussionAllPassTerminates 全员弃权：等同讨论自然终止，不报错、不提示、不暂停。
+func TestRunDiscussionAllPassTerminates(t *testing.T) {
+	e, repo, room, agents, participants := newPlainDiscussionFixture(t, "room-all-pass")
+	e.sessionService = &fakeMeetingSession{agentQA: func(_ context.Context, _ *types.QARequest, bus *event.EventBus) error {
+		return bus.Emit(context.Background(), event.Event{
+			Type: event.EventAgentFinalAnswer,
+			Data: event.AgentFinalAnswerData{Content: "PASS"},
+		})
+	}}
+	ch, unsub := e.broadcaster.Subscribe(room.ID)
+	defer unsub()
+
+	stop, _ := e.runDiscussion(context.Background(), room, triggerFixture("议题"), agents, agents, participants)
+
+	assert.False(t, stop, "全员弃权属于自然终止，不视为失败暂停")
+	assert.Empty(t, repo.snapshot(), "弃权不落库任何消息")
+	for len(ch) > 0 {
+		assert.NotEqual(t, MeetingEventTurnFailed, (<-ch).Type, "全员弃权不应广播 turn_failed")
+	}
+}
+
+// ---- 首轮盲投（T2）----
+
+// newBlindRoundFixture 组装"主持模式、无议程、单子轮"的讨论引擎：
+// GuardMaxExchange=1 使 runDiscussion 只跑一个子轮，便于观察同子轮内发言者是否互相可见。
+func newBlindRoundFixture(t *testing.T, roomID string, queries map[string]string) (*meetingEngine, *fakeMeetingMessageRepo) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()}) // 打断检查依赖 Redis，nil 客户端会判空失败
+	t.Cleanup(func() { _ = rdb.Close() })
+	repo := &fakeMeetingMessageRepo{}
+	var mu sync.Mutex
+	sess := &fakeMeetingSession{}
+	sess.agentQA = func(_ context.Context, req *types.QARequest, bus *event.EventBus) error {
+		mu.Lock()
+		queries[req.CustomAgent.ID] = req.Query
+		mu.Unlock()
+		return bus.Emit(context.Background(), event.Event{
+			Type: event.EventAgentFinalAnswer,
+			Data: event.AgentFinalAnswerData{Content: "观点来自" + req.CustomAgent.Name},
+		})
+	}
+	e := &meetingEngine{
+		messageRepo: repo, sessionService: sess, redis: rdb,
+		broadcaster: NewMeetingBroadcaster(), contextMax: 50,
+	}
+	return e, repo
+}
+
+// TestRunDiscussionOpeningRoundBlind 首轮盲投：同子轮内后发言者看不到先发言者的内容；
+// 关闭开关后恢复实时上下文，后发言者能读到先发言者（回归既有行为）。
+func TestRunDiscussionOpeningRoundBlind(t *testing.T) {
+	run := func(blind bool) map[string]string {
+		queries := make(map[string]string)
+		e, _ := newBlindRoundFixture(t, "room-blind", queries)
+		room := &types.MeetingRoom{
+			ID: "room-blind", TenantID: 1, Title: "方案评审", Status: types.MeetingStatusActive,
+			Mode: types.MeetingModeHosted, BroadcastMode: types.MeetingBroadcastSequential,
+			GuardMaxExchange: 1, OpeningRoundBlind: blind,
+		}
+		agents := []*types.CustomAgent{agentFixture("agent-A", "甲"), agentFixture("agent-B", "乙")}
+		e.runDiscussion(context.Background(), room, triggerFixture("议题"), agents, agents, nil)
+		return queries
+	}
+
+	blindQueries := run(true)
+	require.Contains(t, blindQueries, "agent-B", "后发言者应实际发言")
+	assert.NotContains(t, blindQueries["agent-B"], "观点来自甲",
+		"盲投开启时，同子轮后发言者不应看到先发言者的内容")
+
+	openQueries := run(false)
+	require.Contains(t, openQueries, "agent-B")
+	assert.Contains(t, openQueries["agent-B"], "观点来自甲",
+		"关闭盲投时，后发言者应能读到先发言者的内容（实时上下文）")
 }
 
 // ---- 排队语义测试替身 ----

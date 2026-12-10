@@ -70,6 +70,13 @@
           <span>{{ $t('meeting.guardNotice') }}</span>
           <t-button size="small" variant="text" @click="store.clearGuardNotice()">✕</t-button>
         </div>
+        <!-- 本轮发言全部失败：讨论已暂停，用户可手动重跑本轮（失败明细见时间轴系统消息） -->
+        <div v-if="store.turnFailed" class="turn-failed-notice">
+          <span>{{ $t('meeting.turnFailedNotice') }}</span>
+          <t-button size="small" variant="outline" :disabled="isArchived" @click="store.retryTurn()">
+            {{ $t('meeting.retryTurn') }}
+          </t-button>
+        </div>
         <!-- 裁判判定收敛：讨论结束，由输入区上方的「下一步」决策坞引导会议走向 -->
         <div v-if="store.hasMore" class="load-earlier" @click="store.loadEarlier()">
           {{ $t('meeting.loadEarlier') }}
@@ -1064,6 +1071,19 @@ async function interrupt() {
   border-radius: var(--app-radius-md);
   background: #fff8e1; /* 淡黄底：主持人介入提示 */
   color: #8d6e00;
+  font-size: var(--app-text-md);
+}
+
+/* 淡红底：本轮发言全部失败，提供「重试本轮」入口 */
+.turn-failed-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
+  border-radius: var(--app-radius-md);
+  background: #fdecea;
+  color: #b3261e;
   font-size: var(--app-text-md);
 }
 

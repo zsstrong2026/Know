@@ -1399,6 +1399,10 @@ export default {
       "fromChat": "From chat",
       "runningTitle": "Running",
       "untitled": "Untitled",
+      "briefEyebrow": "오늘의 브리핑",
+      "briefHeadline": "{n}건 확인이 필요합니다",
+      "briefEmpty": "오늘 결정할 일이 없습니다",
+      "footHint": "확인한 항목만 프로필에 기록됩니다 · 푸시는 일일 한도를 따릅니다",
       "bindTip": "Connect WeChat to receive reminders and briefings."
     },
     "profile": {
@@ -3956,6 +3960,8 @@ export default {
     "openingAnalyzing": "사회자가 안건을 분석하고 있습니다. 잠시 후 주제 분석과 회의 흐름이 표시됩니다…",
     "interrupt": "토론 중단",
     "guardNotice": "사회자가 개입했습니다. 다음 지시를 내려주세요.",
+    "turnFailedNotice": "이번 라운드의 모든 발언이 실패하여 토론이 일시 중지되었습니다.",
+    "retryTurn": "이번 라운드 재시도",
     "autoRulesHint": "안건 분해, 합의 판단, 발언 속도, 웹 검색은 시스템이 자동으로 조정합니다. 추가 설정이 필요 없습니다.",
     "upgradeRules": "새 규칙으로 업그레이드",
     "upgradeRulesHint": "현재 기본 규칙으로 전환합니다. 기존 메시지는 변경되지 않습니다.",

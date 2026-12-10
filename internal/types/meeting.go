@@ -78,6 +78,8 @@ const (
 	MeetingEventFlowConfirmed   = "flow_confirmed"
 	MeetingEventTurnStarted     = "turn_started"
 	MeetingEventTurnEnded       = "turn_ended"
+	// MeetingEventTurnFailed 本轮发言全部失败，讨论暂停等待用户重试
+	MeetingEventTurnFailed      = "turn_failed"
 	MeetingEventConsensus       = "consensus_reached"
 	MeetingEventSolutionReady   = "solution_ready"
 	MeetingEventArtifactStarted = "artifact_started"
@@ -199,6 +201,9 @@ type MeetingRoom struct {
 	// AgendaEnabled 结构性治理总闸：开启后主持人开场拆解子议题，讨论按议题组织上下文
 	// 并对每条发言做准入判定（否则退回"全量上下文 + 仅提示词约束"的旧行为）
 	AgendaEnabled bool `gorm:"default:false" json:"agenda_enabled"`
+	// OpeningRoundBlind 首轮盲投：讨论轮的第一个子轮内，全部智能体共用子轮开始前的上下文快照独立发言，
+	// 避免后发言者读到同轮先发言者的内容而被锚定；后续子轮恢复实时上下文。
+	OpeningRoundBlind bool `gorm:"default:false" json:"opening_round_blind"`
 	// AdmissionMode 发言准入模式：off / observe / enforce，见 MeetingAdmission* 常量
 	AdmissionMode string `gorm:"type:varchar(16);default:off" json:"admission_mode"`
 	// WebSearchEnabled 会议级联网搜索总闸（默认关闭）：开启后强制全部参会智能体启用联网检索（需系统已配置搜索服务）
