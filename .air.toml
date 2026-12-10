@@ -5,7 +5,10 @@ tmp_dir = "tmp"
 [build]
   args_bin = []
   bin = "./tmp/main"
-  cmd = "go build -tags \"${GO_BUILD_TAGS}\" -ldflags=\"$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'\" -o ./tmp/main ./cmd/server"
+  # 刻意不透传 GO_BUILD_TAGS：Windows 宿主机没有 anydoc 静态库（lib/windows_amd64 缺失），
+  # 一旦带上 anydoc 标签，cgo 链接会以 cannot find -lanydoc_go 失败，热重载后二进制无法生成、
+  # 后端起不来。本地开发一律按默认标签构建，需要 anydoc 时用容器构建（make up-anydoc）。
+  cmd = "go build -ldflags=\"$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'\" -o ./tmp/main ./cmd/server"
   delay = 1000
   exclude_dir = ["assets", "tmp", "vendor", "testdata", "frontend", "migrations", "node_modules", "docs", "logs", "data", "WeKnora-Chrome-Extension", "Formula", "dataset", "docreader", "docker", "llm_debug", "web", "mcp-server", "misc", "scripts", "dist", "client", "helm", "website-docs"]
   exclude_file = []
@@ -13,7 +16,9 @@ tmp_dir = "tmp"
   exclude_unchanged = false
   follow_symlink = false
   # 使用 full_bin 来设置环境变量（从父进程继承）
-  full_bin = ""
+  # ENV_FILE：标准构建不会自动读取 .env（envfile.Load 只认 ENV_FILE），
+  # 缺少它时 DB_DRIVER 为空，DI 阶段会 panic 在 unsupported database driver。
+  full_bin = "ENV_FILE=.env ./tmp/main"
   include_dir = []
   include_ext = ["go", "tpl", "tmpl", "html", "yaml"]
   include_file = []
@@ -25,6 +30,13 @@ tmp_dir = "tmp"
   rerun_delay = 500
   send_interrupt = false
   stop_on_error = false
+
+# Windows 下 air 通过 PowerShell 执行 cmd，POSIX 的 $(...) 命令替换不可用，
+# 因此这里覆盖成 PowerShell 友好的构建与运行命令；ENV_FILE 用 $env: 语法注入。
+[build.windows]
+  bin = "tmp\\main.exe"
+  cmd = "go build -o ./tmp/main.exe ./cmd/server"
+  full_bin = "$env:ENV_FILE='.env'; ./tmp/main.exe"
 
 [color]
   app = ""

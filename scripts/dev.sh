@@ -463,6 +463,10 @@ start_app() {
         log_error ".env 文件不存在，请先创建配置文件"
         return 1
     fi
+    # 子进程（air / go run / 编译产物）统一通过 ENV_FILE 再加载一次 .env：
+    # 标准构建不会自动读取 .env（envfile.Load 只认 ENV_FILE），缺少它时
+    # DB_DRIVER 为空，DI 阶段会 panic 在 unsupported database driver。
+    export ENV_FILE="$PROJECT_ROOT/.env"
     
     # 本地 docker-compose.dev 模式：把容器服务名映射到宿主机回环地址
     # 远程开发模式（DEV_REMOTE_HOST 或 .env.local 已设地址）则保留 .env/.env.local 中的值
