@@ -45,6 +45,8 @@ type PushService struct {
 	channels channelsLoader
 	policy   PushPolicy
 	budget   *pushBudget
+	// dedupe 是幂等兜底：同一来源的同一文案只发一次（见 push_dedupe.go）。
+	dedupe *pushDedupe
 	// audit 供每个推送分支落审计；nil 时跳过（审计失败不影响推送）。
 	audit types.PushLogWriter
 	// clock 只为测试注入时间；生产走 time.Now。
@@ -59,6 +61,7 @@ func NewPushService(bindings interfaces.IMBindingRepository, channels channelsLo
 		channels: channels,
 		policy:   DefaultPushPolicy(),
 		budget:   newPushBudget(nil),
+		dedupe:   newPushDedupe(nil),
 	}
 }
 
@@ -78,10 +81,11 @@ func (s *PushService) WithAudit(a types.PushLogWriter) *PushService {
 	return s
 }
 
-// WithRedis 让每日预算在多副本间共享；rdb 为 nil 时退回进程内计数。
+// WithRedis 让每日预算与推送幂等标记在多副本间共享；rdb 为 nil 时退回进程内实现。
 func (s *PushService) WithRedis(rdb *redis.Client) *PushService {
 	if s != nil {
 		s.budget = newPushBudget(rdb)
+		s.dedupe = newPushDedupe(rdb)
 	}
 	return s
 }
@@ -168,8 +172,18 @@ func (s *PushService) push(
 		}
 	}
 
+	// 幂等兜底：同一来源的同一文案只真正发一次，挡住调度器重跑、多副本并发与调用方
+	// 重试造成的重复打扰。命中时按成功返回（不是错误），避免调用方据此无限重试。
+	dedupeKey := pushDedupeKey(tenantID, platform, imUserID, kind, ref, text)
+	if !s.dedupe.claim(ctx, dedupeKey) {
+		s.record(ctx, base, types.PushOutcomeDuplicate, "")
+		return nil
+	}
+
 	incoming := &IncomingMessage{Platform: Platform(platform), UserID: imUserID}
 	if err := adapter.SendReply(ctx, incoming, &ReplyMessage{Content: text, IsFinal: true}); err != nil {
+		// 发送失败归还占位，让下一轮巡检还能重试同一条提醒。
+		s.dedupe.release(ctx, dedupeKey)
 		if isExpiredCredentialError(err) {
 			s.record(ctx, base, types.PushOutcomeTokenExpired, "")
 			return ErrWeChatTokenExpired

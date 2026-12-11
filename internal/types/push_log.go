@@ -21,6 +21,8 @@ const (
 	PushOutcomeTokenExpired = "token_expired"
 	PushOutcomeEmptyText    = "empty_text"
 	PushOutcomeSendError    = "send_error"
+	// PushOutcomeDuplicate 表示同一条推送在幂等窗口内已经发过，本次被跳过。
+	PushOutcomeDuplicate = "duplicate"
 )
 
 // PushRef 标识消息来源，审计页据此回溯到具体业务对象。

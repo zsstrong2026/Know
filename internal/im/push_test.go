@@ -169,3 +169,38 @@ func TestPushAuditNilDoesNotPanic(t *testing.T) {
 	// 未注入审计：推送照常，不 panic。
 	require.NoError(t, ps.PushReminder(context.Background(), 1, "wechat", "wx-1", "提醒"))
 }
+
+// TestPushDedupeSameRefOnce 验证幂等兜底：同一来源的同一文案只真正发一次，
+// 第二次按成功返回并记 duplicate 审计（不让调用方重试）。
+func TestPushDedupeSameRefOnce(t *testing.T) {
+	a := &stubAdapter{}
+	ps := boundPushService(t, a)
+	audit := &recordingAudit{}
+	ps.WithAudit(audit)
+	ref := types.PushRef{SourceType: "todo_mirror", SourceID: "m1"}
+
+	require.NoError(t, ps.PushProgressWithRef(context.Background(), 1, "wechat", "wx-1", "进展 30%", ref))
+	require.NoError(t, ps.PushProgressWithRef(context.Background(), 1, "wechat", "wx-1", "进展 30%", ref))
+	require.Equal(t, []string{"进展 30%"}, a.sent)
+	require.Len(t, audit.entries, 2)
+	require.Equal(t, types.PushOutcomeSent, audit.entries[0].Outcome)
+	require.Equal(t, types.PushOutcomeDuplicate, audit.entries[1].Outcome)
+
+	// 换文案（进度推进）或换来源都不算重复。
+	require.NoError(t, ps.PushProgressWithRef(context.Background(), 1, "wechat", "wx-1", "进展 60%", ref))
+	require.NoError(t, ps.PushProgressWithRef(context.Background(), 1, "wechat", "wx-1", "进展 30%",
+		types.PushRef{SourceType: "todo_mirror", SourceID: "m2"}))
+	require.Equal(t, []string{"进展 30%", "进展 60%", "进展 30%"}, a.sent)
+}
+
+// TestPushDedupeReleasesOnSendError 验证发送失败会归还占位，下一轮还能重试。
+func TestPushDedupeReleasesOnSendError(t *testing.T) {
+	a := &stubAdapter{err: errors.New("network down")}
+	ps := boundPushService(t, a)
+	ref := types.PushRef{SourceType: "sop_run", SourceID: "r1"}
+
+	require.Error(t, ps.PushProgressWithRef(context.Background(), 1, "wechat", "wx-1", "进展", ref))
+	a.err = nil
+	require.NoError(t, ps.PushProgressWithRef(context.Background(), 1, "wechat", "wx-1", "进展", ref))
+	require.Equal(t, []string{"进展"}, a.sent)
+}
