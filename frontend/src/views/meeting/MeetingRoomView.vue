@@ -100,7 +100,7 @@
 
             <!-- 智能体 / 主持人消息：左对齐头像 + Markdown 渲染（引用标签转 chip） -->
             <div v-else class="msg">
-              <div class="avatar" :style="{ background: avatarColor(item.msg.sender_id) }">{{ avatarText(item.msg) }}</div>
+              <div class="avatar" :class="messageAvatarClass(item.msg)">{{ avatarText(item.msg) }}</div>
               <div class="msg-body">
                 <div class="sender">
                   <span class="sender-name">{{ senderLabel(item.msg) }}</span>
@@ -123,7 +123,7 @@
 
           <!-- 产物交付：由生成它的智能体署名，按生成时刻插入对话流，不再固定在底部 -->
           <div v-else-if="item.type === 'artifact'" class="msg artifact-inline" :data-artifact-id="item.artifact.id">
-            <div class="avatar artifact-avatar" :style="artifactAvatarStyle(item.artifact)">{{ artifactAvatarText(item.artifact) }}</div>
+            <div class="avatar artifact-avatar" :class="artifactAvatarClass(item.artifact)">{{ artifactAvatarText(item.artifact) }}</div>
             <div class="msg-body">
               <div class="sender">
                 <span class="sender-name">{{ artifactSenderLabel(item.artifact) }}</span>
@@ -341,6 +341,7 @@ import ItemDraftDialog from './components/ItemDraftDialog.vue';
 import MeetingTimelineDrawer from './MeetingTimelineDrawer.vue';
 import ArtifactGenerateDialog from './components/ArtifactGenerateDialog.vue';
 import { meetingPhaseLabelKey, meetingPhaseTheme } from '@/utils/meetingPhase';
+import { avatarToneClass } from '@/utils/avatarTone';
 
 const route = useRoute();
 const { t } = useI18n();
@@ -666,9 +667,9 @@ function artifactSenderLabel(a: MeetingArtifact): string {
   return t('meeting.inlineArtifacts');
 }
 
-// 生成者头像与讨论消息一致：按 agent_id 稳定取色；无生成者时用品牌色兜底
-function artifactAvatarStyle(a: MeetingArtifact): Record<string, string> | undefined {
-  return a.agent_id ? { background: avatarColor(a.agent_id) } : undefined;
+// 生成者头像与讨论消息共用色板；无生成者的历史产物用品牌浅绿兜底
+function artifactAvatarClass(a: MeetingArtifact): string {
+  return a.agent_id ? avatarToneClass(a.agent_id) : 'avatar-tone-brand';
 }
 
 function artifactAvatarText(a: MeetingArtifact): string {
@@ -754,11 +755,9 @@ function avatarText(m: MeetingMessage): string {
   return label ? label.charAt(0).toUpperCase() : '?';
 }
 
-// 由 sender_id 稳定哈希出头像底色，保证同一智能体颜色固定
-function avatarColor(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) % 360;
-  return `hsl(${hash} 58% 52%)`;
+// 智能体按 sender_id 稳定取色；主持人用中性灰，与智能体区分
+function messageAvatarClass(m: MeetingMessage): string {
+  return m.sender_kind === 'host' ? 'avatar-tone-host' : avatarToneClass(m.sender_id);
 }
 
 // 点击候选智能体加入 chip（按 agent_id 去重）
@@ -1142,9 +1141,11 @@ async function interrupt() {
   align-items: center;
   justify-content: center;
   border-radius: var(--app-radius-md);
-  color: #fff;
+  background: var(--avatar-bg);
+  color: var(--avatar-fg);
+  box-shadow: inset 0 0 0 1px var(--avatar-ring);
   font-size: var(--app-text-md);
-  font-weight: 500;
+  font-weight: 600;
   user-select: none;
 }
 
@@ -1173,10 +1174,6 @@ async function interrupt() {
 }
 
 /* ---------- 聊天流内产物卡片 ---------- */
-.artifact-avatar {
-  background: var(--td-brand-color);
-  color: #fff;
-}
 
 .artifact-cards {
   display: flex;

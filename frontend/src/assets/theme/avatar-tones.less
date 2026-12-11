@@ -1,0 +1,90 @@
+/* 智能体头像色板：低饱和「雾面」多色（方案 B）
+   浅底、深字、同色系描边，与品牌绿共存但不抢视觉；
+   深色模式整体降明度、提亮文字，保持同一色相的识别记忆。 */
+.avatar-tone-0 {
+  --avatar-bg: hsl(214 62% 95.5%);
+  --avatar-fg: hsl(214 48% 40%);
+  --avatar-ring: hsl(214 45% 87%);
+}
+
+.avatar-tone-1 {
+  --avatar-bg: hsl(262 58% 96%);
+  --avatar-fg: hsl(262 42% 44%);
+  --avatar-ring: hsl(262 40% 89%);
+}
+
+.avatar-tone-2 {
+  --avatar-bg: hsl(28 68% 95.5%);
+  --avatar-fg: hsl(28 55% 38%);
+  --avatar-ring: hsl(28 52% 86%);
+}
+
+.avatar-tone-3 {
+  --avatar-bg: hsl(188 52% 95%);
+  --avatar-fg: hsl(190 45% 32%);
+  --avatar-ring: hsl(190 40% 85%);
+}
+
+.avatar-tone-4 {
+  --avatar-bg: hsl(340 60% 96%);
+  --avatar-fg: hsl(340 42% 42%);
+  --avatar-ring: hsl(340 38% 89%);
+}
+
+/* 主持人：中性灰，与智能体的彩色身份区分 */
+.avatar-tone-host {
+  --avatar-bg: #f3f3f3;
+  --avatar-fg: rgba(0, 0, 0, 0.6);
+  --avatar-ring: #e7e7e7;
+}
+
+/* 无生成者的历史产物：品牌浅绿兜底 */
+.avatar-tone-brand {
+  --avatar-bg: #e9f8ec;
+  --avatar-fg: #027218;
+  --avatar-ring: #cfeedd;
+}
+
+:root[theme-mode='dark'] {
+  .avatar-tone-0 {
+    --avatar-bg: hsl(214 35% 22%);
+    --avatar-fg: hsl(214 70% 78%);
+    --avatar-ring: hsl(214 30% 32%);
+  }
+
+  .avatar-tone-1 {
+    --avatar-bg: hsl(262 32% 24%);
+    --avatar-fg: hsl(262 70% 82%);
+    --avatar-ring: hsl(262 28% 34%);
+  }
+
+  .avatar-tone-2 {
+    --avatar-bg: hsl(28 35% 22%);
+    --avatar-fg: hsl(28 75% 76%);
+    --avatar-ring: hsl(28 30% 32%);
+  }
+
+  .avatar-tone-3 {
+    --avatar-bg: hsl(190 30% 20%);
+    --avatar-fg: hsl(190 65% 74%);
+    --avatar-ring: hsl(190 26% 30%);
+  }
+
+  .avatar-tone-4 {
+    --avatar-bg: hsl(340 32% 22%);
+    --avatar-fg: hsl(340 70% 80%);
+    --avatar-ring: hsl(340 28% 32%);
+  }
+
+  .avatar-tone-host {
+    --avatar-bg: #2c2c2c;
+    --avatar-fg: rgba(255, 255, 255, 0.65);
+    --avatar-ring: #383838;
+  }
+
+  .avatar-tone-brand {
+    --avatar-bg: color-mix(in srgb, var(--td-brand-color) 16%, transparent);
+    --avatar-fg: var(--td-brand-color-9);
+    --avatar-ring: color-mix(in srgb, var(--td-brand-color) 32%, transparent);
+  }
+}
