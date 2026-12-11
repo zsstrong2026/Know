@@ -1,13 +1,11 @@
 <template>
     <div class="dialogue-wrap">
-        <!-- 背景光：顶部聚焦、底部与左侧淡出，浅色下作为品牌色氛围，需保持可辨识但压过标题 -->
+        <!-- 背景：粒子群跟随光标，光标离开时缓慢漫游；底部与左侧淡出，避免干扰输入区 -->
         <div class="dialogue-backdrop" aria-hidden="true">
             <div class="dialogue-backdrop__inner">
-                <GradientASCII shape="horizon" :colors="['#0b8a4d', '#8fdcb6', '#a8cbff', '#5aa8f5']"
-                    :dark-colors="['#1e3fd8', '#f6f8ff', '#a5d8ff', '#38bdf8']" :glyph-whiten="0.85"
-                    :cell-size="18" :density="0.7" :glyph-opacity="0.45" :gradient-opacity="0.78" :glow="0.22"
-                    :grain="0.03" :flicker="0.08" :speed="0.6" :scale="1.1" :scramble-radius="0.08"
-                    click-effect="none" />
+                <SwarmCursor :count="760" :size="2.2" :spread="280" :speed="0.6" :swirl="0.35" :tail="0.5"
+                    :trail="0.55" :wander="0.4" :depth="0.6" idle="roam" click-effect="pulse" :targets="''"
+                    :max-fps="30" />
             </div>
         </div>
         <div class="dialogue-answers">
@@ -92,7 +90,7 @@
 import { ref, watch, onMounted, nextTick, computed } from 'vue';
 import ContextualGuide from '@/components/ContextualGuide.vue';
 import ElectricBorder from '@/components/ElectricBorder.vue';
-import GradientASCII from '@/components/GradientASCII.vue';
+import SwarmCursor from '@/components/SwarmCursor.vue';
 import TextType from '@/components/TextType.vue';
 import InputField from '@/components/Input-field.vue';
 import { createSessions } from "@/api/chat/index";
@@ -366,7 +364,7 @@ async function openProjectDir() {
     isolation: isolate;
 }
 
-/* 背景光层：铺满容器，靠遮罩把底部与左侧淡出 */
+/* 背景层：铺满容器，靠遮罩把底部与左侧淡出 */
 .dialogue-backdrop {
     position: absolute;
     inset: 0;
@@ -374,17 +372,17 @@ async function openProjectDir() {
     pointer-events: none;
     overflow: hidden;
     transition: opacity 0.4s ease;
-    /* 上半屏保留光带，底部输入框区域回到纯色 */
+    /* 粒子群集中在光标附近，遮罩只在最底部淡出，避免输入区附近被整块裁掉 */
     mask-image: linear-gradient(to bottom,
             #000 0%,
             rgba(0, 0, 0, 0.92) 40%,
-            rgba(0, 0, 0, 0.5) 62%,
-            transparent 86%);
+            rgba(0, 0, 0, 0.55) 66%,
+            transparent 96%);
     -webkit-mask-image: linear-gradient(to bottom,
             #000 0%,
             rgba(0, 0, 0, 0.92) 40%,
-            rgba(0, 0, 0, 0.5) 62%,
-            transparent 86%);
+            rgba(0, 0, 0, 0.55) 66%,
+            transparent 96%);
 }
 
 .dialogue-backdrop__inner {
@@ -395,12 +393,18 @@ async function openProjectDir() {
     -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8%);
 }
 
-/* 深色主题下保留完整强度：蓝白配色本身就是深色页面的主视觉 */
+/* 深色主题：白色粒子在深底上对比强，压到 0.9 避免抢标题 */
 :root[theme-mode='dark'] .dialogue-backdrop {
     opacity: 0.9;
 }
 
-/* 浅色主题：背景光区域内的卡片改成半透明白，让光透出来，
+/* 浅色主题：背景改为单色粒子后不再有彩色光带托底，标题改用正文色保证可读 */
+:root[theme-mode='light'] .dialogue-title {
+    color: var(--td-text-color-primary);
+    text-shadow: none;
+}
+
+/* 浅色主题：背景粒子区域内的卡片改成半透明白，让粒子透出来，
    避免纯白块像贴纸。不用 backdrop-filter，省掉每帧重绘的合成开销 */
 :root[theme-mode='light'] .dialogue-answers .suggested-question-card:not(.sq-card-skeleton) {
     background: rgba(255, 255, 255, 0.76);
@@ -507,7 +511,7 @@ async function openProjectDir() {
 
 .dialogue-title {
     display: flex;
-    /* 白色标题：浅色主题靠文字阴影保证可读，深色主题天然清晰 */
+    /* 白色标题适配深色主题，浅色主题在下方按 theme-mode 覆盖为正文色 */
     color: #fff;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 18px rgba(0, 0, 0, 0.12);
     font-family: var(--app-font-family);
