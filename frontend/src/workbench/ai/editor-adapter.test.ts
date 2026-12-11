@@ -79,21 +79,26 @@ test('从 getSelections 读取选区（不是 store.selection）', () => {
   assert.equal(snapshot.itemId, 'item-1')
 })
 
-test('反向选区把起止点对调', () => {
+test('反向跨块选区与正向结果一致（from/to 已按文档顺序）', () => {
   const handle = makeHandle({
     selections: [
       {
         type: 'text',
-        from: { blockId: 'b1', index: 9, length: 2 },
-        to: { blockId: 'b1', index: 1, length: 3 },
+        // 用户从 code1 往回拖到 b1：reverse 为 true，但 from/to 仍按文档顺序。
+        from: { blockId: 'b1', index: 1, length: 2 },
+        to: { blockId: 'code1', index: 0, length: 3 },
         reverse: true,
       },
     ],
   })
-  const snapshot = createPageAIAdapter({ handle: () => handle, itemId: () => 'i' }).getSelection()!
+  const snapshot = createPageAIAdapter({ handle: () => handle, itemId: () => 'i' }).getSelection()
+  assert.ok(snapshot, '反向跨块选区也要返回快照，否则 AI 工具条不出现')
   assert.equal(snapshot.start, 1)
-  assert.equal(snapshot.end, 11)
-  assert.equal(snapshot.text, '123456789a')
+  assert.equal(snapshot.end, 3)
+  assert.equal(snapshot.spans?.length, 2)
+  assert.equal(snapshot.spans?.[0].text, '123456789abcdef')
+  assert.equal(snapshot.spans?.[1].text, 'con')
+  assert.equal(snapshot.text, '123456789abcdef\ncon')
 })
 
 test('无选区 / 非文本选区 / 折叠选区都返回 null', () => {

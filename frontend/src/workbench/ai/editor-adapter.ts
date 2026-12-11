@@ -84,8 +84,11 @@ function orderedTextBlocks(
  */
 export function selectionToSpans(store: any, selection: any): BlockSpan[] | null {
   if (!selection?.from?.blockId) return null
-  const startPoint = selection.reverse ? (selection.to ?? selection.from) : selection.from
-  const endPoint = selection.reverse ? selection.from : (selection.to ?? selection.from)
+  // BlockSuite 的 TextSelection.from/to 恒按文档顺序（from 在前），
+  // reverse 只表示原生选区的拖拽方向（光标停在 from 还是 to 一侧），不能据此对调端点；
+  // 否则从后往前跨块选中的选区会得到 endIndex < startIndex，被当成无选区而丢失 AI 工具条。
+  const startPoint = selection.from
+  const endPoint = selection.to ?? selection.from
 
   const ordered = orderedTextBlocks(store)
   const startIndex = ordered.findIndex((block) => block.blockId === startPoint.blockId)
@@ -101,7 +104,7 @@ export function selectionToSpans(store: any, selection: any): BlockSpan[] | null
     const to = isLast
       ? Number(endPoint.index ?? 0) + Number(endPoint.length ?? 0)
       : block.text.length
-    // 反向选择时首尾倒置：以 min/max 兜底，保证 start <= end。
+    // 端点索引理论上已按顺序，仍以 min/max 兜底，避免异常选区产生负长度。
     const start = Math.max(0, Math.min(from, to))
     const end = Math.max(0, Math.max(from, to))
     if (end <= start) continue
