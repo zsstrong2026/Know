@@ -48,6 +48,12 @@ func (s *mutationScopeWikiService) CreateIssue(
 func (s *mutationScopeWikiService) InjectCrossLinks(context.Context, string, []string) {}
 func (s *mutationScopeWikiService) RebuildIndexPage(context.Context, string) error     { return nil }
 
+// ReassignIssuesSlug 必须显式实现：否则会落到 fakeWikiPageService 内嵌的 nil 接口上，
+// wiki_rename_page 调用时直接 nil pointer panic。
+func (s *mutationScopeWikiService) ReassignIssuesSlug(_ context.Context, _, _, _ string) error {
+	return nil
+}
+
 func TestWikiMutationsKnowledgeBaseSelection(t *testing.T) {
 	const slug = "entity/da-zong-shi"
 	for _, toolName := range []string{
