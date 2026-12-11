@@ -9,6 +9,10 @@ import {
   wallClockToISO,
   zonedWallClock,
   defaultScheduleForm,
+  dataSourceCronFromScheduleForm,
+  dataSourceScheduleFormFromCron,
+  normalizeCronExpr,
+  splitDataSourceCron,
 } from './automationSchedule'
 
 test('presets round-trip through cron', () => {
@@ -176,4 +180,54 @@ test('an unavailable timezone does not prevent opening a one-shot schedule', () 
   const form = scheduleFormFromTrigger(trigger)
   assert.equal(form.at, '')
   assert.equal(triggerFromScheduleForm(form, trigger.timezone), null)
+})
+
+test('data source presets round-trip through six-field cron', () => {
+  const cases = [
+    { kind: 'hourly', expr: '0 15 * * * *', minute: 15 },
+    { kind: 'daily', expr: '0 30 9 * * *', hour: 9 },
+    { kind: 'weekdays', expr: '0 0 8 * * 1-5', hour: 8 },
+    { kind: 'weekly', expr: '0 0 18 * * 1,5', hour: 18 },
+    { kind: 'monthly', expr: '0 0 7 1 * *', hour: 7 },
+  ]
+  for (const { kind, expr } of cases) {
+    const form = dataSourceScheduleFormFromCron(`CRON_TZ=Asia/Shanghai ${expr}`)
+    assert.equal(form.kind, kind, expr)
+    assert.equal(form.timezone, 'Asia/Shanghai')
+    assert.equal(dataSourceCronFromScheduleForm(form), `CRON_TZ=Asia/Shanghai ${expr}`)
+  }
+})
+
+test('data source cron reads five-field expressions and keeps the server timezone when absent', () => {
+  const form = dataSourceScheduleFormFromCron('0 9 * * 1-5')
+  assert.equal(form.kind, 'weekdays')
+  assert.equal(form.hour, 9)
+  // 老数据没有 CRON_TZ 前缀：清空时区后仍按原样写回，不做隐式时区改写。
+  assert.equal(dataSourceCronFromScheduleForm({ ...form, timezone: '' }), '0 0 9 * * 1-5')
+})
+
+test('data source cron keeps non-preset shapes as custom', () => {
+  // 秒非 0、月份受限、带别名的表达式都超出预置形状，只能保留为自定义。
+  for (const expr of ['0 0 */6 * * *', '30 0 9 * * *', '0 0 9 1 1 *', '0 9 * * MON']) {
+    const form = dataSourceScheduleFormFromCron(expr)
+    assert.equal(form.kind, 'custom', expr)
+    assert.equal(dataSourceCronFromScheduleForm({ ...form, timezone: '' }), normalizeCronExpr(expr))
+  }
+})
+
+test('an empty data source cron means manual sync only', () => {
+  const form = dataSourceScheduleFormFromCron('')
+  assert.equal(form.kind, 'none')
+  assert.equal(dataSourceCronFromScheduleForm(form), '')
+  // 每周一个都没选时先不落库，避免生成非法表达式。
+  const weekly = dataSourceScheduleFormFromCron('0 0 9 * * 1')
+  assert.equal(dataSourceCronFromScheduleForm({ ...weekly, days: [] }), '')
+})
+
+test('cron helpers split the timezone prefix and pad five-field expressions', () => {
+  assert.deepEqual(splitDataSourceCron('CRON_TZ=UTC 0 0 9 * * *'), { expr: '0 0 9 * * *', timezone: 'UTC' })
+  assert.deepEqual(splitDataSourceCron(' 0 0 9 * * * '), { expr: '0 0 9 * * *', timezone: '' })
+  assert.equal(normalizeCronExpr('0 9 * * *'), '0 0 9 * * *')
+  assert.equal(normalizeCronExpr('0 0 9 * * *'), '0 0 9 * * *')
+  assert.equal(normalizeCronExpr(''), '')
 })

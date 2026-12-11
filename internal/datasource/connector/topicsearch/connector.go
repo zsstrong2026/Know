@@ -54,26 +54,38 @@ func NewConnector(search searchService, providers defaultProviderResolver, fetch
 func (c *Connector) Type() string { return types.ConnectorTypeTopicSearch }
 
 // Validate checks the configuration and the search path: topics present →
-// provider resolvable → one live search probe.
+// site domains valid → provider resolvable → one live search probe.
+// 探针零结果不算失败（站点与主题都很窄时是正常现象），仅校验链路可用。
 func (c *Connector) Validate(ctx context.Context, config *types.DataSourceConfig) error {
 	cfg, err := parseConfig(config)
 	if err != nil {
 		return err
 	}
+	if len(cfg.InvalidSiteDomains) > 0 {
+		return fmt.Errorf(
+			"%w: 站点白名单存在非法域名：%s（只能是形如 example.com 的纯域名）",
+			datasource.ErrInvalidConfig, strings.Join(cfg.InvalidSiteDomains, "、"),
+		)
+	}
+	if cfg.SiteDomainsOverflow {
+		return fmt.Errorf("%w: 站点白名单最多 %d 个域名", datasource.ErrInvalidConfig, maxSiteDomains)
+	}
 	providerID, err := c.resolveProviderID(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	if _, err := c.searchTopic(ctx, providerID, cfg, cfg.Topics[0]); err != nil {
+	if _, err := c.searchQuery(
+		ctx, providerID, cfg, cfg.probeQuery(), 1, cfg.blacklistFor(cfg.Topics[0]),
+	); err != nil {
 		return fmt.Errorf("web search probe failed: %w", err)
 	}
 	return nil
 }
 
-// searchTopic 解析租户 provider 后执行一次主题搜索，并在本地应用黑名单规则
+// searchQuery 解析租户 provider 后执行一次查询，并在本地应用黑名单规则
 // （上游已把黑名单过滤移出 WebSearchService，这里保留 connector 自身口径）。
-func (c *Connector) searchTopic(
-	ctx context.Context, providerID string, cfg *Config, topic string,
+func (c *Connector) searchQuery(
+	ctx context.Context, providerID string, cfg *Config, query string, maxResults int, blacklist []string,
 ) ([]*types.WebSearchResult, error) {
 	client, err := c.search.Resolve(ctx, providerID)
 	if err != nil {
@@ -81,17 +93,68 @@ func (c *Connector) searchTopic(
 	}
 	sc := cfg.searchConfig()
 	results, err := client.Search(ctx, types.WebSearchRequest{
-		Query:       topic,
-		MaxResults:  sc.MaxResults,
+		Query:       query,
+		MaxResults:  maxResults,
 		IncludeDate: sc.IncludeDate,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return filterBlacklist(results, sc.Blacklist), nil
+	return filterBlacklist(results, blacklist), nil
 }
 
+// topicHit 是一条合并去重后的搜索结果及其规范化 URL。
+type topicHit struct {
+	result *types.WebSearchResult
+	url    string
+}
+
+// collectTopicResults 执行某主题的全部查询（原始主题 + AI 变体），按规范化 URL
+// 合并去重，并把每个原始主题的合并结果截断到 max_results_per_topic 条。
+// searched=false 表示该主题下的所有查询都失败。
+func (c *Connector) collectTopicResults(
+	ctx context.Context, providerID string, cfg *Config, topic string,
+) ([]topicHit, []string, bool) {
+	var (
+		hits     []topicHit
+		warnings []string
+		seen     = map[string]struct{}{}
+		searched bool
+	)
+	blacklist := cfg.blacklistFor(topic)
+	for _, query := range cfg.queriesFor(topic) {
+		results, err := c.searchQuery(ctx, providerID, cfg, query, cfg.MaxResultsPerTopic, blacklist)
+		if err != nil {
+			logger.Warnf(ctx, "[TopicSearch] search topic %q query %q failed: %v", topic, query, err)
+			warnings = append(warnings, fmt.Sprintf("topic %q query %q: %v", topic, query, err))
+			continue
+		}
+		searched = true
+		for _, result := range results {
+			if result == nil || strings.TrimSpace(result.URL) == "" {
+				continue
+			}
+			normURL, normErr := normalizeURL(result.URL)
+			if normErr != nil {
+				logger.Warnf(ctx, "[TopicSearch] skip invalid url %q: %v", result.URL, normErr)
+				continue
+			}
+			if _, dup := seen[normURL]; dup {
+				continue
+			}
+			seen[normURL] = struct{}{}
+			hits = append(hits, topicHit{result: result, url: normURL})
+			if len(hits) >= cfg.MaxResultsPerTopic {
+				return hits, warnings, searched
+			}
+		}
+	}
+	return hits, warnings, searched
+}
+
+
 // ListResources exposes every configured topic as a selectable resource.
+// 前端已不再展示主题勾选，但资源列表保持可用以兼容历史 resource_ids。
 func (c *Connector) ListResources(
 	ctx context.Context, config *types.DataSourceConfig, parentID string,
 ) ([]types.Resource, error) {
@@ -252,6 +315,14 @@ func (c *Connector) walk(
 		LastSyncTime: time.Now().UTC(),
 		Pages:        map[string]cursorEntry{},
 	}
+	now := time.Now().UTC()
+
+	if cfg.AIScopeStale {
+		logger.Warnf(ctx, "[TopicSearch] AI 解析结果已过期（主题/站点/Provider/条数已变更），本次回退为原始主题同步")
+	}
+	if cfg.AIScopeInvalid {
+		logger.Warnf(ctx, "[TopicSearch] ai_scope 结构非法，已忽略并回退为原始主题同步")
+	}
 
 	var (
 		out          []types.FetchedItem
@@ -265,33 +336,33 @@ func (c *Connector) walk(
 		if produced >= cfg.MaxItemsPerRun {
 			break
 		}
-		results, searchErr := c.searchTopic(ctx, providerID, cfg, topic)
-		if searchErr != nil {
+		// ① 依次执行「原始主题 + AI 变体」，② 按规范化 URL 合并去重并按主题截断。
+		merged, mergeWarnings, searched := c.collectTopicResults(ctx, providerID, cfg, topic)
+		warnings = append(warnings, mergeWarnings...)
+		if !searched {
 			failedTopics++
-			logger.Warnf(ctx, "[TopicSearch] search topic %q failed: %v", topic, searchErr)
-			warnings = append(warnings, fmt.Sprintf("topic %q: %v", topic, searchErr))
 			continue
 		}
 
-		for _, result := range results {
+		for _, hit := range merged {
 			if produced >= cfg.MaxItemsPerRun {
 				break
 			}
-			if result == nil || strings.TrimSpace(result.URL) == "" {
+			if _, dup := seenURLs[hit.url]; dup {
 				continue
 			}
-			normURL, normErr := normalizeURL(result.URL)
-			if normErr != nil {
-				logger.Warnf(ctx, "[TopicSearch] skip invalid url %q: %v", result.URL, normErr)
+			// ③ 时效过滤。
+			if !cfg.withinRecency(hit.result.PublishedAt, now) {
 				continue
 			}
-			if _, dup := seenURLs[normURL]; dup {
+			// ④ 站点硬白名单。
+			if !cfg.allowURL(hit.result.URL) {
 				continue
 			}
-			seenURLs[normURL] = struct{}{}
-			if !cfg.withinRecency(result.PublishedAt, time.Now().UTC()) {
-				continue
-			}
+			seenURLs[hit.url] = struct{}{}
+			result := hit.result
+			normURL := hit.url
+
 
 			signal := signalFingerprint(result)
 			var prevEntry *cursorEntry

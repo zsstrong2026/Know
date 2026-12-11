@@ -738,6 +738,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewAgentCollaboration))
 	must(container.Provide(service.NewNotificationService))
 	must(container.Provide(service.NewAutomationService))
+	// 主题网络搜索的 AI 范围解析服务（调用工作区默认 LLM）
+	must(container.Provide(service.NewTopicScopeService))
 	must(container.Provide(service.NewAgentService))
 
 	// Session service (depends on agent service)
@@ -1237,6 +1239,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 
 	// Data source handler
 	must(container.Provide(handler.NewDataSourceHandler))
+	// AI 范围解析 handler（主题网络搜索）
+	must(container.Provide(handler.NewDataSourceScopeHandler))
 	// Wiki page handler
 	must(container.Provide(handler.NewWikiPageHandler))
 	// IM integration

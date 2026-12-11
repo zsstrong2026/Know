@@ -877,6 +877,7 @@ export default {
       selectType: 'Выберите тип',
       credentials: 'Учётные данные',
       resources: 'Ресурсы',
+      scope: 'AI-разбор',
       strategy: 'Стратегия'
     },
     conflict: {

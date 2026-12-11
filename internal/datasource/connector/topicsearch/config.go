@@ -61,6 +61,18 @@ type Config struct {
 	MinContentLength   int
 	ResultRecencyDays  int
 	Blacklist          []string
+
+	// SiteDomains 是站点硬白名单（仅域名），为空表示不限站点。
+	SiteDomains []string
+	// InvalidSiteDomains 是规范化失败的域名，保存/校验时用于严格报错。
+	InvalidSiteDomains []string
+	// SiteDomainsOverflow 表示配置的域名数量超过上限（已裁剪）。
+	SiteDomainsOverflow bool
+	// AIScope 是 AI 范围解析结果；指纹不一致时被置空并标记 AIScopeStale。
+	AIScope      *Scope
+	AIScopeStale bool
+	// AIScopeInvalid 表示 ai_scope 结构非法已被忽略（运行时降级，不阻塞同步）。
+	AIScopeInvalid bool
 }
 
 // parseConfig parses and clamps the connector configuration. An empty topic
@@ -78,6 +90,13 @@ func parseConfig(config *types.DataSourceConfig) (*Config, error) {
 		MinContentLength:   settingInt(settings, "min_content_length", defaultMinContentLength),
 		ResultRecencyDays:  settingInt(settings, "result_recency_days", 0),
 		Blacklist:          settingStringList(settings, "blacklist"),
+		SiteDomains:        settingStringList(settings, "site_domains"),
+		AIScope:            parseScope(settings),
+	}
+	if cfg.AIScope == nil && settings != nil {
+		if raw, ok := settings["ai_scope"]; ok && raw != nil {
+			cfg.AIScopeInvalid = true
+		}
 	}
 	cfg.normalize()
 	if len(cfg.Topics) == 0 {
@@ -90,12 +109,15 @@ func parseConfig(config *types.DataSourceConfig) (*Config, error) {
 func (c *Config) normalize() {
 	c.Topics = capList(c.Topics, maxTopics)
 	c.Blacklist = capList(c.Blacklist, maxBlacklistRules)
+	c.SiteDomains, c.InvalidSiteDomains, c.SiteDomainsOverflow = normalizeSiteDomains(c.SiteDomains)
 	c.MaxResultsPerTopic = clamp(c.MaxResultsPerTopic, 1, maxResultsPerTopicCap)
 	c.MaxItemsPerRun = clamp(c.MaxItemsPerRun, 1, maxItemsPerRunCap)
 	if c.MinContentLength < 0 {
 		c.MinContentLength = 0
 	}
 	c.ResultRecencyDays = clamp(c.ResultRecencyDays, 0, maxRecencyDays)
+	// 指纹依赖裁剪后的数值，必须放在数值裁剪之后。
+	c.normalizeScope()
 }
 
 // searchConfig builds the parameters handed to WebSearchService. IncludeDate is
@@ -107,6 +129,22 @@ func (c *Config) searchConfig() *types.WebSearchConfig {
 		IncludeDate: c.ResultRecencyDays > 0,
 		Blacklist:   c.Blacklist,
 	}
+}
+
+// blacklistFor 合并全局黑名单与该主题的 AI 排除域名（黑名单口径优先）。
+func (c *Config) blacklistFor(topic string) []string {
+	rules := append([]string(nil), c.Blacklist...)
+	rules = append(rules, c.excludeDomainsFor(topic)...)
+	return dedupeStrings(rules)
+}
+
+// probeQuery 构造校验探针查询：首主题 + 首个站点（无站点则仅首主题）。
+func (c *Config) probeQuery() string {
+	query := c.Topics[0]
+	if len(c.SiteDomains) > 0 {
+		query += " site:" + c.SiteDomains[0]
+	}
+	return query
 }
 
 // topicsFor returns the topics to sync this run: an empty resourceIDs means all

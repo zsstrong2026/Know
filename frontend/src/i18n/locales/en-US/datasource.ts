@@ -442,6 +442,7 @@ export default {
       selectType: 'Select Type',
       credentials: 'Credentials',
       resources: 'Resources',
+      scope: 'AI scope',
       strategy: 'Strategy'
     },
     syncHistory: 'Sync History',

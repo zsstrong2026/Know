@@ -14,11 +14,14 @@ import {
   deleteDataSource,
   putDataSourceCredentials,
   deleteDataSourceCredentials,
+  parseTopicScope,
   type DataSource,
   type Resource,
+  type TopicScope,
 } from '@/api/datasource'
 import SettingDrawer from '@/components/settings/SettingDrawer.vue'
 import DataSourceTypeIcon from './DataSourceTypeIcon.vue'
+import SyncScheduleEditor from './SyncScheduleEditor.vue'
 import { getDatasourceIconUrl } from './datasourceIcons'
 import { listWebSearchProviders, type WebSearchProviderEntity } from '@/api/web-search-provider'
 
@@ -29,7 +32,7 @@ const props = defineProps<{
 
 const visible = defineModel<boolean>('visible', { default: false })
 const emit = defineEmits<{ saved: [] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const isEdit = computed(() => !!props.dataSource)
 const step = ref(0)
@@ -201,7 +204,7 @@ const form = ref({
     resource_ids: [] as string[],
     settings: {} as Record<string, any>,
   },
-  sync_schedule: '0 0 */6 * * *',
+  sync_schedule: '0 0 9 * * *',
   sync_mode: 'incremental' as 'incremental' | 'full',
   conflict_strategy: 'overwrite' as 'overwrite' | 'skip',
   sync_deletions: true,
@@ -614,15 +617,6 @@ const prereqExpanded = ref(false)
 // Temp data source for resource listing
 const tempDsId = ref('')
 
-// Schedule presets
-const schedulePresets = computed(() => [
-  { label: t('datasource.schedule30min'), value: '0 */30 * * * *' },
-  { label: t('datasource.schedule1h'), value: '0 0 * * * *' },
-  { label: t('datasource.schedule6h'), value: '0 0 */6 * * *' },
-  { label: t('datasource.schedule12h'), value: '0 0 */12 * * *' },
-  { label: t('datasource.schedule24h'), value: '0 0 2 * * *' },
-])
-
 // --- Connector definitions ---
 interface ConnectorDef {
   type: string
@@ -884,6 +878,7 @@ function defaultTopicSearchSettings(): Record<string, any> {
     provider_id: '',
     max_items_per_run: 5,
     max_results_per_topic: 10,
+    site_domains: '',
     min_content_length: 200,
     result_recency_days: 0,
     blacklist: '',
@@ -913,6 +908,146 @@ async function loadWebSearchProviders() {
   } finally {
     loadingWebSearchProviders.value = false
   }
+}
+
+// 主题、站点、查询变体都按「每行一条（逗号也可）」录入，统一在此拆分。
+function splitSettingLines(value: any): string[] {
+  return String(value || '')
+    .split(/[\r\n,]+/)
+    .map(item => item.trim())
+    .filter(Boolean)
+}
+
+// 站点白名单只接受纯 host（不带协议与路径），与后端 NormalizeSiteDomain 口径一致（末尾点会被去掉）。
+const SITE_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i
+const SITE_DOMAINS_LIMIT = 20
+
+const siteDomains = computed(() => [
+  ...new Set(splitSettingLines(form.value.config.settings.site_domains).map(domain => domain.replace(/\.+$/, ''))),
+])
+
+const siteDomainsError = computed(() => {
+  if (form.value.type !== 'topic_search') return ''
+  if (siteDomains.value.length > SITE_DOMAINS_LIMIT) {
+    return t('datasource.topicSearch.siteDomainsTooMany', { max: SITE_DOMAINS_LIMIT })
+  }
+  const invalid = siteDomains.value.find(domain => !SITE_DOMAIN_RE.test(domain))
+  return invalid ? t('datasource.topicSearch.siteDomainsInvalid', { domain: invalid }) : ''
+})
+
+// --- 主题搜索的 AI 范围解析 ---
+// 解析结果整体存进 settings.ai_scope（结构与后端 topicsearch.Scope 一致），不落库也不影响保存流程。
+const scopeParsing = ref(false)
+const scopeError = ref('')
+// 解析时使用的输入快照：主题/站点/Provider/条数任一变化即提示「需要重新解析」。
+const scopeInputSnapshot = ref('')
+// 结果区的可编辑副本：数组 ↔ 多行文本的转换集中在这里，模板只绑文本。
+const scopeEdits = ref<{ topic: string; queriesText: string; excludeText: string }[]>([])
+
+function scopeSignature(): string {
+  return JSON.stringify([
+    splitSettingLines(form.value.config.settings.topics),
+    siteDomains.value,
+    form.value.config.settings.provider_id || '',
+    Number(form.value.config.settings.max_results_per_topic) || 0,
+  ])
+}
+
+const currentScope = computed<TopicScope | null>(() => {
+  const scope = form.value.config.settings.ai_scope
+  return scope && Array.isArray(scope.topics) ? (scope as TopicScope) : null
+})
+
+const scopeOutdated = computed(
+  () => !!currentScope.value && !!scopeInputSnapshot.value && scopeSignature() !== scopeInputSnapshot.value,
+)
+
+const scopeModelName = computed(() => currentScope.value?.model_name || currentScope.value?.model_id || '')
+
+const scopeGeneratedAt = computed(() => {
+  const iso = currentScope.value?.generated_at
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(locale.value)
+})
+
+function fillScopeEdits(scope: TopicScope) {
+  scopeEdits.value = scope.topics.map(item => ({
+    topic: item.topic,
+    queriesText: (item.queries || []).join('\n'),
+    // 排除域名只存主机名，展示时一行一个。
+    excludeText: (item.exclude_domains || []).join('\n'),
+  }))
+}
+
+function applyScopeEdits() {
+  const scope = currentScope.value
+  if (!scope) return
+  scope.topics = scopeEdits.value.map(row => {
+    const queries = splitSettingLines(row.queriesText)
+    return {
+      topic: row.topic,
+      // 原始主题永远是第一条查询：用户清空时回退到主题本身。
+      queries: queries.length ? queries : [row.topic],
+      exclude_domains: [...new Set(splitSettingLines(row.excludeText).map(item => item.toLowerCase()))],
+    }
+  })
+}
+
+watch(scopeEdits, applyScopeEdits, { deep: true })
+
+// 解析结果对象被整体替换（解析成功 / 打开已有数据源）时重建编辑副本并刷新快照。
+watch(
+  () => form.value.config.settings.ai_scope,
+  (scope) => {
+    scopeError.value = ''
+    if (form.value.type === 'topic_search' && scope && Array.isArray(scope.topics)) {
+      fillScopeEdits(scope as TopicScope)
+      scopeInputSnapshot.value = scopeSignature()
+      return
+    }
+    scopeEdits.value = []
+    scopeInputSnapshot.value = ''
+  },
+  { immediate: true },
+)
+
+async function runScopeParse() {
+  if (form.value.type !== 'topic_search') return
+  const topics = [...new Set(splitSettingLines(form.value.config.settings.topics))]
+  if (!topics.length) {
+    MessagePlugin.warning(`${t('datasource.topicSearch.topics')} ${t('datasource.isRequired')}`)
+    return
+  }
+  if (siteDomainsError.value) {
+    MessagePlugin.warning(siteDomainsError.value)
+    return
+  }
+  scopeParsing.value = true
+  scopeError.value = ''
+  try {
+    const resp: any = await parseTopicScope({
+      topics,
+      site_domains: siteDomains.value,
+      provider_id: form.value.config.settings.provider_id || '',
+      max_results_per_topic: Number(form.value.config.settings.max_results_per_topic) || 10,
+      language: String(locale.value || ''),
+    })
+    const scope = (resp?.ai_scope || resp?.data?.ai_scope) as TopicScope | undefined
+    if (!scope) throw new Error(t('datasource.topicSearch.scope.parseFailed'))
+    form.value.config.settings.ai_scope = scope
+    MessagePlugin.success(t('datasource.topicSearch.scope.parseSuccess'))
+  } catch (e: any) {
+    // 解析失败不阻塞保存：保留原主题+站点即可继续。
+    scopeError.value = e?.message || t('datasource.topicSearch.scope.parseFailed')
+  } finally {
+    scopeParsing.value = false
+  }
+}
+
+function clearScope() {
+  delete form.value.config.settings.ai_scope
+  scopeError.value = ''
 }
 
 // --- Drawer lifecycle ---
@@ -1013,7 +1148,7 @@ watch(visible, async (v) => {
       name: '',
       type: '',
       config: { credentials: {}, resource_ids: [], settings: {} },
-      sync_schedule: '0 0 */6 * * *',
+      sync_schedule: '0 0 9 * * *',
       sync_mode: 'incremental',
       conflict_strategy: 'overwrite',
       sync_deletions: true,
@@ -1464,8 +1599,18 @@ function validateRssFeedUrls(): boolean {
 // is required before the connector can search anything.
 function validateTopicSearchFields(): boolean {
   if (form.value.type !== 'topic_search') return true
-  if (!String(form.value.config.settings.topics || '').trim()) {
+  const topics = [...new Set(splitSettingLines(form.value.config.settings.topics))]
+  if (!topics.length) {
     MessagePlugin.warning(`${t('datasource.topicSearch.topics')} ${t('datasource.isRequired')}`)
+    return false
+  }
+  if (topics.length > 20) {
+    MessagePlugin.warning(t('datasource.topicSearch.topicsTooMany', { max: 20 }))
+    return false
+  }
+  // 站点白名单非必填，但一旦填写就必须是合法纯域名且不超过 20 个。
+  if (siteDomainsError.value) {
+    MessagePlugin.warning(siteDomainsError.value)
     return false
   }
   return true
@@ -1536,6 +1681,8 @@ async function nextStep() {
       return
     }
     if (isGitLabConnector(form.value.type)) return
+    // 主题搜索的第 2 步是 AI 范围解析，不需要拉取资源树。
+    if (form.value.type === 'topic_search') return
     loadResources()
   }
 }
@@ -1777,7 +1924,8 @@ function resourceRowState(id: string): CheckState {
 const stepTitles = computed(() => [
   t('datasource.step.selectType'),
   t('datasource.step.credentials'),
-  t('datasource.step.resources'),
+  // 主题搜索的第 2 步是 AI 范围解析，而不是资源勾选。
+  form.value.type === 'topic_search' ? t('datasource.step.scope') : t('datasource.step.resources'),
   t('datasource.step.strategy'),
 ])
 
@@ -1801,7 +1949,7 @@ const drawerConfirmText = computed(() => {
     v-model:visible="visible"
     :title="drawerTitle"
     :description="drawerDescription"
-    :class="[form.type ? `datasource-editor-drawer datasource-editor-drawer--${form.type}` : 'datasource-editor-drawer', { 'ds-fixed-step': step === 2 && !isGitLabConnector(form.type) }]"
+    :class="[form.type ? `datasource-editor-drawer datasource-editor-drawer--${form.type}` : 'datasource-editor-drawer', { 'ds-fixed-step': step === 2 && !isGitLabConnector(form.type) && form.type !== 'topic_search' }]"
     :hide-footer="step === 0"
     :confirm-text="drawerConfirmText"
     :confirm-loading="submitting || (step === 1 && testing)"
@@ -2047,6 +2195,19 @@ const drawerConfirmText = computed(() => {
           <p class="form-desc">{{ t('datasource.topicSearch.maxResultsHint') }}</p>
         </div>
 
+        <div class="form-item">
+          <label class="form-label">{{ t('datasource.topicSearch.siteDomains') }}</label>
+          <t-textarea
+            v-model="form.config.settings.site_domains"
+            :placeholder="t('datasource.topicSearch.siteDomainsPlaceholder')"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p class="form-desc">{{ t('datasource.topicSearch.siteDomainsHint') }}</p>
+          <p v-if="siteDomainsError" class="topic-scope__error">{{ siteDomainsError }}</p>
+        </div>
+
         <t-button
           variant="text"
           size="small"
@@ -2259,7 +2420,59 @@ const drawerConfirmText = computed(() => {
 
     <!-- Step 2: Select resources -->
     <section v-if="step === 2" class="setting-drawer__section ds-resource-section">
-      <template v-if="isGitLabConnector(form.type)">
+      <!-- 主题搜索的第 2 步：让 AI 把「主题 + 站点」解析成具体的检索范围 -->
+      <template v-if="form.type === 'topic_search'">
+        <h4 class="setting-drawer__section-title">{{ t('datasource.topicSearch.scope.title') }}</h4>
+        <p class="ds-resource-hint">{{ t('datasource.topicSearch.scope.desc') }}</p>
+
+        <div class="topic-scope__toolbar">
+          <t-button theme="primary" :loading="scopeParsing" @click="runScopeParse">
+            {{ currentScope ? t('datasource.topicSearch.scope.reparse') : t('datasource.topicSearch.scope.parse') }}
+          </t-button>
+          <t-button v-if="currentScope" variant="outline" @click="clearScope">
+            {{ t('datasource.topicSearch.scope.clear') }}
+          </t-button>
+          <span v-if="scopeModelName" class="topic-scope__meta">
+            {{ t('datasource.topicSearch.scope.model', { model: scopeModelName }) }}
+          </span>
+        </div>
+
+        <p v-if="scopeError" class="topic-scope__error">{{ scopeError }}</p>
+
+        <div v-if="!currentScope" class="ds-resource-empty">
+          <p class="ds-empty-desc">{{ t('datasource.topicSearch.scope.emptyHint') }}</p>
+        </div>
+
+        <template v-else>
+          <p v-if="scopeOutdated" class="topic-scope__warning">
+            {{ t('datasource.topicSearch.scope.outdated') }}
+          </p>
+          <p v-if="scopeGeneratedAt" class="topic-scope__meta">
+            {{ t('datasource.topicSearch.scope.generatedAt', { time: scopeGeneratedAt }) }}
+          </p>
+
+          <div v-for="row in scopeEdits" :key="row.topic" class="topic-scope__topic">
+            <h5 class="topic-scope__topic-title">{{ row.topic }}</h5>
+            <label class="form-label">{{ t('datasource.topicSearch.scope.queries') }}</label>
+            <t-textarea
+              v-model="row.queriesText"
+              :autosize="{ minRows: 2, maxRows: 6 }"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p class="form-desc">{{ t('datasource.topicSearch.scope.queriesHint') }}</p>
+            <label class="form-label">{{ t('datasource.topicSearch.scope.excludeDomains') }}</label>
+            <t-textarea
+              v-model="row.excludeText"
+              :placeholder="t('datasource.topicSearch.scope.excludeDomainsPlaceholder')"
+              :autosize="{ minRows: 1, maxRows: 4 }"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+        </template>
+      </template>
+      <template v-else-if="isGitLabConnector(form.type)">
         <h4 class="setting-drawer__section-title">{{ t('datasource.gitlab.projects') }}</h4>
         <p class="ds-resource-hint">{{ t('datasource.gitlab.projectsHint') }}</p>
         <div class="gitlab-project-list">
@@ -2503,9 +2716,7 @@ const drawerConfirmText = computed(() => {
     <template v-if="step === 3">
       <section class="setting-drawer__section">
         <h4 class="setting-drawer__section-title">{{ t('datasource.syncScheduleLabel') }}</h4>
-        <t-select v-model="form.sync_schedule">
-          <t-option v-for="p in schedulePresets" :key="p.value" :value="p.value" :label="p.label" />
-        </t-select>
+        <SyncScheduleEditor v-model="form.sync_schedule" />
       </section>
 
       <section class="setting-drawer__section">
@@ -3088,6 +3299,48 @@ const drawerConfirmText = computed(() => {
   font-size: var(--app-text-sm);
   line-height: 1.5;
   color: var(--td-text-color-placeholder);
+}
+
+/* 主题搜索的 AI 范围解析：工具栏、元信息与每个主题的编辑块。 */
+.topic-scope__toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.topic-scope__meta {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+}
+
+.topic-scope__error {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-error-color);
+}
+
+.topic-scope__warning {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-warning-color);
+}
+
+.topic-scope__topic {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--td-border-level-1-color);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-container);
+}
+
+.topic-scope__topic-title {
+  margin: 0;
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
 }
 
 /* Drive (云盘) root folder_token input - shown before the lazy-load tree. */

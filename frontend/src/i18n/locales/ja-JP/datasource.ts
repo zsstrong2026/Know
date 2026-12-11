@@ -442,6 +442,7 @@ export default {
       selectType: 'タイプを選択',
       credentials: '認証情報',
       resources: 'リソース',
+      scope: 'AIスコープ解析',
       strategy: '同期戦略'
     },
     syncHistory: '同期履歴',

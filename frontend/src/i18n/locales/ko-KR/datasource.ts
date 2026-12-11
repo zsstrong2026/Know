@@ -877,6 +877,7 @@ export default {
       selectType: '유형 선택',
       credentials: '인증 정보',
       resources: '리소스 선택',
+      scope: 'AI 범위 분석',
       strategy: '동기화 전략'
     },
     conflict: {

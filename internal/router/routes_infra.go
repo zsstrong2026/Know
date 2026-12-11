@@ -317,6 +317,7 @@ func RegisterDataSourceRoutes(
 	r *gin.RouterGroup,
 	handler *handler.DataSourceHandler,
 	credHandler *handler.DataSourceCredentialsHandler,
+	scopeHandler *handler.DataSourceScopeHandler,
 	g *rbacGuards,
 ) {
 	// Data source routes
@@ -346,6 +347,9 @@ func RegisterDataSourceRoutes(
 		ds.POST("/:id/validate", g.Admin(), handler.ValidateConnection)
 		ds.GET("/:id/resources", g.Admin(), handler.ListAvailableResources)
 		ds.POST("/:id/resource-ancestors", g.Admin(), handler.ResolveResourceAncestors)
+
+		// AI 范围解析（主题网络搜索）：不落库，只调用工作区默认模型 — Admin+
+		ds.POST("/scope-parse", g.Admin(), scopeHandler.ParseTopicScope)
 
 		// Sync management — Admin+
 		ds.POST("/:id/sync", g.Admin(), handler.ManualSync)

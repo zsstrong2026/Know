@@ -150,6 +150,39 @@ export function resolveResourceAncestors(id: string, resourceIds: string[]) {
   return post(`/api/v1/datasource/${id}/resource-ancestors`, { resource_ids: resourceIds }, { timeout: 120000 })
 }
 
+// ----------------------------------------------------------------------------
+// 主题网络搜索的 AI 范围解析（不落库，只调用工作区默认模型）
+// ----------------------------------------------------------------------------
+
+export interface TopicScopeTopic {
+  topic: string
+  queries: string[]
+  exclude_domains?: string[]
+}
+
+/** 与后端 topicsearch.Scope 一一对应，可直接写入 settings.ai_scope。 */
+export interface TopicScope {
+  version: number
+  generated_at: string
+  model_id: string
+  model_name?: string
+  input_fingerprint: string
+  topics: TopicScopeTopic[]
+}
+
+export interface ParseTopicScopePayload {
+  topics: string[]
+  site_domains?: string[]
+  provider_id: string
+  max_results_per_topic: number
+  language?: string
+}
+
+export function parseTopicScope(payload: ParseTopicScopePayload) {
+  // 解析要走一次真实 LLM 调用，超时放宽到与后端一致的 60s。
+  return post<{ ai_scope: TopicScope }>('/api/v1/datasource/scope-parse', payload, { timeout: 70000 })
+}
+
 export function triggerSync(id: string) {
   return post(`/api/v1/datasource/${id}/sync`, {})
 }

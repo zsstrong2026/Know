@@ -877,6 +877,7 @@ export default {
       selectType: '選擇類型',
       credentials: '設定憑證',
       resources: '選擇範圍',
+      scope: 'AI 範圍解析',
       strategy: '同步策略'
     },
     conflict: {

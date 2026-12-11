@@ -5,8 +5,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/datasource/connector/topicsearch"
 	"github.com/Tencent/WeKnora/internal/types"
 )
+
+// ParseTopicScopeRequest 是「AI 范围解析」的请求体：主题与站点白名单由表单提供。
+type ParseTopicScopeRequest struct {
+	Topics             []string `json:"topics"`
+	SiteDomains        []string `json:"site_domains"`
+	ProviderID         string   `json:"provider_id"`
+	MaxResultsPerTopic int      `json:"max_results_per_topic"`
+	Language           string   `json:"language"`
+}
+
+// ParseTopicScopeResponse 返回可直接写入 settings 的 ai_scope 结构。
+type ParseTopicScopeResponse struct {
+	AIScope *topicsearch.Scope `json:"ai_scope"`
+}
 
 // DataSourceResponse mirrors types.DataSource for response bodies, with the
 // connector Credentials map stripped from the Config jsonb. Credential
