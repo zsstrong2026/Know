@@ -8,6 +8,15 @@
   >
     <IMAccountBindingCard :show-actions="false" />
 
+    <!-- 前置条件提示：没有微信渠道时短码无法被消费，需先到设置里建渠道 -->
+    <p class="assembind-modal__notice">
+      提示：需先在
+      <RouterLink class="assembind-modal__notice-link" :to="imIntegrationRoute">
+        设置 → IM 集成
+      </RouterLink>
+      中添加微信渠道，否则绑定码发送后无法完成绑定。
+    </p>
+
     <div class="assembind-modal__foot">
       <t-popconfirm
         v-if="bound"
@@ -33,6 +42,7 @@
 // 动作按钮放在弹窗底部以匹配原型（破坏性「解绑」做次级文字位）。
 // 状态由 useIMAccountBinding 单例提供，关闭弹窗后短码继续倒计时。
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useIMAccountBinding } from '@/composables/useIMAccountBinding'
 import IMAccountBindingCard from './IMAccountBindingCard.vue'
 
@@ -45,9 +55,27 @@ const visible = computed({
 })
 
 const { bound, generating, revoking, generate, unbind } = useIMAccountBinding()
+
+// 跳转到设置里的 IM 集成页（规范 section 为 integration-im）
+const imIntegrationRoute = { path: '/platform/settings', query: { section: 'integration-im' } }
 </script>
 
 <style scoped>
+.assembind-modal__notice {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--td-bg-color-secondarycontainer, #f3f3f3);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--td-text-color-secondary, #666);
+}
+
+.assembind-modal__notice-link {
+  color: var(--td-brand-color, #0052d9);
+  text-decoration: underline;
+}
+
 .assembind-modal__foot {
   display: flex;
   align-items: center;
