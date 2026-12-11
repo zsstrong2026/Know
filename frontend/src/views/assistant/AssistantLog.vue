@@ -131,8 +131,8 @@ const mirrors = ref<TodoMirrorView[]>([])
 const updates = ref<TodoUpdate[]>([])
 const runs = ref<SopRunBrief[]>([])
 
-// 已点击过的分类：只有点击后才展示统计数，初始状态不显示
-const clickedCategories = ref<Set<Category>>(new Set())
+// 已加载完成的分类：未加载时不给数字，避免把「还没请求」误显示成 0
+const loadedCategories = ref<Set<Category>>(new Set())
 
 const categories = computed(() => {
   const rows = [
@@ -142,7 +142,7 @@ const categories = computed(() => {
     { key: 'update' as const, label: t('assistant.log.catUpdate'), count: updates.value.length },
     { key: 'run' as const, label: t('assistant.log.catRun'), count: runs.value.length },
   ]
-  return rows.map((c) => ({ ...c, count: clickedCategories.value.has(c.key) ? c.count : null }))
+  return rows.map((c) => ({ ...c, count: loadedCategories.value.has(c.key) ? c.count : null }))
 })
 
 const pushRows = computed(() =>
@@ -209,23 +209,27 @@ function pillClass(outcome: string): string {
 }
 
 async function loadCategory(cat: Category) {
+  // 已加载过（含空结果）直接命中缓存；请求失败不标记，下次点击可重试
+  if (loadedCategories.value.has(cat)) return
   try {
-    if (cat === 'push' && !pushes.value.length) {
+    if (cat === 'push') {
       const res = await listPushes(7)
       pushes.value = res.items.map((r) => ({ ...r, time: r.time || fmtTime(r.created_at) }))
-    } else if (cat === 'candidate' && !candidates.value.length) {
+    } else if (cat === 'candidate') {
       const res = await listCandidates()
       candidates.value = res.items
-    } else if (cat === 'mirror' && !mirrors.value.length) {
+    } else if (cat === 'mirror') {
       const res = await listMirrors()
       mirrors.value = res.items
-    } else if (cat === 'update' && !updates.value.length) {
+    } else if (cat === 'update') {
       const res = await listAllUpdates()
       updates.value = res.items
-    } else if (cat === 'run' && !runs.value.length) {
+    } else if (cat === 'run') {
       const res = await listMyRuns()
       runs.value = res.items
     }
+    // 请求成功即视为已加载（空数组也标记，从而显示真实的 0）
+    loadedCategories.value.add(cat)
   } catch {
     // 未装配 / 无权限时静默，保留空态。
   }
@@ -233,12 +237,13 @@ async function loadCategory(cat: Category) {
 
 function switchCategory(cat: Category) {
   activeCategory.value = cat
-  clickedCategories.value.add(cat) // 点击后该分类才展示统计数
-  void loadCategory(cat)
+  void loadCategory(cat) // 已加载过的分类直接命中缓存，不再重复请求
 }
 
 onMounted(() => {
-  void loadCategory('push')
+  // 进入页面即并行拉取五个分类，加载完成后统一展示统计数
+  const all: Category[] = ['push', 'candidate', 'mirror', 'update', 'run']
+  void Promise.all(all.map((cat) => loadCategory(cat)))
 })
 </script>
 
