@@ -496,24 +496,30 @@ func (e *Engine) sweepApprovalTimeouts(ctx context.Context) {
 	}
 }
 
-// remindApprovalTimeout 发一次审批超时提醒（同一节点已提醒过则跳过）。
+// remindApprovalTimeout 发一次审批超时提醒：先在 run.HumanContext 里以 CAS 占位
+// (Source=system_reminder)，只有占到位的调用方发通知——多副本并发与下一轮清扫都
+// 不会重复提醒。顺序是「先占位、再通知」：进程在两步之间崩溃最多丢一次提醒，
+// 比反过来（先通知、后落标记）导致用户收到两条更容易接受。
 func (e *Engine) remindApprovalTimeout(
 	ctx context.Context, run *types.SopRun, node *types.SopNode, nr *types.SopNodeRun,
 ) {
-	for _, h := range run.HumanContext {
-		if h.Source == systemReminderSource && h.NodeID == nr.NodeID {
-			return
-		}
+	entry := types.SopHumanContextEntry{
+		At:     time.Now(),
+		Source: systemReminderSource,
+		NodeID: nr.NodeID,
+		Text:   fmt.Sprintf("审批已等待超过 %d 小时，请尽快处理", node.ApprovalTimeoutHours),
 	}
-	body := fmt.Sprintf("审批已等待超过 %d 小时，请尽快处理", node.ApprovalTimeoutHours)
-	if e.deps.Notify != nil {
-		e.deps.Notify(ctx, run.TenantID, "sop_approval", firstNonEmpty(node.Name, node.ID), body, run.ID)
-	}
-	run.HumanContext = append(run.HumanContext, types.SopHumanContextEntry{
-		At: time.Now(), Source: systemReminderSource, NodeID: nr.NodeID, Text: body,
-	})
-	if err := e.deps.Runs.UpdateRun(ctx, run); err != nil {
+	won, err := e.deps.Runs.AppendHumanContextOnce(ctx, run.TenantID, run.ID, entry)
+	if err != nil {
 		log.Printf("[sop-engine] 运行 %s 审批提醒标记写入失败：%v", run.ID, err)
+		return
+	}
+	if !won {
+		// 已有别的路径提醒过，或本轮 CAS 落败：交给下一轮重新读取后判断。
+		return
+	}
+	if e.deps.Notify != nil {
+		e.deps.Notify(ctx, run.TenantID, "sop_approval", firstNonEmpty(node.Name, node.ID), entry.Text, run.ID)
 	}
 }
 

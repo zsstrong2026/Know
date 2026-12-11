@@ -156,14 +156,6 @@ func TestWorkbenchTodoRepoMirrorLifecycle(t *testing.T) {
 	require.Equal(t, "跟张总对预算（改）", storedMirror.Title)
 	require.Equal(t, "doing", storedMirror.Status)
 
-	require.NoError(t, repo.BumpRemindersSent(ctx, "mir-1"))
-	require.NoError(t, db.Where("id = ?", "mir-1").First(&storedMirror).Error)
-	require.Equal(t, 1, storedMirror.RemindersSent, "bump increments by one")
-
-	require.NoError(t, repo.BumpRemindersSent(ctx, "mir-1"))
-	require.NoError(t, db.Where("id = ?", "mir-1").First(&storedMirror).Error)
-	require.Equal(t, 2, storedMirror.RemindersSent)
-
 	// A non-terminal status change keeps the row due (terminal ones are covered by
 	// TestWorkbenchTodoRepoDueMirrorsSkipsTerminal).
 	require.NoError(t, repo.UpdateMirrorStatus(ctx, 7, "user-1", "item-1", "row-1", "blocked"))
@@ -186,13 +178,13 @@ func TestWorkbenchTodoRepoMirrorLifecycle(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Equal(t, "mir-1", got[0].ID)
 
-	// Once the reminder budget is spent the row stops being due.
-	for i := 0; i < 2; i++ {
-		require.NoError(t, repo.BumpRemindersSent(ctx, "mir-1"))
-	}
+	// 一个提醒计划只推一次：推过一次后计数为 1，该行不再回到到期批次里。
+	require.NoError(t, repo.BumpRemindersSent(ctx, "mir-1"))
+	require.NoError(t, db.Where("id = ?", "mir-1").First(&storedMirror).Error)
+	require.Equal(t, 1, storedMirror.RemindersSent)
 	got, err = repo.DueMirrors(ctx, now, 10)
 	require.NoError(t, err)
-	require.Empty(t, got, "three reminders is the cap")
+	require.Empty(t, got, "one reminder per plan")
 }
 
 // TestWorkbenchTodoRepoDueMirrorsSkipsTerminal is the batch-starvation guard:
@@ -327,7 +319,7 @@ func TestWorkbenchTodoRepoUpdateLifecycle(t *testing.T) {
 
 // TestWorkbenchTodoRepoUpsertResetsRemindersOnReschedule is B4: a rescheduled
 // row (remind_at changes) must get its reminder budget back, or an item that
-// already spent its 3 reminders would never remind again after being moved.
+// already went through its reminder would never remind again after being moved.
 func TestWorkbenchTodoRepoUpsertResetsRemindersOnReschedule(t *testing.T) {
 	db := newWorkbenchTodoTestDB(t)
 	repo := NewWorkbenchTodoRepository(db)

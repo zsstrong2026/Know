@@ -115,6 +115,15 @@ type SopRunRepository interface {
 	) ([]types.SopRun, error)
 	// UpdateRun 只写运行态列白名单；未命中（含跨租户）返回 gorm.ErrRecordNotFound。
 	UpdateRun(ctx context.Context, run *types.SopRun) error
+	// AppendHumanContextOnce 幂等追加一条人工上下文：以条目的 (Source, NodeID) 为去重键，
+	// 仅当库里还没有该键时写入并返回 true（调用方由此拿到「唯一一次」的动作权）；
+	// 已存在或并发落败返回 (false, nil)，由下一轮调度重新读取后再判断。
+	//
+	// 只写 human_context 与 updated_at 两列，不能用整行 UpdateRun 代替：调用方手里的
+	// 运行快照可能已落后，整行回写会把同时被改动的 status/lease 等列用旧值冲回去。
+	AppendHumanContextOnce(
+		ctx context.Context, tenantID uint64, runID string, entry types.SopHumanContextEntry,
+	) (bool, error)
 	// ClaimDue CAS 认领一条 queued 运行：成功返回转 running 的行，无候选返回 (nil,nil)。
 	ClaimDue(ctx context.Context, leaseUntil time.Time) (*types.SopRun, error)
 	Heartbeat(ctx context.Context, runID string, leaseUntil time.Time) error

@@ -145,6 +145,47 @@ func (r *SopRunRepo) UpdateRun(ctx context.Context, run *types.SopRun) error {
 	return nil
 }
 
+// AppendHumanContextOnce 幂等追加一条人工上下文（审批超时提醒的「先占位、再通知」）。
+//
+// 去重键是条目的 (Source, NodeID)：库里已有同键条目时返回 (false, nil)，说明别的
+// 副本或上一轮已占过位；读到快照后以 updated_at 做乐观 CAS，落败同样返回
+// (false, nil)——下一轮清扫（2 秒后）会重新读行再判断，既不丢提醒也不重复提醒。
+//
+// 只写 human_context 与 updated_at 两列：调用方手里的运行快照可能已落后，整行回写
+// 会把调度器同时改动的 status/lease_until 等列冲回旧值。
+func (r *SopRunRepo) AppendHumanContextOnce(
+	ctx context.Context, tenantID uint64, runID string, entry types.SopHumanContextEntry,
+) (bool, error) {
+	db := r.db.WithContext(ctx)
+	var snap types.SopRun
+	q := db.Select("id", "tenant_id", "human_context", "updated_at")
+	if tenantID == 0 {
+		q = q.Where("id = ?", runID)
+	} else {
+		q = q.Where("tenant_id = ? AND id = ?", tenantID, runID)
+	}
+	if err := q.First(&snap).Error; err != nil {
+		return false, err
+	}
+	for _, h := range snap.HumanContext {
+		if h.Source == entry.Source && h.NodeID == entry.NodeID {
+			return false, nil
+		}
+	}
+
+	next := make([]types.SopHumanContextEntry, 0, len(snap.HumanContext)+1)
+	next = append(next, snap.HumanContext...)
+	next = append(next, entry)
+	res := db.Model(&types.SopRun{}).
+		Select("human_context", "updated_at").
+		Where("id = ? AND tenant_id = ? AND updated_at = ?", runID, snap.TenantID, snap.UpdatedAt).
+		Updates(types.SopRun{HumanContext: next, UpdatedAt: time.Now()})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected == 1, nil
+}
+
 // ClaimDue 以 CAS 认领一个 queued run 并转 running、写入租约。
 //
 // 并发正确性：只有真正把 status 从 queued 改成 running 的调用方（RowsAffected>0 /

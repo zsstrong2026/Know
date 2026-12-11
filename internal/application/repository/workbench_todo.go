@@ -11,9 +11,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// maxWorkbenchReminders caps how often a single mirror row is reminded. The
-// scheduler stops picking a row once it reaches the cap.
-const maxWorkbenchReminders = 3
+// maxWorkbenchReminders 是单个提醒计划的推送次数上限。取 1 表示“一个提醒只响一次”：
+// 推送成功后 reminders_sent 即为 1，DueMirrors 不会再扫到该行，避免调度器每 5 分钟
+// 把同一条提醒重复推给用户；用户改期（remind_at 变化）时计数器清零，新计划重新提醒。
+const maxWorkbenchReminders = 1
 
 type workbenchTodoRepository struct {
 	db *gorm.DB
