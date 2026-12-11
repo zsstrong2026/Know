@@ -1275,7 +1275,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// 推送审计仓储（实现 types.PushLogWriter）；同时供推送写入与记录页读取。
 	must(container.Provide(repository.NewPushLogRepository))
 	must(container.Invoke(registerIMService))
-	must(container.Invoke(wireProfileDirtyHooks))
+	must(container.Invoke(wireProfileHooks))
 	// IM 主动触发：进程内周期任务调度，当前注册待办到期提醒（每 5 分钟一批）。
 	must(container.Invoke(startBackgroundJobs))
 	must(container.Provide(handler.NewIMHandler))
@@ -3406,9 +3406,9 @@ func sopWorkspaceRoot() string {
 	return filepath.Join(config.ConfigDir(), "data", "sop-workspaces")
 }
 
-// wireProfileDirtyHooks 把画像刷新触发器注入三个来源（记忆/洞察/工作台），
-// 让日常行为持续喂养画像。任一处未装配时不注入，行为不变。
-func wireProfileDirtyHooks(
+// wireProfileHooks 把画像接到三个写入来源（记忆/洞察/工作台）与工作台目标规划的读取，
+// 让日常行为持续喂养画像，新建目标时又能用上画像。任一处未装配时不注入，行为不变。
+func wireProfileHooks(
 	profileSvc *profilesvc.Service,
 	memSvc interfaces.MemoryService,
 	insightSvc *insightsvc.Service,
@@ -3427,6 +3427,8 @@ func wireProfileDirtyHooks(
 	}
 	if aiSvc != nil {
 		aiSvc.WithProfileDirty(profileSvc)
+		// 新建目标时读取画像，作为追问与方案的背景；只读，不影响 dirty 触发。
+		aiSvc.WithProfileReader(workbenchProfileAdapter{inner: profileSvc})
 	}
 }
 

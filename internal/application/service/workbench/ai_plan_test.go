@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"testing"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -132,3 +133,71 @@ func TestPlan_NormalizesHistory(t *testing.T) {
 }
 
 func boolPtr(value bool) *bool { return &value }
+
+// fakeProfileReader 是画像读取的桩，用于断言规划提示词是否带上画像。
+type fakeProfileReader struct {
+	facts []ProfileFact
+	err   error
+	calls int
+}
+
+func (f *fakeProfileReader) ReadProfileFacts(
+	_ context.Context, _ uint64, _ string,
+) ([]ProfileFact, error) {
+	f.calls++
+	return f.facts, f.err
+}
+
+// 画像可用时进入提示词：已确认条目不标注，待确认条目带上标记，且系统提示包含追问规则。
+func TestPlan_InjectsProfileFacts(t *testing.T) {
+	content := `{"phase":"clarify","questions":[{"question":"你现在是一个人推进吗？","guess":"是"}]}`
+	model := &fakeChat{modelID: "m1", chunks: []string{content}}
+	models := &fakeModels{
+		model:  model,
+		models: []*types.Model{{ID: "m1", Type: types.ModelTypeKnowledgeQA}},
+	}
+	reader := &fakeProfileReader{facts: []ProfileFact{
+		{Domain: types.ProfileDomainPerson, Name: "沟通偏好", Value: `"结论先行"`},
+		{Domain: types.ProfileDomainResource, Name: "资源约束", Value: `["单人开发","没有测试"]`, Unconfirmed: true},
+	}}
+	svc := newInlineService(models, &fakeAgents{}, nil).WithProfileReader(reader)
+
+	_, err := svc.Plan(inlineCtx(), types.WorkbenchAIPlanRequest{
+		Goal:         "想上线一个内部工具，但人手不够",
+		UseKnowledge: boolPtr(false),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, reader.calls)
+	require.NotEmpty(t, model.lastMessages)
+
+	system := model.lastMessages[0]
+	assert.Equal(t, "system", system.Role, "系统提示必须真的发给模型")
+	assert.Contains(t, system.Content, "追问只问画像里没有的")
+
+	user := model.lastMessages[len(model.lastMessages)-1]
+	assert.Equal(t, "user", user.Role)
+	assert.Contains(t, user.Content, "【人】")
+	assert.Contains(t, user.Content, "沟通偏好：结论先行")
+	assert.Contains(t, user.Content, "资源约束：单人开发、没有测试（待确认）")
+}
+
+// 画像读取失败只降级为「没有画像」，规划照常返回追问。
+func TestPlan_ProfileReadFailureDoesNotBlock(t *testing.T) {
+	content := `{"phase":"clarify","questions":[{"question":"还要问吗？","guess":"要"}]}`
+	model := &fakeChat{modelID: "m1", chunks: []string{content}}
+	models := &fakeModels{
+		model:  model,
+		models: []*types.Model{{ID: "m1", Type: types.ModelTypeKnowledgeQA}},
+	}
+	svc := newInlineService(models, &fakeAgents{}, nil).
+		WithProfileReader(&fakeProfileReader{err: assert.AnError})
+
+	card, err := svc.Plan(inlineCtx(), types.WorkbenchAIPlanRequest{
+		Goal:         "困境",
+		UseKnowledge: boolPtr(false),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, types.WorkbenchAIPlanPhaseClarify, card.Phase)
+	assert.NotContains(t, model.lastMessages[len(model.lastMessages)-1].Content, "用户画像",
+		"读取失败时不应凭空生成画像段")
+}

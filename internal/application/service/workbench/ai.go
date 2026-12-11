@@ -79,6 +79,8 @@ type AIService struct {
 	todoReminders *TodoReminderDeps
 	// profileDirty 供待办完成/取消时置画像 dirty（行为是画像来源之一）。可为 nil。
 	profileDirty ProfileDirtyMarker
+	// profile 供「AI 新建目标」读取用户画像作为提问背景；未注入时规划不带画像。
+	profile ProfileFactReader
 	// docSource 供「章节文档归档后识别事项」取任务与渲染正文；未注入时
 	// source_type=doc 的识别返回 not found，不影响条目来源的识别。
 	docSource DocArchiveSource
@@ -483,5 +485,24 @@ type ProfileDirtyMarker interface {
 // WithProfileDirty 注入画像刷新触发器；未注入时行为不变。
 func (s *AIService) WithProfileDirty(m ProfileDirtyMarker) *AIService {
 	s.profileDirty = m
+	return s
+}
+
+// ProfileFactReader 是画像读取的窄接口（同样避免 workbench 包 import profile 包）。
+type ProfileFactReader interface {
+	ReadProfileFacts(ctx context.Context, tenantID uint64, ownerID string) ([]ProfileFact, error)
+}
+
+// ProfileFact 是一条可读画像；Unconfirmed 表示尚未被用户确认，只能当推测用。
+type ProfileFact struct {
+	Domain      string
+	Name        string
+	Value       string
+	Unconfirmed bool
+}
+
+// WithProfileReader 注入画像读取能力；未注入时新建目标不参考画像，行为不变。
+func (s *AIService) WithProfileReader(r ProfileFactReader) *AIService {
+	s.profile = r
 	return s
 }

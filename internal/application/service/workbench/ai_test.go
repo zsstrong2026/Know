@@ -25,7 +25,8 @@ type fakeChat struct {
 	lastMessages []chat.Message
 }
 
-func (f *fakeChat) Chat(_ context.Context, _ []chat.Message, _ *chat.ChatOptions) (*types.ChatResponse, error) {
+func (f *fakeChat) Chat(_ context.Context, messages []chat.Message, _ *chat.ChatOptions) (*types.ChatResponse, error) {
+	f.lastMessages = append([]chat.Message(nil), messages...)
 	return &types.ChatResponse{Content: strings.Join(f.chunks, "")}, nil
 }
 

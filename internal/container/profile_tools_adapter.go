@@ -5,6 +5,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
 	profilesvc "github.com/Tencent/WeKnora/internal/application/service/profile"
+	workbenchservice "github.com/Tencent/WeKnora/internal/application/service/workbench"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -36,6 +37,33 @@ func (a profileToolsAdapter) Lookup(
 		res.Domains = append(res.Domains, pd)
 	}
 	return res, nil
+}
+
+// workbenchProfileAdapter 把 *profile.Service 适配成工作台规划用的画像读取面。
+type workbenchProfileAdapter struct {
+	inner *profilesvc.Service
+}
+
+// ReadProfileFacts 实现 workbenchservice.ProfileFactReader：按三域返回可读条目。
+func (a workbenchProfileAdapter) ReadProfileFacts(
+	ctx context.Context, tenantID uint64, ownerID string,
+) ([]workbenchservice.ProfileFact, error) {
+	if a.inner == nil {
+		return nil, nil
+	}
+	domains, err := a.inner.LookupForTool(ctx, tenantID, ownerID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	facts := make([]workbenchservice.ProfileFact, 0, len(domains))
+	for _, d := range domains {
+		for _, it := range d.Items {
+			facts = append(facts, workbenchservice.ProfileFact{
+				Domain: d.Domain, Name: it.Name, Value: it.Value, Unconfirmed: it.Unconfirmed,
+			})
+		}
+	}
+	return facts, nil
 }
 
 // profileLookupSetter 是 agentService.SetProfileLookup 的最小接口面。
