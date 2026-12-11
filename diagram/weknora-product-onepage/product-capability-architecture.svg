@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" role="img" aria-label="天禄产品能力架构图">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap');
+      text { font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'JetBrains Mono', sans-serif; }
+    </style>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="1200" height="675" fill="#f8fafc"/>
+
+  <!-- 定位横幅 -->
+  <rect x="16" y="16" width="1168" height="84" rx="10" fill="rgba(14,116,144,0.08)" stroke="#0891b2" stroke-width="1.5"/>
+  <text x="36" y="58" fill="#0f172a" font-size="24" font-weight="700">天禄 · 企业级知识库生产力平台</text>
+  <text x="36" y="82" fill="#475569" font-size="11">企业级知识库底座搭建的生产力平台 · 从知识治理到智能执行，让企业知识长成生产力</text>
+  <rect x="1046" y="42" width="118" height="32" rx="16" fill="rgba(14,116,144,0.12)" stroke="#0891b2" stroke-width="1"/>
+  <text x="1105" y="63" fill="#0891b2" font-size="11" font-weight="600" text-anchor="middle">产品定位</text>
+
+  <!-- 分区标题 -->
+  <text x="16" y="126" fill="#0f172a" font-size="10" font-weight="700">核心功能</text>
+  <text x="1184" y="126" fill="#94a3b8" font-size="9" text-anchor="end">能力递进：治理 → 生产 → 记录 → 执行 → 主动</text>
+  <line x1="16" y1="132" x2="1184" y2="132" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- 01 工作知识治理 -->
+  <g>
+    <rect x="16" y="142" width="216" height="230" rx="8" fill="#f8fafc"/>
+    <rect x="16" y="142" width="216" height="230" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="16" y="142" width="216" height="4" rx="2" fill="#0891b2"/>
+    <text x="36" y="172" fill="#0891b2" font-size="10" font-weight="700" letter-spacing="1">01</text>
+    <text x="36" y="200" fill="#0f172a" font-size="15" font-weight="600">工作知识治理</text>
+    <line x1="36" y1="214" x2="212" y2="214" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="36" y="246" fill="#475569" font-size="12">现有资料统一入库、</text>
+    <text x="36" y="270" fill="#475569" font-size="12">结构化维护与知识更新</text>
+    <text x="36" y="334" fill="#94a3b8" font-size="9">统一入库 · 结构化 · 可溯源</text>
+  </g>
+
+  <!-- 02 知识库 Agent 生产力 -->
+  <g>
+    <rect x="254" y="142" width="216" height="230" rx="8" fill="#f8fafc"/>
+    <rect x="254" y="142" width="216" height="230" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="254" y="142" width="216" height="4" rx="2" fill="#0891b2"/>
+    <text x="274" y="172" fill="#0891b2" font-size="10" font-weight="700" letter-spacing="1">02</text>
+    <text x="274" y="200" fill="#0f172a" font-size="15" font-weight="600">知识库 Agent 生产力</text>
+    <line x1="274" y1="214" x2="450" y2="214" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="274" y="246" fill="#475569" font-size="12">基于私有知识作答、</text>
+    <text x="274" y="270" fill="#475569" font-size="12">推理与内容创作</text>
+    <text x="274" y="334" fill="#94a3b8" font-size="9">私有知识 · 多步推理 · 创作</text>
+  </g>
+
+  <!-- 03 工作笔记维护 -->
+  <g>
+    <rect x="492" y="142" width="216" height="230" rx="8" fill="#f8fafc"/>
+    <rect x="492" y="142" width="216" height="230" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="492" y="142" width="216" height="4" rx="2" fill="#0891b2"/>
+    <text x="512" y="172" fill="#0891b2" font-size="10" font-weight="700" letter-spacing="1">03</text>
+    <text x="512" y="200" fill="#0f172a" font-size="15" font-weight="600">工作笔记维护</text>
+    <line x1="512" y1="214" x2="688" y2="214" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="512" y="246" fill="#475569" font-size="12">笔记随工作生成，</text>
+    <text x="512" y="270" fill="#475569" font-size="12">持续沉淀为知识</text>
+    <text x="512" y="334" fill="#94a3b8" font-size="9">随手记录 · 自动整理 · 沉淀</text>
+  </g>
+
+  <!-- 04 工作项 SOP 自动执行 -->
+  <g>
+    <rect x="730" y="142" width="216" height="230" rx="8" fill="#f8fafc"/>
+    <rect x="730" y="142" width="216" height="230" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="730" y="142" width="216" height="4" rx="2" fill="#0891b2"/>
+    <text x="750" y="172" fill="#0891b2" font-size="10" font-weight="700" letter-spacing="1">04</text>
+    <text x="750" y="200" fill="#0f172a" font-size="15" font-weight="600">工作项 SOP 自动执行</text>
+    <line x1="750" y1="214" x2="926" y2="214" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="750" y="246" fill="#475569" font-size="12">标准流程按节点执行，</text>
+    <text x="750" y="270" fill="#475569" font-size="12">产物可验收</text>
+    <text x="750" y="334" fill="#94a3b8" font-size="9">节点执行 · 产物验收</text>
+  </g>
+
+  <!-- 05 主动式个人智能体 -->
+  <g>
+    <rect x="968" y="142" width="216" height="230" rx="8" fill="#f8fafc"/>
+    <rect x="968" y="142" width="216" height="230" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="968" y="142" width="216" height="4" rx="2" fill="#0891b2"/>
+    <text x="988" y="172" fill="#0891b2" font-size="10" font-weight="700" letter-spacing="1">05</text>
+    <text x="988" y="200" fill="#0f172a" font-size="15" font-weight="600">主动式个人智能体</text>
+    <line x1="988" y1="214" x2="1164" y2="214" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="988" y="246" fill="#475569" font-size="12">主动识别待办、跟进提醒，</text>
+    <text x="988" y="270" fill="#475569" font-size="12">个人事项自己管</text>
+    <text x="988" y="334" fill="#94a3b8" font-size="9">待办识别 · 跟进提醒</text>
+  </g>
+
+  <!-- 递进箭头 -->
+  <path d="M 237 250 L 249 257 L 237 264" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 475 250 L 487 257 L 475 264" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 713 250 L 725 257 L 713 264" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 951 250 L 963 257 L 951 264" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- 提效价值：连接线 -->
+  <line x1="124" y1="372" x2="124" y2="388" stroke="#cbd5e1" stroke-width="1.4"/>
+  <line x1="362" y1="372" x2="362" y2="388" stroke="#cbd5e1" stroke-width="1.4"/>
+  <line x1="600" y1="372" x2="600" y2="388" stroke="#cbd5e1" stroke-width="1.4"/>
+  <line x1="838" y1="372" x2="838" y2="388" stroke="#cbd5e1" stroke-width="1.4"/>
+  <line x1="1076" y1="372" x2="1076" y2="388" stroke="#cbd5e1" stroke-width="1.4"/>
+
+  <!-- 提效价值：01 -->
+  <g>
+    <rect x="16" y="388" width="216" height="102" rx="8" fill="rgba(5,150,105,0.07)" stroke="#059669" stroke-width="1"/>
+    <text x="36" y="410" fill="#059669" font-size="9.5" font-weight="600" letter-spacing="1">提效</text>
+    <text x="36" y="440" fill="#0f172a" font-size="13.5" font-weight="600">资料不散落</text>
+    <text x="36" y="462" fill="#64748b" font-size="10.5">一次治理长期复用</text>
+  </g>
+
+  <!-- 提效价值：02 -->
+  <g>
+    <rect x="254" y="388" width="216" height="102" rx="8" fill="rgba(5,150,105,0.07)" stroke="#059669" stroke-width="1"/>
+    <text x="274" y="410" fill="#059669" font-size="9.5" font-weight="600" letter-spacing="1">提效</text>
+    <text x="274" y="440" fill="#0f172a" font-size="13.5" font-weight="600">从查资料到出结果</text>
+    <text x="274" y="462" fill="#64748b" font-size="10.5">答案有依据、可核查</text>
+  </g>
+
+  <!-- 提效价值：03 -->
+  <g>
+    <rect x="492" y="388" width="216" height="102" rx="8" fill="rgba(5,150,105,0.07)" stroke="#059669" stroke-width="1"/>
+    <text x="512" y="410" fill="#059669" font-size="9.5" font-weight="600" letter-spacing="1">提效</text>
+    <text x="512" y="440" fill="#0f172a" font-size="13.5" font-weight="600">过程不丢</text>
+    <text x="512" y="462" fill="#64748b" font-size="10.5">经验可复用、可传承</text>
+  </g>
+
+  <!-- 提效价值：04 -->
+  <g>
+    <rect x="730" y="388" width="216" height="102" rx="8" fill="rgba(5,150,105,0.07)" stroke="#059669" stroke-width="1"/>
+    <text x="750" y="410" fill="#059669" font-size="9.5" font-weight="600" letter-spacing="1">提效</text>
+    <text x="750" y="440" fill="#0f172a" font-size="13.5" font-weight="600">流程自动跑</text>
+    <text x="750" y="462" fill="#64748b" font-size="10.5">交付标准统一</text>
+  </g>
+
+  <!-- 提效价值：05 -->
+  <g>
+    <rect x="968" y="388" width="216" height="102" rx="8" fill="rgba(5,150,105,0.07)" stroke="#059669" stroke-width="1"/>
+    <text x="988" y="410" fill="#059669" font-size="9.5" font-weight="600" letter-spacing="1">提效</text>
+    <text x="988" y="440" fill="#0f172a" font-size="13.5" font-weight="600">事项不漏</text>
+    <text x="988" y="462" fill="#64748b" font-size="10.5">跟进不靠记忆</text>
+  </g>
+
+  <!-- 主线结论 -->
+  <rect x="16" y="510" width="1168" height="90" rx="10" fill="rgba(37,99,235,0.06)" stroke="#2563eb" stroke-width="1"/>
+  <text x="600" y="548" fill="#0f172a" font-size="16" font-weight="600" text-anchor="middle">知识治理 → 智能生产 → 过程记录 → 流程执行 → 主动管理</text>
+  <text x="600" y="574" fill="#475569" font-size="10" text-anchor="middle">覆盖知识、内容、过程、流程、事项，一条链路闭环</text>
+
+  <!-- 页脚 -->
+  <text x="600" y="634" fill="#94a3b8" font-size="9" text-anchor="middle">私有化部署 · 数据不出域 · 能力嵌入日常流程，而非外挂聊天窗</text>
+</svg>
