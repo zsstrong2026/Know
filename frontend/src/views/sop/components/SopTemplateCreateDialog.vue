@@ -76,10 +76,10 @@
  * 三个字段：
  *  - 名称必填；
  *  - 描述可选，用于模板卡片展示；
- *  - AI 编排提示词可选，内置一段提示词模板，用户改动后创建完成会自动触发一次编排。
+ *  - AI 编排提示词可选，默认不预填、不选中任何行业示例，用户填写后创建完成会自动触发一次编排。
  *
- * 「是否自动编排」的判定放在组件内：提示词非空且与内置模板不同即视为用户已编辑，
- * 避免把用户只是打开弹窗、没动过提示词的情况也当成一次编排请求。
+ * 「是否自动编排」的判定放在组件内：提示词非空即视为用户要编排，
+ * 避免把用户只是打开弹窗、没填提示词的情况也当成一次编排请求。
  */
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -104,8 +104,8 @@ const name = ref('');
 const description = ref('');
 const aiPrompt = ref('');
 
-/** 当前选中的行业示例（仅用于高亮，不参与提交）。 */
-const activeExample = ref('product');
+/** 当前选中的行业示例（仅用于高亮，不参与提交）；默认不选中任何示例。 */
+const activeExample = ref('');
 
 /** 行业示例清单：key 对应 i18n 的 sop.tpl.aiPromptExamples.<key>。 */
 const examples = computed(() => [
@@ -125,21 +125,12 @@ const examples = computed(() => [
   { key: 'security', label: t('sop.tpl.aiExampleSecurity') },
 ]);
 
-/** 内置提示词模板：每次打开弹窗都重置，用户在此基础上补充自己的需求。 */
-function defaultPrompt(): string {
-  return t('sop.tpl.aiPromptExamples.product');
-}
-
 /** 点示例：整段填入输入框（覆盖当前内容），用户再按自己业务改写。 */
 function pickExample(key: string) {
   if (props.creating) return;
   activeExample.value = key;
   aiPrompt.value = t(`sop.tpl.aiPromptExamples.${key}`);
 }
-
-const promptDirty = computed(
-  () => aiPrompt.value.trim() !== '' && aiPrompt.value.trim() !== defaultPrompt().trim(),
-);
 
 const canSubmit = computed(() => name.value.trim().length > 0);
 
@@ -149,8 +140,8 @@ watch(
     if (!open) return;
     name.value = '';
     description.value = '';
-    activeExample.value = 'product';
-    aiPrompt.value = defaultPrompt();
+    activeExample.value = '';
+    aiPrompt.value = '';
   },
   { immediate: true },
 );
@@ -162,11 +153,11 @@ function close() {
 
 function onConfirm() {
   if (!canSubmit.value || props.creating) return;
-  // 提示词未改动就传空串：设计器不会自动编排，画布保持空白
+  // 提示词为空就不触发编排：设计器不会自动编排，画布保持空白
   emit('submit', {
     name: name.value.trim(),
     description: description.value.trim(),
-    aiPrompt: promptDirty.value ? aiPrompt.value.trim() : '',
+    aiPrompt: aiPrompt.value.trim(),
   });
 }
 </script>

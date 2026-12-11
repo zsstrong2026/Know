@@ -76,12 +76,24 @@
 
     <!-- 运行 -->
     <section v-else class="card">
-      <div class="card__head"><h4>{{ $t('assistant.log.catRun') }}</h4></div>
-      <div v-for="r in runs" :key="r.id" class="push-row">
+      <div class="card__head">
+        <h4>{{ $t('assistant.log.catRun') }}</h4>
+        <span class="card__hint">{{ $t('assistant.log.runHint') }}</span>
+      </div>
+      <div
+        v-for="r in runs"
+        :key="r.id"
+        class="push-row push-row--link"
+        role="button"
+        tabindex="0"
+        @click="openRun(r.id)"
+        @keydown.enter="openRun(r.id)"
+      >
         <span class="push-row__dot" :class="runDot(r.status)" />
-        <span class="push-row__text">{{ r.id }}</span>
-        <span class="pill" :class="runPill(r.status)">{{ r.status }}</span>
-        <span class="push-row__time">{{ fmtTime(r.created_at) }}</span>
+        <span class="push-row__text" :title="runTitle(r)">{{ runTitle(r) }}</span>
+        <span v-if="runMeta(r)" class="push-row__meta">{{ runMeta(r) }}</span>
+        <span class="pill" :class="runPill(r.status)">{{ runStatusLabel(r.status) }}</span>
+        <span class="push-row__time">{{ fmtDate(r.created_at) }}</span>
       </div>
       <p v-if="!runs.length" class="card__empty">{{ $t('assistant.overview.empty') }}</p>
     </section>
@@ -106,6 +118,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import {
   listPushes,
   listCandidates,
@@ -122,6 +135,7 @@ import {
 type Category = 'push' | 'candidate' | 'mirror' | 'update' | 'run'
 
 const { t } = useI18n()
+const router = useRouter()
 const activeCategory = ref<Category>('push')
 const blockedOnly = ref(false)
 
@@ -199,6 +213,50 @@ function runPill(status: string): string {
     case 'waiting': case 'queued': return 'pill--warn'
     default: return ''
   }
+}
+
+/** 运行主标题：优先关联事项标题，其次 SOP 模板名，兜底「未命名运行」。 */
+function runTitle(r: SopRunBrief): string {
+  // 事项优先（带编号更好辨认），没有关联事项时退回模板名
+  if (r.item_title) return r.item_no ? `${r.item_no} ${r.item_title}` : r.item_title
+  return r.template_name || t('assistant.log.runUntitled')
+}
+
+/** 运行副信息：主标题用事项标题时补模板名，再拼触发来源。 */
+function runMeta(r: SopRunBrief): string {
+  const parts: string[] = []
+  if (r.item_title && r.template_name) parts.push(r.template_name)
+  const trigger = triggerLabel(r.trigger_kind)
+  if (trigger) parts.push(trigger)
+  return parts.join(' · ')
+}
+
+function triggerLabel(kind?: string): string {
+  switch (kind) {
+    case 'manual': return t('assistant.log.runTriggerManual')
+    case 'schedule': return t('assistant.log.runTriggerSchedule')
+    case 'api': return t('assistant.log.runTriggerApi')
+    case 'child_run': return t('assistant.log.runTriggerChildRun')
+    default: return kind || ''
+  }
+}
+
+function runStatusLabel(status: string): string {
+  switch ((status || '').toLowerCase()) {
+    case 'succeeded': return t('assistant.log.runStatusSucceeded')
+    case 'failed': return t('assistant.log.runStatusFailed')
+    case 'running': return t('assistant.log.runStatusRunning')
+    case 'queued': return t('assistant.log.runStatusQueued')
+    case 'waiting': return t('assistant.log.runStatusWaiting')
+    case 'paused': return t('assistant.log.runStatusPaused')
+    case 'canceled': case 'cancelled': return t('assistant.log.runStatusCanceled')
+    default: return status || '—'
+  }
+}
+
+/** 点击运行行进入 SOP 运行详情，看完整产物与步骤。 */
+function openRun(id: string) {
+  void router.push({ name: 'sopRunDetail', params: { id } })
 }
 
 function pillClass(outcome: string): string {
@@ -334,6 +392,22 @@ onMounted(() => {
 
   &__meta { font-size: 11px; color: var(--td-text-color-placeholder); white-space: nowrap; }
   &__time { font-size: 11px; color: var(--td-text-color-placeholder); white-space: nowrap; }
+
+  /* 运行行可点进详情 */
+  &--link {
+    cursor: pointer;
+    border-radius: 6px;
+
+    &:hover { background: var(--td-bg-color-secondarycontainer); }
+    &:focus-visible { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
+
+    /* 副信息在窄面板里截断，别把主标题挤没 */
+    .push-row__meta {
+      max-width: 42%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
 }
 
 .pill {

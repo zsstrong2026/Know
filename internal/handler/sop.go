@@ -103,7 +103,7 @@ func NewSOPHandler(d SOPHandlerDeps) *SOPHandler {
 		runs2: d.RunSvc, engine: d.Engine, hub: d.Hub,
 		ai: d.AIService, airunner: d.AIRunner,
 		approvals: d.Approvals, triggers: d.Triggers, creds: d.Creds, credSvc: d.CredSvc,
-		trigger: d.Trigger,
+		trigger:    d.Trigger,
 		credDelete: d.CredDelete, ingest: d.Ingest,
 		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc, agents: d.Agents,
 	}
@@ -163,6 +163,8 @@ var sopSentinels = []error{
 	sop.ErrSopAIAgentUnavailable,
 	sop.ErrSopItemSplitTooDeep, sop.ErrSopItemSplitEmpty, sop.ErrSopItemSplitTooMany,
 	sop.ErrSopItemParentIsBig, sop.ErrSopItemChildNotFound,
+	// 产物归档：类型不支持/未绑定知识库属于用户可自行纠正的情况，给 400 而不是 500。
+	sop.ErrSopArchiveUnsupported, sop.ErrSopArchiveNoKB,
 }
 
 // sopIsClientError 判断是否为业务校验错误（也接受 types 层直接给出的校验文案）。

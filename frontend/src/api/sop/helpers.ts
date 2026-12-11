@@ -20,7 +20,7 @@ export const EXEC_STATE_LABELS: Record<ExecState, string> = {
   none: '尚未执行',
   running: '正在推进',
   intervene: '需要介入',
-  pr: '待处理 PR',
+  pr: '待验收',
   closed: '已闭环',
 };
 
@@ -38,11 +38,24 @@ export const ITEM_STATUS_LABELS: Record<ItemStatus, string> = {
   backlog: '待梳理',
   todo: '待启动',
   in_progress: '进行中',
-  in_review: '评审中',
+  in_review: '待验收',
   blocked: '受阻',
   done: '已完成',
   closed: '已关闭',
   cancelled: '已取消',
+};
+
+// 状态流转提示：说明当前状态「下一步能去哪、由什么触发」，用于状态标签的悬停说明。
+// 口径与后端 sopItemTransitions 保持一致（backlog→todo→进行中→待验收→已完成→已关闭）。
+export const ITEM_STATUS_HINTS: Record<ItemStatus, string> = {
+  backlog: '待梳理：补齐信息后推进到「待启动」',
+  todo: '待启动：发起运行后自动进入「进行中」',
+  in_progress: '进行中：运行成功后自动进入「待验收」',
+  in_review: '待验收：确认运行产物后标记「已完成」，不合格则退回「进行中」',
+  blocked: '受阻：解除阻塞后回到「进行中」，期间不会被运行自动推进',
+  done: '已完成：归档后关闭事项（已关闭）',
+  closed: '已关闭：只读，需重开才能继续流转',
+  cancelled: '已取消：如需继续，重开后回到「待启动」',
 };
 
 export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
@@ -69,7 +82,7 @@ export const NODE_STATUS_LABELS: Record<NodeStatus, string> = {
 /**
  * 执行情况五态派生（spec §3.2），逐分支对齐后端 types.DeriveExecState：
  * 事项终态优先；无运行或运行已取消视为尚未执行；paused 计入正在推进；
- * waiting/failed 需要介入；succeeded 待处理 PR；其余（queued 等瞬态）尚未执行。
+ * waiting/failed 需要介入；succeeded 待验收；其余（queued 等瞬态）尚未执行。
  */
 export function deriveExecState(
   itemStatus: string,

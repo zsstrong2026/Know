@@ -91,7 +91,7 @@ Know 已有 `workbench` 模块（AFFINE 式文档/画布编辑器，`workbench_i
 | brief_rendered_seq | 最近一次渲染对应的黑板序号（与 `sop_project_notes` 最大 seq 比对，相等则跳过，避免空转触发重新分块与嵌入） |
 | default_template_id | 默认 SOP 模板（事项未指定 template_id 时使用） |
 | default_executor | 新建 Agent 节点的默认执行器：`platform_agent` 或 `cli:<kind>`；节点级可覆盖 |
-| on_run_success_item_status | 运行成功后事项自动推进的目标状态（空=不自动推进）；模板级 `on_success_item_status` 优先 |
+| on_run_success_item_status | 运行成功后事项自动推进的目标状态（空=默认推进到 `in_review` 待验收）；模板级 `on_success_item_status` 优先 |
 | notify_on_gate_or_fail | 到达人工关口 / 运行失败时写 notifications（默认开） |
 | workspace_root | 本项目运行工作区根目录（默认 `data/sop/workspaces/<project_id>/`） |
 | repos JSONB | 代码仓库关联列表 `[{name,url,branch,default}]`（参照 LoopForge 项目设置·代码仓库）：url 仅允许 HTTPS/SSH Git 地址且同项目去重；name 留空自动取仓库名；branch 默认 `main`；**第一个仓库自动设为默认**，可切换；解绑默认仓库时自动顺延到剩余第一个。**独立即时生效**——增删/设默认走独立接口立即落库，不随「保存配置」提交；私有仓库凭证走本机 git 凭证管理（credential helper / ssh-agent），不落项目配置。发起运行时快照进 run（§4.4 克隆） |
@@ -120,7 +120,7 @@ Know 已有 `workbench` 模块（AFFINE 式文档/画布编辑器，`workbench_i
 | parent_id | 可选父事项（**只允许两级**：父项 parent_id 必须为空，由创建/更新校验硬拦）。空=顶层事项；非空=子项，独立编号/状态/运行，父项只做容器与进度汇总 |
 | split_source | 子项来源：`ai`（AI 拆解散列）/ `manual`（手工加行）/ `template`（模板节点产出 `out/child-items.json` 自动建） |
 
-状态机唯一写入口 `UpdateStatus → CanTransit`（沿用 pm_requirement.go:143-166 模式）。运行终态可配置自动推进事项状态：模板级 `on_success_item_status` 优先，其次项目级 `on_run_success_item_status`，都为空则不动，避免隐式改状态。
+状态机唯一写入口 `UpdateStatus → CanTransit`（沿用 pm_requirement.go:143-166 模式）。运行终态可配置自动推进事项状态：模板级 `on_success_item_status` 优先，其次项目级 `on_run_success_item_status`，都为空时默认推进到 `in_review`（待验收）——避免「运行已完成、事项仍在进行中」看起来像没跑完；默认目标对 `backlog`/`todo` 事项按状态机最短路径补齐前置状态，`blocked` 等状态不自动解阻。
 
 **父子拆分语义**：大项由 `is_big=true` 标记，**可以为空容器**（新建时「稍后再拆」），也可以已有子项；不能靠「是否有子项」反推，否则空容器会被当成独立事项。大项**不绑 SOP、不能直接发起运行**（详情抽屉「触发」替换为「拆分子事项 / 批量触发子项」；空容器时概览面板显示「大项 · 还没有子事项」并只给「拆分子事项」）；列表行「关联 SOP」显示「—」，「当前环节/进度」列改为子项徽标：有子项时 `已完成/总数` + 子项五态色点，空容器时显示「大项 · 还没有子事项」与进度「—」，操作列主按钮为「拆分子事项」。子项编号仍为平铺自增（`KNOW-13`），不使用 `KNOW-12.3` 之类层级编号，父子关系只靠 `parent_id` 表达，`is_big` 恒为 false。父项的执行情况与状态由子项汇总（`DeriveParentExecState` 纯函数，口径与五态一致：任一子项 intervene→intervene；否则任一 running→running；全部 closed→closed；否则任一 pr→pr；否则 none；**空容器=none**）；全部子项进入 done/closed 时经唯一写入口 `UpdateStatus` 把父项推进为 done。**四个拆分入口**：① 新建事项模态先选「大项」建容器，再按「子事项怎么来」三选落地（稍后再拆 / 现在手工加几行 / 现在让右侧 AI 拆）；② 大项详情抽屉「子事项」tab 里手工加行或 AI 再拆；③ 已有独立事项详情抽屉「拆成子事项」（把它升级为大项并加子项）；④ 模板节点声明 `produces_child_items=true` 时产出 `out/child-items.json`（`[{title,description,kind,template_id}]`，上限 20 条），门禁通过后引擎自动建子项（`split_source=template`）。`split_source` 取 ai/manual/template。拆分层级限制在创建与更新时校验，拒绝三级嵌套；把独立事项升为大项时若不是通过上述入口而是直接加子项，同样置 `is_big=true`。
 

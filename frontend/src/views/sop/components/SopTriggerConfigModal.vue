@@ -58,16 +58,17 @@
 
       <div class="sop-field">
         <span>{{ $t('sop.trig.statuses') }}</span>
-        <div class="sop-status-grid">
-          <label v-for="status in statusOptions" :key="status.value" class="sop-status-item">
-            <input
-              type="checkbox"
-              :checked="form.statuses.includes(status.value)"
-              @change="toggleStatus(status.value, ($event.target as HTMLInputElement).checked)"
-            />
-            <span>{{ status.label }}</span>
-          </label>
-        </div>
+        <t-checkbox-group v-model="form.statuses" class="sop-status-grid">
+          <t-checkbox
+            v-for="status in statusOptions"
+            :key="status.value"
+            :value="status.value"
+            class="sop-status-item"
+            :class="{ 'is-checked': form.statuses.includes(status.value) }"
+          >
+            {{ status.label }}
+          </t-checkbox>
+        </t-checkbox-group>
         <small class="sop-hint">{{ $t('sop.trig.statusesHint') }}</small>
       </div>
 
@@ -174,12 +175,6 @@ watch(
   },
 );
 
-function toggleStatus(value: string, checked: boolean) {
-  form.statuses = checked
-    ? [...new Set([...form.statuses, value])]
-    : form.statuses.filter((status) => status !== value);
-}
-
 function close() {
   emit('update:visible', false);
 }
@@ -255,17 +250,45 @@ async function submit() {
   font-family: var(--app-font-family-mono);
 }
 
+// 状态多选：6 个可选状态固定排成 3 列 × 2 行，逐项卡片化，选中态用品牌淡底 + 描边强化
 .sop-status-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
 }
 
 .sop-status-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: var(--app-text-sm);
+  width: 100%;
+  height: 36px;
+  // 抵消 TDesign checkbox 自带的外边距，保证每格内容居中对齐
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-default);
+  background: var(--td-bg-color-container);
+  transition: border-color 0.2s, background-color 0.2s;
   cursor: pointer;
+
+  &:hover {
+    border-color: var(--td-brand-color-light);
+  }
+
+  &.is-checked {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-1);
+
+    :deep(.t-checkbox__label) {
+      color: var(--td-brand-color);
+      font-weight: 600;
+    }
+  }
+
+  :deep(.t-checkbox__label) {
+    padding-left: 8px;
+    font-size: var(--app-text-sm);
+  }
 }
 </style>

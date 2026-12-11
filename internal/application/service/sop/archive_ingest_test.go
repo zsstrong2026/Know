@@ -66,6 +66,27 @@ func TestBuildArchiveMarkdownFrontmatter(t *testing.T) {
 	require.Contains(t, err.Error(), "暂不支持")
 }
 
+// HTML 交付物转 Markdown 入库：去掉脚本/样式，保留标题与表格正文。
+func TestBuildArchiveMarkdownHTML(t *testing.T) {
+	art := &types.SopArtifact{Name: "分析报告", Path: "out/report.html", SHA256: "h1"}
+	raw := `<html><head><style>.a{color:red}</style><script>var x=1</script></head>
+	<body><h1>结论</h1><p>正文 <b>加粗</b></p><table><tr><th>项</th><th>值</th></tr><tr><td>a</td><td>1</td></tr></table></body></html>`
+	md, err := BuildArchiveMarkdown(art, "分析", "run-2", []byte(raw))
+	require.NoError(t, err)
+	require.Contains(t, md, "# 结论")
+	require.Contains(t, md, "正文 **加粗**")
+	require.Contains(t, md, "| 项 | 值 |")
+	require.NotContains(t, md, "var x=1", "脚本不得入库")
+	require.NotContains(t, md, "color:red", "样式不得入库")
+	require.NotContains(t, md, "该产物类型暂不支持", "HTML 交付物不应再被拒")
+
+	// 空正文的 HTML 仍按「不支持」处理（给出可读文案）
+	_, err = BuildArchiveMarkdown(
+		&types.SopArtifact{Path: "out/empty.html"}, "n", "r", []byte("<html><body><script>1</script></body></html>"),
+	)
+	require.ErrorIs(t, err, ErrSopArchiveUnsupported)
+}
+
 // newArchiveTestService 建 sqlite 库 + 项目（KBID=kb-p）+ 运行 + 产物文件。
 func newArchiveIngestTestService(t *testing.T) (*ArchiveService, *gorm.DB, *stubKnowledge, *types.SopRun, *types.SopArtifact) {
 	t.Helper()

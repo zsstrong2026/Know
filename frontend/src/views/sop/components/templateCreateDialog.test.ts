@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 /**
  * 新建模板弹窗的行业示例与「是否自动编排」判定。
  *
- * 判定规则：提示词非空、且与当前选中的行业示例不同，才算用户改过。
- * 弹窗默认选中「产品交付」示例，因此未改动时不应触发自动编排。
+ * 判定规则：提示词非空才算用户填过，才触发自动编排。
+ * 弹窗默认不预填提示词、不选中任何行业示例，因此直接创建不会触发自动编排。
  */
 
 /** 14 个行业示例的 key（与 SopTemplateCreateDialog 的 examples 数组一致）。 */
@@ -44,10 +44,9 @@ const EXAMPLE_PROMPTS: Record<string, string> = {
   security: '请帮我设计一条安全事件应急响应流程：\n1. 事件告警与分级',
 };
 
-/** 与组件内 promptDirty 同口径：改过才算脏。 */
-function isEmptyOrDefault(prompt: string, selectedPrompt: string): boolean {
-  const value = String(prompt || '').trim();
-  return value === '' || value === String(selectedPrompt || '').trim();
+/** 与组件内同口径：提示词非空即触发自动编排。 */
+function shouldOrchestrate(prompt: string): boolean {
+  return String(prompt || '').trim() !== '';
 }
 
 test('行业示例覆盖十四个业务领域', () => {
@@ -58,22 +57,14 @@ test('行业示例覆盖十四个业务领域', () => {
   }
 });
 
-test('未改动提示词时不触发自动编排', () => {
-  const selected = EXAMPLE_PROMPTS.product;
-  assert.equal(isEmptyOrDefault(selected, selected), true, '与选中示例一致');
-  assert.equal(isEmptyOrDefault(`  ${selected}  `, selected), true, '首尾空白不算改动');
-  assert.equal(isEmptyOrDefault('', selected), true, '清空不触发');
-  assert.equal(isEmptyOrDefault('   ', selected), true, '纯空白不触发');
+test('默认未填提示词时不触发自动编排', () => {
+  assert.equal(shouldOrchestrate(''), false, '空提示词不触发');
+  assert.equal(shouldOrchestrate('   '), false, '纯空白不触发');
 });
 
-test('用户改过提示词时触发自动编排', () => {
-  const selected = EXAMPLE_PROMPTS.product;
-  assert.equal(isEmptyOrDefault(`${selected}\n5. 上线发布`, selected), false, '追加步骤算改动');
-  assert.equal(isEmptyOrDefault('帮我做一个上线复盘流程', selected), false, '整段替换算改动');
-});
-
-test('切换示例后与原示例不同，视为已改动', () => {
-  const selected = EXAMPLE_PROMPTS.software;
-  assert.equal(isEmptyOrDefault(EXAMPLE_PROMPTS.product, selected), false,
-    '切到软件研发示例后应触发编排');
+test('用户填过提示词时触发自动编排', () => {
+  assert.equal(shouldOrchestrate('帮我做一个上线复盘流程'), true, '手写提示词触发');
+  for (const key of EXAMPLE_KEYS) {
+    assert.equal(shouldOrchestrate(EXAMPLE_PROMPTS[key]), true, `点选示例后触发：${key}`);
+  }
 });

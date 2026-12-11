@@ -49,11 +49,19 @@ type sopRunReader interface {
 }
 
 // SopRunBrief 是记录页用的运行摘要。
+// 除标识与时间外补齐「这是什么运行」的人类可读信息：
+// 关联事项标题、SOP 模板名、触发来源，便于记录页直接辨认。
 type SopRunBrief struct {
-	ID        string    `json:"id"`
-	Status    string    `json:"status"`
-	ItemID    string    `json:"item_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           string    `json:"id"`
+	Status       string    `json:"status"`
+	ItemID       string    `json:"item_id"`
+	// ItemNo / ItemTitle 取自 SOP 事项（sop_items），记录页据此显示「SEC-003 需求调研」。
+	ItemNo       string    `json:"item_no,omitempty"`
+	ItemTitle    string    `json:"item_title,omitempty"`
+	TemplateID   string    `json:"template_id,omitempty"`
+	TemplateName string    `json:"template_name,omitempty"`
+	TriggerKind  string    `json:"trigger_kind,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // pushLogReader 是审计读取的最小接口（*repository.PushLogRepository 满足）。

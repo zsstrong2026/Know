@@ -259,15 +259,45 @@ const actions = computed(() => props.actions ?? [])
 /**
  * Teleport 宿主：上游工具行里的工具组。
  *
- * 上游切换视图 / 重建 renderer 时会换掉这个元素，因此挂载后持续检查是否仍然
- * 连着文档，断开就重新解析一次，避免工具条跟着旧节点一起消失。
+ * `data-view-header-tools` 由 BlockSuite 命令式渲染，出现时机晚于本组件挂载
+ * （首帧查不到），视图切换 / 重建 renderer 时还会换掉节点。因此：
+ *   - 首次解析失败时用 MutationObserver 监听 DOM，宿主一出现立即挂载，
+ *     避免像过去那样等最长 800ms 的轮询，导致工具条比表格晚一拍浮现；
+ *   - 定时器只做兜底：宿主被替换掉后重新解析或重新监听。
  */
 const mountTarget = shallowRef<HTMLElement | null>(null)
 let targetTimer: number | undefined
+let targetObserver: MutationObserver | null = null
+let targetRaf = 0
 
-function resolveTarget() {
+function resolveTarget(): boolean {
   const element = document.querySelector<HTMLElement>('affine-database data-view-header-tools')
-  if (element && element.isConnected) mountTarget.value = element
+  if (!element || !element.isConnected) return false
+  mountTarget.value = element
+  return true
+}
+
+/** 宿主尚未渲染时才启用观察，挂载成功后立即断开，避免跟随编辑器渲染空转。 */
+function watchTarget() {
+  if (targetObserver) return
+  targetObserver = new MutationObserver(() => {
+    // 同帧内多次 DOM 变更只查一次，降低编辑器高频渲染时的开销
+    if (targetRaf) return
+    targetRaf = window.requestAnimationFrame(() => {
+      targetRaf = 0
+      if (resolveTarget()) stopWatchingTarget()
+    })
+  })
+  targetObserver.observe(document.body, { childList: true, subtree: true })
+}
+
+function stopWatchingTarget() {
+  targetObserver?.disconnect()
+  targetObserver = null
+  if (targetRaf) {
+    window.cancelAnimationFrame(targetRaf)
+    targetRaf = 0
+  }
 }
 
 /**
@@ -284,15 +314,19 @@ function onDocumentPointerDown(event: Event) {
 }
 
 onMounted(() => {
-  resolveTarget()
+  if (!resolveTarget()) watchTarget()
   targetTimer = window.setInterval(() => {
-    if (!mountTarget.value?.isConnected) resolveTarget()
+    if (mountTarget.value?.isConnected) return
+    // 宿主被替换：先摘掉旧节点，再重新解析；仍查不到就继续观察 DOM
+    mountTarget.value = null
+    if (!resolveTarget()) watchTarget()
   }, 800)
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
 })
 
 onBeforeUnmount(() => {
   if (targetTimer) window.clearInterval(targetTimer)
+  stopWatchingTarget()
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
 })
 

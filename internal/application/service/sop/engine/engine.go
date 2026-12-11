@@ -245,33 +245,37 @@ func (e *Engine) ensureNodeRuns(ctx context.Context, run *types.SopRun) error {
 	return nil
 }
 
-// linkItemOnStart 把事项从 todo 推进到 in_progress（开始执行）。
+// linkItemOnStart 把事项推进到 in_progress（开始执行）。
 //
-// 只处理「当前恰好 todo」的事项：别的状态说明已经有人动过（或根本不适用），
-// 引擎不替用户做状态决策。非法迁移/写入失败只记审计，不阻断运行。
+// backlog（待梳理）与 todo（待启动）都代表「尚未开工」：运行已经开跑，事项却停在
+// 原地会让「执行情况=运行中」与「事项状态=待启动」互相矛盾，因此按状态机最短路径
+// 补齐前置状态后进入 in_progress。其它状态（进行中/待验收/完成/受阻/取消）说明已有
+// 人动过或需要人工裁决，引擎不替用户做状态决策。写入失败只记审计，不阻断运行。
 func (e *Engine) linkItemOnStart(ctx context.Context, run *types.SopRun) {
 	if run.ItemID == "" || e.deps.ItemStatus == nil {
 		return
 	}
+	steps := []string{types.SopItemStatusInProgress}
 	if e.deps.Items != nil {
 		item, err := e.deps.Items.GetByID(ctx, run.TenantID, run.ItemID)
-		if err != nil {
+		if err != nil || item == nil {
 			// 事项读不到（如脚本运行、事项已删）就没什么可联动的。
 			return
 		}
-		if item.Status != types.SopItemStatusTodo {
-			return
-		}
-		if !types.CanTransitSopItem(item.Status, types.SopItemStatusInProgress) {
-			e.audit(ctx, run, "事项状态未联动",
-				fmt.Sprintf("状态机不允许 %s → %s", item.Status, types.SopItemStatusInProgress))
+		switch item.Status {
+		case types.SopItemStatusBacklog, types.SopItemStatusTodo:
+			if path := types.SopItemStatusPath(item.Status, types.SopItemStatusInProgress); len(path) > 0 {
+				steps = path
+			}
+		default:
 			return
 		}
 	}
-	if err := e.deps.ItemStatus.UpdateStatus(
-		ctx, run.TenantID, run.ItemID, types.SopItemStatusInProgress,
-	); err != nil {
-		e.audit(ctx, run, "事项状态未联动", "写入事项状态失败："+err.Error())
+	for _, step := range steps {
+		if err := e.deps.ItemStatus.UpdateStatus(ctx, run.TenantID, run.ItemID, step); err != nil {
+			e.audit(ctx, run, "事项状态未联动", "写入事项状态失败："+err.Error())
+			return
+		}
 	}
 }
 
@@ -392,20 +396,29 @@ func (e *Engine) notifyRunFinal(ctx context.Context, run *types.SopRun) {
 	e.deps.OnRunFinal(ctx, run)
 }
 
-// linkItemOnSuccess 按快照声明的 OnSuccessItemStatus 推进事项（仅成功时）。
+// linkItemOnSuccess 按「模板级 > 项目级 > 默认待验收」推进事项（仅成功时）。
 //
-// 目标状态口径：模板级（快照 OnSuccessItemStatus）优先；为空时回退到项目级
-// OnRunSuccessItemStatus；两者皆空则不做任何改动（引擎不猜业务意图）。
-// 状态机允许才写；不允许（或事项读不到）就记审计跳过——成功后的事项状态是
-// 引擎唯一的业务副作用，宁可少写也不越过 8 态状态机。
+// 目标状态口径：
+//   - 模板快照 OnSuccessItemStatus 优先；
+//   - 为空时回退到项目级 OnRunSuccessItemStatus；
+//   - 仍为空时默认 in_review（待验收）：运行已成功却停在「进行中」会让人误以为
+//     引擎没跑完，默认把球交回人这边等验收。
+//
+// 默认目标允许从 backlog/todo/in_progress 按状态机最短路径补齐前置状态，保证
+// 「运行成功」与「待验收」始终一致；受阻/已取消等状态不自动解阻，仍只走单步
+// 合法迁移。所有写入都先校验状态机，不允许就记审计跳过，不越过 8 态状态机。
 func (e *Engine) linkItemOnSuccess(ctx context.Context, run *types.SopRun) {
 	target := strings.TrimSpace(run.WorkflowSnapshot.OnSuccessItemStatus)
 	if target == "" {
 		target = strings.TrimSpace(e.projectSuccessItemStatus(ctx, run))
 	}
-	if run.ItemID == "" || target == "" || e.deps.ItemStatus == nil {
+	if target == "" {
+		target = types.SopItemStatusInReview
+	}
+	if run.ItemID == "" || e.deps.ItemStatus == nil {
 		return
 	}
+	steps := []string{target}
 	if e.deps.Items != nil {
 		item, err := e.deps.Items.GetByID(ctx, run.TenantID, run.ItemID)
 		if err != nil {
@@ -413,15 +426,45 @@ func (e *Engine) linkItemOnSuccess(ctx context.Context, run *types.SopRun) {
 			// 「照写状态」——那会在不知道当前状态的情况下硬闯状态机。
 			return
 		}
-		if !types.CanTransitSopItem(item.Status, target) {
+		var ok bool
+		steps, ok = successItemSteps(item.Status, target)
+		if !ok {
 			e.audit(ctx, run, "事项状态未联动",
 				fmt.Sprintf("状态机不允许 %s → %s", item.Status, target))
 			return
 		}
 	}
-	if err := e.deps.ItemStatus.UpdateStatus(ctx, run.TenantID, run.ItemID, target); err != nil {
-		e.audit(ctx, run, "事项状态未联动", "写入事项状态失败："+err.Error())
+	for _, step := range steps {
+		if err := e.deps.ItemStatus.UpdateStatus(ctx, run.TenantID, run.ItemID, step); err != nil {
+			e.audit(ctx, run, "事项状态未联动", "写入事项状态失败："+err.Error())
+			return
+		}
 	}
+}
+
+// successItemSteps 求运行成功后事项的推进步骤（末项即目标状态）。
+//
+// 默认目标 in_review 且当前仍处前置阶段时，用最短路径补齐 todo/in_progress，
+// 避免「待梳理/待启动的事项跑完了却没法进入待验收」；其它情况只尝试单步迁移。
+// 已处于目标状态返回 (nil, true)（无需写入）；不可达返回 (nil, false)。
+func successItemSteps(from, target string) ([]string, bool) {
+	if from == target {
+		return nil, true
+	}
+	if target == types.SopItemStatusInReview {
+		switch from {
+		case types.SopItemStatusBacklog,
+			types.SopItemStatusTodo,
+			types.SopItemStatusInProgress:
+			if path := types.SopItemStatusPath(from, target); len(path) > 0 {
+				return path, true
+			}
+		}
+	}
+	if types.CanTransitSopItem(from, target) {
+		return []string{target}, true
+	}
+	return nil, false
 }
 
 // projectSuccessItemStatus 取项目级「运行成功后事项状态」回退值。

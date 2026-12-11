@@ -189,6 +189,12 @@
             <th class="col-no">{{ $t('sop.items.colNo') }}</th>
             <th>{{ $t('sop.items.colTitle') }}</th>
             <th class="col-status">{{ $t('sop.items.colStatus') }}</th>
+            <th class="col-exec">
+              <!-- 与「状态」并列展示，悬停说明这是另一套口径，避免把运行结果读成事项状态 -->
+              <t-tooltip :content="$t('sop.items.colExecHint')">
+                <span>{{ $t('sop.items.colExec') }}</span>
+              </t-tooltip>
+            </th>
             <th class="col-source">{{ $t('sop.items.colSource') }}</th>
             <th class="col-owner">{{ $t('sop.items.colOwner') }}</th>
             <th class="col-prio">{{ $t('sop.items.colPriority') }}</th>
@@ -224,9 +230,31 @@
               <span class="sop-kind">{{ KIND_LABELS[row.item.kind] || row.item.kind }}</span>
             </td>
             <td class="col-status">
-              <span class="sop-status">
-                <i :style="{ background: ITEM_STATUS_COLORS[row.item.status] || '#c3c8cf' }" />
-                {{ ITEM_STATUS_LABELS[row.item.status] || row.item.status }}
+              <!-- 悬停说明「当前状态下一站能去哪」，把两套状态的口径讲清楚 -->
+              <t-tooltip :content="ITEM_STATUS_HINTS[row.item.status] || ''">
+                <span class="sop-status">
+                  <i :style="{ background: ITEM_STATUS_COLORS[row.item.status] || '#c3c8cf' }" />
+                  {{ ITEM_STATUS_LABELS[row.item.status] || row.item.status }}
+                </span>
+              </t-tooltip>
+            </td>
+            <td class="col-exec">
+              <span class="sop-child-exec">
+                <i
+                  :style="{
+                    background:
+                      EXEC_STATE_COLORS[
+                        (row.item.is_big ? row.item.child_exec : row.item.exec_state) || 'none'
+                      ],
+                  }"
+                />
+                {{
+                  row.item.is_big
+                    ? row.item.child_total
+                      ? EXEC_STATE_LABELS[row.item.child_exec || 'none']
+                      : $t('sop.split.emptyBig')
+                    : EXEC_STATE_LABELS[row.item.exec_state || 'none']
+                }}
               </span>
             </td>
             <td class="col-source">
@@ -242,13 +270,7 @@
               <span v-else class="sop-muted">{{ $t('sop.items.templateUnbound') }}</span>
             </td>
             <td class="col-stage">
-              <span v-if="row.item.is_big" class="sop-child-exec">
-                <i
-                  v-if="row.item.child_exec"
-                  :style="{ background: EXEC_STATE_COLORS[row.item.child_exec] }"
-                />
-                {{ row.item.child_total ? EXEC_STATE_LABELS[row.item.child_exec || 'none'] : $t('sop.split.emptyBig') }}
-              </span>
+              <span v-if="row.item.is_big" class="sop-muted">—</span>
               <span v-else>{{ row.item.current_node || '—' }}</span>
             </td>
             <td class="col-progress">
@@ -301,7 +323,7 @@
           </tr>
           </template>
           <tr v-if="!store.items.length">
-            <td colspan="11" class="sop-empty-row">
+            <td colspan="12" class="sop-empty-row">
               <div>{{ $t('sop.items.emptyRow') }}</div>
             </td>
           </tr>
@@ -353,6 +375,7 @@ import {
   EXEC_STATES,
   EXEC_STATE_LABELS,
   ITEM_STATUS_COLORS,
+  ITEM_STATUS_HINTS,
   ITEM_STATUS_LABELS,
   KANBAN_COLUMNS,
   KIND_LABELS,

@@ -213,7 +213,7 @@ func TestExpireLeasesOnTick(t *testing.T) {
 	require.Contains(t, got.Error, "租约")
 }
 
-// 开始执行时事项从 todo 推进到 in_progress；已是其它状态则不动（引擎不替用户决策）。
+// 开始执行时事项从 todo 推进到 in_progress；已在进行中则不动（引擎不替用户决策）。
 func TestStartQueuedLinksItemToInProgress(t *testing.T) {
 	e, st, _ := newTestEngine(t)
 	ctx := context.Background()
@@ -232,6 +232,22 @@ func TestStartQueuedLinksItemToInProgress(t *testing.T) {
 	require.NoError(t, e.deps.Runs.CreateRun(ctx, run2))
 	require.NoError(t, e.TickOnce(ctx))
 	require.Len(t, st.calls, 1)
+}
+
+// 待梳理（backlog）事项开跑时按状态机最短路径补齐，先 todo 再 in_progress。
+func TestStartQueuedFillsPathFromBacklog(t *testing.T) {
+	e, st, _ := newTestEngine(t)
+	ctx := context.Background()
+	item := &types.SopItem{TenantID: 1, ProjectID: "p1", Title: "需求", Status: types.SopItemStatusBacklog}
+	require.NoError(t, e.deps.Items.Create(ctx, item))
+	def := types.SopDefinition{Nodes: []types.SopNode{{ID: "n1", Type: "agent"}}}
+	run := &types.SopRun{TenantID: 1, Status: types.SopRunQueued, WorkflowSnapshot: def, ItemID: item.ID}
+	require.NoError(t, e.deps.Runs.CreateRun(ctx, run))
+	require.NoError(t, e.TickOnce(ctx))
+	require.Equal(t, [][2]string{
+		{item.ID, types.SopItemStatusTodo},
+		{item.ID, types.SopItemStatusInProgress},
+	}, st.calls)
 }
 
 // Start/Stop 生命周期：ticker 在测试模式下也能认领并初始化 queued 运行，
@@ -399,8 +415,8 @@ func TestSuccessItemStatusFallsBackToProject(t *testing.T) {
 	require.Equal(t, [][2]string{{item.ID, types.SopItemStatusInReview}}, st.calls)
 }
 
-// 模板与项目都未声明 → 不做任何事项状态改动。
-func TestSuccessItemStatusBothEmptyNoUpdate(t *testing.T) {
+// 模板与项目都未声明 → 默认推进到 in_review（待验收）。
+func TestSuccessItemStatusDefaultsToInReview(t *testing.T) {
 	e, st, _ := newTestEngine(t)
 	ctx := context.Background()
 	item := &types.SopItem{TenantID: 1, ProjectID: "p1", Title: "需求", Status: types.SopItemStatusInProgress}
@@ -411,10 +427,44 @@ func TestSuccessItemStatusBothEmptyNoUpdate(t *testing.T) {
 	def := types.SopDefinition{Nodes: []types.SopNode{{ID: "n1", Type: "agent"}}}
 	run := successRunWithNode(t, e, def, proj.ID, item.ID)
 	require.NoError(t, e.finalizeRun(ctx, run))
-	require.Empty(t, st.calls)
+	require.Equal(t, [][2]string{{item.ID, types.SopItemStatusInReview}}, st.calls)
 	got, err := e.deps.Runs.GetRun(ctx, 1, run.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.SopRunSucceeded, got.Status)
+}
+
+// 默认目标允许从 backlog 按状态机最短路径补齐前置状态，直接落到待验收。
+func TestSuccessItemStatusDefaultsFillsPathFromBacklog(t *testing.T) {
+	e, st, _ := newTestEngine(t)
+	ctx := context.Background()
+	item := &types.SopItem{TenantID: 1, ProjectID: "p1", Title: "需求", Status: types.SopItemStatusBacklog}
+	require.NoError(t, e.deps.Items.Create(ctx, item))
+	proj := &types.SopProject{TenantID: 1, Name: "P"}
+	require.NoError(t, e.deps.Projects.Create(ctx, proj))
+
+	def := types.SopDefinition{Nodes: []types.SopNode{{ID: "n1", Type: "agent"}}}
+	run := successRunWithNode(t, e, def, proj.ID, item.ID)
+	require.NoError(t, e.finalizeRun(ctx, run))
+	require.Equal(t, [][2]string{
+		{item.ID, types.SopItemStatusTodo},
+		{item.ID, types.SopItemStatusInProgress},
+		{item.ID, types.SopItemStatusInReview},
+	}, st.calls)
+}
+
+// 受阻事项不随运行成功自动解阻：只走单步合法迁移，不可达就跳过。
+func TestSuccessItemStatusSkipsBlockedItem(t *testing.T) {
+	e, st, _ := newTestEngine(t)
+	ctx := context.Background()
+	item := &types.SopItem{TenantID: 1, ProjectID: "p1", Title: "需求", Status: types.SopItemStatusBlocked}
+	require.NoError(t, e.deps.Items.Create(ctx, item))
+	proj := &types.SopProject{TenantID: 1, Name: "P"}
+	require.NoError(t, e.deps.Projects.Create(ctx, proj))
+
+	def := types.SopDefinition{Nodes: []types.SopNode{{ID: "n1", Type: "agent"}}}
+	run := successRunWithNode(t, e, def, proj.ID, item.ID)
+	require.NoError(t, e.finalizeRun(ctx, run))
+	require.Empty(t, st.calls)
 }
 
 // 事项读不到时不得继续写状态（读错误不能退化成「照写」）。

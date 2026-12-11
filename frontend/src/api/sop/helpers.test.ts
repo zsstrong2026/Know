@@ -47,7 +47,7 @@ test('五态标签与枚举全覆盖', () => {
   assert.equal(EXEC_STATES.length, 5);
   for (const s of EXEC_STATES) assert.ok(EXEC_STATE_LABELS[s]);
   assert.equal(EXEC_STATE_LABELS.intervene, '需要介入');
-  assert.equal(EXEC_STATE_LABELS.pr, '待处理 PR');
+  assert.equal(EXEC_STATE_LABELS.pr, '待验收');
 });
 
 test('执行情况派生与后端同口径', () => {
@@ -102,7 +102,7 @@ test('执行情况派生 8×8 全量对齐后端口径', () => {
 test('执行情况与当前环节的展示组合约束', () => {
   const execs = EXEC_STATES;
   assert.deepEqual(execs, ['none', 'running', 'intervene', 'pr', 'closed']);
-  // 环节列为空的两态：尚未执行、待处理 PR（后端 CurrentNode 必为空）。
+  // 环节列为空的两态：尚未执行、待验收（后端 CurrentNode 必为空）。
   const emptyCurrent = execs.filter((e) => e === 'none' || e === 'pr');
   assert.deepEqual(emptyCurrent, ['none', 'pr']);
   // 有环节的两态：正在推进、需要介入（后端 CurrentNode 必有值）。
@@ -216,7 +216,7 @@ test('执行情况搜索只匹配选项名不匹配计数', () => {
   assert.deepEqual(matchExecOptions(opts, '3').map((o) => o.value), []); // 数字不匹配
   assert.deepEqual(matchExecOptions(opts, '').map((o) => o.value), EXEC_STATES);
   assert.deepEqual(matchExecOptions(opts, '  ').map((o) => o.value), EXEC_STATES);
-  assert.deepEqual(matchExecOptions(opts, '待处理').map((o) => o.value), ['pr']);
+  assert.deepEqual(matchExecOptions(opts, '待验收').map((o) => o.value), ['pr']);
 });
 
 test('进度、短 sha 与字节格式化', () => {

@@ -12,7 +12,10 @@
         <div class="sop-dh-no">{{ item.no }}</div>
         <h2 class="sop-dh-title">{{ item.title }}</h2>
         <div class="sop-dh-meta">
-          <span class="sop-pill" :class="statusPillClass">{{ ITEM_STATUS_LABELS[item.status] || item.status }}</span>
+          <!-- 状态悬停说明下一站，避免把「运行完成」和「事项状态」混为一谈 -->
+          <t-tooltip :content="ITEM_STATUS_HINTS[item.status] || ''">
+            <span class="sop-pill" :class="statusPillClass">{{ ITEM_STATUS_LABELS[item.status] || item.status }}</span>
+          </t-tooltip>
           <span class="sop-pill sop-pill--gray">{{ item.priority }}</span>
           <span>{{ SOURCE_LABELS[item.source] || item.source }}</span>
           <span class="sop-dh-dot">·</span>
@@ -35,10 +38,6 @@
           {{ tab.label }}
           <span v-if="tab.count" class="badge" :class="{ hot: tab.hot }">{{ tab.count }}</span>
         </button>
-        <!-- 从事项发起会议：带上事项上下文，讨论结果可回填到本条事项 -->
-        <t-button size="small" variant="outline" class="tabs-meeting" @click="startMeeting">
-          {{ $t('sop.drawer.startMeeting') }}
-        </t-button>
       </div>
 
       <!-- 概览 -->
@@ -82,6 +81,13 @@
               <i :class="{ fail: latestRun.status === 'failed' }" :style="{ width: `${runPercent}%` }" />
             </span>
             <b>{{ progressText(runProgress.done, runProgress.total) }}</b>
+          </div>
+          <!-- 运行成功但事项尚未闭环：直接把「验收通过」这个出口放在卡片里 -->
+          <div v-if="canAcceptRun" class="sop-accept">
+            <span>{{ $t('sop.drawer.successPendingAccept') }}</span>
+            <t-button size="small" theme="primary" :loading="busy" @click="acceptRun">
+              {{ $t('sop.drawer.acceptRun') }}
+            </t-button>
           </div>
           <div v-if="latestRun?.status === 'failed'" class="sop-retry">
             <textarea
@@ -407,13 +413,19 @@
         </div>
         <div v-if="!clarifications.length" class="sop-empty">{{ $t('sop.drawer.noClarify') }}</div>
         <div v-for="entry in clarifications" :key="entry.id" class="sop-clarify">
-          <div class="sop-clarify-q">
+          <div class="sop-clarify-head">
             <span class="sop-pill" :class="entry.status === 'open' ? 'sop-pill--amber' : 'sop-pill--gray'">
               {{ entry.status === 'open' ? $t('sop.drawer.open') : $t('sop.drawer.answered') }}
             </span>
-            <span>{{ entry.question }}</span>
           </div>
-          <p v-if="entry.answer" class="sop-clarify-a">{{ entry.answer }}</p>
+          <div class="sop-clarify-q">
+            <span class="sop-clarify-tag">Q</span>
+            <div class="sop-clarify-text">{{ entry.question }}</div>
+          </div>
+          <div v-if="entry.answer" class="sop-clarify-a">
+            <span class="sop-clarify-tag sop-clarify-tag--a">A</span>
+            <div class="sop-clarify-text">{{ entry.answer }}</div>
+          </div>
           <div v-else class="sop-clarify-form">
             <t-input v-model="answerDrafts[entry.id]" :placeholder="$t('sop.drawer.answerPlaceholder')" />
             <t-button size="small" theme="primary" :disabled="!answerDrafts[entry.id]" @click="submitAnswer(entry.id)">
@@ -533,6 +545,10 @@
         <t-button size="small" theme="primary" @click="openAnalysisDialog(true)">
           ✦ {{ $t('sop.drawer.aiAnalyze') }}
         </t-button>
+        <!-- 从事项发起会议：带上事项上下文，讨论结果可回填到本条事项 -->
+        <t-button size="small" variant="outline" @click="startMeeting">
+          {{ $t('sop.drawer.startMeeting') }}
+        </t-button>
         <t-button size="small" variant="outline" @click="activeTab = 'clarify'">
           {{ $t('sop.drawer.tabClarify') }}
           <span v-if="openClarifications" class="sop-foot-badge">{{ openClarifications }}</span>
@@ -588,6 +604,7 @@ import {
 } from '@/api/sop';
 import {
   EXEC_STATE_LABELS,
+  ITEM_STATUS_HINTS,
   ITEM_STATUS_LABELS,
   KIND_LABELS,
   NODE_STATUS_LABELS,
@@ -758,6 +775,13 @@ const statusPillClass = computed(() => {
   if (status === 'in_progress' || status === 'in_review') return 'sop-pill--blue';
   return 'sop-pill--gray';
 });
+
+/** 运行已成功、事项仍在进行中/待验收：给出明确的「验收通过」出口。 */
+const canAcceptRun = computed(
+  () =>
+    latestRun.value?.status === 'succeeded' &&
+    (item.value?.status === 'in_progress' || item.value?.status === 'in_review'),
+);
 
 const openClarifications = computed(
   () => clarifications.value.filter((entry) => entry.status === 'open').length,
@@ -1291,6 +1315,22 @@ function askDelete() {
       }
     },
   });
+}
+
+/** 验收通过：把事项推进到「已完成」（状态机允许 in_progress/in_review → done）。 */
+async function acceptRun() {
+  if (!item.value) return;
+  busy.value = true;
+  try {
+    await setItemStatus(item.value.id, 'done');
+    MessagePlugin.success(t('sop.drawer.accepted'));
+    await load();
+    emit('changed');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.drawer.acceptFailed'));
+  } finally {
+    busy.value = false;
+  }
 }
 
 /** 快捷关闭：后端按状态机最短合法路径推进到 closed，失败时透出白话原因。 */

@@ -1186,8 +1186,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		svc *workbenchservice.AIService,
 		pl *repository.PushLogRepository,
 		runs interfaces.SopRunRepository,
+		tpls interfaces.SopTemplateRepository,
+		sopItems interfaces.SopItemRepository,
 	) *handler.WorkbenchTodoHandler {
-		return handler.NewWorkbenchTodoHandler(svc).WithPushLog(pl).WithSopRuns(sopRunReaderAdapter{runs: runs})
+		reader := sopRunReaderAdapter{runs: runs, tpls: tpls, items: sopItems}
+		return handler.NewWorkbenchTodoHandler(svc).WithPushLog(pl).WithSopRuns(reader)
 	}))
 	must(container.Provide(handler.NewUserProfileHandler))
 	// 工作台清理器：回收站 30 天硬删、孤儿清理与 7 天预警、归档对账（§5.6）。
@@ -3440,6 +3443,10 @@ func wireProfileHooks(
 // 按 created_by 过滤本人发起的运行，供记录页「运行」分类。
 type sopRunReaderAdapter struct {
 	runs interfaces.SopRunRepository
+	// tpls / items 用于给记录页补齐可读信息（模板名、关联事项编号与标题）。
+	// items 必须是 SOP 事项仓储：SopRun.ItemID 指向 sop_items，而不是工作台条目。
+	tpls  interfaces.SopTemplateRepository
+	items interfaces.SopItemRepository
 }
 
 func (a sopRunReaderAdapter) ListMyRuns(
@@ -3453,11 +3460,31 @@ func (a sopRunReaderAdapter) ListMyRuns(
 	if err != nil {
 		return nil, err
 	}
+	// 模板名按模板去重缓存，避免同模板多次查询
+	tplNames := make(map[string]string, len(list))
 	out := make([]handler.SopRunBrief, 0, len(list))
 	for _, r := range list {
-		out = append(out, handler.SopRunBrief{
-			ID: r.ID, Status: r.Status, ItemID: r.ItemID, CreatedAt: r.CreatedAt,
-		})
+		brief := handler.SopRunBrief{
+			ID: r.ID, Status: r.Status, ItemID: r.ItemID,
+			TemplateID: r.TemplateID, TriggerKind: r.TriggerKind,
+			CreatedAt: r.CreatedAt,
+		}
+		if r.TemplateID != "" && a.tpls != nil {
+			if name, ok := tplNames[r.TemplateID]; ok {
+				brief.TemplateName = name
+			} else if tpl, tplErr := a.tpls.GetByID(ctx, tenantID, r.TemplateID); tplErr == nil && tpl != nil {
+				brief.TemplateName = tpl.Name
+				tplNames[r.TemplateID] = tpl.Name
+			}
+		}
+		// 事项可能被删除，取不到就交给前端兜底
+		if r.ItemID != "" && a.items != nil {
+			if it, itemErr := a.items.GetByID(ctx, tenantID, r.ItemID); itemErr == nil && it != nil {
+				brief.ItemNo = it.No
+				brief.ItemTitle = it.Title
+			}
+		}
+		out = append(out, brief)
 	}
 	return out, nil
 }

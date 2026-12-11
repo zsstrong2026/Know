@@ -166,6 +166,15 @@ export interface SopRunBrief {
   id: string
   status: string
   item_id: string
+  /** 关联事项编号（如 SEC-003，后端尽力补齐） */
+  item_no?: string
+  /** 关联事项标题（后端尽力补齐，取不到时为空） */
+  item_title?: string
+  template_id?: string
+  /** SOP 模板名（后端按 template_id 补齐） */
+  template_name?: string
+  /** 触发来源：manual / schedule / webhook 等 */
+  trigger_kind?: string
   created_at: string
 }
 
