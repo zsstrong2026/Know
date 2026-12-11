@@ -30,6 +30,8 @@ export interface ProfileFacet {
   name: string
   // value 形态随 facet 不同（text→字符串 / list→数组 / struct→对象）。
   value: unknown
+  // custom 为用户自建条目：可改名 / 改内容 / 删除，且不参与 AI 刷新覆盖。
+  custom?: boolean
   confidence: number
   status: 'active' | 'pending'
   unconfirmed?: boolean
@@ -48,10 +50,42 @@ export interface ProfileView {
   pending_count: number
 }
 
-export const getProfile = () => get<ProfileView>('/api/v1/profile')
-export const getProfileSummary = () => get<ProfileView>('/api/v1/profile/summary')
-export const editFacetValue = (id: string, value: unknown) =>
-  put(`/api/v1/profile/facets/${encodeURIComponent(id)}`, { value: JSON.stringify(value) })
+// 后端统一返回 { data, success }，这里统一取出 data，
+// 否则调用方拿到的 res.domains 恒为 undefined（画像页会误显示“从没生成过”）。
+function unwrap<T>(res: any): T {
+  return (res?.data ?? res) as T
+}
+
+export const getProfile = async () => unwrap<ProfileView>(await get('/api/v1/profile'))
+export const getProfileSummary = async () => unwrap<ProfileView>(await get('/api/v1/profile/summary'))
+
+// 证据指向的原文：记忆正文 / 洞察报告摘要 / 待办信息；null 表示来源已不可用。
+export interface EvidenceSource {
+  title: string
+  body: string
+  kind?: string
+  link?: string
+}
+
+export const getEvidenceSource = async (type: string, id: string) =>
+  unwrap<EvidenceSource | null>(
+    await get(
+      `/api/v1/profile/evidence/source?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
+    ),
+  )
+export const editFacetValue = (id: string, value: unknown, name?: string) =>
+  put(`/api/v1/profile/facets/${encodeURIComponent(id)}`, {
+    value: JSON.stringify(value),
+    ...(name === undefined ? {} : { name }),
+  })
+
+// 新增自定义画像：名称/内容字数由服务端按字符数校验（20 / 200）。
+export const createFacet = async (domain: string, name: string, value: string) =>
+  unwrap<ProfileFacet>(await post('/api/v1/profile/facets', { domain, name, value }))
+
+// 自定义条目的字数上限，与后端 types.ProfileCustom* 保持一致。
+export const CUSTOM_NAME_MAX = 20
+export const CUSTOM_VALUE_MAX = 200
 export const confirmFacet = (id: string) =>
   post(`/api/v1/profile/facets/${encodeURIComponent(id)}/confirm`, {})
 export const rejectFacet = (id: string) =>

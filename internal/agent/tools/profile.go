@@ -43,8 +43,8 @@ type ProfileEntry struct {
 
 // ProfileLookupInput 是工具入参。
 type ProfileLookupInput struct {
-	Domain string `json:"domain" jsonschema:"enum=person,enum=work,enum=resource,enum=all,description=画像域：person(人)/work(事)/resource(物)/all(全部)"`
-	Query  string `json:"query" jsonschema:"description=可选检索词，用于挑出相关画像条目"`
+	Domain string `json:"domain" jsonschema:"画像域，取值只能是 person(人)、work(事)、resource(物)、all(全部)"`
+	Query  string `json:"query" jsonschema:"可选检索词，用于挑出相关画像条目"`
 }
 
 // ProfileLookupTool 实现 types.Tool。

@@ -75,11 +75,19 @@ func (r *userProfileRepository) UpsertFacet(
 			First(&live).Error
 		switch {
 		case err == nil:
-			// 用户手改过的值：刷新不得覆盖，只更新证据与置信度。
-			if live.UpdatedFrom == types.ProfileOriginManual {
-				f.Value = live.Value
-			}
 			now := time.Now()
+			// 用户手改/确认过，或新草稿置信度未提升：不覆盖已沉淀内容，只合并证据。
+			// 否则每轮刷新都会把 active 降级成低置信 pending，画像永远沉淀不下来。
+			if live.UpdatedFrom == types.ProfileOriginManual || f.Confidence <= live.Confidence {
+				live.Evidence = f.Evidence
+				live.EvidenceFingerprint = f.EvidenceFingerprint
+				live.UpdatedAt = now
+				if err := tx.Save(&live).Error; err != nil {
+					return err
+				}
+				*f = live
+				return nil
+			}
 			if err := tx.Model(&types.ProfileFacet{}).
 				Where("id = ?", live.ID).
 				Updates(map[string]interface{}{
@@ -111,19 +119,24 @@ func (r *userProfileRepository) UpsertFacet(
 }
 
 // UpdateFacetValue 用户手改：value + confidence + 状态置 active，不动证据与指纹。
+// label 非空时一并更新名称（仅自定义条目会传）。
 func (r *userProfileRepository) UpdateFacetValue(
-	ctx context.Context, tenantID uint64, ownerID, id, valueJSON string,
+	ctx context.Context, tenantID uint64, ownerID, id, label, valueJSON string,
 ) error {
+	updates := map[string]interface{}{
+		"value_text":   valueJSON,
+		"confidence":   1.0,
+		"status":       types.ProfileStatusActive,
+		"updated_from": types.ProfileOriginManual,
+		"updated_at":   time.Now(),
+	}
+	if label != "" {
+		updates["label"] = label
+	}
 	res := r.db.WithContext(ctx).
 		Model(&types.ProfileFacet{}).
 		Where("tenant_id = ? AND owner_id = ? AND id = ?", tenantID, ownerID, id).
-		Updates(map[string]interface{}{
-			"value_text":   valueJSON,
-			"confidence":   1.0,
-			"status":       types.ProfileStatusActive,
-			"updated_from": types.ProfileOriginManual,
-			"updated_at":   time.Now(),
-		})
+		Updates(updates)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -147,14 +160,18 @@ func (r *userProfileRepository) ArchiveFacet(
 		}).Error
 }
 
-// SetFacetStatus 只改状态，不动值。
-func (r *userProfileRepository) SetFacetStatus(
-	ctx context.Context, tenantID uint64, ownerID, id, status string,
+// ConfirmFacet 用户确认：置 active 并标记为手动维护，后续刷新不会降级或覆盖措辞。
+func (r *userProfileRepository) ConfirmFacet(
+	ctx context.Context, tenantID uint64, ownerID, id string,
 ) error {
 	res := r.db.WithContext(ctx).
 		Model(&types.ProfileFacet{}).
 		Where("tenant_id = ? AND owner_id = ? AND id = ?", tenantID, ownerID, id).
-		Updates(map[string]interface{}{"status": status, "updated_at": time.Now()})
+		Updates(map[string]interface{}{
+			"status":       types.ProfileStatusActive,
+			"updated_from": types.ProfileOriginManual,
+			"updated_at":   time.Now(),
+		})
 	if res.Error != nil {
 		return res.Error
 	}

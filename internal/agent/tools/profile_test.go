@@ -48,6 +48,25 @@ func TestProfileLookupToolAllMapsToEmpty(t *testing.T) {
 	}
 }
 
+// TestProfileLookupToolSchema 校验入参 schema 可正常生成：jsonschema tag 写法非法会直接 panic。
+func TestProfileLookupToolSchema(t *testing.T) {
+	raw := NewProfileLookupTool(nil).Parameters()
+	if len(raw) == 0 {
+		t.Fatal("参数 schema 为空")
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("schema 不是合法 JSON: %v", err)
+	}
+	if schema.Properties["domain"].Description == "" {
+		t.Fatalf("domain 缺少描述: %s", string(raw))
+	}
+}
+
 func TestProfileLookupToolRejectsSyntheticUser(t *testing.T) {
 	f := &fakeLookup{}
 	tool := NewProfileLookupTool(f)

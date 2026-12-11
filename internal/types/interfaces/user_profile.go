@@ -16,12 +16,12 @@ type UserProfileRepository interface {
 	// UpsertFacet 在同一 (tenant,owner,domain,key) 上 supersede：旧 live 行归档、新行插入，
 	// 同一事务内完成；返回落库后的 facet。
 	UpsertFacet(ctx context.Context, f *types.ProfileFacet) (*types.ProfileFacet, error)
-	// UpdateFacetValue 用户手改：只改 value/confidence/updated_from，不动证据与指纹。
-	UpdateFacetValue(ctx context.Context, tenantID uint64, ownerID, id, valueJSON string) error
+	// UpdateFacetValue 用户手改：只改 value（及自定义条目的 label）/confidence/updated_from，不动证据与指纹。
+	UpdateFacetValue(ctx context.Context, tenantID uint64, ownerID, id, label, valueJSON string) error
 	// ArchiveFacet 归档一条（解绑/遗忘后不再读取）。
 	ArchiveFacet(ctx context.Context, tenantID uint64, ownerID, id string, at time.Time) error
-	// SetFacetStatus 只改状态（确认 pending→active 等），不动值。
-	SetFacetStatus(ctx context.Context, tenantID uint64, ownerID, id, status string) error
+	// ConfirmFacet 用户确认 pending→active，并标记为手动维护（后续刷新不降级、不覆盖）。
+	ConfirmFacet(ctx context.Context, tenantID uint64, ownerID, id string) error
 
 	GetRefreshState(ctx context.Context, tenantID uint64, ownerID, source string) (*types.ProfileRefreshState, error)
 	// EnsureRefreshState 取或创建。

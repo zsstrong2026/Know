@@ -19,10 +19,12 @@ func RegisterUserProfileRoutes(r *gin.RouterGroup, h *handler.UserProfileHandler
 	{
 		grp.GET("", g.Viewer(), h.Get)
 		grp.GET("/summary", g.Viewer(), h.Summary)
+		grp.POST("/facets", g.Viewer(), h.Create)
 		grp.PUT("/facets/:id", g.Viewer(), h.EditValue)
 		grp.POST("/facets/:id/confirm", g.Viewer(), h.Confirm)
 		grp.POST("/facets/:id/reject", g.Viewer(), h.Reject)
 		grp.DELETE("/facets/:id", g.Viewer(), h.Forget)
 		grp.POST("/refresh", g.Viewer(), h.Refresh)
+		grp.GET("/evidence/source", g.Viewer(), h.EvidenceSource)
 	}
 }

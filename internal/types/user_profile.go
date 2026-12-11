@@ -1,6 +1,9 @@
 package types
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // 画像域：人 / 事 / 物。
 const (
@@ -53,6 +56,11 @@ type ProfileEvidence struct {
 	Kind  string    `json:"kind,omitempty"`  // behavior: todo_done / sop_finished / ...
 	Ref   string    `json:"ref,omitempty"`   // behavior 的业务 id
 	At    time.Time `json:"at"`
+	// Summary 是刷新时临时填写的证据摘要（记忆正文 / 洞察标题），只用于组装提示词。
+	// 不落库（json:"-"），落库的仍然只是指针，展示时按需回查来源表。
+	Summary string `json:"-"`
+	// Weight 只用于「每 facet 取哪 12 条证据」的排序（记忆重要性），同样不落库。
+	Weight int `json:"-"`
 }
 
 // ProfileFacet 是一份结构化画像条目。
@@ -62,6 +70,8 @@ type ProfileFacet struct {
 	OwnerID    string `json:"owner_id"    gorm:"column:owner_id;type:varchar(36);not null;index:idx_profile_owner,priority:2"`
 	Domain     string `json:"domain"      gorm:"column:domain;type:varchar(16);not null;index:idx_profile_owner,priority:3"`
 	Key        string `json:"key"         gorm:"column:facet_key;type:varchar(64);not null"`
+	// Label 是自定义条目的名称（仅 custom.* 有值）；AI 采集条目留空，名称取自目录。
+	Label      string `json:"label"       gorm:"column:label;type:varchar(32);not null;default:''"`
 	Value      JSON   `json:"value"       gorm:"column:value_text;type:text;not null"`
 	Confidence float64 `json:"confidence" gorm:"not null;default:0"`
 	Status     string `json:"status"      gorm:"type:varchar(16);not null;default:'pending';index:idx_profile_owner,priority:4"`
@@ -160,4 +170,17 @@ func ProfileDomainValid(domain string) bool {
 	default:
 		return false
 	}
+}
+
+// 自定义画像：用户手填的条目，key 固定 custom.<uuid>，名称存 label 列。
+// 刷新只写目录内 key，因此自定义条目不会被覆盖或归档。
+const (
+	ProfileCustomKeyPrefix     = "custom."
+	ProfileCustomNameMaxRunes  = 20  // 名称字数上限
+	ProfileCustomValueMaxRunes = 200 // 内容字数上限
+)
+
+// IsCustomFacetKey 报告 facet key 是否属于用户自定义条目。
+func IsCustomFacetKey(key string) bool {
+	return strings.HasPrefix(key, ProfileCustomKeyPrefix)
 }

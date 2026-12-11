@@ -21,15 +21,16 @@ type DomainFacets struct {
 
 // FacetView 是读取给 UI / 工具的单条画像。
 type FacetView struct {
-	ID          string                `json:"id"`
-	Key         string                `json:"key"`
-	Name        string                `json:"name"`
-	Value       types.JSON            `json:"value"`
-	Confidence  float64               `json:"confidence"`
-	Status      string                `json:"status"`
-	Unconfirmed bool                  `json:"unconfirmed,omitempty"`
+	ID          string                  `json:"id"`
+	Key         string                  `json:"key"`
+	Name        string                  `json:"name"`
+	Value       types.JSON              `json:"value"`
+	Custom      bool                    `json:"custom,omitempty"` // 用户自建条目（可改名/改内容/删除）
+	Confidence  float64                 `json:"confidence"`
+	Status      string                  `json:"status"`
+	Unconfirmed bool                    `json:"unconfirmed,omitempty"`
 	Evidence    []types.ProfileEvidence `json:"evidence"`
-	UpdatedFrom string                `json:"updated_from"`
+	UpdatedFrom string                  `json:"updated_from"`
 }
 
 // Lookup 按域读取画像（domain 为空=全部），可选 query 做关键词过滤；不调模型。
@@ -46,11 +47,20 @@ func (s *Service) Lookup(ctx context.Context, tenantID uint64, ownerID, domain, 
 	byDomain := map[string][]FacetView{}
 	for _, r := range rows {
 		spec, ok := types.LookupFacetSpec(r.Key)
-		if !ok {
-			continue // 目录外的脏数据不展示
+		custom := types.IsCustomFacetKey(r.Key)
+		if !ok && !custom {
+			continue // 目录外的脏数据与自定义条目之外的行不展示
+		}
+		name := spec.Name
+		if custom {
+			name = r.Label
+			if name == "" {
+				name = "自定义" // 兼容 label 列上线前写入的脏数据
+			}
 		}
 		view := FacetView{
-			ID: r.ID, Key: r.Key, Name: spec.Name, Value: r.Value,
+			ID: r.ID, Key: r.Key, Name: name, Value: r.Value,
+			Custom:     custom,
 			Confidence: r.Confidence, Status: r.Status,
 			Unconfirmed: r.Status == types.ProfileStatusPending,
 			Evidence:    r.Evidence, UpdatedFrom: r.UpdatedFrom,
@@ -68,7 +78,21 @@ func (s *Service) Lookup(ctx context.Context, tenantID uint64, ownerID, domain, 
 		if items == nil {
 			items = []FacetView{}
 		}
-		sort.SliceStable(items, func(i, j int) bool { return items[i].Key < items[j].Key })
+		// 自定义条目（用户亲手维护）优先 → 已生效优先 → 置信度降序 → key，
+		// 保证每域截断（详情 10 条 / 摘要 3 条）时不会把用户自建的内容挤掉。
+		sort.SliceStable(items, func(i, j int) bool {
+			if items[i].Custom != items[j].Custom {
+				return items[i].Custom
+			}
+			ai, aj := items[i].Status == types.ProfileStatusActive, items[j].Status == types.ProfileStatusActive
+			if ai != aj {
+				return ai
+			}
+			if items[i].Confidence != items[j].Confidence {
+				return items[i].Confidence > items[j].Confidence
+			}
+			return items[i].Key < items[j].Key
+		})
 		if len(items) > 10 {
 			items = items[:10]
 		}

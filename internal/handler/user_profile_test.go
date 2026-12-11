@@ -30,8 +30,14 @@ func (s *stubProfile) View(context.Context) (*profile.ViewResult, error) {
 func (s *stubProfile) Summary(context.Context) (*profile.ViewResult, error) {
 	return &profile.ViewResult{}, nil
 }
-func (s *stubProfile) EditValue(context.Context, string, string) error { return nil }
-func (s *stubProfile) Confirm(_ context.Context, id string) error      { s.confirmed = id; return nil }
+func (s *stubProfile) EditValue(context.Context, string, string, string) error { return nil }
+func (s *stubProfile) CreateFacet(_ context.Context, domain, name, value string) (*profile.FacetView, error) {
+	return &profile.FacetView{ID: "f-new", Key: "custom.x", Name: name, Value: types.JSON(`"` + value + `"`), Custom: true}, nil
+}
+func (s *stubProfile) EvidenceSource(context.Context, string, string) (*profile.EvidenceSource, error) {
+	return nil, nil
+}
+func (s *stubProfile) Confirm(_ context.Context, id string) error { s.confirmed = id; return nil }
 func (s *stubProfile) Reject(context.Context, string) error            { return nil }
 func (s *stubProfile) Forget(_ context.Context, id string) error       { s.deleted = id; return nil }
 func (s *stubProfile) Refresh(context.Context) error                   { return nil }
@@ -40,6 +46,16 @@ func newProfileEngine(svc profileService) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	h := &UserProfileHandler{svc: svc}
+	// 模拟全局错误中间件：把 handler 里 c.Error(AppError) 映射成状态码。
+	r.Use(func(c *gin.Context) {
+		c.Next()
+		if len(c.Errors) == 0 || c.Writer.Written() {
+			return
+		}
+		if ae, ok := apperrors.IsAppError(c.Errors.Last().Err); ok {
+			c.AbortWithStatusJSON(ae.HTTPCode, gin.H{"error": ae.Message})
+		}
+	})
 	r.GET("/profile", h.Get)
 	r.GET("/profile/summary", h.Summary)
 	r.POST("/profile/facets/:id/confirm", h.Confirm)

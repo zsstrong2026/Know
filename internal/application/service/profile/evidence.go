@@ -11,14 +11,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-// ProfileEvidenceMax 是单条 facet 保留的证据条数（最新优先）。
+// ProfileEvidenceMax 是单条 facet 保留的证据条数（重要性优先，其次时间新）。
 const ProfileEvidenceMax = 12
+
+// ProfileEvidenceTextMax 是单条证据摘要的最大字符数（按 rune 计）。
+// 只给模型看截断摘要，既不丢关键信息，也不会让一批证据撑爆上下文。
+const ProfileEvidenceTextMax = 160
 
 // EvidenceWindow 是一次刷新的证据来源范围。
 type EvidenceWindow struct {
@@ -55,6 +60,18 @@ type ProactiveSources interface {
 	// BehaviorEventsSince 取水位之后的行为事件（待办完成/拖延、SOP 终态等）。
 	// 未接线时返回空即可，画像仍能从记忆与洞察产出核心 facet。
 	BehaviorEventsSince(ctx context.Context, tenantID uint64, ownerID string, since time.Time, limit int) ([]types.ProfileEvidence, error)
+	// SourceText 按证据指针读取原文（画像只存指针，点「原文」时按需读取）。
+	// 来源已删除/归档时返回 (nil, nil)。
+	SourceText(ctx context.Context, tenantID uint64, ownerID, typ, id string) (*EvidenceSource, error)
+}
+
+// EvidenceSource 是一条证据指向的原文。
+type EvidenceSource struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Kind  string `json:"kind,omitempty"`
+	// Link 非空时前端提供「打开来源页面」（如洞察报告）。
+	Link string `json:"link,omitempty"`
 }
 
 // collectEvidence 按 facet 的域从三源收集证据指针。
@@ -76,7 +93,9 @@ func collectEvidence(
 
 	var out []types.ProfileEvidence
 
-	mems, err := src.MemoryItemsSince(ctx, tenantID, ownerID, win.Since, limit)
+	// 记忆是画像的长期原料：不按 24h 水位裁剪，否则长期未变更的「生效中」记忆
+	// 永远进不了画像。成本仍由证据指纹兜底——记忆集合不变就不会触发重算。
+	mems, err := src.MemoryItemsSince(ctx, tenantID, ownerID, time.Time{}, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +107,7 @@ func collectEvidence(
 		}
 		out = append(out, types.ProfileEvidence{
 			Type: "memory", ID: m.ID, Topic: m.Topic, At: m.UpdatedAt,
+			Summary: memoryEvidenceSummary(m), Weight: m.Importance,
 		})
 	}
 
@@ -100,6 +120,7 @@ func collectEvidence(
 		for _, r := range reports {
 			out = append(out, types.ProfileEvidence{
 				Type: "insight", ID: r.ID, Theme: r.ThemeID, At: r.At,
+				Summary: insightEvidenceSummary(r),
 			})
 		}
 	}
@@ -175,23 +196,30 @@ func behaviorRelevantToFacet(spec types.ProfileFacetSpec, b types.ProfileEvidenc
 	}
 }
 
-// trimEvidence 按时间倒序截取前 ProfileEvidenceMax 条。
+// trimEvidence 按重要性倒序、其次时间倒序截取前 ProfileEvidenceMax 条。
 func trimEvidence(ev []types.ProfileEvidence) []types.ProfileEvidence {
 	if len(ev) <= ProfileEvidenceMax {
 		return ev
 	}
-	sort.SliceStable(ev, func(i, j int) bool { return ev[i].At.After(ev[j].At) })
+	sort.SliceStable(ev, func(i, j int) bool {
+		if ev[i].Weight != ev[j].Weight {
+			return ev[i].Weight > ev[j].Weight
+		}
+		return ev[i].At.After(ev[j].At)
+	})
 	return ev[:ProfileEvidenceMax]
 }
 
-// evidenceFingerprint 对证据指针集合做稳定哈希：先截窗（最新 N 条），
-// 再按 Type+ID 排序后拼接。窗口外证据变化不改变指纹。
+// evidenceFingerprint 对证据指针集合做稳定哈希：先截窗（重要性 + 最新 N 条），
+// 再按 Type+ID+时间排序后拼接。
+// 时间参与哈希是必要的：记忆改为全量参与后，若只哈希 id，内容更新不会触发重算，
+// 画像会永远停在第一次生成的结果上。
 func evidenceFingerprint(ev []types.ProfileEvidence) string {
 	window := trimEvidence(append([]types.ProfileEvidence(nil), ev...))
 
 	keys := make([]string, 0, len(window))
 	for _, e := range window {
-		keys = append(keys, e.Type+"\x00"+e.ID)
+		keys = append(keys, e.Type+"\x00"+e.ID+"\x00"+strconv.FormatInt(e.At.UnixNano(), 10))
 	}
 	sort.Strings(keys)
 
@@ -266,4 +294,50 @@ func evidenceForFacet(facetEv, allEv []types.ProfileEvidence, ids []string) []ty
 		used[p.ID] = struct{}{}
 	}
 	return out
+}
+
+// memoryEvidenceSummary 把一条记忆压成单行摘要：类型前缀 + 正文（截断）。
+// 只给主题、不给正文时，模型没有可提炼的素材，置信度会一直卡在 0.4 附近。
+func memoryEvidenceSummary(m MemoryRef) string {
+	body := summarizeEvidenceText(m.Content, ProfileEvidenceTextMax)
+	if body == "" {
+		body = m.Topic
+	}
+	if body == "" {
+		return ""
+	}
+	if m.Kind != "" {
+		return "记忆·" + m.Kind + "：" + body
+	}
+	return "记忆：" + body
+}
+
+// insightEvidenceSummary 把一条洞察报告压成单行摘要：标题 + 报告摘要。
+func insightEvidenceSummary(r InsightRef) string {
+	title := strings.TrimSpace(r.Title)
+	body := summarizeEvidenceText(r.Summary, ProfileEvidenceTextMax)
+	switch {
+	case title != "" && body != "" && body != title:
+		return "洞察：" + title + "：" + body
+	case title != "":
+		return "洞察：" + title
+	case body != "":
+		return "洞察：" + body
+	default:
+		return ""
+	}
+}
+
+// summarizeEvidenceText 折叠空白并按 rune 截断，
+// 避免多行正文破坏「一行一条证据」的提示格式。
+func summarizeEvidenceText(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
 }

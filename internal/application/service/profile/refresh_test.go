@@ -52,12 +52,15 @@ func (r *fakeRepo) GetFacet(_ context.Context, _ uint64, _ string, id string) (*
 }
 
 func (r *fakeRepo) UpsertFacet(_ context.Context, f *types.ProfileFacet) (*types.ProfileFacet, error) {
-	// 归档同 key 的旧 live 行。
+	// 与仓储一致：手改/已确认或置信度未提升时只合并证据，保留原值与状态。
 	for _, old := range r.facets {
 		if old.TenantID == f.TenantID && old.OwnerID == f.OwnerID && old.Domain == f.Domain &&
 			old.Key == f.Key && old.Status != types.ProfileStatusArchived {
-			if old.UpdatedFrom == types.ProfileOriginManual {
-				f.Value = old.Value
+			if old.UpdatedFrom == types.ProfileOriginManual || f.Confidence <= old.Confidence {
+				old.Evidence = f.Evidence
+				old.EvidenceFingerprint = f.EvidenceFingerprint
+				*f = *old
+				return old, nil
 			}
 			old.Status = types.ProfileStatusArchived
 			now := time.Now()
@@ -72,7 +75,7 @@ func (r *fakeRepo) UpsertFacet(_ context.Context, f *types.ProfileFacet) (*types
 	return &cp, nil
 }
 
-func (r *fakeRepo) UpdateFacetValue(_ context.Context, _ uint64, _ string, id, v string) error {
+func (r *fakeRepo) UpdateFacetValue(_ context.Context, _ uint64, _ string, id, label, v string) error {
 	for _, f := range r.facets {
 		if f.ID == id {
 			f.Value = types.JSON(v)
@@ -150,14 +153,19 @@ func (f fakeSources) InsightReportsSince(context.Context, uint64, string, time.T
 func (f fakeSources) BehaviorEventsSince(context.Context, uint64, string, time.Time, int) ([]types.ProfileEvidence, error) {
 	return nil, nil
 }
+func (f fakeSources) SourceText(context.Context, uint64, string, string, string) (*EvidenceSource, error) {
+	return nil, nil
+}
 
 type fakeModel struct {
 	calls   int
 	content string
+	msgs    []chat.Message // 保留最后一次调用的提示词，便于断言证据摘要
 }
 
-func (m *fakeModel) Chat(context.Context, []chat.Message, *chat.ChatOptions) (*types.ChatResponse, error) {
+func (m *fakeModel) Chat(_ context.Context, msgs []chat.Message, _ *chat.ChatOptions) (*types.ChatResponse, error) {
 	m.calls++
+	m.msgs = msgs
 	return &types.ChatResponse{Content: m.content}, nil
 }
 
@@ -167,7 +175,9 @@ func (m *fakeModel) Chat(context.Context, []chat.Message, *chat.ChatOptions) (*t
 // 模型是否调用取决于「是否存在任何需重算的 facet」，本用例只断言不重复写。
 func TestRefreshDoesNotRewriteUnchangedFacet(t *testing.T) {
 	repo := newFakeRepo()
-	ev := []types.ProfileEvidence{{Type: "memory", ID: "m1", Topic: "作息", At: time.Now()}}
+	// 指纹现在包含证据时间，因此两次构造必须用同一个时间点。
+	at := time.Unix(1765000000, 0)
+	ev := []types.ProfileEvidence{{Type: "memory", ID: "m1", Topic: "作息", At: at}}
 	fp := evidenceFingerprint(ev)
 	repo.facets = append(repo.facets, &types.ProfileFacet{
 		ID: "f1", TenantID: 1, OwnerID: "u1", Domain: types.ProfileDomainPerson,
@@ -179,7 +189,7 @@ func TestRefreshDoesNotRewriteUnchangedFacet(t *testing.T) {
 	s := NewService(Deps{
 		Repo: repo,
 		Sources: fakeSources{mem: []MemoryRef{
-			{ID: "m1", Kind: types.MemoryKindTask, Topic: "作息", UpdatedAt: time.Now()},
+			{ID: "m1", Kind: types.MemoryKindTask, Topic: "作息", UpdatedAt: at},
 		}},
 		Model: m,
 	})
@@ -312,6 +322,37 @@ func TestRefreshKeepsManualValue(t *testing.T) {
 	}
 }
 
+// 回归用例：已沉淀的 active 不得被低置信草稿降级覆盖。
+func TestRefreshKeepsActiveFacetOnLowerConfidence(t *testing.T) {
+	repo := newFakeRepo()
+	repo.facets = append(repo.facets, &types.ProfileFacet{
+		ID: "active", TenantID: 1, OwnerID: "u1", Domain: types.ProfileDomainPerson,
+		Key: "trait.communication", Value: types.JSON(`"结论先行"`), Confidence: 0.8,
+		Status: types.ProfileStatusActive, UpdatedFrom: types.ProfileOriginMemory,
+		EvidenceFingerprint: "old",
+	})
+	// 这轮模型给出的草稿置信度只有 0.45。
+	m := &fakeModel{content: `[{"facet_key":"trait.communication","value":"喜欢展开","confidence":0.45,"evidence_ids":["m1"]}]`}
+	s := NewService(Deps{
+		Repo:    repo,
+		Sources: fakeSources{mem: []MemoryRef{{ID: "m1", Kind: types.MemoryKindPreference, Topic: "风格", UpdatedAt: time.Now()}}},
+		Model:   m,
+	})
+	if _, err := s.refreshOne(context.Background(),
+		&types.ProfileRefreshState{TenantID: 1, OwnerID: "u1", Source: types.ProfileOriginMemory, Dirty: true},
+		time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.facets) != 1 {
+		t.Fatalf("lower-confidence draft must merge in place, got %d rows", len(repo.facets))
+	}
+	live := repo.facets[0]
+	if live.Status != types.ProfileStatusActive || live.Confidence != 0.8 || string(live.Value) != `"结论先行"` {
+		t.Fatalf("active facet must not be demoted, got status=%s confidence=%v value=%s",
+			live.Status, live.Confidence, live.Value)
+	}
+}
+
 func TestParserRejectsAndAccepts(t *testing.T) {
 	if _, ok := parseFacetDrafts("nope"); ok {
 		t.Fatal("garbage must be rejected")
@@ -324,12 +365,76 @@ func TestParserRejectsAndAccepts(t *testing.T) {
 	_ = strings.TrimSpace
 }
 
-func (r *fakeRepo) SetFacetStatus(_ context.Context, _ uint64, _ string, id, status string) error {
+func (r *fakeRepo) ConfirmFacet(_ context.Context, _ uint64, _ string, id string) error {
 	for _, f := range r.facets {
 		if f.ID == id {
-			f.Status = status
+			f.Status = types.ProfileStatusActive
+			f.UpdatedFrom = types.ProfileOriginManual
 			return nil
 		}
 	}
 	return nil
+}
+
+// 记忆正文必须进入提示词：只给主题时模型没有可提炼的素材，置信度会永远卡在低区间。
+func TestRefreshSendsMemoryContentToModel(t *testing.T) {
+	repo := newFakeRepo()
+	m := &fakeModel{content: `[]`}
+	at := time.Unix(1765000000, 0)
+	s := NewService(Deps{
+		Repo: repo,
+		Sources: fakeSources{mem: []MemoryRef{{
+			ID: "m1", Kind: types.MemoryKindPreference, Topic: "汇报偏好",
+			Content:   "汇报时先给结论，再展开关键数据，最后补充风险。",
+			UpdatedAt: at,
+		}}},
+		Model: m,
+	})
+	if _, err := s.refreshOne(context.Background(),
+		&types.ProfileRefreshState{TenantID: 1, OwnerID: "u1", Source: types.ProfileOriginMemory, Dirty: true}, at); err != nil {
+		t.Fatal(err)
+	}
+	if m.calls != 1 {
+		t.Fatalf("model should be called once, got %d", m.calls)
+	}
+	var user string
+	for _, msg := range m.msgs {
+		if msg.Role == "user" {
+			user = msg.Content
+		}
+	}
+	if !strings.Contains(user, "先给结论") {
+		t.Fatalf("memory content must reach the prompt, got:\n%s", user)
+	}
+}
+
+// 24h 水位之外的生效记忆也必须参与：否则长期未变的记忆永远沉淀不进画像。
+func TestCollectEvidenceKeepsMemoryOutsideWindow(t *testing.T) {
+	old := time.Unix(1700000000, 0) // 远早于水位
+	src := fakeSources{mem: []MemoryRef{{
+		ID: "m1", Kind: types.MemoryKindPreference, Topic: "风格",
+		Content: "喜欢简洁", UpdatedAt: old,
+	}}}
+	spec := types.ProfileFacetSpec{Key: "trait.communication", Domain: types.ProfileDomainPerson}
+	ev, err := collectEvidence(context.Background(), src, 1, "u1", spec,
+		EvidenceWindow{Since: time.Now(), Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ev) != 1 || ev[0].ID != "m1" {
+		t.Fatalf("old memory should still be collected, got %+v", ev)
+	}
+	if !strings.Contains(ev[0].Summary, "喜欢简洁") {
+		t.Fatalf("summary must carry memory content, got %q", ev[0].Summary)
+	}
+}
+
+// 记忆内容更新（时间变化）必须改变指纹，否则全量参与后画像会永久凝固。
+func TestFingerprintChangesWhenMemoryUpdated(t *testing.T) {
+	base := types.ProfileEvidence{Type: "memory", ID: "m1", At: time.Unix(1700000000, 0)}
+	updated := base
+	updated.At = time.Unix(1700003600, 0)
+	if evidenceFingerprint([]types.ProfileEvidence{base}) == evidenceFingerprint([]types.ProfileEvidence{updated}) {
+		t.Fatal("fingerprint must change when evidence time changes")
+	}
 }

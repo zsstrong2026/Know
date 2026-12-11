@@ -18,11 +18,13 @@ import (
 type profileService interface {
 	View(ctx context.Context) (*profile.ViewResult, error)
 	Summary(ctx context.Context) (*profile.ViewResult, error)
-	EditValue(ctx context.Context, id, valueJSON string) error
+	EditValue(ctx context.Context, id, name, valueJSON string) error
+	CreateFacet(ctx context.Context, domain, name, value string) (*profile.FacetView, error)
 	Confirm(ctx context.Context, id string) error
 	Reject(ctx context.Context, id string) error
 	Forget(ctx context.Context, id string) error
 	Refresh(ctx context.Context) error
+	EvidenceSource(ctx context.Context, typ, id string) (*profile.EvidenceSource, error)
 }
 
 // UserProfileHandler 画像 HTTP 入口。
@@ -56,19 +58,41 @@ func (h *UserProfileHandler) Summary(c *gin.Context) {
 }
 
 // EditValue PUT /api/v1/profile/facets/:id
+// name 仅自定义条目使用；AI 条目只改 value。
 func (h *UserProfileHandler) EditValue(c *gin.Context) {
 	var req struct {
+		Name  string `json:"name"`
 		Value string `json:"value"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || req.Value == "" {
 		c.Error(apperrors.NewValidationError("value is required"))
 		return
 	}
-	if err := h.svc.EditValue(c.Request.Context(), c.Param("id"), req.Value); err != nil {
+	if err := h.svc.EditValue(c.Request.Context(), c.Param("id"), req.Name, req.Value); err != nil {
 		h.fail(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Create POST /api/v1/profile/facets
+// 新增自定义画像：{domain, name, value}，名称/内容长度由服务层按字数校验。
+func (h *UserProfileHandler) Create(c *gin.Context) {
+	var req struct {
+		Domain string `json:"domain"`
+		Name   string `json:"name"`
+		Value  string `json:"value"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(apperrors.NewValidationError("invalid request body"))
+		return
+	}
+	res, err := h.svc.CreateFacet(c.Request.Context(), req.Domain, req.Name, req.Value)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": res})
 }
 
 // Confirm POST /api/v1/profile/facets/:id/confirm
@@ -87,6 +111,17 @@ func (h *UserProfileHandler) Refresh(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": gin.H{"queued": true}})
+}
+
+// EvidenceSource GET /api/v1/profile/evidence/source?type=memory&id=xxx
+// 画像只存指针，点「原文」时按需读取来源正文。
+func (h *UserProfileHandler) EvidenceSource(c *gin.Context) {
+	res, err := h.svc.EvidenceSource(c.Request.Context(), c.Query("type"), c.Query("id"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": res})
 }
 
 func (h *UserProfileHandler) simple(c *gin.Context, fn func(context.Context, string) error) {

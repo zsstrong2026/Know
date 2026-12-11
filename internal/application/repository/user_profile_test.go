@@ -89,7 +89,7 @@ func TestUpdateFacetValueKeepsEvidence(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.NoError(t, repo.UpdateFacetValue(ctx, 1, "u1", f.ID, `"喜欢展开细节"`))
+	require.NoError(t, repo.UpdateFacetValue(ctx, 1, "u1", f.ID, "", `"喜欢展开细节"`))
 	got, err := repo.GetFacet(ctx, 1, "u1", f.ID)
 	require.NoError(t, err)
 	require.Equal(t, "fp", got.EvidenceFingerprint, "manual edit must not wipe evidence")

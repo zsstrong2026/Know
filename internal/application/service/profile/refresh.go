@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"sync"
 	"time"
 
@@ -110,8 +111,9 @@ func (s *Service) refreshOne(
 	defer s.mu.Unlock()
 
 	// 聚合同步水位：以 last_source_cursor 记录的「上次成功的证据时间」为准。
-	// 只收集水位之后的证据；水位之后没有任何证据 → 整轮不调模型（成本命门）。
-	win := EvidenceWindow{Since: now.Add(-24 * time.Hour), Limit: 100}
+	// 记忆不按水位裁剪（见 collectEvidence），因此 limit 要覆盖全部生效记忆；
+	// 洞察与行为仍只取水位之后的数据。
+	win := EvidenceWindow{Since: now.Add(-24 * time.Hour), Limit: 200}
 	if st.LastRefreshAt != nil {
 		floor := st.LastRefreshAt.Add(-s.deps.MinInterval)
 		if floor.Before(win.Since) {
@@ -282,26 +284,50 @@ func specsOf(plans []planItem) []types.ProfileFacetSpec {
 	return out
 }
 
+// ProfileRefMax 是一次提示词里证据摘要的总条数上限。
+// 单条 facet 已截到 12 条，但多 facet 去重后的并集仍可能远超上下文预算
+// （记忆全量参与后尤其明显），这里再按重要性、时间做一次全局截断。
+// 截断只影响模型可见范围，不影响落库证据的 id 校验。
+const ProfileRefMax = 80
+
 func buildRefs(plans []planItem) []memoryAndInsight {
+	// 先按证据去重，再统一排序截断，最后投影成提示词条目。
 	seen := map[string]struct{}{}
-	var out []memoryAndInsight
+	pool := make([]types.ProfileEvidence, 0, ProfileRefMax)
 	for _, p := range plans {
 		for _, e := range p.ev {
 			if _, ok := seen[e.ID]; ok {
 				continue
 			}
 			seen[e.ID] = struct{}{}
-			out = append(out, memoryAndInsight{
-				ID:      e.ID,
-				Type:    e.Type,
-				Summary: evidenceSummary(e),
-			})
+			pool = append(pool, e)
 		}
+	}
+	sort.SliceStable(pool, func(i, j int) bool {
+		if pool[i].Weight != pool[j].Weight {
+			return pool[i].Weight > pool[j].Weight
+		}
+		return pool[i].At.After(pool[j].At)
+	})
+	if len(pool) > ProfileRefMax {
+		pool = pool[:ProfileRefMax]
+	}
+	out := make([]memoryAndInsight, 0, len(pool))
+	for _, e := range pool {
+		out = append(out, memoryAndInsight{
+			ID:      e.ID,
+			Type:    e.Type,
+			Summary: evidenceSummary(e),
+		})
 	}
 	return out
 }
 
 func evidenceSummary(e types.ProfileEvidence) string {
+	// 刷新时排好的摘要优先：记忆带正文、洞察带标题，比裸主题信息量大得多。
+	if e.Summary != "" {
+		return e.Summary
+	}
 	switch e.Type {
 	case "memory":
 		if e.Topic != "" {

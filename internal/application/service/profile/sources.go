@@ -2,6 +2,8 @@ package profile
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -106,4 +108,91 @@ func (r *repoSources) BehaviorEventsSince(
 		})
 	}
 	return out, nil
+}
+
+// SourceText 按证据指针读取原文：记忆→正文，洞察→报告摘要+页面链接，行为→待办信息。
+// 指向的来源已被删除/归档时返回 (nil, nil)，由前端提示「原文不可用」。
+func (r *repoSources) SourceText(
+	ctx context.Context, tenantID uint64, ownerID, typ, id string,
+) (*EvidenceSource, error) {
+	switch typ {
+	case "memory":
+		if r.deps.Memory == nil {
+			return nil, nil
+		}
+		scope := interfaces.MemoryScope{TenantID: tenantID, SubjectID: "web_user:" + ownerID}
+		it, err := r.deps.Memory.GetItem(ctx, scope, id)
+		if err != nil {
+			logger.Warnf(ctx, "[profile] load memory source %s: %v", id, err)
+			return nil, nil
+		}
+		if it == nil {
+			return nil, nil
+		}
+		title := it.Topic
+		if title == "" {
+			title = it.Kind
+		}
+		return &EvidenceSource{Title: title, Body: it.Content, Kind: it.Kind}, nil
+	case "insight":
+		if r.deps.Insights == nil {
+			return nil, nil
+		}
+		rep, err := r.deps.Insights.GetReport(ctx, tenantID, ownerID, id)
+		if err != nil {
+			logger.Warnf(ctx, "[profile] load insight source %s: %v", id, err)
+			return nil, nil
+		}
+		if rep == nil {
+			return nil, nil
+		}
+		return &EvidenceSource{
+			Title: rep.Title,
+			Body:  insightReportSummary(rep.ContentJSON),
+			Kind:  "insight",
+			Link:  "/platform/workbench/insights",
+		}, nil
+	case "behavior":
+		if r.deps.Todo == nil {
+			return nil, nil
+		}
+		rows, err := r.deps.Todo.ListMirrors(ctx, tenantID, ownerID, 500)
+		if err != nil {
+			logger.Warnf(ctx, "[profile] list todo sources: %v", err)
+			return nil, nil
+		}
+		for _, m := range rows {
+			if m != nil && m.ID == id {
+				parts := make([]string, 0, 3)
+				if m.Status != "" {
+					parts = append(parts, "状态："+m.Status)
+				}
+				if m.Priority != "" {
+					parts = append(parts, "优先级："+m.Priority)
+				}
+				if m.DueDate != "" {
+					parts = append(parts, "截止："+m.DueDate)
+				}
+				return &EvidenceSource{Title: m.Title, Body: strings.Join(parts, "｜"), Kind: "todo_open"}, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+// insightReportSummary 从报告 content_json 中取一段可读摘要，取不到就只回标题。
+func insightReportSummary(raw types.JSON) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return ""
+	}
+	for _, k := range []string{"summary", "overview", "conclusion", "one_liner", "digest"} {
+		if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
 }
