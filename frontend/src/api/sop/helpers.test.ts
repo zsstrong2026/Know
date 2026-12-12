@@ -41,6 +41,7 @@ import {
   installedSkillOptions,
   shortSha,
   formatBytes,
+  hasRunInFlight,
 } from './helpers';
 
 test('五态标签与枚举全覆盖', () => {
@@ -442,4 +443,21 @@ test('installedSkillOptions 只列已就绪且启用的技能', () => {
     { value: 'b-skill', label: 'b-skill' },
   ]);
   assert.deepEqual(installedSkillOptions(null), []);
+});
+
+test('上一轮在途判定与后端活跃四态一致', () => {
+  // 主线在跑 / 定时在跑 / 等待审批 / 人工暂停，后端都会拒绝再起一轮。
+  for (const status of ['queued', 'running', 'waiting', 'paused']) {
+    assert.equal(hasRunInFlight({ last_run_status: status }), true, status);
+    assert.equal(hasRunInFlight({ scheduled_last_run_status: status }), true, status);
+  }
+  // 终态与空态不拦：失败要能直接重跑，从未跑过也要能触发。
+  for (const status of ['succeeded', 'failed', 'cancelled', '']) {
+    assert.equal(
+      hasRunInFlight({ last_run_status: status, scheduled_last_run_status: status }),
+      false,
+      status || 'empty',
+    );
+  }
+  assert.equal(hasRunInFlight(null), false);
 });

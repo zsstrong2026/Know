@@ -80,10 +80,12 @@ type WorkbenchAIPlanGoal struct {
 
 // WorkbenchAIPlanTask 是一条子事项。
 type WorkbenchAIPlanTask struct {
-	Title    string `json:"title"`
-	Due      string `json:"due,omitempty"`
-	Priority string `json:"priority,omitempty"`
-	Note     string `json:"note,omitempty"`
+	Title string `json:"title"`
+	Due   string `json:"due,omitempty"`
+	// DurationDays 是模型估算的工期（天）；子事项起止日由客户端按目标截止日倒排。
+	DurationDays int    `json:"duration_days,omitempty"`
+	Priority     string `json:"priority,omitempty"`
+	Note         string `json:"note,omitempty"`
 }
 
 // WorkbenchAIPlanCard 是本端点的返回体：两个阶段共用一张卡，靠 Phase 区分。
@@ -234,10 +236,12 @@ func (p *WorkbenchAIPlanPayload) Validate(forcePlan bool) error {
 			continue
 		}
 		tasks = append(tasks, WorkbenchAIPlanTask{
-			Title:    truncateWorkbenchRunes(title, 80),
-			Due:      normalizeDueDate(task.Due),
-			Priority: normalizePriority(task.Priority),
-			Note:     truncateWorkbenchRunes(strings.TrimSpace(task.Note), 300),
+			Title: truncateWorkbenchRunes(title, 80),
+			Due:   normalizeDueDate(task.Due),
+			// 工期夹到 0–90 天：0 表示模型没给，前端会补默认工期再倒排。
+			DurationDays: clampDurationDays(task.DurationDays),
+			Priority:     normalizePriority(task.Priority),
+			Note:         truncateWorkbenchRunes(strings.TrimSpace(task.Note), 300),
 		})
 		if len(tasks) >= WorkbenchAIPlanTasksMax {
 			break
@@ -251,6 +255,17 @@ func (p *WorkbenchAIPlanPayload) Validate(forcePlan bool) error {
 	p.Markdown = truncateWorkbenchRunes(strings.TrimSpace(p.Markdown), WorkbenchAIPlanMarkdownMaxRunes)
 	p.Questions = nil
 	return nil
+}
+
+// clampDurationDays 把工期夹到 0–90 天：0 表示模型没给，由前端补默认工期。
+func clampDurationDays(value int) int {
+	if value < 0 {
+		return 0
+	}
+	if value > 90 {
+		return 90
+	}
+	return value
 }
 
 // normalizePriority 只留 P0 / P1 / P2，其它写法一律清空（交给列默认值）。

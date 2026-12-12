@@ -244,6 +244,13 @@ func (PiAdapter) Env(tb executor.TaskBook) map[string]string {
 }
 
 // ParseLine：message_update → text_delta；agent_end → 终态。
+//
+// pi 1.8 的真实帧把正文放在嵌套字段里，顶层没有 text：
+//
+//	{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"..."}}
+//
+// 只读顶层 text 会一帧都解析不出来（实时输出与 jsonl 全空），所以这里以 delta 为准，
+// 同时保留旧样例的顶层 text 兜底。
 func (a PiAdapter) ParseLine(line string) ([]executor.StreamEvent, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" || !strings.HasPrefix(line, "{") {
@@ -254,6 +261,17 @@ func (a PiAdapter) ParseLine(line string) ([]executor.StreamEvent, bool) {
 		Text      string `json:"text"`
 		SessionID string `json:"session_id"`
 		Error     string `json:"error"`
+		WillRetry bool   `json:"willRetry"`
+		// agent_end 带整段对话：取最后一条 assistant 的 stopReason 判失败。
+		Messages []struct {
+			Role         string `json:"role"`
+			StopReason   string `json:"stopReason"`
+			ErrorMessage string `json:"errorMessage"`
+		} `json:"messages"`
+		AssistantMessageEvent struct {
+			Type  string `json:"type"`
+			Delta string `json:"delta"`
+		} `json:"assistantMessageEvent"`
 	}
 	if err := json.Unmarshal([]byte(line), &frame); err != nil {
 		return nil, false
@@ -261,13 +279,31 @@ func (a PiAdapter) ParseLine(line string) ([]executor.StreamEvent, bool) {
 	now := time.Now()
 	switch frame.Type {
 	case "message_update", "message_delta":
-		if frame.Text == "" {
+		text := frame.Text
+		if ev := frame.AssistantMessageEvent; ev.Type == "text_delta" && ev.Delta != "" {
+			text = ev.Delta
+		}
+		if text == "" {
 			return nil, false
 		}
-		return []executor.StreamEvent{{Type: executor.StreamEventTextDelta, Text: frame.Text, At: now}}, false
+		return []executor.StreamEvent{{Type: executor.StreamEventTextDelta, Text: text, At: now}}, false
 	case "agent_end":
-		status := "success"
-		reason := ""
+		// willRetry=true 表示 pi 会自行重试本回合，这一帧不是最终结论，不能当终态杀进程。
+		if frame.WillRetry {
+			return nil, false
+		}
+		status, reason := "success", ""
+		for i := len(frame.Messages) - 1; i >= 0; i-- {
+			msg := frame.Messages[i]
+			if msg.Role != "assistant" {
+				continue
+			}
+			if msg.StopReason == "error" {
+				status = "error"
+				reason = firstNonEmpty(msg.ErrorMessage, "模型调用失败")
+			}
+			break
+		}
 		if strings.TrimSpace(frame.Error) != "" {
 			status, reason = "error", frame.Error
 		}
@@ -276,11 +312,23 @@ func (a PiAdapter) ParseLine(line string) ([]executor.StreamEvent, bool) {
 			Type: executor.StreamEventResult, Payload: marshalPayload(payload), At: now,
 		}}, true
 	default:
+		// session 头（{"type":"session","id":...}）等帧不对用户展示。
 		return nil, false
 	}
 }
 
-// ResumeID：agent_end 的 session_id。
+// ResumeIDFromArgs：pi 的会话 id 由 --session-id 显式传入。
+// 1.8 的 agent_end 不再回传 session_id，只能从启动参数里取。
+func (a PiAdapter) ResumeIDFromArgs(args []string) string {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--session-id" {
+			return strings.TrimSpace(args[i+1])
+		}
+	}
+	return ""
+}
+
+// ResumeID：agent_end 的 session_id（旧版 pi）/ 结果帧里的 session_id。
 func (a PiAdapter) ResumeID(events []executor.StreamEvent) string {
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]

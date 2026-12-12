@@ -252,6 +252,11 @@ func (e *Engine) ensureNodeRuns(ctx context.Context, run *types.SopRun) error {
 // 补齐前置状态后进入 in_progress。其它状态（进行中/待验收/完成/受阻/取消）说明已有
 // 人动过或需要人工裁决，引擎不替用户做状态决策。写入失败只记审计，不阻断运行。
 func (e *Engine) linkItemOnStart(ctx context.Context, run *types.SopRun) {
+	// 定时轮次不推进事项状态机：事项闭环是加入定时的前提，定时只负责按节奏重复
+	// 产出，不改变事项自身的生命周期（且 done 无法回到 in_progress，强推会撞状态机）。
+	if run.TriggerKind == types.SopRunTriggerItemSchedule {
+		return
+	}
 	if run.ItemID == "" || e.deps.ItemStatus == nil {
 		return
 	}
@@ -408,6 +413,11 @@ func (e *Engine) notifyRunFinal(ctx context.Context, run *types.SopRun) {
 // 「运行成功」与「待验收」始终一致；受阻/已取消等状态不自动解阻，仍只走单步
 // 合法迁移。所有写入都先校验状态机，不允许就记审计跳过，不越过 8 态状态机。
 func (e *Engine) linkItemOnSuccess(ctx context.Context, run *types.SopRun) {
+	// 定时轮次的成功只记为「本轮产出成功」，不把事项推回待验收：事项早已闭环，
+	// 定时节奏与事项状态是两套语义（see item_schedule.go 文件头）。
+	if run.TriggerKind == types.SopRunTriggerItemSchedule {
+		return
+	}
 	target := strings.TrimSpace(run.WorkflowSnapshot.OnSuccessItemStatus)
 	if target == "" {
 		target = strings.TrimSpace(e.projectSuccessItemStatus(ctx, run))
@@ -427,6 +437,11 @@ func (e *Engine) linkItemOnSuccess(ctx context.Context, run *types.SopRun) {
 			return
 		}
 		var ok bool
+		// 事项已闭环：这轮运行只是重复产出（定时页的立即运行也走这里），
+		// 不把事项拉回待验收，也不必留「状态机不允许」的审计噪音。
+		if types.IsSopItemTerminal(item.Status) {
+			return
+		}
 		steps, ok = successItemSteps(item.Status, target)
 		if !ok {
 			e.audit(ctx, run, "事项状态未联动",

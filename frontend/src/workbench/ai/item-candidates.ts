@@ -23,6 +23,8 @@ export interface ItemCandidate {
    */
   status?: string
   owner?: string
+  /** 开始日：AI 新建目标的子事项按目标截止日倒排后写入 */
+  start?: string
   due?: string
   priority?: string
   relation?: string
@@ -120,6 +122,9 @@ export interface ItemWriteSchema {
   ownerColumnName?: string
   dateColumnId?: string
   dateColumnName?: string
+  /** 开始日列：子事项的起止区间靠它与截止日列一起落库 */
+  startColumnId?: string
+  startColumnName?: string
   relationColumnId?: string
   relationColumnName?: string
   sourceColumnId?: string
@@ -165,6 +170,7 @@ export function buildItemPatch(candidates: ItemCandidate[], schema: ItemWriteSch
     )
     push(schema.priorityColumnId, schema.priorityColumnName, 'select', candidate.priority)
     push(schema.ownerColumnId, schema.ownerColumnName, 'rich-text', candidate.owner)
+    push(schema.startColumnId, schema.startColumnName, 'date', candidate.start)
     push(schema.dateColumnId, schema.dateColumnName, 'date', candidate.due)
     // 关联文档：能解析到文档时写成带 link 的富文本，表格里可直接点开；
     // 解析不到就保持纯文本，避免把不存在的条目写成死链。

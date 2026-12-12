@@ -54,8 +54,9 @@ func TestItemListDerivedMatrix(t *testing.T) {
 		wantCurrent string
 	}{
 		{"待启动未跑过", types.SopItemStatusTodo, "", nil, types.SopExecStateNone, ""},
+		// 排队中已算「正在推进」：运行已落库、等调度器认领，此时列表不该再给「触发」按钮。
 		{"待启动排队中", types.SopItemStatusTodo, types.SopRunQueued,
-			[]string{"pending|分析"}, types.SopExecStateNone, ""},
+			[]string{"pending|分析"}, types.SopExecStateRunning, ""},
 		{"进行中执行中", types.SopItemStatusInProgress, types.SopRunRunning,
 			[]string{"succeeded|分析", "running|实现"}, types.SopExecStateRunning, "实现"},
 		{"进行中待审批", types.SopItemStatusInProgress, types.SopRunWaiting,

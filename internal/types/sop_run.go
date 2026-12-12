@@ -38,12 +38,18 @@ const (
 	SopGateHuman  = "human"
 )
 
-// ---- 常量：运行触发来源（manual 手动 / schedule 定时 / api 外部接口 / child_run 子流程）----
+// ---- 常量：运行触发来源（manual 手动 / schedule 项目级批量触发 / item_schedule 事项级定时 /
+// api 外部接口 / child_run 子流程）----
+//
+// 事项级定时独立成 item_schedule 而不是复用 schedule：schedule 已被项目级批量触发占用
+// （trigger_ref_id 指向 sop_trigger_configs），两者互斥且「成功次数」只统计 item_schedule，
+// 混用会让统计口径失准。
 const (
-	SopRunTriggerManual   = "manual"
-	SopRunTriggerSchedule = "schedule"
-	SopRunTriggerAPI      = "api"
-	SopRunTriggerChildRun = "child_run"
+	SopRunTriggerManual       = "manual"
+	SopRunTriggerSchedule     = "schedule"
+	SopRunTriggerItemSchedule = "item_schedule"
+	SopRunTriggerAPI          = "api"
+	SopRunTriggerChildRun     = "child_run"
 )
 
 // SOPSessionMarker 标记 SOP 节点执行会话：会话描述带此前缀（后接 run=… node=…），
@@ -212,6 +218,14 @@ func (n *SopNodeRun) BeforeCreate(_ *gorm.DB) error {
 	return nil
 }
 
+// SopItemArtifactStat 事项产物汇总：FileCount/TotalSize 是该口径下所有产物的合计，
+// LatestAt 是最近一次产出时间（定时事项产物总览的 KPI）。
+type SopItemArtifactStat struct {
+	FileCount int64      `json:"file_count"`
+	TotalSize int64      `json:"total_size"`
+	LatestAt  *time.Time `json:"latest_at"`
+}
+
 // SopArtifact 节点产物：文件在工作区内的相对路径 + 内容指纹（sha256），
 // 可选回填入库后的 KB / Knowledge 关联。
 type SopArtifact struct {
@@ -256,10 +270,19 @@ type SopRunFilter struct {
 	ItemID     string `json:"item_id"`
 	Status     string `json:"status"`
 	TemplateID string `json:"template_id"`
-	// Q 模糊搜索：匹配运行 id（事项标题/编号与 SOP 名由调用方先解析成 ID 入 filter）。
+	// Q 模糊搜索：匹配运行 id 或事项标题（运行记录页的检索框）。
 	Q string `json:"q"`
 	// CreatedBy 非空时只返回该用户创建/发起的运行（记录页「运行」分类用）。
 	CreatedBy string `json:"created_by"`
+	// TriggerKind 非空时只返回该触发来源（manual/schedule/item_schedule/api/child_run）。
+	TriggerKind string `json:"trigger_kind"`
+	// ExcludeTriggerKinds 排除若干触发来源（内部口径用，不出现在 JSON）：
+	// 事项侧的「执行情况 / 最近运行」只看人工主线轮次，用 item_schedule 排除定时轮次。
+	ExcludeTriggerKinds []string `json:"-"`
+	// StartedAfter/StartedBefore 按 started_at 闭区间过滤；nil 表示不限。
+	// 排队中的运行 started_at 为空，会被时间范围排除——与「开始时间」列语义一致。
+	StartedAfter  *time.Time `json:"started_after"`
+	StartedBefore *time.Time `json:"started_before"`
 }
 
 // SopRunStats 运行统计摘要（运行记录页头口径）。

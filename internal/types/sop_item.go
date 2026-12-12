@@ -63,11 +63,43 @@ type SopItem struct {
 	// ParentID 非空表示是大项的子项（只允许两级，父项 ParentID 必须为空）。
 	ParentID string `gorm:"type:varchar(36)" json:"parent_id"`
 	// SplitSource 拆分来源：manual / ai / template（独立事项为空）。
-	SplitSource string         `gorm:"type:varchar(16)" json:"split_source"`
-	CreatedBy   string         `gorm:"type:varchar(36)" json:"created_by"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
+	SplitSource string `gorm:"type:varchar(16)" json:"split_source"`
+
+	// ---- 定时调度（两阶段挂载）----
+	// ScheduleStatus 为空串表示「未加入定时清单」：这类事项走原有单次执行路径，行为完全不变；
+	// unconfigured=已加入待配置 / enabled=已启用 / paused=手动暂停、连败止损、样板重开或派发失败。
+	// 注意：事项闭环（done/closed）不再是暂停条件——闭环恰恰是加入定时的前提。
+	ScheduleStatus string `gorm:"type:varchar(16);default:''" json:"schedule_status"`
+	// ScheduleMode 与项目级触发配置同构：interval 固定档位 / cron 表达式 / once 指定时刻。
+	ScheduleMode        string `gorm:"type:varchar(16);default:''" json:"schedule_mode"`
+	ScheduleIntervalKey string `gorm:"type:varchar(16);default:''" json:"schedule_interval_key"`
+	ScheduleCron        string `gorm:"type:varchar(100);default:''" json:"schedule_cron"`
+	ScheduleTimezone    string `gorm:"type:varchar(64);default:Asia/Shanghai" json:"schedule_timezone"`
+	// ScheduleOnceAt 仅 mode=once 有效；到点触发一次后自动转 paused。
+	ScheduleOnceAt    *time.Time `json:"schedule_once_at"`
+	ScheduleLastRunAt *time.Time `json:"schedule_last_run_at"`
+	ScheduleNextRunAt *time.Time `json:"schedule_next_run_at"`
+	// ScheduleConsecutiveFails 连续失败轮次，成功即清零；达到阈值自动暂停。
+	ScheduleConsecutiveFails int `gorm:"not null;default:0" json:"schedule_consecutive_fails"`
+	// ScheduleSuccessCount 统计「加入定时清单之后」成功跑完的轮次（含手动立即运行）：
+	// 起点是 schedule_added_at，加入前的历史轮次属于事项主线，不计入定时节奏的账。
+	ScheduleSuccessCount int64 `gorm:"not null;default:0" json:"schedule_success_count"`
+	// ScheduleOwner 定时事项负责人（可与事项 owner 不同，默认取事项 owner）。
+	ScheduleOwner   string     `gorm:"type:varchar(200);default:''" json:"schedule_owner"`
+	ScheduleAddedAt *time.Time `json:"schedule_added_at"`
+	// ScheduleSkipAt/ScheduleSkipReason 记「最近一次被跳过」的时间与原因：
+	// 重叠（上一轮还在跑，不补跑）与事项闭环自动暂停。被跳过的轮次不落 run 记录，
+	// 运行记录页的跳过提示条只读这两个字段，不做历史明细。
+	ScheduleSkipAt     *time.Time `json:"schedule_skip_at"`
+	ScheduleSkipReason string     `gorm:"type:varchar(32);default:''" json:"schedule_skip_reason"`
+	// SchedulePauseReason 暂停原因（manual/fails/reopen/dispatch）：空串表示不在暂停态。
+	// 与 skip_reason 分工：skip 是「本轮没跑」，pause 是「以后不跑了、等人干预」。
+	SchedulePauseReason string `gorm:"type:varchar(32);default:''" json:"schedule_pause_reason"`
+
+	CreatedBy string         `gorm:"type:varchar(36)" json:"created_by"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 func (SopItem) TableName() string { return "sop_items" }
@@ -133,6 +165,15 @@ type SopItemWithDerived struct {
 	ProgressTotal int `json:"progress_total"`
 	// ExecState 执行情况五态（none/running/intervene/pr/closed）。
 	ExecState string `json:"exec_state"`
+	// LastRunStatus 最近一轮「人工主线」运行的状态（事项执行情况用它；无运行留空）。
+	LastRunStatus string `json:"last_run_status"`
+	// ScheduledLastRunStatus 最近一轮「定时轮次」的状态（定时清单的「最近一轮」列用它；
+	// 无定时运行留空）。与 LastRunStatus 分开：两套节奏各自记账，不互相污染。
+	ScheduledLastRunStatus string `json:"scheduled_last_run_status"`
+	// ArtifactCount 该事项「人工主线轮次」累计产出的文件数（定时轮次不计，见下一字段）。
+	ArtifactCount int64 `json:"artifact_count"`
+	// ScheduledArtifactCount 该事项「定时轮次」累计产出的文件数（定时清单「产物 N」用它）。
+	ScheduledArtifactCount int64 `json:"scheduled_artifact_count"`
 	// ChildTotal/ChildDone/ChildExec 只对 is_big=true 的大项填充：子项总数、
 	// 其中 done/closed 的个数、以及按子项汇总出的执行情况（空容器→none）。
 	ChildTotal int    `json:"child_total,omitempty"`
@@ -153,15 +194,18 @@ type SopChildItemSpec struct {
 // ParentID 为指针：nil=不过滤，指向 "" 时只返回顶层事项（父项），
 // 指向某个 id 时只返回该父项的子项。Page/PageSize 在 exec 过滤之后生效。
 type SopItemFilter struct {
-	Q        string  `json:"q"`
-	Status   string  `json:"status"`
-	Owner    string  `json:"owner"`
-	Source   string  `json:"source"`
-	Kind     string  `json:"kind"`
-	Exec     string  `json:"exec"`
-	ParentID *string `json:"parent_id"`
-	Page     int     `json:"page"`
-	PageSize int     `json:"page_size"`
+	Q      string `json:"q"`
+	Status string `json:"status"`
+	Owner  string `json:"owner"`
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+	Exec   string `json:"exec"`
+	// Scheduled 只筛「定时清单」相关行：true=已加入定时（schedule_status 非空），
+	// false=未加入，nil=不筛。「定时事项」tab 与「事项」tab 用同一个列表接口，靠它互斥。
+	Scheduled *bool   `json:"scheduled"`
+	ParentID  *string `json:"parent_id"`
+	Page      int     `json:"page"`
+	PageSize  int     `json:"page_size"`
 }
 
 // sopItemTransitions 事项状态机：from → 允许的 to 集合。
@@ -248,7 +292,8 @@ func DeriveExecState(itemStatus, runStatus string, hasRun bool) string {
 		return SopExecStateNone
 	}
 	switch runStatus {
-	case "running", "paused":
+	// queued 也算「正在推进」：运行已创建、等调度器认领，此时再点触发会压出第二条并行运行。
+	case "queued", "running", "paused":
 		return SopExecStateRunning
 	case "waiting", "failed":
 		return SopExecStateIntervene

@@ -1,0 +1,12 @@
+-- Migration: 000201_sop_item_schedule_pause
+-- Description: 定时事项的暂停原因
+--
+-- 语义变更（与 000200 配套）：
+--   事项闭环（done/closed）不再是「定时该停」的理由，而是「允许加进定时」的前提，
+--   因此终态自动暂停退场，暂停只发生在需要人干预的情况：
+--     manual   人工暂停
+--     fails    连续失败达到阈值（SopItemScheduleFailLimit）
+--     reopen   闭环样板被重开（状态回到 todo），待重新验收
+--     dispatch 派发失败（模板下架、定义不合法等重试无意义的错误）
+--   空串表示「不是暂停态」或「历史数据未记录原因」。
+ALTER TABLE sop_items ADD COLUMN IF NOT EXISTS schedule_pause_reason varchar(32) NOT NULL DEFAULT '';

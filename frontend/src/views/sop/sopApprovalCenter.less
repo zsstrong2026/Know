@@ -366,6 +366,27 @@
   }
 }
 
+/* 定时来源标：与类型标同为蓝色系，靠前置圆点区分「这是定时跑出来的」 */
+.ap-trigger {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color);
+  font-size: var(--app-text-2xs);
+  white-space: nowrap;
+
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--td-brand-color);
+  }
+}
+
 .ap-title {
   min-width: 0;
   color: var(--td-text-color-primary);

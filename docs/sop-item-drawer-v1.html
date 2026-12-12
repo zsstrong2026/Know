@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOP 工作台 · 事项详情抽屉 v1</title>
+<style>
+/* ============ 设计令牌：与事项页 v2 同一套 ============ */
+:root{
+  --paper:#fbfaf6;
+  --card:#ffffff;
+  --ink:#161d18;
+  --ink-2:#3b453d;
+  --muted:#8b9088;
+  --line:#e6e1d5;
+  --line-2:#d5cfc1;
+  --moss:#0b6b44;
+  --moss-bright:#17b86f;
+  --moss-tint:#eef5ef;
+  --amber:#a56a1c;
+  --amber-bg:#f7edda;
+  --red:#b0452f;
+  --red-bg:#f8e8e2;
+  --blue:#2b5d8a;
+  --blue-bg:#eaf1f7;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--sans);font-size:13px;line-height:1.55;color:var(--ink);background:var(--paper)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+::selection{background:rgba(11,107,68,.14)}
+
+/* ============ 舞台：底层事项页 + 遮罩 + 右侧抽屉 ============ */
+.stage{position:relative;height:100vh;overflow:hidden}
+.backdrop{
+  position:absolute;inset:0;width:1440px;height:100%;border:0;
+  filter:saturate(.96);
+}
+.scrim{
+  position:absolute;inset:0;background:rgba(30,34,30,.28);
+  backdrop-filter:blur(1.5px);
+}
+.drawer{
+  position:absolute;top:0;right:0;bottom:0;width:680px;
+  display:flex;flex-direction:column;
+  background:#fcfbf7;border-left:1px solid var(--line-2);
+  box-shadow:-30px 0 70px -40px rgba(22,29,24,.5);
+  animation:slide .34s cubic-bezier(.22,.72,.2,1) both;
+}
+@keyframes slide{from{transform:translateX(28px);opacity:.4}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.drawer{animation:none}}
+
+/* ============ 抽屉头部 ============ */
+.dh{padding:16px 24px 13px;border-bottom:1px solid var(--line);background:linear-gradient(#fffdf9,#fcfbf7)}
+.dh__row{display:flex;align-items:center;gap:8px}
+.dh__no{font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--muted)}
+.dh__close{
+  margin-left:auto;display:inline-flex;align-items:center;justify-content:center;
+  width:26px;height:26px;border-radius:7px;color:var(--muted);transition:all .16s;
+}
+.dh__close:hover{background:#f1efe7;color:var(--ink)}
+.dh__title{margin:6px 0 0;font-size:19px;font-weight:600;letter-spacing:.01em;line-height:1.4}
+.dh__sub{
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:7px;
+  font-size:11.5px;color:var(--muted);
+}
+.dh__sub b{font-weight:500;color:var(--ink-2)}
+.dh__sub i{width:2px;height:2px;border-radius:50%;background:var(--line-2);font-style:normal}
+
+/* 胶囊：状态 / 执行 / 优先级 */
+.pill{
+  display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;
+  border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--ink-2);
+  white-space:nowrap;background:#fff;
+}
+.pill i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.pill--run{color:var(--moss);border-color:rgba(11,107,68,.3);background:var(--moss-tint)}
+.pill--run i{background:var(--moss-bright)}
+.pill--amber{color:var(--amber);border-color:rgba(165,106,28,.32);background:var(--amber-bg)}
+.pill--amber i{background:var(--amber)}
+.pill--red{color:var(--red);border-color:rgba(176,69,47,.3);background:var(--red-bg)}
+.pill--red i{background:var(--red)}
+.pill--blue{color:var(--blue);border-color:rgba(43,93,138,.26);background:var(--blue-bg)}
+.pill--blue i{background:var(--blue)}
+.pill--mute{color:var(--muted);background:#f6f4ee}
+
+/* ============ Tab 条 ============ */
+.dtabs{
+  display:flex;align-items:stretch;gap:2px;padding:0 16px;
+  border-bottom:1px solid var(--line);background:#fcfbf7;
+  overflow-x:auto;scrollbar-width:none;
+}
+.dtabs::-webkit-scrollbar{display:none}
+.dtab{
+  position:relative;display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;
+  height:38px;padding:0 10px;font-size:12.5px;color:var(--muted);
+  letter-spacing:.01em;transition:color .16s;white-space:nowrap;
+}
+.dtab:hover{color:var(--ink)}
+.dtab.is-on{color:var(--ink);font-weight:600}
+.dtab.is-on::after{content:"";position:absolute;left:6px;right:6px;bottom:-1px;height:2px;border-radius:2px;background:var(--moss)}
+.dtab span.n{
+  font-family:var(--mono);font-size:9.5px;line-height:1;color:var(--muted);
+  background:#f0eee6;border-radius:999px;padding:2px 5px;
+}
+.dtab.is-on span.n{background:var(--moss-tint);color:var(--moss)}
+.dtab span.n.hot{background:var(--red);color:#fff}
+
+/* ============ 内容区 ============ */
+.dbody{flex:1;overflow-y:auto;padding:16px 24px 24px;scrollbar-width:thin}
+.dbody::-webkit-scrollbar{width:8px}
+.dbody::-webkit-scrollbar-thumb{background:#e2ded2;border-radius:8px;border:2px solid #fcfbf7}
+.pane{display:none}
+.pane.is-on{display:block;animation:fade .22s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.pane > * + *{margin-top:14px}
+
+/* ============ 区块标题 ============ */
+.sec-h{
+  display:flex;align-items:center;gap:8px;margin:0 0 8px;
+}
+.sec-h h4{
+  margin:0;font-family:var(--mono);font-size:9.5px;font-weight:500;
+  letter-spacing:.12em;color:var(--muted);text-transform:uppercase;
+}
+.sec-h .hint{font-family:var(--mono);font-size:9.5px;color:var(--line-2);letter-spacing:.04em}
+.sec-h .act{margin-left:auto;font-size:11.5px;color:var(--moss);border-bottom:1px solid rgba(11,107,68,.28);padding-bottom:1px}
+.sec-h .act:hover{border-color:var(--moss)}
+.sec-h .act--mute{color:var(--muted);border-color:transparent}
+.sec-h .act--mute:hover{color:var(--ink)}
+
+/* ============ 最近一轮运行卡 ============ */
+.run{
+  position:relative;padding:13px 14px 12px;border:1px solid var(--line);border-radius:12px;
+  background:#fff;box-shadow:0 1px 0 rgba(22,29,24,.02);
+}
+.run::before{
+  content:"";position:absolute;left:0;top:12px;bottom:12px;width:2px;border-radius:2px;background:var(--amber);
+}
+.run--ok::before{background:var(--moss)}
+.run__top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.run__id{font-family:var(--mono);font-size:10.5px;color:var(--muted);letter-spacing:.02em}
+.run__acts{margin-left:auto;display:flex;align-items:center;gap:6px}
+.btn{
+  display:inline-flex;align-items:center;gap:5px;height:27px;padding:0 11px;
+  border:1px solid var(--line);border-radius:7px;background:#fff;
+  font-size:11.5px;color:var(--ink-2);white-space:nowrap;transition:all .16s;
+}
+.btn:hover{border-color:var(--line-2);color:var(--ink);box-shadow:0 1px 2px rgba(22,29,24,.05)}
+.btn--pri{background:var(--moss);border-color:var(--moss);color:#fff}
+.btn--pri:hover{background:#0a5c3b;color:#fff}
+.btn--ghost{border-color:transparent;color:var(--muted)}
+.btn--ghost:hover{background:#f2f0e8;color:var(--ink);border-color:transparent}
+.btn--danger{color:var(--red);border-color:rgba(176,69,47,.28)}
+.btn--danger:hover{background:var(--red-bg);color:var(--red)}
+
+.run__prog{display:flex;align-items:center;gap:9px;margin-top:11px}
+.run__prog .k{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--muted)}
+.bar{position:relative;flex:1;height:4px;border-radius:2px;background:#eeebe2;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--moss);transition:width .6s ease}
+.bar i.is-amber{background:var(--amber)}
+.run__prog b{font-family:var(--mono);font-size:10.5px;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.run__meta{
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.02em;color:var(--muted);
+}
+.run__meta i{width:2px;height:2px;border-radius:50%;background:var(--line-2)}
+.run__note{
+  display:flex;align-items:center;gap:8px;margin-top:11px;padding:8px 10px;
+  border:1px dashed rgba(165,106,28,.36);border-radius:8px;background:var(--amber-bg);
+  font-size:11.5px;color:#7d5215;
+}
+.run__note .btn{margin-left:auto;background:#fff}
+/* 主按钮不被上面的白底覆盖，否则白字落在白底上看不见 */
+.run__note .btn--pri{background:var(--moss);border-color:var(--moss);color:#fff}
+
+/* ============ 字段表：k/v 双列 ============ */
+.fields{
+  display:grid;grid-template-columns:1fr 1fr;gap:1px;overflow:hidden;
+  border:1px solid var(--line);border-radius:10px;background:var(--line);
+}
+.fld{display:flex;flex-direction:column;gap:3px;padding:9px 12px 10px;background:#fff}
+.fld--wide{grid-column:1 / -1}
+.fld .k{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted)}
+.fld .v{font-size:12px;color:var(--ink)}
+.fld .v.mono{font-family:var(--mono);font-size:11px;color:var(--ink-2);letter-spacing:.02em}
+.fld .v .link{color:var(--moss);border-bottom:1px solid rgba(11,107,68,.26);padding-bottom:1px}
+
+/* ============ 正文卡（描述 / AI 结论） ============ */
+.note{
+  padding:13px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;
+  font-size:12px;line-height:1.75;color:var(--ink-2);
+}
+.note p{margin:0}
+.note p + p{margin-top:8px}
+.note ul{margin:6px 0 0;padding-left:16px}
+.note li{margin:3px 0}
+.note b{color:var(--ink);font-weight:600}
+.note .file{
+  font-family:var(--mono);font-size:10.5px;color:var(--moss);
+  background:var(--moss-tint);border-radius:4px;padding:1px 5px;
+}
+
+/* ============ 执行进展时间线 ============ */
+.tl{margin:0;padding:0;list-style:none}
+.tl li{position:relative;padding:0 0 14px 20px}
+.tl li::before{
+  content:"";position:absolute;left:3.5px;top:14px;bottom:0;width:1px;background:var(--line);
+}
+.tl li:last-child{padding-bottom:0}
+.tl li:last-child::before{display:none}
+.tl .dot{
+  position:absolute;left:0;top:5px;width:8px;height:8px;border-radius:50%;
+  background:#fff;border:1.5px solid var(--line-2);
+}
+.tl .dot.ok{background:var(--moss);border-color:var(--moss)}
+.tl .dot.cur{background:var(--amber);border-color:var(--amber);box-shadow:0 0 0 3px rgba(165,106,28,.14)}
+.tl .dot.wait{background:#fff;border-color:var(--line-2);border-style:dashed}
+.tl .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tl .row b{font-size:12.5px;font-weight:600;color:var(--ink)}
+.tl .dur{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.tl .meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:3px;font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.02em}
+.tl .err{margin:5px 0 0;font-size:11.5px;color:var(--red)}
+
+/* ============ 产物列表 ============ */
+.arts{margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.arts li{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;
+  border-bottom:1px solid #f2efe6;transition:background .16s;cursor:pointer;
+}
+.arts li:last-child{border-bottom:0}
+.arts li:hover{background:#fdfcf7}
+.arts .ic{
+  flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
+  width:26px;height:26px;border-radius:6px;border:1px solid var(--line);
+  background:#fbfaf5;font-family:var(--mono);font-size:9px;color:var(--muted);
+}
+.arts .bd{min-width:0;flex:1}
+.arts .name{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink);font-weight:500}
+.arts .name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arts .path{
+  margin-top:2px;font-family:var(--mono);font-size:9.5px;color:var(--muted);
+  letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* ============ 通用行列表（会话 / 活动 / 操作日志） ============ */
+.list{margin:0;padding:0;list-style:none}
+.list li{
+  display:flex;align-items:baseline;gap:9px;padding:9px 2px;border-bottom:1px dashed var(--line);
+  font-size:11.5px;color:var(--ink-2);
+}
+.list li:last-child{border-bottom:0}
+.list .t{flex:0 0 96px;font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.01em}
+.list .txt{flex:1;min-width:0}
+.list .by{font-family:var(--mono);font-size:9.5px;color:var(--line-2)}
+.list .link{flex:0 0 auto;color:var(--moss);border-bottom:1px solid rgba(11,107,68,.26);padding-bottom:1px}
+
+/* ============ 澄清问答 ============ */
+.clar{
+  padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:#fff;
+}
+.clar + .clar{margin-top:9px}
+.clar__q{display:flex;gap:8px;margin-top:7px}
+.clar__tag{
+  flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
+  width:17px;height:17px;border-radius:4px;background:var(--moss-tint);
+  font-family:var(--mono);font-size:9px;color:var(--moss);transform:translateY(1px);
+}
+.clar__tag--a{background:#f1efe7;color:var(--muted)}
+.clar__txt{font-size:12px;line-height:1.65;color:var(--ink-2)}
+.clar__ask{display:flex;gap:7px;margin-top:9px}
+.clar__ask input{
+  flex:1;height:29px;padding:0 10px;border:1px solid var(--line);border-radius:7px;
+  background:#fff;font:12px var(--sans);color:var(--ink);outline:none;transition:all .16s;
+}
+.clar__ask input:focus{border-color:rgba(11,107,68,.42);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.clar__ask input::placeholder{color:var(--line-2)}
+
+/* ============ 空态 ============ */
+.empty{
+  padding:34px 0;text-align:center;font-size:12px;color:var(--muted);
+  border:1px dashed var(--line);border-radius:10px;background:#fdfcf8;
+}
+
+/* ============ 底部操作条 ============ */
+.dfoot{
+  display:flex;align-items:center;gap:10px;padding:11px 24px;
+  border-top:1px solid var(--line);background:#fffdf9;
+}
+.dfoot .legend{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);min-width:0}
+.dfoot .legend i{width:2px;height:2px;border-radius:50%;background:var(--line-2)}
+.dfoot .acts{margin-left:auto;display:flex;align-items:center;gap:8px}
+
+/* ============ 验收表单 ============ */
+.choice{display:flex;gap:6px;margin-top:2px}
+.chip{
+  height:26px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:#fff;
+  font-size:11.5px;color:var(--ink-2);transition:all .16s;
+}
+.chip:hover{border-color:var(--line-2);color:var(--ink)}
+.chip.is-on{border-color:rgba(11,107,68,.34);background:var(--moss-tint);color:var(--moss);font-weight:500}
+.ta{
+  width:100%;margin-top:2px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;
+  background:#fff;font:12px/1.7 var(--sans);color:var(--ink);outline:none;resize:vertical;
+  transition:all .16s;
+}
+.ta:focus{border-color:rgba(11,107,68,.42);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.end-actions{display:flex;justify-content:flex-end;margin-top:10px}
+
+/* ============ 关闭态：抽屉滑出，右下角留一个重开入口 ============ */
+.stage.is-closed .drawer{
+  transform:translateX(28px);opacity:0;pointer-events:none;
+  transition:transform .24s cubic-bezier(.3,.7,.3,1),opacity .24s;
+}
+.stage.is-closed .scrim{opacity:0;pointer-events:none;transition:opacity .24s}
+.reopen{
+  position:absolute;right:24px;bottom:24px;display:none;align-items:center;gap:6px;
+  height:32px;padding:0 13px;border:1px solid var(--line-2);border-radius:999px;
+  background:var(--card);font-size:11.5px;color:var(--ink-2);
+  box-shadow:0 12px 26px -20px rgba(22,29,24,.55);
+}
+.reopen:hover{border-color:var(--moss);color:var(--moss)}
+.stage.is-closed .reopen{display:inline-flex}
+/* 轻提示：动作反馈，不打断阅读 */
+.toast{
+  position:absolute;left:50%;bottom:76px;transform:translate(-50%,8px);
+  padding:8px 15px;border-radius:999px;background:rgba(22,29,24,.92);color:#fbfaf6;
+  font-size:11.5px;letter-spacing:.02em;opacity:0;pointer-events:none;
+  transition:opacity .22s,transform .22s;z-index:5;
+}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:820px){
+  .drawer{width:100vw}
+  .fields{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <!-- 底层：事项页原样作为上下文（不可交互） -->
+  <iframe class="backdrop" src="sop-items-redesign-v1.html" title="事项页上下文"></iframe>
+  <div class="scrim"></div>
+
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="事项详情">
+    <header class="dh">
+      <div class="dh__row">
+        <span class="dh__no">SOP-1039</span>
+        <span class="pill pill--amber"><i></i>待验收</span>
+        <span class="pill pill--mute">P1</span>
+        <span class="pill">竞品分析</span>
+        <button class="dh__close" aria-label="关闭">✕</button>
+      </div>
+      <h1 class="dh__title">竞品资料月度巡检</h1>
+      <div class="dh__sub">
+        <span>负责人 <b>周然</b></span><i></i>
+        <span>模板 <b>竞品月度巡检 v2</b></span><i></i>
+        <span>更新于 2026-12-12 10:24</span>
+      </div>
+    </header>
+
+    <nav class="dtabs" id="dtabs">
+      <button class="dtab is-on" data-pane="overview">概览</button>
+      <button class="dtab" data-pane="progress">执行进展<span class="n">6/6</span></button>
+      <button class="dtab" data-pane="artifacts">产物<span class="n">4</span></button>
+      <button class="dtab" data-pane="sessions">会话</button>
+      <button class="dtab" data-pane="clarify">澄清<span class="n hot">2</span></button>
+      <button class="dtab" data-pane="delivery">交付</button>
+      <button class="dtab" data-pane="accept">验收</button>
+      <button class="dtab" data-pane="activity">活动</button>
+      <button class="dtab" data-pane="audit">操作日志</button>
+    </nav>
+
+    <div class="dbody">
+      <!-- 概览：运行卡 + 字段 + AI 结论 + 描述 -->
+      <section class="pane is-on" data-pane="overview">
+        <div class="run run--ok">
+          <div class="run__top">
+            <span class="pill pill--run"><i></i>已完成</span>
+            <span class="run__id">最近一轮 · run-8842</span>
+            <div class="run__acts">
+              <button class="btn">查看运行</button>
+              <button class="btn">重新触发</button>
+            </div>
+          </div>
+          <div class="run__prog">
+            <span class="k">节点进度</span>
+            <span class="bar"><i style="width:100%"></i></span>
+            <b>6/6</b>
+          </div>
+          <div class="run__meta">
+            <span>10:02 开始</span><i></i>
+            <span>10:24 结束</span><i></i>
+            <span>耗时 22m07s</span><i></i>
+            <span>手动触发</span><i></i>
+            <span>周然</span>
+          </div>
+          <div class="run__note">
+            <span>运行已成功产出 4 份资料，验收后事项进入「已完成」。</span>
+            <button class="btn btn--pri">验收通过</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-h">
+            <h4>字段</h4>
+            <button class="act act--mute">编辑</button>
+          </div>
+          <div class="fields">
+            <div class="fld"><span class="k">来源</span><span class="v">竞品分析</span></div>
+            <div class="fld"><span class="k">提出人</span><span class="v">周然</span></div>
+            <div class="fld"><span class="k">优先级</span><span class="v">P1</span></div>
+            <div class="fld"><span class="k">类型</span><span class="v">需求</span></div>
+            <div class="fld fld--wide"><span class="k">模板</span><span class="v"><span class="link">竞品月度巡检 v2</span> · 6 个节点</span></div>
+            <div class="fld"><span class="k">知识库</span><span class="v">竞品情报库</span></div>
+            <div class="fld"><span class="k">仓库</span><span class="v mono">growth/research</span></div>
+            <div class="fld fld--wide"><span class="k">创建时间</span><span class="v mono">2026-12-01 09:12 · 每 5 秒同步</span></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-h">
+            <h4>AI 分析结论</h4>
+            <span class="hint">12-12 09:58 生成</span>
+            <button class="act">继续分析</button>
+          </div>
+          <div class="note">
+            <p>本月三家直接竞品共发布 <b>7 条</b>与定价/权限相关的变更，其中 <b>竞品 B 的「按席位阶梯计价」</b>会影响我们 Q1 报价口径。</p>
+            <ul>
+              <li>竞品 A：新增企业版审计日志，功能重合度 62%，暂不构成威胁。</li>
+              <li>竞品 B：定价页改版，增量信息需同步给销售团队（见 <span class="file">pricing-diff.md</span>）。</li>
+              <li>竞品 C：无实质更新，巡检记录已归入知识库。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-h">
+            <h4>描述</h4>
+            <button class="act act--mute">收起</button>
+          </div>
+          <div class="note">
+            <p>每月 1 日对三家直接竞品的官网、定价页、更新日志做一次巡检，输出差异清单与影响判断，供定价与产品团队参考。</p>
+            <p>巡检范围：官网首页、定价页、更新日志、帮助中心；对比基线为上月归档快照。</p>
+          </div>
+        </div>
+      </section>
+      <!-- 执行进展：节点时间线 -->
+      <section class="pane" data-pane="progress">
+        <div>
+          <div class="sec-h">
+            <h4>本轮节点</h4>
+            <span class="hint">run-8842</span>
+            <button class="act">在运行详情中查看</button>
+          </div>
+          <ol class="tl">
+            <li>
+              <span class="dot ok"></span>
+              <div class="row"><b>拉取竞品站点快照</b><span class="pill pill--run"><i></i>已完成</span><span class="dur">1m42s</span></div>
+              <div class="meta"><span>attempt 1</span><span>抓取 3 个域名 · 28 个页面</span></div>
+            </li>
+            <li>
+              <span class="dot ok"></span>
+              <div class="row"><b>对比上月基线快照</b><span class="pill pill--run"><i></i>已完成</span><span class="dur">2m10s</span></div>
+              <div class="meta"><span>attempt 1</span><span>校验：差异文件 ≥ 1</span><span>结果：9 个页面有变更</span></div>
+            </li>
+            <li>
+              <span class="dot ok"></span>
+              <div class="row"><b>生成差异清单</b><span class="pill pill--run"><i></i>已完成</span><span class="dur">4m38s</span></div>
+              <div class="meta"><span>attempt 1</span><span>产出 pricing-diff.md</span></div>
+            </li>
+            <li>
+              <span class="dot ok"></span>
+              <div class="row"><b>影响判断与分级</b><span class="pill pill--run"><i></i>已完成</span><span class="dur">5m02s</span></div>
+              <div class="meta"><span>attempt 2</span><span>rework 1</span><span>补充竞品 B 定价口径后重跑</span></div>
+            </li>
+            <li>
+              <span class="dot ok"></span>
+              <div class="row"><b>产出物确认</b><span class="pill pill--run"><i></i>已完成</span><span class="dur">6m12s</span></div>
+              <div class="meta"><span>attempt 1</span><span>校验：必须包含关键词「定价」</span><span>结果：通过</span></div>
+            </li>
+            <li>
+              <span class="dot ok"></span>
+              <div class="row"><b>同步到知识库</b><span class="pill pill--run"><i></i>已完成</span><span class="dur">2m23s</span></div>
+              <div class="meta"><span>attempt 1</span><span>入库 2 份 · 竞品情报库</span></div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 产物 -->
+      <section class="pane" data-pane="artifacts">
+        <div>
+          <div class="sec-h">
+            <h4>本轮产物</h4>
+            <span class="hint">4 份 · 共 58.0 KB</span>
+            <button class="act">全屏查看</button>
+          </div>
+          <ul class="arts">
+            <li>
+              <span class="ic">MD</span>
+              <div class="bd">
+                <div class="name"><span>pricing-diff.md</span><span class="pill pill--run"><i></i>已入库</span></div>
+                <div class="path">artifacts/2026-12/pricing-diff.md · 12.4 KB · 9f3c2a11</div>
+              </div>
+              <button class="btn">预览</button>
+            </li>
+            <li>
+              <span class="ic">CSV</span>
+              <div class="bd">
+                <div class="name"><span>snapshot-diff.csv</span></div>
+                <div class="path">artifacts/2026-12/snapshot-diff.csv · 38.1 KB · 4b81de20</div>
+              </div>
+              <button class="btn">预览</button>
+            </li>
+            <li>
+              <span class="ic">MD</span>
+              <div class="bd">
+                <div class="name"><span>impact-notes.md</span><span class="pill pill--run"><i></i>已入库</span></div>
+                <div class="path">artifacts/2026-12/impact-notes.md · 6.2 KB · c07a4f9d</div>
+              </div>
+              <button class="btn">预览</button>
+            </li>
+            <li>
+              <span class="ic">JSON</span>
+              <div class="bd">
+                <div class="name"><span>coverage.json</span></div>
+                <div class="path">artifacts/2026-12/coverage.json · 1.1 KB · 2e93bb75</div>
+              </div>
+              <button class="btn">预览</button>
+            </li>
+          </ul>
+        </div>
+      </section>
+      <!-- 会话 -->
+      <section class="pane" data-pane="sessions">
+        <div>
+          <div class="sec-h">
+            <h4>相关会话</h4>
+            <span class="hint">3 条</span>
+          </div>
+          <ul class="list">
+            <li>
+              <span class="t">12-12 09:58</span>
+              <span class="pill pill--blue">分析会话</span>
+              <span class="txt">竞品 B 阶梯计价的报价影响</span>
+              <span class="link">打开对话</span>
+            </li>
+            <li>
+              <span class="t">12-12 10:11</span>
+              <span class="pill pill--mute">节点会话</span>
+              <span class="txt">影响判断与分级 · 第 2 次尝试</span>
+              <span class="link">打开对话</span>
+            </li>
+            <li>
+              <span class="t">12-01 09:30</span>
+              <span class="pill pill--mute">节点会话</span>
+              <span class="txt">拉取竞品站点快照</span>
+              <span class="link">打开对话</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 澄清 -->
+      <section class="pane" data-pane="clarify">
+        <div>
+          <div class="sec-h">
+            <h4>待澄清</h4>
+            <span class="hint">2 个未回答</span>
+            <button class="act">AI 生成澄清</button>
+          </div>
+          <div class="clar">
+            <span class="pill pill--amber"><i></i>未回答</span>
+            <div class="clar__q">
+              <span class="clar__tag">Q</span>
+              <div class="clar__txt">竞品 B 的计价变更是否需要同步给销售团队？由谁负责同步？</div>
+            </div>
+            <div class="clar__ask">
+              <input placeholder="填写答案，确认后同步进运行快照">
+              <button class="btn btn--pri">确认</button>
+            </div>
+          </div>
+          <div class="clar">
+            <span class="pill pill--amber"><i></i>未回答</span>
+            <div class="clar__q">
+              <span class="clar__tag">Q</span>
+              <div class="clar__txt">本次巡检的对比基线是否固定为「上月归档快照」？</div>
+            </div>
+            <div class="clar__ask">
+              <input placeholder="填写答案，确认后同步进运行快照">
+              <button class="btn btn--pri">确认</button>
+            </div>
+          </div>
+          <div class="clar">
+            <span class="pill pill--mute"><i></i>已回答</span>
+            <div class="clar__q">
+              <span class="clar__tag">Q</span>
+              <div class="clar__txt">巡检范围是否包含帮助中心？</div>
+            </div>
+            <div class="clar__q">
+              <span class="clar__tag clar__tag--a">A</span>
+              <div class="clar__txt">包含，帮助中心的产品文档更新也算实质变更。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 交付 -->
+      <section class="pane" data-pane="delivery">
+        <div>
+          <div class="sec-h"><h4>交付结论</h4></div>
+          <div class="note">
+            <p><b>达成情况：</b>部分达成 —— 三家竞品均完成巡检，竞品 B 的定价变更影响判断仍需销售侧确认。</p>
+            <p>已归档 4 份资料到「竞品情报库」，其中 <span class="file">pricing-diff.md</span> 已作为 Q1 定价评审的输入。</p>
+          </div>
+        </div>
+        <div>
+          <div class="sec-h"><h4>交付物</h4><span class="hint">4 份</span></div>
+          <ul class="arts">
+            <li>
+              <span class="ic">MD</span>
+              <div class="bd">
+                <div class="name"><span>pricing-diff.md</span><span class="pill pill--run"><i></i>已入库</span></div>
+                <div class="path">artifacts/2026-12/pricing-diff.md · 12.4 KB</div>
+              </div>
+              <button class="btn">预览</button>
+            </li>
+            <li>
+              <span class="ic">MD</span>
+              <div class="bd">
+                <div class="name"><span>impact-notes.md</span><span class="pill pill--run"><i></i>已入库</span></div>
+                <div class="path">artifacts/2026-12/impact-notes.md · 6.2 KB</div>
+              </div>
+              <button class="btn">预览</button>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 验收 -->
+      <section class="pane" data-pane="accept">
+        <div>
+          <div class="sec-h"><h4>验收结论</h4><span class="hint">板块 6/6 已完成</span></div>
+          <div class="fields">
+            <div class="fld fld--wide"><span class="k">价值达成</span>
+              <div class="choice">
+                <button class="chip is-on">达成</button>
+                <button class="chip">部分达成</button>
+                <button class="chip">未达成</button>
+              </div>
+            </div>
+            <div class="fld fld--wide"><span class="k">结论摘要</span>
+              <textarea class="ta" rows="4">三家竞品巡检完成，竞品 B 的按席位阶梯计价已形成差异清单，待销售侧确认后再关闭事项。</textarea>
+            </div>
+          </div>
+          <div class="end-actions"><button class="btn btn--pri">保存验收结论</button></div>
+        </div>
+      </section>
+
+      <!-- 活动 -->
+      <section class="pane" data-pane="activity">
+        <div>
+          <div class="sec-h">
+            <h4>活动</h4>
+            <span class="hint">6 条</span>
+            <button class="act act--mute">只看业务事件</button>
+          </div>
+          <ul class="list">
+            <li><span class="t">12-12 10:24</span><span class="pill pill--run">运行成功</span><span class="txt">run-8842 完成 6/6 节点，等待验收</span><span class="by">周然</span></li>
+            <li><span class="t">12-12 10:11</span><span class="pill pill--blue">节点重跑</span><span class="txt">补充竞品 B 定价口径后重跑「影响判断与分级」</span><span class="by">周然</span></li>
+            <li><span class="t">12-12 09:58</span><span class="pill pill--blue">AI 分析</span><span class="txt">生成影响判断结论</span><span class="by">系统</span></li>
+            <li><span class="t">12-12 09:12</span><span class="pill pill--amber">澄清</span><span class="txt">新增 2 个待澄清问题</span><span class="by">系统</span></li>
+            <li><span class="t">12-12 09:02</span><span class="pill pill--mute">状态流转</span><span class="txt">待启动 → 进行中</span><span class="by">系统</span></li>
+            <li><span class="t">12-01 09:12</span><span class="pill pill--mute">创建</span><span class="txt">由「竞品月度巡检」定时事项派发</span><span class="by">系统</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 操作日志 -->
+      <section class="pane" data-pane="audit">
+        <div>
+          <div class="sec-h"><h4>操作日志</h4><span class="hint">4 条</span></div>
+          <ul class="list">
+            <li><span class="t">12-12 10:24</span><span class="txt">accept_run.run_id=run-8842</span><span class="by">周然</span></li>
+            <li><span class="t">12-12 10:11</span><span class="txt">retry_node node_id=judge attempt=2</span><span class="by">周然</span></li>
+            <li><span class="t">12-12 09:12</span><span class="txt">update_item template_id=ck-monitor-v2</span><span class="by">周然</span></li>
+            <li><span class="t">12-01 09:12</span><span class="txt">create_item source=competitor</span><span class="by">系统</span></li>
+          </ul>
+        </div>
+      </section>
+
+    </div>
+
+    <footer class="dfoot">
+      <div class="legend">
+        <span>状态 待验收</span><i></i>
+        <span>执行 待验收</span><i></i>
+        <span>阶段 产出物确认</span>
+      </div>
+      <div class="acts">
+        <button class="btn btn--ghost">重新打开</button>
+        <button class="btn">查看运行</button>
+        <button class="btn btn--pri">验收通过</button>
+      </div>
+    </footer>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const stage = document.querySelector('.stage');
+  const drawer = document.querySelector('.drawer');
+  const body = document.querySelector('.dbody');
+  const tabs = [...document.querySelectorAll('.dtab')];
+  const panes = [...document.querySelectorAll('.pane')];
+
+  // Tab 切换：切完把内容区滚回顶部，避免沿用上一页的滚动位置
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    tabs.forEach(t => t.classList.toggle('is-on', t === tab));
+    panes.forEach(p => p.classList.toggle('is-on', p.dataset.pane === tab.dataset.pane));
+    body.scrollTop = 0;
+  }));
+
+  // 轻提示：动作给反馈，不打断阅读
+  const toastEl = document.createElement('div');
+  toastEl.className = 'toast';
+  stage.appendChild(toastEl);
+  let toastTimer;
+  const toast = msg => {
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-on'), 1800);
+  };
+
+  // 关闭 / 重开：关闭前先摘掉入场动画，否则 animation-fill-mode 会覆盖位移
+  const close = () => {
+    drawer.style.animation = 'none';
+    stage.classList.add('is-closed');
+  };
+  const open = () => {
+    stage.classList.remove('is-closed');
+    drawer.style.animation = ''; // 置空后重新触发 slide 入场
+  };
+  document.querySelector('.dh__close').addEventListener('click', close);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !stage.classList.contains('is-closed')) close();
+  });
+
+  const reopen = document.createElement('button');
+  reopen.type = 'button';
+  reopen.className = 'reopen';
+  reopen.textContent = '打开事项详情';
+  reopen.addEventListener('click', open);
+  stage.appendChild(reopen);
+
+  // 验收结论：三选一
+  document.querySelectorAll('.choice').forEach(group => {
+    group.addEventListener('click', e => {
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      group.querySelectorAll('.chip').forEach(c => c.classList.toggle('is-on', c === chip));
+    });
+  });
+
+  // 底部动作：只做演示反馈，验收通过后关闭抽屉
+  document.querySelectorAll('.dfoot .acts .btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const label = btn.textContent.trim();
+      if (label === '验收通过') {
+        toast('验收通过 · 事项已闭环');
+        setTimeout(close, 700);
+      } else if (label === '查看运行') {
+        toast('打开运行记录 run-8842');
+      } else {
+        toast('已重新打开 · 状态回到进行中');
+      }
+    });
+  });
+  const saveAccept = [...document.querySelectorAll('.pane .btn')]
+    .find(b => b.textContent.includes('保存验收结论'));
+  if (saveAccept) saveAccept.addEventListener('click', () => toast('验收结论已保存'));
+})();
+</script>
+</body>
+</html>

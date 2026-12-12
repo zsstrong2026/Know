@@ -108,28 +108,44 @@
     color: var(--td-brand-color);
     font-weight: 600;
   }
+}
 
-  &.is-failed .cnt {
-    color: var(--td-error-color);
-  }
+// 跳过提示条：定时被跳过不落运行记录，用常驻提示 + 查看原因入口兜住
+.sop-skip-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-3);
+  padding: 8px 12px;
+  border: 1px solid var(--td-warning-color-2);
+  border-radius: var(--app-radius-lg);
+  background: var(--td-warning-color-1);
+  color: var(--td-warning-color-6);
+  font-size: var(--app-text-sm);
+}
 
-  .cnt {
-    color: var(--td-text-color-placeholder);
-  }
+.sop-skip-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sop-skip-btn {
+  flex: none;
 }
 
 .sop-run-filter {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--app-space-2);
   margin-bottom: var(--app-space-3);
 }
 
 /* 与事项列表同一套检索控件刻度：32px 高、6px 圆角、TDesign 默认字号 */
 .sop-filter-search {
-  flex: 1 1 240px;
-  min-width: 200px;
-  max-width: 360px;
+  flex: 1 1 180px;
+  min-width: 160px;
+  max-width: 240px;
 
   :deep(.t-input) {
     height: var(--td-comp-size-m);
@@ -143,7 +159,8 @@
 }
 
 .sop-flt {
-  width: 180px;
+  /* 160px：容得下「触发来源：全部」这类最长占位文案，不出现省略号 */
+  width: 160px;
 
   :deep(.t-input) {
     height: var(--td-comp-size-m);
@@ -159,6 +176,56 @@
   &.is-active :deep(.t-fake-arrow) {
     color: var(--td-brand-color);
   }
+}
+
+/* 时间范围：预设下拉 + 起止日期，非自定义时日期只读 */
+.sop-daterange {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sop-range-preset {
+  /* 136px：容得下「最近 30 天」等四字档位文案，不被截断 */
+  width: 136px;
+
+  :deep(.t-input) {
+    height: var(--td-comp-size-m);
+    border-radius: var(--app-radius-sm);
+    background: var(--td-bg-color-container);
+  }
+}
+
+.sop-date {
+  width: 118px;
+  height: var(--td-comp-size-m);
+  padding: 0 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font-family: inherit;
+  font-size: var(--app-text-sm);
+  outline: none;
+
+  &:focus {
+    border-color: var(--td-brand-color);
+  }
+
+  &:disabled {
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-disabled);
+    cursor: not-allowed;
+  }
+}
+
+.sop-range-sep {
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-xs);
+}
+
+.sop-filter-reset {
+  margin-left: auto;
 }
 
 .sop-table-wrap {
@@ -206,12 +273,27 @@
   width: 92px;
 }
 
+.col-item {
+  min-width: 200px;
+}
+
+.sop-run-item-title {
+  display: block;
+}
+
+.sop-run-item-no {
+  display: block;
+  margin-top: 2px;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-2xs);
+}
+
 .col-tpl {
-  width: 160px;
+  width: 150px;
 }
 
 .col-src {
-  width: 96px;
+  width: 92px;
 }
 
 .col-status {
@@ -219,15 +301,22 @@
 }
 
 .col-time {
-  width: 170px;
+  width: 130px;
+  font-variant-numeric: tabular-nums;
 }
 
 .col-usage {
-  width: 120px;
+  width: 150px;
+  color: var(--td-text-color-secondary);
 }
 
 .col-actions {
   width: 150px;
+  text-align: right;
+
+  :deep(.t-button + .t-button) {
+    margin-left: 6px;
+  }
 }
 
 .mono {
@@ -240,11 +329,21 @@
 }
 
 .sop-run-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 1px 8px;
   border-radius: var(--app-radius-pill);
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-xs);
+
+  i {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--app-radius-pill);
+    background: currentcolor;
+  }
 
   &.is-running,
   &.is-succeeded {
@@ -263,6 +362,33 @@
   }
 }
 
+/* 触发来源 pill：定时用主题色，其余来源统一中性色 */
+.sop-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--app-radius-pill);
+  font-size: var(--app-text-xs);
+
+  i {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--app-radius-pill);
+    background: currentcolor;
+  }
+}
+
+.sop-pill--gray {
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+}
+
+.sop-pill--blue {
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color);
+}
+
 .sop-empty-row td {
   padding: var(--app-space-8) var(--app-space-4);
   color: var(--td-text-color-placeholder);
@@ -270,8 +396,105 @@
   white-space: normal;
 }
 
-.sop-count {
-  padding: var(--app-space-2) 4px;
-  color: var(--td-text-color-placeholder);
+/* 表格底部翻页条：sticky 贴住滚动容器底部，长列表滚动时仍可见 */
+.sop-pager {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-secondarycontainer);
+}
+
+.sop-pager-total {
+  margin-right: auto;
+  color: var(--td-text-color-secondary);
   font-size: var(--app-text-xs);
+}
+
+.sop-pager-per {
+  margin-left: auto;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+}
+
+.sop-pg {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-family: inherit;
+  font-size: var(--app-text-xs);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+
+  &:disabled {
+    color: var(--td-text-color-disabled);
+    cursor: not-allowed;
+  }
+
+  &.on {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+    font-weight: 600;
+  }
+
+  &.gap {
+    border-color: transparent;
+    background: transparent;
+    cursor: default;
+  }
+}
+
+/* 跳过明细对话框 */
+.sop-skip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 110px 90px 1fr;
+    gap: var(--app-space-3);
+    align-items: center;
+    padding: 6px 8px;
+    border-radius: var(--app-radius-sm);
+    background: var(--td-bg-color-secondarycontainer);
+    font-size: var(--app-text-sm);
+  }
+}
+
+.sop-skip-no {
+  font-family: var(--app-font-family-mono);
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+
+.sop-skip-at {
+  color: var(--td-text-color-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sop-skip-why {
+  color: var(--td-text-color-primary);
+}
+
+.sop-skip-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--app-space-3);
 }

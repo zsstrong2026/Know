@@ -197,6 +197,14 @@ const router = createRouter({
               meta: { requiresInit: true, requiresAuth: true, sopTab: "items" },
             },
             {
+              // 事项产物总览：从定时清单的「产物 N」进入，属定时事项 Tab，
+              // 高亮与返回都停在定时事项，避免误跳回事项看板。
+              path: "items/:itemId/artifacts",
+              name: "sopItemArtifacts",
+              component: () => import("../views/sop/SopItemArtifacts.vue"),
+              meta: { requiresInit: true, requiresAuth: true, sopTab: "tasks" },
+            },
+            {
               path: "templates",
               name: "sopTemplates",
               component: () => import("../views/sop/SopTemplateList.vue"),
@@ -229,7 +237,7 @@ const router = createRouter({
             {
               path: "tasks",
               name: "sopTasks",
-              component: () => import("../views/sop/SopTriggerTab.vue"),
+              component: () => import("../views/sop/SopScheduleTab.vue"),
               meta: { requiresInit: true, requiresAuth: true, sopTab: "tasks" },
             },
             {

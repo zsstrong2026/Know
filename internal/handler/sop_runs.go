@@ -42,6 +42,9 @@ type sopCreateRunRequest struct {
 	Input        map[string]any `json:"input"`
 	TriggerKind  string         `json:"trigger_kind"`
 	TriggerRefID string         `json:"trigger_ref_id"`
+	// FromSchedule 定时页的「立即运行」传 true：豁免「终态事项不可触发」，
+	// 但仍要求事项在定时清单内且已闭环（见 RunService.Create）。
+	FromSchedule bool `json:"from_schedule"`
 }
 
 // CreateRun 从已发布模板创建运行。
@@ -64,6 +67,7 @@ func (h *SOPHandler) CreateRun(c *gin.Context) {
 	run, err := h.runs2.Create(c.Request.Context(), tenantID, sopUserID(c), sop.CreateRunInput{
 		TemplateID: req.TemplateID, ItemID: req.ItemID, Input: req.Input,
 		TriggerKind: req.TriggerKind, TriggerRefID: req.TriggerRefID,
+		FromSchedule: req.FromSchedule,
 	})
 	if err != nil {
 		sopFail(c, err, "模板不存在")
@@ -72,25 +76,53 @@ func (h *SOPHandler) CreateRun(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": run})
 }
 
-// ListRuns 列运行（?project_id&item_id&status&keyword&page&page_size）。
+// ListRuns 列运行（?project_id&item_id&status&trigger_kind&keyword&started_from&started_to&page&page_size）。
+//
+// 默认只回最近 7 天、每页 50 条由前端显式传参，后端不强制默认值：同一个端点还被
+// 事项看板/项目设置用来取「最近一次运行」，强制截断会让这些调用取到空。
 func (h *SOPHandler) ListRuns(c *gin.Context) {
 	tenantID := sopTenantID(c)
 	if tenantID == 0 || h.runs2 == nil {
 		return
 	}
-	page := atoiOr(c.Query("page"), 0)
+	page := atoiOr(c.Query("page"), 1)
 	pageSize := atoiOr(c.Query("page_size"), 0)
-	list, err := h.runs2.List(c.Request.Context(), tenantID, types.SopRunFilter{
-		ProjectID: c.Query("project_id"),
-		ItemID:    c.Query("item_id"),
-		Status:    c.Query("status"),
-		Q:         strings.TrimSpace(c.Query("keyword")),
+	list, total, err := h.runs2.ListPaged(c.Request.Context(), tenantID, types.SopRunFilter{
+		ProjectID:     c.Query("project_id"),
+		ItemID:        c.Query("item_id"),
+		Status:        c.Query("status"),
+		TriggerKind:   strings.TrimSpace(c.Query("trigger_kind")),
+		Q:             strings.TrimSpace(c.Query("keyword")),
+		StartedAfter:  sopDayBound(c.Query("started_from"), false),
+		StartedBefore: sopDayBound(c.Query("started_to"), true),
 	}, page, pageSize)
 	if err != nil {
 		sopFail(c, err, "")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": list})
+	c.JSON(http.StatusOK, gin.H{
+		"success": true, "data": list, "total": total,
+		"page": page, "page_size": pageSize,
+	})
+}
+
+// sopDayBound 解析时间范围边界：支持 YYYY-MM-DD（按本地日界补 00:00 / 23:59:59）与 RFC3339。
+// 解析失败返回 nil，等于该侧不限——时间范围是筛选项，不该因格式问题让整个列表报错。
+func sopDayBound(raw string, endOfDay bool) *time.Time {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02", raw, time.Local); err == nil {
+		if endOfDay {
+			t = t.Add(24*time.Hour - time.Nanosecond)
+		}
+		return &t
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return &t
+	}
+	return nil
 }
 
 // RunStats 运行统计摘要。

@@ -30,6 +30,9 @@ var (
 	// ErrSopItemTerminalRun 终态事项（已完成/已关闭）不能再发起运行，
 	// 必须先经状态机重新打开（closed → todo）。
 	ErrSopItemTerminalRun = errors.New("事项已完成或已关闭，请先重新打开再触发")
+	// ErrSopItemRunInFlight 同一事项已有在途轮次（排队/执行中/暂停中），不允许再起一轮：
+	// 否则连点「触发」会压出多条并行运行，产物与成功次数都会被重复计。
+	ErrSopItemRunInFlight = errors.New("该事项上一轮还没结束，请等它跑完再触发")
 )
 
 // CreateRunInput 创建运行的入参。
@@ -40,6 +43,9 @@ type CreateRunInput struct {
 	// TriggerKind 空=manual；schedule/api/child_run 由 T35 等调用方显式给。
 	TriggerKind  string
 	TriggerRefID string
+	// FromSchedule 本次触发来自「定时节奏」（定时派发或定时页的立即运行）。
+	// 仅用于豁免「终态事项不可触发」的校验，不落库、不影响 trigger_kind 的记账。
+	FromSchedule bool
 }
 
 // RunService 运行业务：创建（快照发布 revision）与统计。
@@ -111,8 +117,19 @@ func (s *RunService) Create(
 		}
 		// 终态事项一律拒绝：引擎不会把 done/closed 联动成 in_progress，
 		// 放行只会得到「事项已闭环、运行却还在跑」的矛盾状态。
-		if types.IsSopItemTerminal(it.Status) {
+		// 例外只有定时来源：done/closed 本就是加入定时的准入门槛（样板已闭环），
+		// 定时只是按节奏重复产出、不推进事项状态；已取消事项仍不允许跑，
+		// 且要求事项确实在定时清单内（ScheduleStatus 非空），避免伪造该标记绕过校验。
+		if types.IsSopItemTerminal(it.Status) &&
+			!(in.FromSchedule && types.IsSopItemScheduleReady(it.Status) && it.ScheduleStatus != "") {
 			return nil, fmt.Errorf("%w（当前状态：%s）", ErrSopItemTerminalRun, it.Status)
+		}
+		// 同一事项同时只允许一轮在途运行：列表的「触发」按钮在 queued 阶段仍可再点，
+		// 没有这道闸就会压出多条并行运行，引擎、产物与成功次数都会各算一份。
+		if active, err := s.runs.CountActiveRunsByItem(ctx, tenantID, it.ID); err != nil {
+			return nil, err
+		} else if active > 0 {
+			return nil, ErrSopItemRunInFlight
 		}
 		item = it
 	}
@@ -209,6 +226,21 @@ func (s *RunService) List(
 		list = []types.SopRun{}
 	}
 	return list, nil
+}
+
+// ListPaged 列运行并返回命中总数（运行记录页服务端分页用）。
+func (s *RunService) ListPaged(
+	ctx context.Context, tenantID uint64, f types.SopRunFilter, page, pageSize int,
+) ([]types.SopRun, int64, error) {
+	list, err := s.List(ctx, tenantID, f, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	total, err := s.runs.CountRuns(ctx, tenantID, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
 }
 
 // Stats 统计摘要（projectID 空=全租户）。

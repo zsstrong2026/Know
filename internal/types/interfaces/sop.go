@@ -68,6 +68,17 @@ type SopItemRepository interface {
 	ListTriggerCandidates(
 		ctx context.Context, tenantID uint64, projectID string, statuses, sources []string,
 	) ([]types.SopItem, error)
+	// UpdateSchedule 只写 12 个 schedule_* 调度列（不动事项本体字段，避免整行回写互相覆盖）。
+	UpdateSchedule(ctx context.Context, it *types.SopItem) error
+	// ListScheduleItems 跨租户列出所有已加入定时清单的事项（schedule_status 非空）。
+	// 调度器只扫这一个集合：终态自动暂停 + 到点派发。
+	ListScheduleItems(ctx context.Context) ([]types.SopItem, error)
+	// ListRecentScheduleSkips 列出 since 之后被跳过的定时事项（运行记录页提示条用）。
+	ListRecentScheduleSkips(
+		ctx context.Context, tenantID uint64, since time.Time,
+	) ([]types.SopItem, error)
+	// CountByTemplate 返回引用该模板的事项总数与未闭环数量（模板删除保护）。
+	CountByTemplate(ctx context.Context, tenantID uint64, templateID string) (int64, int64, error)
 }
 
 // SopItemExtraRepository 事项澄清与活动日志仓储（实现：repository.SopItemExtraRepo）。
@@ -113,6 +124,18 @@ type SopRunRepository interface {
 	ListRuns(
 		ctx context.Context, tenantID uint64, f types.SopRunFilter, page, pageSize int,
 	) ([]types.SopRun, error)
+	// CountRuns 返回与 ListRuns 同口径的命中总数（运行记录页「共 N 条」）。
+	CountRuns(ctx context.Context, tenantID uint64, f types.SopRunFilter) (int64, error)
+	// StatItemArtifacts 统计某事项产物的文件数/总大小/最近产出（事项产物总览）。
+	// onlySucceeded=true 只算成功轮次，不区分触发方式。
+	StatItemArtifacts(
+		ctx context.Context, tenantID uint64, itemID string, onlySucceeded bool,
+	) (*types.SopItemArtifactStat, error)
+	// CountArtifactsByItem 按事项统计产物文件数，按来源拆成两套：
+	// main 只算人工主线轮次（trigger_kind <> item_schedule），scheduled 只算定时轮次。
+	CountArtifactsByItem(
+		ctx context.Context, tenantID uint64, projectID string,
+	) (main map[string]int64, scheduled map[string]int64, err error)
 	// UpdateRun 只写运行态列白名单；未命中（含跨租户）返回 gorm.ErrRecordNotFound。
 	UpdateRun(ctx context.Context, run *types.SopRun) error
 	// AppendHumanContextOnce 幂等追加一条人工上下文：以条目的 (Source, NodeID) 为去重键，
@@ -153,6 +176,9 @@ type SopRunRepository interface {
 	// 删除放在同一个事务里，返回实际删除的运行条数。itemID 为空时直接返回 0，
 	// 避免误删全表。
 	DeleteRunsByItem(ctx context.Context, tenantID uint64, itemID string) (int64, error)
+	// CountActiveRunsByItem 统计某事项下活跃四态（queued/running/waiting/paused）的运行数。
+	// 事项级定时派发前用它判重叠：上一轮没结束时只跳过本次触发，不排补跑。
+	CountActiveRunsByItem(ctx context.Context, tenantID uint64, itemID string) (int64, error)
 	CreateArtifact(ctx context.Context, a *types.SopArtifact) error
 	ListArtifacts(ctx context.Context, tenantID uint64, runID string) ([]types.SopArtifact, error)
 	GetArtifact(ctx context.Context, tenantID uint64, id string) (*types.SopArtifact, error)

@@ -132,6 +132,24 @@ func (h *SOPHandler) DeleteTemplate(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"deleted": true}})
 }
 
+// GetTemplateUsage 模板占用情况：前端在删除前与删除失败后都用它解释原因。
+func (h *SOPHandler) GetTemplateUsage(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 {
+		return
+	}
+	if h.templates == nil {
+		sopAbort(c, sopClientf("模板服务未就绪"))
+		return
+	}
+	usage, err := h.templates.Usage(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil {
+		sopFail(c, err, "模板不存在")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": usage})
+}
+
 // PublishTemplate 发布：校验失败返回逐条白话清单（400）。
 func (h *SOPHandler) PublishTemplate(c *gin.Context) {
 	tenantID := sopTenantID(c)

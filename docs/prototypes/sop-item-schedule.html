@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SOP 事项定时执行 · 前端原型</title>
+<style>
+  /* 设计变量对齐 TDesign / 项目既有 less 中的 token，便于原型与实现一一对应 */
+  :root {
+    --brand: #0052d9;
+    --brand-1: #ecf2fe;
+    --success: #2ba471;
+    --success-1: #e3f9e9;
+    --success-6: #0f8a5f;
+    --warning: #e37318;
+    --warning-1: #fff1e9;
+    --warning-6: #b8560f;
+    --error: #d54941;
+    --error-1: #fff0ed;
+    --error-2: #ffd8d2;
+    --text-1: rgba(0, 0, 0, 0.9);
+    --text-2: rgba(0, 0, 0, 0.6);
+    --text-3: rgba(0, 0, 0, 0.4);
+    --bg-2: #f3f3f3;
+    --stroke: #e7e7e7;
+    --page: #f6f7f8;
+    --radius-md: 9px;
+    --radius-pill: 999px;
+    --text-xs: 12px;
+    --text-sm: 13px;
+    --text-base: 14px;
+    --text-xl: 20px;
+  }
+
+  * { box-sizing: border-box; }
+
+  /* hidden 必须压过组件自身的 display:flex，否则切换频率时控件不会隐藏 */
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text-1);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-size: var(--text-base);
+    line-height: 1.5;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 20px;
+    background: #fff;
+    border-bottom: 1px solid var(--stroke);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .topbar .brand { font-weight: 600; }
+  .topbar .crumb { color: var(--text-3); font-size: var(--text-sm); }
+  .topbar .spacer { flex: 1; }
+  .anno-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-sm);
+    color: var(--text-2);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* ---------- 页面骨架 ---------- */
+  .page { padding: 16px 20px 80px; }
+
+  /* 统计带 */
+  .band {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 14px 16px;
+    background: #fff;
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-md);
+  }
+  .band-id { display: flex; align-items: center; gap: 12px; min-width: 260px; }
+  .band-ico {
+    width: 40px; height: 40px; border-radius: 10px;
+    background: var(--brand-1); color: var(--brand);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; letter-spacing: 0.5px;
+  }
+  .band-label { font-size: var(--text-xs); color: var(--text-3); }
+  .band-name { font-weight: 600; }
+  .band-chips { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+  .sop-chip {
+    font-size: var(--text-xs);
+    color: var(--text-2);
+    background: var(--bg-2);
+    border-radius: var(--radius-pill);
+    padding: 0 8px;
+    line-height: 20px;
+  }
+
+  .band-stats { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
+  .pstat {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+    min-width: 78px;
+    padding: 6px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .pstat:hover { background: var(--bg-2); }
+  .pstat.on { border-color: var(--brand); background: var(--brand-1); }
+  .pstat .n { font-size: 18px; font-weight: 600; line-height: 1.2; }
+  .pstat .l {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: var(--text-xs); color: var(--text-2);
+  }
+  .pstat-dot { width: 6px; height: 6px; border-radius: 50%; background: #c3c8cf; }
+  .pstat.is-running .pstat-dot { background: var(--brand); }
+  .pstat.is-fail .pstat-dot { background: var(--error); }
+  .pstat.is-wait .pstat-dot { background: var(--warning); }
+  .pstat.is-done .pstat-dot { background: var(--success); }
+
+  .band-actions { display: flex; gap: 8px; }
+
+  /* 检索区 */
+  .filter-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: 12px 0;
+  }
+  .input {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    background: #fff;
+    font-size: var(--text-sm);
+    font-family: inherit;
+    color: var(--text-1);
+    outline: none;
+  }
+  .input:focus { border-color: var(--brand); }
+  .filter-search { width: 240px; }
+  .filter-search::placeholder { color: var(--text-3); }
+  .filter-select { min-width: 118px; color: var(--text-2); }
+  .filter-select.is-active { border-color: var(--brand); color: var(--brand); background: var(--brand-1); }
+
+  /* 表格 */
+  .table-wrap {
+    background: #fff;
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  table.sop-table { width: 100%; border-collapse: collapse; }
+  .sop-table th {
+    text-align: left;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-3);
+    background: #fafafa;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--stroke);
+    white-space: nowrap;
+  }
+  .sop-table td {
+    padding: 10px;
+    border-bottom: 1px solid #f0f1f2;
+    font-size: var(--text-sm);
+    vertical-align: middle;
+  }
+  .sop-table tbody tr { cursor: pointer; }
+  .sop-table tbody tr:hover { background: #fafbfc; }
+  .sop-table tbody tr:last-child td { border-bottom: none; }
+  .col-check { width: 34px; }
+  .col-no { width: 78px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .col-status { width: 96px; }
+  .col-exec { width: 92px; }
+  .col-source, .col-owner { width: 88px; }
+  .col-prio { width: 60px; }
+  .col-tpl { width: 132px; color: var(--text-2); }
+  .col-stage { width: 96px; color: var(--text-2); }
+  .col-progress { width: 70px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .col-actions { width: 110px; text-align: right; }
+
+  .title-cell { display: flex; flex-direction: column; gap: 4px; }
+  .title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sop-title { font-weight: 500; }
+  .sop-kind { font-size: var(--text-xs); color: var(--text-3); }
+
+  /* 新增：定时角标 */
+  .sched-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: var(--text-xs);
+    line-height: 18px;
+    padding: 0 7px;
+    border-radius: var(--radius-pill);
+    background: var(--brand-1);
+    color: var(--brand);
+    border: 1px dashed var(--brand);
+    white-space: nowrap;
+  }
+  .sched-badge.paused {
+    background: var(--warning-1);
+    color: var(--warning-6);
+    border-color: var(--warning);
+  }
+  .sched-badge i {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor;
+    display: inline-block;
+  }
+
+  .sop-status { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .sop-status i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+
+  .sop-prio {
+    display: inline-block;
+    min-width: 30px;
+    text-align: center;
+    font-size: var(--text-xs);
+    border-radius: 4px;
+    padding: 0 4px;
+    background: var(--bg-2);
+    color: var(--text-2);
+  }
+  .sop-prio.is-P0 { background: var(--error-1); color: var(--error); }
+  .sop-prio.is-P1 { background: var(--warning-1); color: var(--warning-6); }
+
+  .muted { color: var(--text-3); }
+
+  /* 按钮 */
+  .btn {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 6px;
+    border: 1px solid var(--stroke);
+    background: #fff;
+    color: var(--text-1);
+    font-size: var(--text-sm);
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--brand); color: var(--brand); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.primary:hover { opacity: 0.9; color: #fff; }
+  .btn.sm { height: 26px; padding: 0 10px; font-size: var(--text-xs); }
+  .btn.ghost { background: transparent; }
+  .btn.text { border-color: transparent; background: transparent; color: var(--brand); }
+
+  /* ---------- 抽屉 ---------- */
+  .mask {
+    position: fixed; inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.2s;
+    z-index: 30;
+  }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0;
+    width: min(640px, 94vw);
+    background: #fff;
+    z-index: 31;
+    display: flex; flex-direction: column;
+    transform: translateX(100%);
+    transition: transform 0.22s ease;
+    box-shadow: -6px 0 24px rgba(0, 0, 0, 0.08);
+  }
+  body.drawer-open .drawer { transform: translateX(0); }
+  body.drawer-open .mask { opacity: 1; pointer-events: auto; }
+
+  .dh { position: relative; padding: 18px 20px 12px; border-bottom: 1px solid var(--stroke); }
+  .dh-no { font-size: var(--text-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .dh-title { margin: 2px 0 6px; font-size: var(--text-xl); font-weight: 600; line-height: 1.4; }
+  .dh-meta { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--text-2); flex-wrap: wrap; }
+  .dh-meta .dot { color: var(--text-3); }
+  .dh-close {
+    position: absolute; top: 14px; right: 16px;
+    width: 28px; height: 28px;
+    border: none; background: transparent;
+    font-size: 20px; line-height: 1; color: var(--text-3);
+    cursor: pointer; border-radius: 6px;
+  }
+  .dh-close:hover { background: var(--bg-2); color: var(--text-1); }
+
+  .pill {
+    display: inline-flex; align-items: center;
+    padding: 0 8px; border-radius: var(--radius-pill);
+    font-size: var(--text-xs); line-height: 18px;
+    white-space: nowrap;
+  }
+  .pill--gray { background: var(--bg-2); color: var(--text-2); }
+  .pill--blue { background: var(--brand-1); color: var(--brand); }
+  .pill--green { background: var(--success-1); color: var(--success-6); }
+  .pill--amber { background: var(--warning-1); color: var(--warning-6); }
+  .pill--red { background: var(--error-1); color: var(--error); }
+
+  .tabs { display: flex; gap: 4px; padding: 8px 20px 0; border-bottom: 1px solid var(--stroke); }
+  .tab {
+    position: relative; padding: 8px 10px 10px;
+    border: none; background: transparent;
+    font-family: inherit; font-size: var(--text-sm); color: var(--text-2);
+    cursor: pointer;
+  }
+  .tab.on { color: var(--brand); font-weight: 500; }
+  .tab.on::after {
+    content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px;
+    height: 2px; background: var(--brand); border-radius: 2px;
+  }
+  .badge {
+    display: inline-block; min-width: 16px; padding: 0 4px;
+    font-size: 11px; line-height: 16px; text-align: center;
+    border-radius: 8px; background: var(--bg-2); color: var(--text-2);
+    margin-left: 4px;
+  }
+
+  .pane { padding: 16px 20px 40px; overflow-y: auto; flex: 1; }
+
+  /* 运行卡（现状，不改动） */
+  .run-card {
+    padding: 11px 13px;
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-md);
+    background: var(--bg-2);
+  }
+  .run-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .run-head b { font-size: var(--text-sm); font-weight: 500; }
+  .run-actions { margin-left: auto; display: flex; gap: 6px; }
+  .run-prog { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: var(--text-xs); color: var(--text-2); }
+  .run-prog b { color: var(--text-1); font-variant-numeric: tabular-nums; }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: #e3e5e8; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--brand); }
+
+  /* 分区 */
+  .sec { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--stroke); }
+  .sec:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+  .sec-h { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .sec-h h4 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+  .sec-h-r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  /* 开关 */
+  .switch { position: relative; display: inline-block; width: 34px; height: 20px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0;
+    background: #d5d8dc; border-radius: 10px;
+    transition: background 0.2s; cursor: pointer;
+  }
+  .slider::before {
+    content: ""; position: absolute; left: 2px; top: 2px;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; transition: transform 0.2s;
+  }
+  .switch input:checked + .slider { background: var(--success); }
+  .switch input:checked + .slider::before { transform: translateX(14px); }
+  .switch-label { font-size: var(--text-xs); color: var(--text-2); }
+
+  /* 暂停条 */
+  .paused-bar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 11px; margin-bottom: 10px;
+    border: 1px solid var(--warning);
+    background: var(--warning-1);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+  }
+  .paused-bar b { color: var(--warning-6); font-weight: 600; }
+  .paused-bar .muted { display: block; font-size: var(--text-xs); }
+  .paused-bar .btn { margin-left: auto; }
+
+  /* 未开启定时的折叠态：保证普通事项也能找到配置入口 */
+  .sched-empty {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 11px;
+    border: 1px dashed var(--stroke);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+  }
+  .sched-empty .btn { margin-left: auto; }
+
+  .field-row { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
+  .field-row > .k { flex: 0 0 64px; font-size: var(--text-sm); color: var(--text-3); padding-top: 5px; }
+  .field-row > .v { font-size: var(--text-sm); color: var(--text-2); padding-top: 5px; }
+
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    height: 28px; padding: 0 11px;
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-pill);
+    background: #fff;
+    font-family: inherit; font-size: var(--text-xs); color: var(--text-2);
+    cursor: pointer;
+  }
+  .chip:hover { border-color: var(--brand); color: var(--brand); }
+  .chip.on { background: var(--brand-1); border-color: var(--brand); color: var(--brand); font-weight: 500; }
+
+  .time-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--text-sm); color: var(--text-2); }
+  .time { width: 88px; text-align: center; }
+  .date { width: 180px; }
+  .cron { width: 240px; font-family: "SFMono-Regular", Consolas, monospace; }
+  .dow { display: flex; gap: 4px; }
+  .dow button {
+    width: 28px; height: 28px; border-radius: 6px;
+    border: 1px solid var(--stroke); background: #fff;
+    font-family: inherit; font-size: var(--text-xs); color: var(--text-2);
+    cursor: pointer;
+  }
+  .dow button.on { background: var(--brand-1); border-color: var(--brand); color: var(--brand); }
+  .num { width: 60px; text-align: center; }
+
+  .sched-foot {
+    display: flex; align-items: center; gap: 10px;
+    margin-top: 4px; padding-top: 10px;
+    border-top: 1px dashed var(--stroke);
+    font-size: var(--text-sm);
+  }
+  .sched-foot .next { color: var(--text-2); }
+  .sched-foot .next b { color: var(--text-1); font-weight: 500; }
+  .sched-foot .btn { margin-left: auto; }
+  .fail-streak { font-size: var(--text-xs); color: var(--text-3); }
+  .fail-streak b { color: var(--error); }
+
+  /* 字段网格（现状） */
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px 16px; }
+  .fld { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .fld--wide { grid-column: 1 / -1; }
+  .fld .k { font-size: var(--text-xs); color: var(--text-3); }
+  .fld .v { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------- 改动标注 ---------- */
+  .anno {
+    font-size: 11px; line-height: 16px;
+    padding: 0 6px; border-radius: 4px;
+    background: var(--brand); color: #fff;
+    font-weight: 500;
+  }
+  body.no-anno .anno { display: none; }
+  body.no-anno .is-new { outline: none !important; }
+  .is-new { outline: 1px dashed var(--brand); outline-offset: 4px; border-radius: 4px; }
+  .is-changed { outline: 1px dashed var(--warning); outline-offset: 4px; border-radius: 4px; }
+  .anno.amber { background: var(--warning); }
+
+  .legend {
+    position: fixed; left: 20px; bottom: 20px; z-index: 40;
+    width: 320px;
+    background: #fff;
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-md);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.1);
+    font-size: var(--text-xs);
+    overflow: hidden;
+  }
+  .legend-h {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; border-bottom: 1px solid var(--stroke);
+    font-size: var(--text-sm); font-weight: 600;
+    cursor: pointer;
+  }
+  .legend-h .count { color: var(--text-3); font-weight: 400; }
+  .legend-body { padding: 6px 12px 12px; }
+  .legend-body ol { margin: 0; padding-left: 18px; color: var(--text-2); }
+  .legend-body li { margin-top: 6px; line-height: 1.55; }
+  .legend-body li b { color: var(--text-1); font-weight: 500; }
+  .legend.collapsed .legend-body { display: none; }
+</style>
+</head>
+<body class="drawer-open">
+
+<div class="topbar">
+  <div class="brand">SOP 工作台</div>
+  <div class="crumb">/ 项目事项</div>
+  <div class="spacer"></div>
+  <label class="anno-switch">
+    <input type="checkbox" id="annoToggle" checked />
+    显示改动标注
+  </label>
+</div>
+
+<main class="page">
+  <!-- 统计带（现状） -->
+  <section class="band">
+    <div class="band-id">
+      <div class="band-ico">KD</div>
+      <div>
+        <div class="band-label">当前项目</div>
+        <div class="band-name">知识库检索优化</div>
+        <div class="band-chips">
+          <span class="sop-chip">知识库 · 产品文档</span>
+          <span class="sop-chip">默认 SOP · 标准研发流程</span>
+        </div>
+      </div>
+    </div>
+    <div class="band-stats">
+      <button class="pstat on">
+        <span class="n">15</span>
+        <span class="l">全部</span>
+      </button>
+      <button class="pstat is-running">
+        <span class="n">2</span>
+        <span class="l"><i class="pstat-dot"></i>运行中</span>
+      </button>
+      <button class="pstat is-wait">
+        <span class="n">3</span>
+        <span class="l"><i class="pstat-dot"></i>待审批</span>
+      </button>
+      <button class="pstat is-fail">
+        <span class="n">1</span>
+        <span class="l"><i class="pstat-dot"></i>需介入</span>
+      </button>
+      <button class="pstat is-done">
+        <span class="n">9</span>
+        <span class="l"><i class="pstat-dot"></i>已完成</span>
+      </button>
+    </div>
+    <div class="band-actions">
+      <button class="btn sm">评审简报</button>
+      <button class="btn sm primary">新建事项</button>
+    </div>
+  </section>
+
+  <!-- 检索区：新增「调度」筛选 -->
+  <section class="filter-row">
+    <input class="input filter-search" placeholder="搜索编号 / 标题 / 负责人" />
+    <select class="input filter-select"><option>状态：全部</option><option>启用中</option><option>已暂停</option></select>
+    <select class="input filter-select"><option>负责人：全部</option></select>
+    <select class="input filter-select"><option>来源：全部</option></select>
+    <select class="input filter-select is-active" id="schedFilter">
+      <option value="all">调度：全部</option>
+      <option value="scheduled">调度：定时任务</option>
+      <option value="manual">调度：手动</option>
+    </select>
+    <span class="anno">新增</span>
+  </section>
+
+  <!-- 事项表（现状 + 定时角标） -->
+  <div class="table-wrap">
+    <table class="sop-table">
+      <thead>
+        <tr>
+          <th class="col-check"><input type="checkbox" /></th>
+          <th class="col-no">编号</th>
+          <th>标题</th>
+          <th class="col-status">状态</th>
+          <th class="col-exec">执行态</th>
+          <th class="col-source">来源</th>
+          <th class="col-owner">负责人</th>
+          <th class="col-prio">优先级</th>
+          <th class="col-tpl">流程模板</th>
+          <th class="col-stage">当前阶段</th>
+          <th class="col-progress">进度</th>
+          <th class="col-actions">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr onclick="openItem('daily')">
+          <td class="col-check" onclick="event.stopPropagation()"><input type="checkbox" /></td>
+          <td class="col-no">SOP-012</td>
+          <td>
+            <div class="title-cell">
+              <div class="title-line">
+                <span class="sop-title">每日竞品动态巡检</span>
+                <span class="sop-kind">研究</span>
+                <span class="sched-badge" title="每天 09:00 · 下一轮 2026-12-12 09:00"><i></i>定时 · 每天 09:00</span>
+              </div>
+            </div>
+          </td>
+          <td class="col-status"><span class="sop-status"><i style="background:#0052d9"></i>启用中</span></td>
+          <td class="col-exec"><span class="sop-status"><i style="background:#0052d9"></i>运行中</span></td>
+          <td class="col-source">竞品</td>
+          <td class="col-owner">林一</td>
+          <td class="col-prio"><span class="sop-prio is-P1">P1</span></td>
+          <td class="col-tpl">竞品日报 SOP</td>
+          <td class="col-stage">资料归集</td>
+          <td class="col-progress">3/7</td>
+          <td class="col-actions" onclick="event.stopPropagation()"><button class="btn sm">查看运行</button></td>
+        </tr>
+        <tr onclick="openItem('paused')">
+          <td class="col-check" onclick="event.stopPropagation()"><input type="checkbox" /></td>
+          <td class="col-no">SOP-013</td>
+          <td>
+            <div class="title-cell">
+              <div class="title-line">
+                <span class="sop-title">周报数据核对</span>
+                <span class="sop-kind">任务</span>
+                <span class="sched-badge paused" title="每周一 10:00 · 已自动暂停：连续失败 3 次"><i></i>定时 · 每周一 10:00</span>
+              </div>
+            </div>
+          </td>
+          <td class="col-status"><span class="sop-status"><i style="background:#e37318"></i>已暂停</span></td>
+          <td class="col-exec"><span class="sop-status"><i style="background:#d54941"></i>需介入</span></td>
+          <td class="col-source">内部</td>
+          <td class="col-owner">周珂</td>
+          <td class="col-prio"><span class="sop-prio">P2</span></td>
+          <td class="col-tpl">数据核对 SOP</td>
+          <td class="col-stage">数据校验</td>
+          <td class="col-progress">2/6</td>
+          <td class="col-actions" onclick="event.stopPropagation()"><button class="btn sm">处理失败</button></td>
+        </tr>
+        <tr onclick="openItem('manual')">
+          <td class="col-check" onclick="event.stopPropagation()"><input type="checkbox" /></td>
+          <td class="col-no">SOP-014</td>
+          <td>
+            <div class="title-cell">
+              <div class="title-line">
+                <span class="sop-title">客户反馈归类</span>
+                <span class="sop-kind">需求</span>
+              </div>
+            </div>
+          </td>
+          <td class="col-status"><span class="sop-status"><i style="background:#c3c8cf"></i>待办</span></td>
+          <td class="col-exec"><span class="sop-status"><i style="background:#c3c8cf"></i>未执行</span></td>
+          <td class="col-source">客户</td>
+          <td class="col-owner">—</td>
+          <td class="col-prio"><span class="sop-prio">P2</span></td>
+          <td class="col-tpl">反馈归类 SOP</td>
+          <td class="col-stage">—</td>
+          <td class="col-progress">0/5</td>
+          <td class="col-actions" onclick="event.stopPropagation()"><button class="btn sm primary">触发</button></td>
+        </tr>
+        <tr onclick="openItem('once')">
+          <td class="col-check" onclick="event.stopPropagation()"><input type="checkbox" /></td>
+          <td class="col-no">SOP-015</td>
+          <td>
+            <div class="title-cell">
+              <div class="title-line">
+                <span class="sop-title">版本发布前检查</span>
+                <span class="sop-kind">任务</span>
+                <span class="sched-badge" title="仅一次 2026-12-13 20:00"><i></i>定时 · 12-13 20:00</span>
+              </div>
+            </div>
+          </td>
+          <td class="col-status"><span class="sop-status"><i style="background:#0052d9"></i>启用中</span></td>
+          <td class="col-exec"><span class="sop-status"><i style="background:#e37318"></i>待审批</span></td>
+          <td class="col-source">内部</td>
+          <td class="col-owner">陈默</td>
+          <td class="col-prio"><span class="sop-prio is-P0">P0</span></td>
+          <td class="col-tpl">发布检查 SOP</td>
+          <td class="col-stage">人工审批</td>
+          <td class="col-progress">5/8</td>
+          <td class="col-actions" onclick="event.stopPropagation()"><button class="btn sm">查看运行</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+
+<!-- ---------- 详情抽屉 ---------- -->
+<div class="mask" onclick="closeDrawer()"></div>
+<aside class="drawer" role="dialog" aria-label="事项详情">
+  <header class="dh">
+    <div class="dh-no" id="dhNo">SOP-012</div>
+    <h2 class="dh-title" id="dhTitle">每日竞品动态巡检</h2>
+    <div class="dh-meta">
+      <span class="pill" id="dhStatus">启用中</span>
+      <span class="pill pill--gray" id="dhPrio">P1</span>
+      <span id="dhSource">竞品</span>
+      <span class="dot">·</span>
+      <span id="dhTime">2026-12-12 08:26</span>
+    </div>
+    <button class="dh-close" onclick="closeDrawer()" aria-label="关闭">×</button>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab on">概览</button>
+    <button class="tab">运行记录<span class="badge">12</span></button>
+    <button class="tab">子项</button>
+    <button class="tab">附件</button>
+  </nav>
+
+  <div class="pane">
+    <!-- 运行卡：现状，不改 -->
+    <div class="run-card">
+      <div class="run-head">
+        <span class="pill pill--blue">运行中</span>
+        <b>最近一次运行</b>
+        <div class="run-actions">
+          <button class="btn sm ghost">查看详情</button>
+          <button class="btn sm ghost">整条重跑</button>
+        </div>
+      </div>
+      <div class="run-prog">
+        <span class="k">进度</span>
+        <span class="bar"><i style="width: 43%"></i></span>
+        <b>3/7</b>
+      </div>
+    </div>
+
+    <!-- 新增：定时执行 -->
+    <section class="sec is-new">
+      <div class="sec-h">
+        <h4>定时执行</h4>
+        <span class="anno">新增</span>
+        <div class="sec-h-r" id="schedSwitchWrap">
+          <span class="switch-label" id="schedSwitchLabel">启用中</span>
+          <label class="switch">
+            <input type="checkbox" id="schedSwitch" checked onchange="toggleSched(this.checked)" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="paused-bar" id="pausedBar" hidden>
+        <div>
+          <b>已自动暂停</b>
+          <span class="muted">连续失败 3 次 · 2026-12-12 08:30 触发止损，需人工排查后恢复</span>
+        </div>
+        <button class="btn sm" onclick="resumeSched()">恢复调度</button>
+      </div>
+
+      <div class="sched-empty" id="schedEmpty" hidden>
+        <span class="muted">未开启定时执行，当前仅支持手动触发</span>
+        <button class="btn sm" onclick="enableSched()">配置定时</button>
+      </div>
+
+      <div id="schedBody">
+        <div class="field-row">
+          <span class="k">频率</span>
+          <div class="chips" id="kindChips">
+            <button class="chip on" data-kind="daily" onclick="pickKind('daily')">每天</button>
+            <button class="chip" data-kind="weekdays" onclick="pickKind('weekdays')">工作日</button>
+            <button class="chip" data-kind="weekly" onclick="pickKind('weekly')">每周</button>
+            <button class="chip" data-kind="monthly" onclick="pickKind('monthly')">每月</button>
+            <button class="chip" data-kind="hourly" onclick="pickKind('hourly')">每小时</button>
+            <button class="chip" data-kind="once" onclick="pickKind('once')">仅一次</button>
+            <button class="chip" data-kind="custom" onclick="pickKind('custom')">自定义 cron</button>
+          </div>
+        </div>
+
+        <!-- 按频率切换的控件：结构与 automationSchedule.ts 的 ScheduleForm 一一对应 -->
+        <div class="field-row">
+          <span class="k">执行时间</span>
+
+          <div class="time-ctl" id="ctl-daily">
+            <input class="input time" value="09:00" />
+            <span>每天</span>
+          </div>
+
+          <div class="time-ctl" id="ctl-weekdays" hidden>
+            <input class="input time" value="09:00" />
+            <span>周一至周五</span>
+          </div>
+
+          <div class="time-ctl" id="ctl-weekly" hidden>
+            <div class="dow">
+              <button class="on">一</button><button>二</button><button>三</button>
+              <button>四</button><button>五</button><button>六</button><button>日</button>
+            </div>
+            <input class="input time" value="10:00" />
+          </div>
+
+          <div class="time-ctl" id="ctl-monthly" hidden>
+            <span>每月</span>
+            <input class="input num" value="1" />
+            <span>日</span>
+            <input class="input time" value="09:00" />
+          </div>
+
+          <div class="time-ctl" id="ctl-hourly" hidden>
+            <span>每小时第</span>
+            <input class="input num" value="0" />
+            <span>分</span>
+          </div>
+
+          <div class="time-ctl" id="ctl-once" hidden>
+            <input class="input date" type="datetime-local" value="2026-12-13T20:00" />
+          </div>
+
+          <div class="time-ctl" id="ctl-custom" hidden>
+            <input class="input cron" value="0 9 * * *" />
+            <span class="muted">5 段 cron，最小间隔 5 分钟</span>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <span class="k">时区</span>
+          <select class="input">
+            <option>Asia/Shanghai (UTC+8)</option>
+            <option>UTC</option>
+            <option>America/New_York</option>
+          </select>
+        </div>
+
+        <div class="field-row">
+          <span class="k">生效规则</span>
+          <span class="v">上一轮未结束时跳过本轮 · 服务恢复后不补跑</span>
+        </div>
+
+        <div class="sched-foot">
+          <span class="next">下一轮 <b id="nextRun">2026-12-12 09:00</b></span>
+          <span class="fail-streak" id="failStreak">连续失败 <b>0</b> / 3</span>
+          <button class="btn sm primary">保存调度</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 字段区：仅状态口径改造 -->
+    <section class="sec">
+      <div class="sec-h">
+        <h4>字段</h4>
+        <span class="anno amber">改造</span>
+        <button class="btn sm text" style="margin-left: auto">编辑</button>
+      </div>
+      <div class="fields">
+        <div class="fld"><span class="k">来源</span><span class="v" id="fldSource">竞品</span></div>
+        <div class="fld"><span class="k">提出人</span><span class="v">陈默</span></div>
+        <div class="fld"><span class="k">优先级</span><span class="v" id="fldPrio">P1</span></div>
+        <div class="fld"><span class="k">类型</span><span class="v" id="fldKind">研究</span></div>
+        <div class="fld fld--wide"><span class="k">流程模板</span><span class="v">竞品日报 SOP</span></div>
+        <div class="fld"><span class="k">状态</span><span class="v" id="fldStatus">启用中（定时事项以此表示调度开关，不再有「已完成/已关闭」）</span></div>
+        <div class="fld"><span class="k">创建时间</span><span class="v">2026-11-28 14:02</span></div>
+      </div>
+    </section>
+  </div>
+</aside>
+
+<!-- 改动说明 -->
+<div class="legend" id="legend">
+  <div class="legend-h" onclick="document.getElementById('legend').classList.toggle('collapsed')">
+    前端改动 5 处
+    <span class="count">点击折叠</span>
+  </div>
+  <div class="legend-body">
+    <ol>
+      <li><b>详情抽屉 · 定时执行区块（新增）</b>：启用开关、7 档频率、时区、下一轮时间、连续失败计数；自动暂停时顶部出现止损条与「恢复」。</li>
+      <li><b>状态口径（改造）</b>：定时事项状态只显示「启用中 / 已暂停」，不再出现已完成、已关闭。</li>
+      <li><b>看板角标（新增）</b>：标题下方显示「定时 · 频率」，暂停态转琥珀色，悬停看下一轮时间。</li>
+      <li><b>调度筛选（新增）</b>：检索区加「调度：全部 / 定时任务 / 手动」。</li>
+      <li><b>创建弹窗（不动）</b>：仍只填来源/优先级/类型/模板，定时在详情抽屉里配置。</li>
+    </ol>
+  </div>
+</div>
+
+<script>
+  // 三类示例：启用中 / 自动暂停 / 手动事项，用于快速核对不同状态下的界面
+  const ITEMS = {
+    daily: {
+      no: 'SOP-012', title: '每日竞品动态巡检', status: '启用中', statusTone: 'pill--green',
+      prio: 'P1', source: '竞品', kind: '研究', time: '2026-12-12 08:26',
+      kind_: 'daily', next: '2026-12-12 09:00', enabled: true, paused: false, fail: 0
+    },
+    paused: {
+      no: 'SOP-013', title: '周报数据核对', status: '已暂停', statusTone: 'pill--amber',
+      prio: 'P2', source: '内部', kind: '任务', time: '2026-12-12 08:31',
+      kind_: 'weekly', next: '2026-12-15 10:00', enabled: false, paused: true, fail: 3
+    },
+    manual: {
+      no: 'SOP-014', title: '客户反馈归类', status: '待办', statusTone: 'pill--gray',
+      prio: 'P2', source: '客户', kind: '需求', time: '2026-12-11 17:20',
+      kind_: 'daily', next: '', enabled: false, paused: false, fail: 0
+    },
+    once: {
+      no: 'SOP-015', title: '版本发布前检查', status: '启用中', statusTone: 'pill--green',
+      prio: 'P0', source: '内部', kind: '任务', time: '2026-12-12 08:10',
+      kind_: 'once', next: '2026-12-13 20:00', enabled: true, paused: false, fail: 1
+    }
+  };
+
+  let current = 'daily';
+
+  function openItem(key) {
+    current = key;
+    const it = ITEMS[key];
+    document.getElementById('dhNo').textContent = it.no;
+    document.getElementById('dhTitle').textContent = it.title;
+    document.getElementById('dhPrio').textContent = it.prio;
+    document.getElementById('dhSource').textContent = it.source;
+    document.getElementById('dhTime').textContent = it.time;
+    document.getElementById('fldSource').textContent = it.source;
+    document.getElementById('fldPrio').textContent = it.prio;
+    document.getElementById('fldKind').textContent = it.kind;
+
+    const statusEl = document.getElementById('dhStatus');
+    statusEl.textContent = it.status;
+    statusEl.className = 'pill ' + it.statusTone;
+
+    // 手动事项展示折叠态，其余展示完整定时控件
+    const isManual = key === 'manual';
+    document.getElementById('schedEmpty').hidden = !isManual;
+    document.getElementById('schedBody').hidden = isManual;
+    document.getElementById('schedSwitchWrap').hidden = isManual;
+    document.getElementById('schedSwitch').checked = it.enabled;
+    document.getElementById('schedSwitchLabel').textContent = it.enabled ? '启用中' : '已暂停';
+    document.getElementById('pausedBar').hidden = !it.paused;
+    document.getElementById('nextRun').textContent = it.next || '未设置';
+    document.getElementById('failStreak').innerHTML = '连续失败 <b>' + it.fail + '</b> / 3';
+    pickKind(it.kind_);
+    document.getElementById('fldStatus').textContent = key === 'manual'
+      ? '待办'
+      : (it.enabled ? '启用中（定时事项以此表示调度开关，不再有「已完成/已关闭」）' : '已暂停（连续失败 3 次自动暂停）');
+
+    document.body.classList.add('drawer-open');
+  }
+
+  function closeDrawer() {
+    document.body.classList.remove('drawer-open');
+  }
+
+  // 频率切换：只切换可见的控件组，语义与 automationSchedule.ts 保持一致
+  function pickKind(kind) {
+    document.querySelectorAll('#kindChips .chip').forEach((el) => {
+      el.classList.toggle('on', el.dataset.kind === kind);
+    });
+    ['daily', 'weekdays', 'weekly', 'monthly', 'hourly', 'once', 'custom'].forEach((k) => {
+      const el = document.getElementById('ctl-' + k);
+      if (el) el.hidden = k !== kind;
+    });
+  }
+
+  function toggleSched(checked) {
+    document.getElementById('schedSwitchLabel').textContent = checked ? '启用中' : '已暂停';
+    document.getElementById('pausedBar').hidden = checked;
+    const statusEl = document.getElementById('dhStatus');
+    statusEl.textContent = checked ? '启用中' : '已暂停';
+    statusEl.className = 'pill ' + (checked ? 'pill--green' : 'pill--amber');
+  }
+
+  // 从未开启定时的普通事项，点击「配置定时」展开控件
+  function enableSched() {
+    document.getElementById('schedEmpty').hidden = true;
+    document.getElementById('schedBody').hidden = false;
+    document.getElementById('schedSwitchWrap').hidden = false;
+    document.getElementById('schedSwitch').checked = true;
+    document.getElementById('schedSwitchLabel').textContent = '启用中';
+    document.getElementById('nextRun').textContent = '保存后计算';
+  }
+
+  function resumeSched() {
+    document.getElementById('schedSwitch').checked = true;
+    document.getElementById('schedSwitchLabel').textContent = '启用中';
+    document.getElementById('pausedBar').hidden = true;
+    document.getElementById('failStreak').innerHTML = '连续失败 <b>0</b> / 3';
+    const statusEl = document.getElementById('dhStatus');
+    statusEl.textContent = '启用中';
+    statusEl.className = 'pill pill--green';
+  }
+
+  document.getElementById('annoToggle').addEventListener('change', (e) => {
+    document.body.classList.toggle('no-anno', !e.target.checked);
+  });
+
+  document.getElementById('schedFilter').addEventListener('change', (e) => {
+    e.target.classList.toggle('is-active', e.target.value !== 'all');
+  });
+</script>
+</body>
+</html>

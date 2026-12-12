@@ -1,0 +1,198 @@
+/* 事项页「加入 / 设置定时」抽屉：结构对齐原型 #draftDrawer（头部 → 说明 → 频率 → 时区/规则 → 底部操作）。 */
+
+.sop-isched {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-4);
+  padding: var(--app-space-1) 0 var(--app-space-4);
+}
+
+/* ---------- 药丸 / 弱化文本（本文件 scoped，需就地声明） ---------- */
+.sop-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: var(--app-radius-pill);
+  font-size: var(--app-text-xs);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.sop-pill--green {
+  background: var(--td-success-color-1);
+  color: var(--td-success-color-6);
+}
+
+.sop-muted {
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+}
+
+/* ---------- 头部 ---------- */
+.sop-isched-hd {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-1);
+}
+
+.sop-isched-hd-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--app-space-2);
+  min-width: 0;
+}
+
+.sop-isched-no {
+  flex-shrink: 0;
+  color: var(--td-text-color-placeholder);
+  font-family: var(--app-font-family-mono);
+  font-size: var(--app-text-xs);
+}
+
+.sop-isched-name {
+  font-size: var(--app-text-lg);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  overflow-wrap: anywhere;
+}
+
+.sop-isched-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+}
+
+/* ---------- 加入说明条 ---------- */
+.sop-isched-note {
+  padding: var(--app-space-2) var(--app-space-3);
+  border-radius: var(--app-radius-md);
+  background: var(--td-brand-color-1);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  line-height: 1.6;
+}
+
+/* ---------- 频率区 ---------- */
+.sop-isched-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
+.sop-isched-sec-h {
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.sop-isched-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+}
+
+.sop-isched-chip {
+  padding: 0 10px;
+  height: 26px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+
+  &.on {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+    font-weight: 600;
+  }
+}
+
+/* 执行时间：一行内按 kind 切换控件，保持与原型 .ctl 一致的单行节奏 */
+.sop-isched-ctl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+  min-height: 32px;
+}
+
+.sop-isched-time {
+  height: 28px;
+  padding: 0 var(--app-space-2);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font-family: var(--app-font-family-mono);
+  font-size: var(--app-text-sm);
+
+  &.is-readonly {
+    display: inline-flex;
+    align-items: center;
+    border-style: dashed;
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-secondary);
+  }
+}
+
+.sop-isched-cron {
+  flex: 1 1 180px;
+  height: 28px;
+  padding: 0 var(--app-space-2);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font-family: var(--app-font-family-mono);
+  font-size: var(--app-text-sm);
+}
+
+.sop-isched-num {
+  width: 88px;
+}
+
+/* ---------- 时区 / 生效规则 ---------- */
+.sop-isched-row {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+}
+
+.sop-isched-k {
+  flex-shrink: 0;
+  width: 72px;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+}
+
+.sop-isched-tz {
+  width: 240px;
+}
+
+/* ---------- 底部 ---------- */
+.sop-isched-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding-top: var(--app-space-3);
+  border-top: 1px solid var(--td-component-stroke);
+}
+
+.sop-isched-foot-note {
+  flex: 1;
+  min-width: 0;
+}
+
+.sop-isched-btns {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-left: auto;
+}

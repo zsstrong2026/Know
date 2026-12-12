@@ -202,6 +202,48 @@
   border-left: 1px solid var(--td-component-stroke);
 }
 
+/* ---------- 批量触发策略条 ---------- */
+/* 一行读完「频率 / 只派发一次 / 可派发条数 / 最近派发」，右侧只留一个配置入口 */
+.sop-policy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-4);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-lg);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+}
+
+.sop-policy-title {
+  color: var(--td-text-color-primary);
+}
+
+.sop-policy-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--td-component-stroke);
+}
+
+.sop-policy-freq {
+  color: var(--td-text-color-primary);
+}
+
+.sop-policy-num {
+  color: var(--td-brand-color);
+  font-family: var(--app-font-family-mono);
+}
+
+.sop-policy-last {
+  color: var(--td-text-color-placeholder);
+}
+
+.sop-policy-btn {
+  margin-left: auto;
+}
+
 /* ---------- 检索区 ---------- */
 /* 搜索框与四个下拉统一走 TDesign 默认尺寸（32px 高、14px 字号、6px 圆角），
    自定义的执行情况下拉在 sopExecFilter.less 里对齐同一组刻度。 */
@@ -339,6 +381,24 @@
   }
 }
 
+/* 定时入口按钮：方形、与操作列其它按钮同高。
+   已加入定时用品牌色；已暂停（含连败止损/样板重开）用警示色，原因只在 tooltip 里说。 */
+.sop-sched-btn {
+  margin-left: 6px;
+
+  &.is-on {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+  }
+
+  &.is-paused {
+    border-color: var(--td-warning-color);
+    background: color-mix(in srgb, var(--td-warning-color) 12%, transparent);
+    color: var(--td-warning-color);
+  }
+}
+
 .col-check {
   width: 34px;
 }
@@ -385,7 +445,7 @@
 }
 
 .col-actions {
-  width: 120px;
+  width: 160px;
 }
 
 .sop-title {
@@ -400,6 +460,40 @@
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-2xs);
+}
+
+// 名称下方的纯文本副行（如「原模板已删除」），与 pill 副行同位置
+.sop-row-note {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--app-text-2xs);
+  line-height: 16px;
+  color: var(--td-text-color-placeholder);
+}
+
+.sop-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: var(--app-radius-pill);
+  font-size: var(--app-text-xs);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.sop-pill--blue {
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color);
+}
+
+.sop-pill--draft {
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+}
+
+.sop-pill--amber {
+  background: var(--td-warning-color-1);
+  color: var(--td-warning-color-6);
 }
 
 .sop-status {

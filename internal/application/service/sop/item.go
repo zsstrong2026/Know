@@ -112,6 +112,37 @@ type ItemService struct {
 	runs     interfaces.SopRunRepository
 	// sessions 供事项详情列分析会话/节点会话；未注入时该 tab 为空。
 	sessions SessionLister
+	// schedule 供「重开闭环事项」联动暂停定时；未注入时只做状态迁移。
+	schedule schedulePauser
+}
+
+// schedulePauser 是重开联动所需的窄接口（真实实现 = ItemScheduleService）。
+// 用窄接口而不是具体类型，避免事项层与调度实现互相引用。
+type schedulePauser interface {
+	PauseForReopen(ctx context.Context, tenantID uint64, itemID string)
+}
+
+// WithSchedule 注入定时调度服务：事项从闭环态重开时自动暂停定时。
+func (s *ItemService) WithSchedule(p schedulePauser) *ItemService {
+	s.schedule = p
+	return s
+}
+
+// pauseScheduleOnReopen 让调度服务把该事项的定时置为暂停（原因 reopen）。
+func (s *ItemService) pauseScheduleOnReopen(ctx context.Context, tenantID uint64, itemID string) {
+	if s.schedule == nil {
+		return
+	}
+	s.schedule.PauseForReopen(ctx, tenantID, itemID)
+}
+
+// isSopItemReopen 判断一次状态迁移是否为「重开」：从闭环态退回到非闭环态。
+// 重开意味着成果要返工，定时节奏随之失去意义，需要自动暂停（人工恢复即可续跑）。
+func isSopItemReopen(from, to string) bool {
+	if from != types.SopItemStatusDone && from != types.SopItemStatusClosed {
+		return false
+	}
+	return to != types.SopItemStatusDone && to != types.SopItemStatusClosed
 }
 
 // SessionLister 是事项会话清单所需的会话读能力（真实实现 = SessionService）。
@@ -337,11 +368,15 @@ func (s *ItemService) deleteItemRuns(ctx context.Context, tenantID uint64, itemI
 
 // UpdateStatus 状态迁移（引擎与 HTTP 共用同一入口）。
 func (s *ItemService) UpdateStatus(ctx context.Context, tenantID uint64, id, to string) error {
+	from := s.currentStatus(ctx, tenantID, id)
 	if err := s.transit(ctx, tenantID, id, to); err != nil {
 		return err
 	}
 	s.logActivity(ctx, tenantID, id, "system", "status", "状态变更为 "+to)
 	s.advanceParentIfAllDone(ctx, tenantID, id, to)
+	if isSopItemReopen(from, to) {
+		s.pauseScheduleOnReopen(ctx, tenantID, id)
+	}
 	return nil
 }
 
@@ -445,14 +480,27 @@ func (s *ItemService) BulkUpdateStatus(
 		return nil, ErrSopItemTooMany
 	}
 	skip := make(map[string]bool, len(ids))
+	reopen := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		if s.isRunning(ctx, tenantID, id) {
+		it, err := s.items.GetByID(ctx, tenantID, id)
+		if err != nil || it == nil {
+			skip[id] = true // 不存在也跳过（不报错），批量语义是「能做的做掉」
+			continue
+		}
+		if s.isRunning(ctx, it) {
 			skip[id] = true
+			continue
+		}
+		if isSopItemReopen(it.Status, to) {
+			reopen[id] = true
 		}
 	}
 	updated, skipped := s.items.BulkUpdateStatus(ctx, tenantID, ids, to, skip)
 	for _, id := range updated {
 		s.logActivity(ctx, tenantID, id, userID, "status", "批量变更为 "+to)
+		if reopen[id] {
+			s.pauseScheduleOnReopen(ctx, tenantID, id)
+		}
 	}
 	if updated == nil {
 		updated = []string{}
@@ -464,12 +512,11 @@ func (s *ItemService) BulkUpdateStatus(
 }
 
 // isRunning 判断事项的派生执行情况是否为「正在推进」或「需要介入」。
-func (s *ItemService) isRunning(ctx context.Context, tenantID uint64, id string) bool {
-	it, err := s.items.GetByID(ctx, tenantID, id)
-	if err != nil || it == nil {
+func (s *ItemService) isRunning(ctx context.Context, it *types.SopItem) bool {
+	if it == nil {
 		return true // 不存在也跳过（不报错），批量语义是「能做的做掉」
 	}
-	status, hasRun := s.latestRunStatus(ctx, tenantID, id)
+	status, hasRun := s.latestRunStatus(ctx, it.TenantID, it.ID)
 	switch types.DeriveExecState(it.Status, status, hasRun) {
 	case types.SopExecStateRunning, types.SopExecStateIntervene:
 		return true
@@ -482,7 +529,7 @@ func (s *ItemService) isRunning(ctx context.Context, tenantID uint64, id string)
 func (s *ItemService) ListWithDerived(
 	ctx context.Context, tenantID uint64, projectID string, f types.SopItemFilter,
 ) ([]types.SopItemWithDerived, error) {
-	runStatusByItem, nodeRunsByItem, err := s.aggregateRuns(ctx, tenantID, projectID)
+	runStatusByItem, schedStatusByItem, nodeRunsByItem, err := s.aggregateRuns(ctx, tenantID, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +537,26 @@ func (s *ItemService) ListWithDerived(
 	if err != nil {
 		return nil, err
 	}
-	return s.rollupParents(ctx, tenantID, projectID, list, runStatusByItem, nodeRunsByItem)
+	list, err = s.rollupParents(ctx, tenantID, projectID, list, runStatusByItem, nodeRunsByItem)
+	if err != nil {
+		return nil, err
+	}
+	// 「最近结果」列与「最近一轮」列各用各的口径：事项侧看主线轮次，定时页看定时轮次。
+	for i := range list {
+		list[i].LastRunStatus = runStatusByItem[list[i].ID]
+		list[i].ScheduledLastRunStatus = schedStatusByItem[list[i].ID]
+	}
+	// 产物按来源拆两套：事项侧只看人工主线轮次，定时侧只看定时轮次。
+	// 一次分组查询覆盖整个项目，不随行数放大。
+	if s.runs != nil && strings.TrimSpace(projectID) != "" {
+		if mainCounts, schedCounts, err := s.runs.CountArtifactsByItem(ctx, tenantID, projectID); err == nil {
+			for i := range list {
+				list[i].ArtifactCount = mainCounts[list[i].ID]
+				list[i].ScheduledArtifactCount = schedCounts[list[i].ID]
+			}
+		}
+	}
+	return list, nil
 }
 
 // rollupParents 给大项补子项计数与汇总执行情况。
@@ -546,20 +612,23 @@ func (s *ItemService) rollupParents(
 	return list, nil
 }
 
-// aggregateRuns 汇总项目内每个事项的「最近一次运行状态」与「该次运行的节点引用」。
+// aggregateRuns 汇总项目内每个事项的「最近一次运行状态」「最近一次定时轮次状态」
+// 与「该次主运行的节点引用」。
 //
 // 只算最近一次：更早的运行属于历史，混进来会让进度与当前环节失真。
+// 两套状态分开算：事项的「执行情况」只看人工主线轮次，定时页的「最近一轮」只看定时轮次。
 func (s *ItemService) aggregateRuns(
 	ctx context.Context, tenantID uint64, projectID string,
-) (map[string]string, map[string][]string, error) {
-	runStatus := map[string]string{}
-	nodeRefs := map[string][]string{}
+) (mainStatus, schedStatus map[string]string, nodeRefs map[string][]string, err error) {
+	mainStatus = map[string]string{}
+	schedStatus = map[string]string{}
+	nodeRefs = map[string][]string{}
 	if s.runs == nil || strings.TrimSpace(projectID) == "" {
-		return runStatus, nodeRefs, nil
+		return mainStatus, schedStatus, nodeRefs, nil
 	}
 	runs, err := s.runs.ListRuns(ctx, tenantID, types.SopRunFilter{ProjectID: projectID}, 0, 0)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// ListRuns 按 created_at 倒序：每个事项第一次见到的那条就是最近一次。
 	latest := map[string]types.SopRun{}
@@ -567,12 +636,18 @@ func (s *ItemService) aggregateRuns(
 		if run.ItemID == "" {
 			continue
 		}
+		if run.TriggerKind == types.SopRunTriggerItemSchedule {
+			if _, ok := schedStatus[run.ItemID]; !ok {
+				schedStatus[run.ItemID] = run.Status
+			}
+			continue
+		}
 		if _, ok := latest[run.ItemID]; !ok {
 			latest[run.ItemID] = run
 		}
 	}
 	for itemID, run := range latest {
-		runStatus[itemID] = run.Status
+		mainStatus[itemID] = run.Status
 		nrs, err := s.runs.ListNodeRuns(ctx, tenantID, run.ID)
 		if err != nil {
 			continue // 节点读失败只影响进度展示，不让整页失败
@@ -583,7 +658,7 @@ func (s *ItemService) aggregateRuns(
 		}
 		nodeRefs[itemID] = refs
 	}
-	return runStatus, nodeRefs, nil
+	return mainStatus, schedStatus, nodeRefs, nil
 }
 
 // latestRunStatus 取某事项最近一次运行的状态（没有运行返回 ""、false）。
@@ -593,7 +668,10 @@ func (s *ItemService) latestRunStatus(
 	if s.runs == nil {
 		return "", false
 	}
-	runs, err := s.runs.ListRuns(ctx, tenantID, types.SopRunFilter{ItemID: itemID}, 1, 1)
+	runs, err := s.runs.ListRuns(ctx, tenantID, types.SopRunFilter{
+		ItemID:              itemID,
+		ExcludeTriggerKinds: []string{types.SopRunTriggerItemSchedule},
+	}, 1, 1)
 	if err != nil || len(runs) == 0 {
 		return "", false
 	}

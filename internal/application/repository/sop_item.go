@@ -183,6 +183,103 @@ func (r *SopItemRepo) SetLastRun(ctx context.Context, tenantID uint64, id, runID
 	return nil
 }
 
+// UpdateSchedule 只写 12 个 schedule_* 调度列，不动事项本体字段。
+//
+// 单独开一个白名单方法而不是复用 Update：调度器每轮都要回写 last/next/success/fails，
+// 整行回写会把用户同时在详情页改的标题、状态等用旧快照冲回去。
+func (r *SopItemRepo) UpdateSchedule(ctx context.Context, it *types.SopItem) error {
+	if it == nil || it.ID == "" {
+		return gorm.ErrRecordNotFound
+	}
+	res := r.db.WithContext(ctx).Model(&types.SopItem{}).
+		Where("tenant_id = ? AND id = ?", it.TenantID, it.ID).
+		UpdateColumns(map[string]any{
+			"schedule_status":            it.ScheduleStatus,
+			"schedule_mode":              it.ScheduleMode,
+			"schedule_interval_key":      it.ScheduleIntervalKey,
+			"schedule_cron":              it.ScheduleCron,
+			"schedule_timezone":          it.ScheduleTimezone,
+			"schedule_once_at":           it.ScheduleOnceAt,
+			"schedule_last_run_at":       it.ScheduleLastRunAt,
+			"schedule_next_run_at":       it.ScheduleNextRunAt,
+			"schedule_consecutive_fails": it.ScheduleConsecutiveFails,
+			"schedule_success_count":     it.ScheduleSuccessCount,
+			"schedule_owner":             it.ScheduleOwner,
+			"schedule_added_at":          it.ScheduleAddedAt,
+			"schedule_skip_at":           it.ScheduleSkipAt,
+			"schedule_skip_reason":       it.ScheduleSkipReason,
+			"schedule_pause_reason":      it.SchedulePauseReason,
+			"updated_at":                 time.Now(),
+		})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// ListScheduleItems 跨租户列出所有已加入定时清单的事项（schedule_status 非空）。
+//
+// 调度器每 30s 只扫这一个集合，挑出 next_run_at 到点的行派发。
+// 事项闭环不再是暂停条件，因此这里不再需要「扫全量以便顺带暂停终态行」的顾虑，
+// 集合由项目规模决定，量级有限，且命中 ix_sop_items_schedule_due。
+func (r *SopItemRepo) ListScheduleItems(ctx context.Context) ([]types.SopItem, error) {
+	var list []types.SopItem
+	err := r.db.WithContext(ctx).
+		Where("schedule_status <> ''").
+		Order("tenant_id, created_at, id").
+		Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// ListRecentScheduleSkips 列出 since 之后被跳过的定时事项（按跳过时间倒序）。
+// 只读最近一次留痕，给运行记录页顶部提示条用；被跳过的轮次不落 run 记录。
+func (r *SopItemRepo) ListRecentScheduleSkips(
+	ctx context.Context, tenantID uint64, since time.Time,
+) ([]types.SopItem, error) {
+	if tenantID == 0 {
+		return nil, fmt.Errorf("sop item schedule skips: tenant id required")
+	}
+	var list []types.SopItem
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND schedule_skip_at IS NOT NULL AND schedule_skip_at >= ?", tenantID, since).
+		Order("schedule_skip_at DESC, id").
+		Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// CountByTemplate 统计引用某模板的事项总数与其中「未闭环」的数量。
+// 未闭环 = 非 done/closed/cancelled：模板删除保护只放行全部闭环的情况。
+func (r *SopItemRepo) CountByTemplate(
+	ctx context.Context, tenantID uint64, templateID string,
+) (int64, int64, error) {
+	if tenantID == 0 || templateID == "" {
+		return 0, 0, nil
+	}
+	base := r.db.WithContext(ctx).Model(&types.SopItem{}).
+		Where("tenant_id = ? AND template_id = ?", tenantID, templateID)
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return 0, 0, err
+	}
+	var open int64
+	err := base.Where("status NOT IN ?", []string{
+		types.SopItemStatusDone, types.SopItemStatusClosed, types.SopItemStatusCancelled,
+	}).Count(&open).Error
+	if err != nil {
+		return 0, 0, err
+	}
+	return total, open, nil
+}
+
 // Delete 软删事项（只按租户 + id 命中），未命中返回 gorm.ErrRecordNotFound。
 func (r *SopItemRepo) Delete(ctx context.Context, tenantID uint64, id string) error {
 	res := r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&types.SopItem{})
@@ -291,6 +388,14 @@ func (r *SopItemRepo) ListWithDerived(
 	}
 	if f.ParentID != nil {
 		q = q.Where("parent_id = ?", *f.ParentID)
+	}
+	// 「定时事项」tab 与「事项」tab 共用本方法：两视图互斥，靠 schedule_status 是否为空切分。
+	if f.Scheduled != nil {
+		if *f.Scheduled {
+			q = q.Where("schedule_status <> ''")
+		} else {
+			q = q.Where("schedule_status = ''")
+		}
 	}
 
 	var items []types.SopItem

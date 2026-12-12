@@ -59,8 +59,21 @@ func TestPiAdapter(t *testing.T) {
 
 	evs, term := parseFixture(t, a, "testdata/pi/stream.jsonl")
 	require.True(t, term, "agent_end 是终态")
-	require.Len(t, filterType(evs, executor.StreamEventTextDelta), 2)
-	require.Equal(t, "sess-p", a.ResumeID(evs))
+	require.Len(t, filterType(evs, executor.StreamEventTextDelta), 2, "正文在 assistantMessageEvent.delta 里")
+	require.Empty(t, a.ResumeID(evs), "1.8 的 agent_end 不再回传 session_id")
+	require.Equal(t, "sess-p", a.ResumeIDFromArgs(a.BuildArgs(tb, "P", "sess-p")), "续跑 id 从启动参数取")
+
+	// willRetry=true 只是中间失败，pi 会自行重试，不能当终态
+	_, term = a.ParseLine(`{"type":"agent_end","willRetry":true,"messages":[]}`)
+	require.False(t, term)
+
+	// 最后一条 assistant 失败时判 error
+	evs, term = a.ParseLine(`{"type":"agent_end","messages":[` +
+		`{"role":"assistant","stopReason":"stop"},` +
+		`{"role":"assistant","stopReason":"error","errorMessage":"401 invalid key"}]}`)
+	require.True(t, term)
+	require.Contains(t, string(evs[0].Payload), `"status":"error"`, "模型失败不能记成成功")
+	require.Contains(t, string(evs[0].Payload), "401 invalid key")
 }
 
 func TestDshAdapter(t *testing.T) {

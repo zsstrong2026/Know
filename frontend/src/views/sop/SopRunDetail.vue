@@ -388,6 +388,7 @@ import {
   approveNode,
   cancelRun,
   getNodeLogs,
+  getItem,
   getRun,
   listArtifacts,
   pauseRun,
@@ -400,6 +401,7 @@ import {
   type SopRunDetail,
   type SopNode,
   type SopNodeRun,
+  type SopItem,
 } from '@/api/sop';
 import {
   NODE_STATUS_LABELS,
@@ -602,10 +604,22 @@ const projectContextText = computed(() => {
   return text || t('sop.runDetailPage.noProjectContext');
 });
 
+// store.items 只在事项页维护：直接打开/刷新运行详情时列表为空，
+// 这里按 item_id 兜底拉一次，避免页面退化成展示一串 UUID。
+const itemDetail = ref<SopItem | null>(null);
+
+async function ensureItem(itemId: string) {
+  if (!itemId || store.items.some((entry) => entry.id === itemId)) {
+    itemDetail.value = null;
+    return;
+  }
+  itemDetail.value = await getItem(itemId).catch(() => null);
+}
+
 const itemTitle = computed(() => {
   const itemId = runDetail.value?.run.item_id;
   if (!itemId) return '—';
-  const item = store.items.find((entry) => entry.id === itemId);
+  const item = store.items.find((entry) => entry.id === itemId) || itemDetail.value;
   return item ? `${item.no || ''} ${item.title}`.trim() : itemId;
 });
 
@@ -917,6 +931,7 @@ async function load() {
     const first = (runDetail.value.run.workflow_snapshot.nodes || [])[0];
     if (first) selectedNodeId.value = first.id;
   }
+  void ensureItem(runDetail.value.run.item_id);
   // 先补历史再订阅：订阅到的新事件排在历史之后，顺序才正确
   await backfillLogs();
   connect();

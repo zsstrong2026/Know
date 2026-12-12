@@ -1346,8 +1346,10 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	}))
 	must(container.Provide(func(
 		templates interfaces.SopTemplateRepository, projects interfaces.SopProjectRepository,
+		items interfaces.SopItemRepository,
 	) *sop.TemplateService {
-		return sop.NewTemplateService(templates, projects)
+		// 注入事项仓储：删除模板前校验是否还有未闭环事项在用。
+		return sop.NewTemplateService(templates, projects).WithItems(items)
 	}))
 	must(container.Provide(func(
 		templates interfaces.SopTemplateRepository, runs interfaces.SopRunRepository,
@@ -1399,6 +1401,35 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Triggers: triggers, Items: items, Runs: runSvc, Templates: templates,
 		})
 	}))
+	// 事项级定时（与项目级批量触发互斥的另一套语义）：准入、派发、连败止损都在这个服务里。
+	// 调度循环、引擎的运行收口回调、HTTP 端点必须共用同一实例，故只 Provide 服务，
+	// 调度器从它派生。
+	must(container.Provide(func(
+		items interfaces.SopItemRepository, runs interfaces.SopRunRepository,
+		runSvc *sop.RunService, templates interfaces.SopTemplateRepository,
+		notices *service.NotificationService, pushSvc *imPkg.PushService,
+		bindings interfaces.IMBindingRepository,
+	) *sop.ItemScheduleService {
+		return sop.NewItemScheduleService(sop.ItemScheduleDeps{
+			Items: items, Runs: runs, RunSvc: runSvc, Templates: templates,
+			// 收件人取事项负责人：定时运行的 CreatedBy 是 system，不能走引擎那套反查。
+			Notify: func(ctx context.Context, tenantID uint64, userID, itemID, title, body string) {
+				notices.Notify(ctx, &types.Notification{
+					TenantID: tenantID, UserID: userID, Kind: "sop_schedule",
+					Title: title, Body: body,
+					SourceType: "sop_item", SourceID: itemID,
+					Link: "/platform/sop/items/" + itemID,
+				})
+				sop.NotifyIM(ctx, pushSvc, bindings, sop.NotifyInput{
+					TenantID: tenantID, CreatorID: userID, Kind: "sop_schedule",
+					Title: title, Body: body, RefID: itemID,
+				})
+			},
+		})
+	}))
+	must(container.Provide(func(svc *sop.ItemScheduleService) *sop.ItemScheduleScheduler {
+		return sop.NewItemScheduleScheduler(svc)
+	}))
 	must(container.Provide(func(
 		runs interfaces.SopRunRepository, items interfaces.SopItemRepository,
 		projects interfaces.SopProjectRepository, knowledge interfaces.KnowledgeService,
@@ -1415,6 +1446,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		// 事项详情「会话」tab 需要按 description 前缀找分析会话/节点会话。
 		return sop.NewItemService(projects, items, extras, runs).
 			WithSessions(repository.NewSopSessionLister(db))
+	}))
+	// 重开闭环事项时联动暂停定时。不能写进上面的 provider：ItemScheduleService 已依赖
+	// RunService，而 RunService 依赖 ItemService，直接取会形成构造环，故等两者都建好后再注入。
+	must(container.Invoke(func(itemSvc *sop.ItemService, sched *sop.ItemScheduleService) {
+		itemSvc.WithSchedule(sched)
 	}))
 	// 会议室 → SOP 联动的窄接口适配：会议室只依赖 SOPItemWriter，不感知 SOP 仓储与引擎。
 	must(container.Provide(func(items *sop.ItemService) service.SOPItemWriter { return items }))
@@ -1461,7 +1497,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		broker *hitl.Broker, itemSvc *sop.ItemService, hub *sop.EventHub,
 		archive *sop.ArchiveService, mcpProv *sop.MCPProvisioner, notesSvc *sop.NotesService,
 		briefSvc *sop.BriefService, notesRepo interfaces.SopProjectNoteRepository,
-		contentJudge *sop.ContentJudgeService,
+		contentJudge *sop.ContentJudgeService, itemSchedule *sop.ItemScheduleService,
 		// IM 回传（子项目 C）：终态/待审批在站内通知之后补一条 IM 消息。
 		pushSvc *imPkg.PushService, bindings interfaces.IMBindingRepository,
 	) *sopengine.Engine {
@@ -1515,6 +1551,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 				if err := notesSvc.RecordRunFinal(ctx, run); err != nil {
 					log.Printf("[sop-container] 运行 %s 黑板摘要失败：%v", run.ID, err)
 				}
+				// 定时事项的成功次数 / 连败止损：只认 trigger_kind=item_schedule 的轮次。
+				itemSchedule.RecordRunResult(ctx, run)
 			},
 		})
 	}))
@@ -1535,7 +1573,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		ai *sop.AIService, aiRunner sop.Runner,
 		approvals *sop.ApprovalService, triggers interfaces.SopTriggerRepository,
 		creds interfaces.SopCredentialRepository, credSvc *sop.CredentialService,
-		trigger *sop.TriggerService,
+		trigger *sop.TriggerService, itemSchedule *sop.ItemScheduleService,
 		ingest *sop.ArchiveService, notes *sop.NotesService, brief *sop.BriefService,
 		kbSvc interfaces.KnowledgeBaseService, modelSvc interfaces.ModelService,
 		agentSvc interfaces.CustomAgentService,
@@ -1544,7 +1582,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Projects: projects, Runs: runs, Items: items, Templates: templates,
 			RunSvc: runSvc, Engine: eng, Hub: hub, AIService: ai, AIRunner: aiRunner,
 			Approvals: approvals, Triggers: triggers, Creds: creds, CredSvc: credSvc,
-			Trigger: trigger, Ingest: ingest,
+			Trigger: trigger, Schedule: itemSchedule, Ingest: ingest,
 			Notes: notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
 			CredDelete: func(ctx context.Context, tenantID uint64, id string) error {
 				return creds.Delete(ctx, tenantID, id)
@@ -1564,6 +1602,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	if sopEngineEnabled() {
 		must(container.Invoke(startSOPEngine))
 		must(container.Invoke(startSOPTriggerScheduler))
+		must(container.Invoke(startSOPItemScheduleScheduler))
 	} else {
 		logger.Infof(ctx,
 			"[SOPEngine] disabled: this process does not consume background tasks; "+
@@ -3224,6 +3263,19 @@ func startSOPTriggerScheduler(sched *sop.TriggerScheduler, cleaner interfaces.Re
 	}
 	sched.Start(context.Background())
 	cleaner.RegisterWithName("SOPTriggerScheduler", func() error {
+		sched.Stop()
+		return nil
+	})
+}
+
+// startSOPItemScheduleScheduler 启动事项级定时派发（30s tick）。
+// 与项目级 TriggerScheduler 并存但互斥：一个事项要么在定时清单里、要么由项目批量触发，不会两边都派。
+func startSOPItemScheduleScheduler(sched *sop.ItemScheduleScheduler, cleaner interfaces.ResourceCleaner) {
+	if sched == nil {
+		return
+	}
+	sched.Start(context.Background())
+	cleaner.RegisterWithName("SOPItemScheduleScheduler", func() error {
 		sched.Stop()
 		return nil
 	})

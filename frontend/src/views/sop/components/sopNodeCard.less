@@ -29,10 +29,12 @@
     }
   }
 
-  /* 运行详情（只读）：选中用外侧品牌色高亮环，边框继续表达运行状态 */
+  /* 运行详情（只读）：选中不加粗描边，改用多层外部投影把卡片托起 */
   &.readonly.is-selected {
     border-color: var(--sop-state-border, var(--td-component-stroke));
-    box-shadow: 0 0 0 2px var(--td-brand-color), var(--td-shadow-2);
+    box-shadow:
+      0 10px 22px -8px color-mix(in srgb, var(--td-brand-color) 45%, transparent),
+      0 4px 12px -2px rgba(0, 0, 0, 0.14);
 
     .sop-node-name {
       color: var(--td-text-color-primary);
@@ -46,10 +48,50 @@
 
   &.is-state-running {
     --sop-state-border: @state-running;
+
+    /* 执行中：沿 1px 边框扫过一段高光，形成流光效果 */
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -2px;
+      padding: 2px;
+      border-radius: inherit;
+      background: linear-gradient(
+        110deg,
+        transparent 28%,
+        rgba(122, 174, 255, 0.9) 44%,
+        #ffffff 50%,
+        rgba(122, 174, 255, 0.9) 56%,
+        transparent 72%
+      );
+      background-size: 260% 100%;
+      /* 只保留描边区域，内部透明不影响卡片内容 */
+      -webkit-mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+      mask-composite: exclude;
+      animation: sop-node-flow 1.8s linear infinite;
+      pointer-events: none;
+    }
   }
 
   &.is-state-failed {
     --sop-state-border: var(--td-error-color);
+  }
+}
+
+/* 流光动画：高光从右侧扫入、左侧扫出，首尾都处于透明区间，循环无跳变 */
+@keyframes sop-node-flow {
+  from {
+    background-position: 260% 0;
+  }
+
+  to {
+    background-position: -60% 0;
   }
 }
 

@@ -120,6 +120,10 @@ func RunStream(
 	collected := collectStream(stdoutR, a, emit, capture, func() {
 		proc.DrainThenKill(p, proc.DrainGrace)
 	})
+	// 会话 id 在启动参数里就确定的 CLI（pi）不靠事件回传，先种下再读首帧。
+	if src, ok := a.(ResumeIDSource); ok {
+		collected.seedResumeID(src.ResumeIDFromArgs(args))
+	}
 	// 进程退出后写端才会关闭；Wait 先等进程，再关写端让读协程收尾。
 	code, waitErr := p.Wait()
 	_ = stdoutW.Close()
@@ -324,6 +328,16 @@ func (c *streamCollector) absorb(events []executor.StreamEvent, terminal bool) {
 	if terminal && c.onTerminal != nil {
 		c.terminalOnce.Do(c.onTerminal)
 	}
+}
+
+// seedResumeID 在首帧前写入启动参数确定的会话 id（ParseLine 不回传时用）。
+func (c *streamCollector) seedResumeID(id string) {
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+	c.mu.Lock()
+	c.resumeID = id
+	c.mu.Unlock()
 }
 
 // wait 等读协程结束（进程退出后管道关闭，最多再等一小段）。

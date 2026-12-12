@@ -105,6 +105,11 @@ func (h *SOPHandler) ListItems(c *gin.Context) {
 	if parent, ok := c.GetQuery("parent_id"); ok {
 		f.ParentID = &parent
 	}
+	// 「定时事项」视图靠 scheduled=true 与「事项」视图互斥切换（同一列表接口）。
+	if raw, ok := c.GetQuery("scheduled"); ok && strings.TrimSpace(raw) != "" {
+		scheduled := raw == "true" || raw == "1"
+		f.Scheduled = &scheduled
+	}
 	list, err := h.items.ListWithDerived(c.Request.Context(), tenantID, c.Param("id"), f)
 	if err != nil {
 		sopFail(c, err, "项目不存在")

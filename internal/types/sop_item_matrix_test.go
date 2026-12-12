@@ -251,7 +251,8 @@ func TestStatusExecCurrentCanonical(t *testing.T) {
 		wantCurrent string
 	}{
 		{"待梳理且未跑过", SopItemStatusBacklog, "", false, nil, SopExecStateNone, ""},
-		{"待启动排队中", SopItemStatusTodo, SopRunQueued, true, []string{"pending|分析"}, SopExecStateNone, ""},
+		// 排队中已算「正在推进」：运行已落库、等调度器认领，列表不该再给「触发」按钮。
+		{"待启动排队中", SopItemStatusTodo, SopRunQueued, true, []string{"pending|分析"}, SopExecStateRunning, ""},
 		{"进行中执行节点在跑", SopItemStatusInProgress, SopRunRunning, true,
 			[]string{"succeeded|分析", "running|实现"}, SopExecStateRunning, "实现"},
 		{"进行中等待人工审批", SopItemStatusInProgress, SopRunWaiting, true,

@@ -47,7 +47,14 @@
           <t-button size="small" variant="text" @click="openRevisions(tpl)">
             {{ $t('sop.tpl.revisions') }}
           </t-button>
-          <t-button v-if="!tpl.is_builtin" size="small" variant="text" theme="danger" @click="askDelete(tpl)">
+          <t-button
+            v-if="!tpl.is_builtin"
+            size="small"
+            variant="text"
+            theme="danger"
+            :loading="checkingId === tpl.id"
+            @click="askDelete(tpl)"
+          >
             {{ $t('common.delete') }}
           </t-button>
         </div>
@@ -84,6 +91,14 @@
       </ul>
     </t-drawer>
 
+    <!-- 删除被占用：列清单说明「等事项到终态才能删」，并置灰删除按钮 -->
+    <SopTemplateUsageDialog
+      v-if="usageTemplate"
+      v-model:visible="usageOpen"
+      :template-id="usageTemplate.id"
+      :template-name="usageTemplate.name"
+    />
+
     <!-- 发布校验失败：逐条白话列出（后端 ValidateDefinition 的原因原文） -->
     <t-dialog
       :visible="errorsOpen"
@@ -112,6 +127,7 @@ import {
   copyTemplate,
   createTemplate,
   deleteTemplate,
+  getTemplateUsage,
   listRevisions,
   listTemplates,
   publishTemplate,
@@ -121,6 +137,7 @@ import {
 import { useSopStore } from '@/stores/sop';
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
 import SopTemplateCreateDialog from './components/SopTemplateCreateDialog.vue';
+import SopTemplateUsageDialog from './components/SopTemplateUsageDialog.vue';
 
 const router = useRouter();
 const { t } = useI18n();
@@ -138,6 +155,9 @@ const revisions = ref<SopTemplateRevision[]>([]);
 const revisionTemplateName = ref('');
 const errorsOpen = ref(false);
 const publishErrors = ref<string[]>([]);
+const usageOpen = ref(false);
+const usageTemplate = ref<SopTemplate | null>(null);
+const checkingId = ref('');
 
 function scopeLabel(tpl: SopTemplate): string {
   if (tpl.is_builtin) return t('sop.tpl.scopeBuiltin');
@@ -246,21 +266,52 @@ async function openRevisions(tpl: SopTemplate) {
   }
 }
 
-function askDelete(tpl: SopTemplate) {
+function openUsage(tpl: SopTemplate) {
+  usageTemplate.value = tpl;
+  usageOpen.value = true;
+}
+
+/**
+ * 删除前先做占用预检：模板被未闭环的事项引用时后端会拒删，
+ * 这里提前把「被谁占着」列给用户看，避免只抛一句错误 toast。
+ */
+async function askDelete(tpl: SopTemplate) {
+  if (checkingId.value) return;
+  checkingId.value = tpl.id;
+  let blocked = false;
+  try {
+    const usage = await getTemplateUsage(tpl.id);
+    blocked = !usage.deletable && usage.open > 0;
+  } catch {
+    // 预检失败不阻断：仍走二次确认，删除接口若拒绝（409）再打开同一弹窗
+  } finally {
+    checkingId.value = '';
+  }
+  if (blocked) {
+    openUsage(tpl);
+    return;
+  }
   confirmDanger({
     title: t('sop.tpl.deleteTitle'),
     body: t('sop.tpl.deleteBody', { name: tpl.name }),
     confirmText: t('common.delete'),
-    onConfirm: async () => {
-      try {
-        await deleteTemplate(tpl.id);
-        MessagePlugin.success(t('sop.tpl.deleted'));
-        await load();
-      } catch (error: any) {
-        MessagePlugin.error(error?.message || t('sop.tpl.deleteFailed'));
-      }
-    },
+    onConfirm: () => removeTemplate(tpl),
   });
+}
+
+async function removeTemplate(tpl: SopTemplate) {
+  try {
+    await deleteTemplate(tpl.id);
+    MessagePlugin.success(t('sop.tpl.deleted'));
+    await load();
+  } catch (error: any) {
+    // 后端兜底 ErrSopTemplateInUse：预检与删除之间又冒出新事项时也按「被占用」处理
+    if (Number(error?.status) === 409) {
+      openUsage(tpl);
+      return;
+    }
+    MessagePlugin.error(error?.message || t('sop.tpl.deleteFailed'));
+  }
 }
 
 watch(() => currentProjectId.value, () => void load());

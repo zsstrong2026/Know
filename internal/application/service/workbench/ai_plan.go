@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -30,13 +31,22 @@ const workbenchPlanFormatPrompt = `只输出一个 JSON 对象，不要 Markdown
 {"phase":"clarify","questions":[{"question":"要问的问题","guess":"你的推测答案"}]}
 方案阶段：
 {"phase":"plan","goal":{"title":"目标事项标题（不超过 30 字）","summary":"一句话说明要达成什么","due":"YYYY-MM-DD","priority":"P0|P1|P2"},
-"tasks":[{"title":"子事项标题（可独立完成，不超过 40 字）","due":"YYYY-MM-DD","priority":"P0|P1|P2","note":"为什么先做这件事"}],
+"tasks":[{"title":"子事项标题（可独立完成，不超过 40 字）","duration_days":3,"priority":"P0|P1|P2","note":"为什么先做这件事"}],
 "acceptance":"怎么算这个目标做完了","markdown":"完整的决策记录"}
 要求：
 1. 追问阶段不要给出目标与子事项；方案阶段不要再追问；
 2. 子事项 3–8 条，必须能独立执行，不要按「第一步/第二步」这类流程动词拆；
-3. 日期只能是 YYYY-MM-DD；拿不准就省略该字段，不要编造；
-4. markdown 用二级标题组织，必须依次包含「困境与现状」「目标」「候选方案与取舍」「执行计划」「验收标准」「风险与止损」六节；`
+3. 子事项只按数组顺序表达先后，并给出 duration_days（整数天，1–30）：不要给子事项日期，起止日由客户端按目标截止日倒排；
+4. goal.due 只能是 YYYY-MM-DD 且不能早于今天；拿不准就按总工期推一个合理日期；
+5. markdown 用二级标题组织，必须依次包含「困境与现状」「目标」「候选方案与取舍」「执行计划」「验收标准」「风险与止损」六节；`
+
+// planDateZone 固定东八区：模型判断「今天」时不能依赖服务器本地时区。
+var planDateZone = time.FixedZone("CST", 8*60*60)
+
+// planToday 返回规划用的今天日期（YYYY-MM-DD）。
+func planToday() string {
+	return time.Now().In(planDateZone).Format(time.DateOnly)
+}
 
 // planResponseSchema 是本端点要求的结构化输出。
 //
@@ -73,7 +83,7 @@ var planResponseSchema = json.RawMessage(`{
         "type": "object",
         "properties": {
           "title": {"type": "string"},
-          "due": {"type": "string"},
+          "duration_days": {"type": "integer", "minimum": 1, "maximum": 90},
           "priority": {"type": "string"},
           "note": {"type": "string"}
         },
@@ -351,6 +361,8 @@ func buildPlanMessages(
 		limit += "；当前已完成 " + strconv.Itoa(req.Round) + " 轮追问"
 	}
 	systemParts = append(systemParts, limit)
+	// 模型必须知道「今天」：否则它给出的目标截止日与工期没有参照，只能靠猜。
+	systemParts = append(systemParts, "今天是 "+planToday()+"；所有日期判断都以今天为基准。")
 
 	history := make([]chatMessage, 0, len(req.History)+2)
 	// 系统提示必须显式放进消息里：追问规则与输出契约都靠它生效。

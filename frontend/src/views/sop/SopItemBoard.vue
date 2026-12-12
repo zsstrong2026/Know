@@ -62,6 +62,26 @@
       </div>
     </div>
 
+    <!-- 批量触发策略条：批量派发规则从「定时事项」页迁回事项页，这里常显摘要 + 唯一配置入口 -->
+    <div class="sop-policy">
+      <b class="sop-policy-title">{{ $t('sop.items.bulk.title') }}</b>
+      <span class="sop-policy-sep" />
+      <span class="sop-policy-freq">{{ bulkFreqText }}</span>
+      <span class="sop-policy-sep" />
+      <span>{{ $t('sop.items.bulk.onceOnly') }}</span>
+      <span class="sop-policy-sep" />
+      <span>
+        {{ $t('sop.items.bulk.eligiblePre') }}
+        <b class="sop-policy-num">{{ bulkEligible }}</b>
+        {{ $t('sop.items.bulk.eligiblePost') }}
+      </span>
+      <span class="sop-policy-sep" />
+      <span class="sop-policy-last">{{ bulkRecentText }}</span>
+      <t-button size="small" variant="outline" class="sop-policy-btn" @click="bulkDrawerVisible = true">
+        {{ $t('sop.items.bulk.configure') }}
+      </t-button>
+    </div>
+
     <!-- 检索区：条件写入 store.itemFilter，轮询刷新不会重挂载这些控件 -->
     <div class="sop-filter-row">
       <t-input
@@ -206,7 +226,11 @@
         </thead>
         <tbody>
           <template v-for="row in visibleRows" :key="row.item.id + (row.child ? ':child' : '')">
-          <tr class="sop-row" :class="{ 'sop-row--child': row.child }" @click="openItem(row.item)">
+          <tr
+            class="sop-row"
+            :class="{ 'sop-row--child': row.child }"
+            @click="openItem(row.item)"
+          >
             <td class="col-check" @click.stop>
               <input
                 type="checkbox"
@@ -228,6 +252,15 @@
               <span class="sop-title">{{ row.item.title }}</span>
               <span v-if="row.child" class="sop-tag sop-tag--sm">{{ $t('sop.split.childBadge') }}</span>
               <span class="sop-kind">{{ KIND_LABELS[row.item.kind] || row.item.kind }}</span>
+              <!-- 原模板被删：事项里只剩 template_id 残值，副行说明「模板列为什么是空的」 -->
+              <span v-if="isTemplateGone(row.item)" class="sop-row-note">
+                {{
+                  $t('sop.items.reopen.rowGone', {
+                    date: shortDate(row.item.updated_at),
+                    status: ITEM_STATUS_LABELS[row.item.status] || row.item.status,
+                  })
+                }}
+              </span>
             </td>
             <td class="col-status">
               <!-- 悬停说明「当前状态下一站能去哪」，把两套状态的口径讲清楚 -->
@@ -319,6 +352,21 @@
               >
                 {{ $t('sop.items.actionLaunch') }}
               </t-button>
+              <!-- 定时入口：操作列末尾的时钟图标，三态用颜色区分（未定时/已定时/已暂停），
+                   加入情况只在 hover 时说明，不再往行里塞 pill 或改行底色 -->
+              <t-tooltip v-if="!row.item.is_big" :content="schedTipText(row.item)">
+                <t-button
+                  size="small"
+                  variant="outline"
+                  shape="square"
+                  class="sop-sched-btn"
+                  :class="schedIconClass(row.item)"
+                  :disabled="!!schedBlockKey(row.item)"
+                  @click="openSchedule(row.item)"
+                >
+                  <template #icon><t-icon name="time" /></template>
+                </t-button>
+              </t-tooltip>
             </td>
           </tr>
           </template>
@@ -346,6 +394,31 @@
       @created="onItemCreated"
     />
 
+    <!-- 加入 / 设置定时：加入成功后回到本列表刷新，事项不会离开列表 -->
+    <SopItemScheduleDrawer
+      v-model:visible="schedVisible"
+      :item="schedItem"
+      :mode="schedMode"
+      @saved="onSchedChanged"
+    />
+
+    <!-- 批量触发规则：从策略条右侧「配置」进入 -->
+    <SopItemBulkTriggerDrawer
+      v-model:visible="bulkDrawerVisible"
+      :project-id="store.currentProjectId"
+      @saved="onBulkChanged"
+    />
+
+    <!-- 终态重开且原模板已删除：先挑一个新模板，否则重开后没有流程可跑 -->
+    <SopReopenWithTemplateDialog
+      v-model:visible="reopenSwapVisible"
+      :item-title="reopenTarget?.title || ''"
+      :old-template-name="reopenOldTemplateName"
+      :rounds="reopenRounds"
+      :templates="store.templates"
+      @confirm="reopenWithTemplate"
+    />
+
     <SopProjectBriefPanel
       v-if="store.currentProjectId"
       :visible="briefPanelVisible"
@@ -366,10 +439,17 @@ import {
   bulkClose,
   bulkLaunchItems,
   createRun,
+  getTriggerConfig,
+  listItems,
   listRuns,
+  listRunsPaged,
+  listTriggerLogs,
   setItemStatus,
+  updateItem,
   type ItemStatus,
   type SopItemWithDerived,
+  type SopTriggerConfig,
+  type SopTriggerLog,
 } from '@/api/sop';
 import {
   EXEC_STATES,
@@ -392,10 +472,15 @@ import { useSopStore } from '@/stores/sop';
 import SopExecFilter from './components/SopExecFilter.vue';
 import SopItemDrawer from './SopItemDrawer.vue';
 import SopItemCreateModal from './SopItemCreateModal.vue';
+import SopItemScheduleDrawer from './components/SopItemScheduleDrawer.vue';
+import SopItemBulkTriggerDrawer from './components/SopItemBulkTriggerDrawer.vue';
+import SopReopenWithTemplateDialog from './components/SopReopenWithTemplateDialog.vue';
 import SopProjectBriefPanel from './components/SopProjectBriefPanel.vue';
+import { freqText } from './components/sopScheduleFreq';
+import { weekdayName } from '@/utils/automationSchedule';
 
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const store = useSopStore();
 const { itemStats: stats } = storeToRefs(store);
 
@@ -411,6 +496,10 @@ const dragOver = ref<ItemStatus | ''>('');
 const launchingId = ref('');
 /** 正在重新打开的事项 id：按钮 loading，避免重复提交 */
 const reopeningId = ref('');
+// 重开前换模板弹窗：原模板已被删除时先补齐模板，再走原有重开流程
+const reopenSwapVisible = ref(false);
+const reopenTarget = ref<SopItemWithDerived | null>(null);
+const reopenRounds = ref<number | undefined>(undefined);
 const bulkBusy = ref(false);
 const briefPanelVisible = ref(false);
 // 展开的大项（折叠状态只影响列表展示，不影响筛选与统计）
@@ -587,6 +676,28 @@ function templateName(id: string): string {
   return store.templates.find((tpl) => tpl.id === id)?.name || '';
 }
 
+/** 原模板已删除：事项里还留着 template_id，但当前可见模板中已经找不到它 */
+function isTemplateGone(item: SopItemWithDerived): boolean {
+  return !!item.template_id && !store.templates.some((tpl) => tpl.id === item.template_id);
+}
+
+/** 换模板弹窗里的「原模板名」：模板被删后取不到名字，退化成「原模板」 */
+const reopenOldTemplateName = computed(() => {
+  const id = reopenTarget.value?.template_id || '';
+  return templateName(id) || t('sop.items.reopen.originalTemplate');
+});
+
+/** 历史运行轮次：拿不到就不提轮次，避免出现「历史 0 轮」这种怪话 */
+async function loadReopenRounds(itemId: string) {
+  reopenRounds.value = undefined;
+  try {
+    const page = await listRunsPaged({ item_id: itemId, page: 1, page_size: 1 });
+    if (page.total > 0) reopenRounds.value = page.total;
+  } catch {
+    // 轮次只是文案润色，取不到不影响重开
+  }
+}
+
 /** 统计格与下拉共用：选中即筛选，再次点同一值取消（原型口径）。 */
 function pickExec(value: ExecState | '') {
   const next = value && value !== store.itemFilter.exec ? value : undefined;
@@ -637,7 +748,13 @@ async function reloadItems() {
 }
 
 async function refreshAll() {
-  await Promise.all([store.loadItems(), store.loadStats(), store.loadTemplates(), loadLatestRuns()]);
+  await Promise.all([
+    store.loadItems(),
+    store.loadStats(),
+    store.loadTemplates(),
+    loadLatestRuns(),
+    loadBulkData(),
+  ]);
 }
 
 function toggleSelect(id: string, checked: boolean) {
@@ -684,6 +801,17 @@ const isTerminal = (item: SopItemWithDerived) => isTerminalItemStatus(item.statu
 /** 重新打开：终态事项回到 todo（状态机 done/closed → todo 唯一合法出口）后可再触发。 */
 async function reopenItem(item: SopItemWithDerived) {
   if (reopeningId.value) return;
+  // 原模板已被删除：重开后要按模板发起运行，必须先把事项指到一个还存在的模板上
+  if (isTemplateGone(item)) {
+    reopenTarget.value = item;
+    void loadReopenRounds(item.id);
+    reopenSwapVisible.value = true;
+    return;
+  }
+  await runReopen(item);
+}
+
+async function runReopen(item: SopItemWithDerived) {
   reopeningId.value = item.id;
   try {
     for (const step of reopenItemPath(item.status)) {
@@ -695,6 +823,27 @@ async function reopenItem(item: SopItemWithDerived) {
     MessagePlugin.error(error?.message || t('sop.items.reopenFailed'));
   } finally {
     reopeningId.value = '';
+  }
+}
+
+/** 换模板并重开：先改 template_id，成功后再走原有的逐级状态回退 */
+async function reopenWithTemplate(templateId: string) {
+  const item = reopenTarget.value;
+  if (!item) return;
+  reopenSwapVisible.value = false;
+  reopeningId.value = item.id;
+  try {
+    await updateItem(item.id, { template_id: templateId });
+    for (const step of reopenItemPath(item.status)) {
+      await setItemStatus(item.id, step);
+    }
+    MessagePlugin.success(t('sop.items.reopen.templateChanged', { no: item.no || item.title }));
+    await refreshAll();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.items.reopen.templateChangeFailed'));
+  } finally {
+    reopeningId.value = '';
+    reopenTarget.value = null;
   }
 }
 
@@ -787,6 +936,165 @@ async function openLatestRun(item: SopItemWithDerived) {
 
 function openItem(item: SopItemWithDerived) {
   drawerItemId.value = item.id;
+}
+
+// ---- 定时事项入口（列表行内方形按钮 + 加入/设置抽屉） ----
+
+const schedVisible = ref(false);
+const schedItem = ref<SopItemWithDerived | null>(null);
+const schedMode = ref<'join' | 'edit'>('join');
+/** 视为「一轮还在路上」的运行状态：此刻改定时会和引擎抢同一事项 */
+const RUN_BUSY_STATUSES: string[] = ['queued', 'running', 'waiting', 'paused'];
+
+const isScheduled = (item: SopItemWithDerived) => !!item.schedule_status;
+
+/** 定时样板只接受闭环事项：已完成/已关闭才是验收通过的成果 */
+const isSchedReadyStatus = (status: string) => status === 'done' || status === 'closed';
+
+/**
+ * 加入定时的准入判定，按 a→b→c→d 短路，返回 i18n 键（空串=可加入）。
+ * 已在定时清单的事项一律放行：否则运行中/暂停时连「暂停」「移除定时」都点不进去。
+ */
+function schedBlockKey(item: SopItemWithDerived): string {
+  if (isScheduled(item)) return '';
+  if (item.status === 'cancelled') return 'sop.items.sched.blockCancelled';
+  if (!isSchedReadyStatus(item.status)) return 'sop.items.sched.blockNotClosed';
+  if (RUN_BUSY_STATUSES.includes(item.last_run_status)) return 'sop.items.sched.blockRunning';
+  if (!resolveTemplateId(item)) return 'sop.items.sched.blockNoTemplate';
+  if (item.last_run_status !== 'succeeded') return 'sop.items.sched.blockNoSuccess';
+  return '';
+}
+
+/** 时钟图标三态：未定时（默认）/ 已定时（品牌色）/ 已暂停（警示色） */
+function schedIconClass(item: SopItemWithDerived) {
+  return {
+    'is-on': item.schedule_status === 'enabled' || item.schedule_status === 'unconfigured',
+    'is-paused': item.schedule_status === 'paused',
+  };
+}
+
+/** 暂停原因的白话：与后端 schedule_pause_reason 一一对应（文案与定时页共用） */
+const PAUSE_REASON_KEYS: Record<string, string> = {
+  manual: 'sop.sched.pauseManual',
+  fails: 'sop.sched.pauseFails',
+  reopen: 'sop.sched.pauseReopen',
+  dispatch: 'sop.sched.pauseDispatch',
+  once: 'sop.sched.pauseOnce',
+};
+
+/** 按钮 tooltip：不可加入时给原因；已定时说明当前节奏或暂停原因 */
+function schedTipText(item: SopItemWithDerived): string {
+  const key = schedBlockKey(item);
+  if (key) return t(key);
+  if (item.schedule_status === 'paused') {
+    const reason = PAUSE_REASON_KEYS[item.schedule_pause_reason] || 'sop.sched.pauseManual';
+    return t('sop.items.sched.tipPaused', { reason: t(reason) });
+  }
+  if (item.schedule_status === 'unconfigured') return t('sop.items.sched.tipUnconfigured');
+  if (item.schedule_status === 'enabled') {
+    return t('sop.items.sched.tipEnabled', { freq: rowFreqText(item) });
+  }
+  return t('sop.items.sched.btnJoin');
+}
+
+/** 频率文案：与「定时事项」页同一套纯函数，避免两处口径漂移 */
+const rowFreqText = (item: SopItemWithDerived) =>
+  freqText(item, t, (day: number) => weekdayName(day, locale.value));
+
+function openSchedule(item: SopItemWithDerived) {
+  if (schedBlockKey(item)) return;
+  schedItem.value = item;
+  schedMode.value = isScheduled(item) ? 'edit' : 'join';
+  schedVisible.value = true;
+}
+
+async function onSchedChanged() {
+  schedVisible.value = false;
+  await refreshAll();
+}
+
+// ---- 批量触发策略条（配置与历史都在批量抽屉里，条上只显示摘要） ----
+
+const bulkDrawerVisible = ref(false);
+const bulkConfig = ref<SopTriggerConfig | null>(null);
+const bulkLogs = ref<SopTriggerLog[]>([]);
+/** 全量事项：store.items 受页面筛选影响，不能用来算「可派发」条数 */
+const bulkPool = ref<SopItemWithDerived[]>([]);
+
+/** MM-DD HH:mm：策略条与历史里的时间都按这个粒度展示 */
+const pad2 = (n: number) => String(n).padStart(2, '0');
+function shortAt(iso: string): string {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return '—';
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** MM-DD：列表副行只关心「哪天完成」的粒度 */
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return '—';
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** 批量触发的「从未跑过」口径：last_run_id 为空即候选，跑过一轮（无论成败）就永久退出漏斗 */
+function bulkMatch(item: SopItemWithDerived, cfg: SopTriggerConfig | null): boolean {
+  if (item.last_run_id || item.is_big) return false;
+  const sources = (cfg?.sources || '').trim();
+  if (sources && sources !== 'all') {
+    const picked = sources.split(',').map((s) => s.trim()).filter(Boolean);
+    if (picked.length && !picked.includes(item.source)) return false;
+  }
+  const statuses = cfg?.statuses?.length ? cfg.statuses : ['todo'];
+  return statuses.includes(item.status);
+}
+
+const bulkEligible = computed(() => bulkPool.value.filter((item) => bulkMatch(item, bulkConfig.value)).length);
+
+const BULK_INTERVAL_LABEL_KEYS: Record<string, string> = {
+  '15m': 'sop.trig.interval15m',
+  '30m': 'sop.trig.interval30m',
+  hourly: 'sop.trig.intervalHourly',
+  daily9: 'sop.trig.intervalDaily9',
+  weekly1: 'sop.trig.intervalWeekly1',
+};
+
+const bulkFreqText = computed(() => {
+  const cfg = bulkConfig.value;
+  if (!cfg) return '—';
+  if (cfg.mode === 'cron') return t('sop.sched.freqCustomAt', { cron: cfg.cron || '—' });
+  return t(BULK_INTERVAL_LABEL_KEYS[cfg.interval_key || ''] || 'sop.trig.interval30m');
+});
+
+const bulkRecentText = computed(() => {
+  const log = bulkLogs.value[0];
+  if (!log) return t('sop.items.bulk.recentNever');
+  return t('sop.items.bulk.recent', { at: shortAt(log.created_at), n: log.fired });
+});
+
+async function loadBulkData() {
+  const projectId = store.currentProjectId;
+  if (!projectId) {
+    bulkConfig.value = null;
+    bulkLogs.value = [];
+    bulkPool.value = [];
+    return;
+  }
+  try {
+    const [cfg, logs, pool] = await Promise.all([
+      getTriggerConfig(projectId),
+      listTriggerLogs(projectId),
+      listItems(projectId, {}),
+    ]);
+    bulkConfig.value = cfg;
+    bulkLogs.value = logs;
+    bulkPool.value = pool;
+  } catch {
+    // 策略条是附属信息：失败时保留上一次结果，不打断列表
+  }
+}
+
+async function onBulkChanged() {
+  await refreshAll();
 }
 
 async function onDrawerChanged() {

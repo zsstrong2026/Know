@@ -957,6 +957,8 @@ export class DatabaseToolbarController {
       ownerColumnName: byId.get(WORKBENCH_DB_COLUMNS.owner)?.name,
       dateColumnId: WORKBENCH_DB_COLUMNS.date,
       dateColumnName: byId.get(WORKBENCH_DB_COLUMNS.date)?.name,
+      startColumnId: WORKBENCH_DB_COLUMNS.start,
+      startColumnName: byId.get(WORKBENCH_DB_COLUMNS.start)?.name,
       relationColumnId: WORKBENCH_DB_COLUMNS.relation,
       relationColumnName: byId.get(WORKBENCH_DB_COLUMNS.relation)?.name,
       sourceColumnId: WORKBENCH_DB_COLUMNS.source,

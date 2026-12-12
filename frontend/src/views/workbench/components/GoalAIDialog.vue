@@ -4,7 +4,8 @@
     :visible="visible"
     :header="t('workbench.goalAI.title')"
     width="780px"
-    :footer="false"
+    placement="center"
+    attach="body"
     :close-btn="!busy"
     @close="close"
   >
@@ -19,12 +20,6 @@
           :placeholder="t('workbench.goalAI.askPlaceholder')"
           :disabled="busy"
         />
-        <div class="goalai-actions">
-          <span class="goalai-meta">{{ goalInput.length }} / {{ GOAL_MAX }}</span>
-          <t-button theme="primary" :loading="busy" :disabled="!goalInput.trim()" @click="startPlan">
-            {{ t('workbench.goalAI.start') }}
-          </t-button>
-        </div>
       </template>
 
       <!-- 追问阶段：对话记录 + 本轮问题 + 答复输入 -->
@@ -57,21 +52,6 @@
           :placeholder="t('workbench.goalAI.answerPlaceholder')"
           :disabled="busy"
         />
-
-        <div class="goalai-actions">
-          <t-button variant="outline" :disabled="busy" @click="forcePlan">
-            {{ t('workbench.goalAI.forcePlan') }}
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="busy"
-            :disabled="!canContinue"
-            @click="continueRound"
-          >
-            {{ round >= MAX_ROUNDS ? t('workbench.goalAI.lastRound') : t('workbench.goalAI.continue') }}
-          </t-button>
-        </div>
-        <p v-if="round >= MAX_ROUNDS" class="goalai-note">{{ t('workbench.goalAI.roundLimit') }}</p>
       </template>
 
       <!-- 方案阶段：可编辑预览 -->
@@ -99,15 +79,22 @@
           </div>
         </div>
 
-        <p class="goalai-section-title">
-          {{ t('workbench.goalAI.tasksTitle', { count: selectedCount }) }}
-        </p>
+        <div class="goalai-tasks-head">
+          <p class="goalai-section-title">
+            {{ t('workbench.goalAI.tasksTitle', { count: selectedCount }) }}
+          </p>
+          <p class="goalai-note">{{ t('workbench.goalAI.scheduleHint') }}</p>
+        </div>
         <ul class="goalai-tasks">
           <li v-for="(task, index) in draftTasks" :key="index" :class="{ 'is-off': !task.selected }">
             <t-checkbox v-model="task.selected" />
             <div class="goalai-task-body">
               <t-input v-model="task.title" :maxlength="80" />
               <div class="goalai-task-meta">
+                <span class="goalai-task-label">{{ t('workbench.goalAI.taskStart') }}</span>
+                <t-input v-model="task.start" type="date" size="small" class="goalai-task-date" />
+                <span class="goalai-task-arrow">→</span>
+                <span class="goalai-task-label">{{ t('workbench.goalAI.due') }}</span>
                 <t-input v-model="task.due" type="date" size="small" class="goalai-task-date" />
                 <t-select v-model="task.priority" :options="priorityOptions" size="small" clearable class="goalai-task-priority" />
               </div>
@@ -124,27 +111,48 @@
           <span class="goalai-refs-label">{{ t('workbench.goalAI.references') }}</span>
           <span v-for="(ref, index) in references" :key="index" class="goalai-ref">{{ ref.knowledge_title }}</span>
         </div>
-
-        <div class="goalai-actions">
-          <t-button variant="outline" :disabled="busy" @click="backToClarify">
-            {{ t('workbench.goalAI.back') }}
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="busy"
-            :disabled="!canConfirm"
-            @click="onConfirm"
-          >
-            {{ t('workbench.goalAI.confirm') }}
-          </t-button>
-        </div>
       </template>
-
-      <div v-if="errorText" class="goalai-error">
-        <t-icon name="error-circle" size="13px" />
-        <span>{{ errorText }}</span>
-      </div>
     </div>
+
+    <!-- 底部操作区固定在弹窗底部：只有正文滚动，按钮与错误提示始终可见 -->
+    <template #footer>
+      <div class="goalai-footer">
+        <div v-if="errorText" class="goalai-error">
+          <t-icon name="error-circle" size="13px" />
+          <span>{{ errorText }}</span>
+        </div>
+        <p v-if="step === 'clarify' && round >= MAX_ROUNDS" class="goalai-note">
+          {{ t('workbench.goalAI.roundLimit') }}
+        </p>
+        <p v-else-if="step === 'plan' && !goalDueValid" class="goalai-note">
+          {{ t('workbench.goalAI.dueRequired') }}
+        </p>
+        <div class="goalai-actions">
+          <template v-if="step === 'ask'">
+            <span class="goalai-meta">{{ goalInput.length }} / {{ GOAL_MAX }}</span>
+            <t-button theme="primary" :loading="busy" :disabled="!goalInput.trim()" @click="startPlan">
+              {{ t('workbench.goalAI.start') }}
+            </t-button>
+          </template>
+          <template v-else-if="step === 'clarify'">
+            <t-button variant="outline" :disabled="busy" @click="forcePlan">
+              {{ t('workbench.goalAI.forcePlan') }}
+            </t-button>
+            <t-button theme="primary" :loading="busy" :disabled="!canContinue" @click="continueRound">
+              {{ round >= MAX_ROUNDS ? t('workbench.goalAI.lastRound') : t('workbench.goalAI.continue') }}
+            </t-button>
+          </template>
+          <template v-else>
+            <t-button variant="outline" :disabled="busy" @click="backToClarify">
+              {{ t('workbench.goalAI.back') }}
+            </t-button>
+            <t-button theme="primary" :loading="busy" :disabled="!canConfirm" @click="onConfirm">
+              {{ t('workbench.goalAI.confirm') }}
+            </t-button>
+          </template>
+        </div>
+      </div>
+    </template>
   </t-dialog>
 </template>
 
@@ -164,10 +172,13 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { requestPlanAI, type PlanAICard, type PlanAIReference } from '@/api/workbench'
 import {
   buildPlanMarkdown,
+  defaultGoalDue,
   normalizeGoal,
   normalizePlanDate,
   normalizePlanPriority,
+  normalizeTaskDuration,
   normalizeTasks,
+  planTaskSchedule,
 } from '@/workbench/ai/goal-plan'
 import type { ItemCandidate } from '@/workbench/ai/item-candidates'
 
@@ -211,7 +222,10 @@ const thread = ref<Array<{ role: 'user' | 'assistant'; content: string }>>([])
 
 interface DraftTask {
   title: string
+  start: string
   due: string
+  /** 模型估算的工期；目标截止日变化时据此重排起止日。 */
+  durationDays: number
   priority: string
   note: string
   selected: boolean
@@ -237,8 +251,18 @@ const canContinue = computed(() => {
   return answerInput.value.trim().length > 0
 })
 
+/** 目标截止日必须有效且不早于今天：子 To-do 的起止日全靠它倒排。 */
+const goalDueValid = computed(() => {
+  const due = normalizePlanDate(draftGoal.value.due)
+  return !!due && due >= todayISO()
+})
+
 const canConfirm = computed(
-  () => !busy.value && draftGoal.value.title.trim().length > 0 && selectedCount.value > 0,
+  () =>
+    !busy.value &&
+    draftGoal.value.title.trim().length > 0 &&
+    selectedCount.value > 0 &&
+    goalDueValid.value,
 )
 
 /** 关闭即重置：多轮上下文不跨弹窗保留，避免残留状态误导用户。 */
@@ -319,23 +343,53 @@ function applyPlan(card: PlanAICard) {
     return
   }
   const tasks = normalizeTasks(card.tasks)
+  const durations = tasks.map((task) => normalizeTaskDuration(task.duration_days))
   draftGoal.value = {
     title: goal.title,
     summary: goal.summary ?? '',
-    due: goal.due ?? '',
+    // 模型没给截止日、或给的早于今天时按总工期顺延：没有有效锚点就无法倒排子 To-do。
+    due:
+      !goal.due || goal.due < todayISO()
+        ? defaultGoalDue(todayISO(), durations)
+        : goal.due,
     priority: goal.priority ?? '',
   }
   // 直接用归一后的任务：与弹窗里展示的顺序一一对应，备注不会串行。
-  draftTasks.value = tasks.map((task) => ({
+  draftTasks.value = tasks.map((task, index) => ({
     title: task.title,
-    due: task.due ?? '',
+    start: '',
+    due: '',
+    durationDays: durations[index],
     priority: task.priority ?? '',
     note: task.note ?? '',
     selected: true,
   }))
+  rescheduleTasks()
   acceptance.value = String(card.acceptance ?? '').trim()
   modelMarkdown.value = String(card.markdown ?? '').trim()
 }
+
+/** 以目标截止日为终点倒排子 To-do 的起止日（缓冲留在计划开头）。 */
+function rescheduleTasks() {
+  const schedule = planTaskSchedule(
+    todayISO(),
+    draftGoal.value.due,
+    draftTasks.value.map((task) => task.durationDays),
+  )
+  draftTasks.value = draftTasks.value.map((task, index) => ({
+    ...task,
+    start: schedule[index]?.start ?? '',
+    due: schedule[index]?.due ?? '',
+  }))
+}
+
+// 改目标截止日即重排：日期始终成对出现，不会留下半套起止日。
+watch(
+  () => draftGoal.value.due,
+  () => {
+    if (step.value === 'plan' && draftTasks.value.length) rescheduleTasks()
+  },
+)
 
 function startPlan() {
   if (!goalInput.value.trim()) return
@@ -385,12 +439,15 @@ function onConfirm() {
   // 子事项指向目标事项标题：写入「所属目标」列，便于按目标筛选。
   const tasks = selected.map<ItemCandidate>((task) => ({
     title: task.title.trim(),
+    start: normalizePlanDate(task.start) || undefined,
     due: normalizePlanDate(task.due) || undefined,
     priority: normalizePlanPriority(task.priority) || undefined,
     goal: goalTitle,
   }))
   const goal: ItemCandidate = {
     title: goalTitle,
+    // 目标从今天起算，子 To-do 的起点不会早于它。
+    start: todayISO(),
     due: normalizePlanDate(draftGoal.value.due) || undefined,
     priority: normalizePlanPriority(draftGoal.value.priority) || undefined,
   }
@@ -407,6 +464,7 @@ function onConfirm() {
       // 备注只进决策记录、不写事项表：保留在文档里，事项保持简洁。
       tasks: selected.map((task) => ({
         title: task.title.trim(),
+        start: normalizePlanDate(task.start) || undefined,
         due: normalizePlanDate(task.due) || undefined,
         priority: normalizePlanPriority(task.priority) || undefined,
         note: task.note,
@@ -440,8 +498,23 @@ defineExpose({ reset })
   display: flex;
   flex-direction: column;
   gap: var(--app-space-3);
-  max-height: 68vh;
+  /* 正文独立滚动：弹窗整体居中，头部与底部操作区固定不动 */
+  max-height: min(56vh, 520px);
+  padding-right: 4px;
   overflow-y: auto;
+}
+
+.goalai-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  width: 100%;
+}
+
+.goalai-tasks-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .goalai-hint {
@@ -569,11 +642,20 @@ defineExpose({ reset })
 
 .goalai-task-meta {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--app-space-1);
 }
 
+.goalai-task-label,
+.goalai-task-arrow {
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-2xs);
+  line-height: 24px;
+}
+
 .goalai-task-date {
-  width: 160px;
+  width: 140px;
 }
 
 .goalai-task-priority {

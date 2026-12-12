@@ -81,6 +81,18 @@ func RegisterSOPItemRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGu
 	read.GET("/items/:id/children", g.Viewer(), h.ListItemChildren)
 	manage.POST("/items/:id/split", g.Contributor(), h.SplitItem)
 	manage.POST("/items/:id/children/:cid/detach", g.Contributor(), h.DetachItemChild)
+
+	// 事项级定时：加入清单 → 配频率启用 → 暂停/恢复 → 移出清单。
+	// 读「最近 24h 被跳过」供运行记录页提示条；写操作按 manage_sop 授权。
+	read.GET("/schedule/skips", g.Viewer(), h.ListItemScheduleSkips)
+	manage.POST("/items/:id/schedule", g.Contributor(), h.JoinItemSchedule)
+	manage.PUT("/items/:id/schedule", g.Contributor(), h.UpdateItemSchedule)
+	manage.POST("/items/:id/schedule/state", g.Contributor(), h.SetItemScheduleState)
+	manage.DELETE("/items/:id/schedule", g.Contributor(), h.LeaveItemSchedule)
+
+	// 定时事项产物总览：按轮次分组 + 整份打包（只读）。
+	read.GET("/items/:id/artifacts", g.Viewer(), h.GetItemArtifacts)
+	read.GET("/items/:id/artifacts/archive", g.Viewer(), h.ArchiveItemArtifacts)
 }
 
 // apiKeyReadSOP 让带 read_sop 能力的 key 读取 SOP 工作台（项目/事项/运行）。
@@ -112,6 +124,8 @@ func RegisterSOPTemplateRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rb
 	// 能力声明与注册同源：经 apiKeyGroup 包装后的 group 直接注册 handler。
 	// （apiKeyRouteGroup.handle 同时登记策略与真实路由。）
 	read.GET("/templates", g.Viewer(), h.ListTemplates)
+	// 模板占用情况：删除前先查，未闭环事项 >0 时前端禁用删除并说明原因。
+	read.GET("/templates/:id/usage", g.Viewer(), h.GetTemplateUsage)
 	read.GET("/templates/:id", g.Viewer(), h.GetTemplate)
 	read.GET("/templates/:id/revisions", g.Viewer(), h.ListTemplateRevisions)
 	read.GET("/revisions/:id", g.Viewer(), h.GetTemplateRevision)
@@ -138,6 +152,7 @@ func RegisterSOPRunRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGua
 	read.GET("/runs/:id/events", g.Viewer(), h.RunEvents)
 	read.GET("/runs/:id/artifacts", g.Viewer(), h.ListRunArtifacts)
 	read.GET("/runs/:id/artifacts/:aid/file", g.Viewer(), h.DownloadArtifact)
+	read.GET("/runs/:id/artifacts/archive", g.Viewer(), h.ArchiveRunArtifacts)
 	read.GET("/runs/:id/nodes/:nid/logs", g.Viewer(), h.NodeLogs)
 
 	// 整条重触发属于「跑」：用事项模板新建运行（大项一律 400）。

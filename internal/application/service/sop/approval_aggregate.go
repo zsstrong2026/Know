@@ -44,6 +44,9 @@ type ApprovalEntry struct {
 	ItemID      string `json:"item_id,omitempty"`
 	ItemTitle   string `json:"item_title,omitempty"`
 	Reason      string `json:"reason"`
+	// TriggerKind 触发来源（manual / schedule / item_schedule / api / child_run）：
+	// 前端据此给定时派发的待办打「定时」徽标。
+	TriggerKind string `json:"trigger_kind,omitempty"`
 	// CurrentNode 当前等待的节点名（SOP 行）；非 SOP 行为空。
 	CurrentNode  string    `json:"current_node,omitempty"`
 	WaitingSince time.Time `json:"waiting_since"`
@@ -51,10 +54,10 @@ type ApprovalEntry struct {
 
 	// 以下为「整体了解执行/产出/进度」的汇总字段：由运行快照与产物表现算，
 	// 避免前端逐条回查运行详情（N+1）。非 SOP 行保持零值。
-	ProgressDone   int `json:"progress_done"`
-	ProgressTotal  int `json:"progress_total"`
-	ArtifactCount  int `json:"artifact_count"`
-	PendingIngest  int `json:"pending_ingest"`
+	ProgressDone    int `json:"progress_done"`
+	ProgressTotal   int `json:"progress_total"`
+	ArtifactCount   int `json:"artifact_count"`
+	PendingIngest   int `json:"pending_ingest"`
 	MissingArtifact int `json:"missing_artifact"`
 	// RunStartedAt/RunDurationMinutes 用于展示本轮运行已跑了多久。
 	RunStartedAt       *time.Time `json:"run_started_at,omitempty"`
@@ -349,16 +352,17 @@ func (s *ApprovalService) listSOPPending(ctx context.Context, tenantID uint64) [
 				ItemID:       run.ItemID,
 				ItemTitle:    item,
 				Reason:       sopWaitingReason(nr),
+				TriggerKind:  run.TriggerKind,
 				CurrentNode:  sopNodeTitle(run, current.NodeID),
 				WaitingSince: nr.UpdatedAt,
 				Actions:      sopWaitingActions(nr.Status),
 
-				ProgressDone:      insight.ProgressDone,
-				ProgressTotal:     insight.ProgressTotal,
-				ArtifactCount:     insight.ArtifactCount,
-				PendingIngest:     insight.PendingIngest,
-				MissingArtifact:   insight.MissingRequired,
-				RunStartedAt:      startedAt,
+				ProgressDone:       insight.ProgressDone,
+				ProgressTotal:      insight.ProgressTotal,
+				ArtifactCount:      insight.ArtifactCount,
+				PendingIngest:      insight.PendingIngest,
+				MissingArtifact:    insight.MissingRequired,
+				RunStartedAt:       startedAt,
 				RunDurationMinutes: insight.DurationMinutes,
 			})
 		}

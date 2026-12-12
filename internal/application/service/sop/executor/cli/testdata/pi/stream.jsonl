@@ -1,4 +1,4 @@
-{"type":"session_start","session_id":"sess-p"}
-{"type":"message_update","text":"开始"}
-{"type":"message_update","text":"收尾"}
-{"type":"agent_end","session_id":"sess-p"}
+{"type":"session","version":3,"id":"sess-p","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/workspace"}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"开始"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"收尾"}}
+{"type":"agent_end","messages":[{"role":"user","content":"P"},{"role":"assistant","stopReason":"stop"}],"willRetry":false}

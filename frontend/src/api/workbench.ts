@@ -663,7 +663,10 @@ export interface PlanAIGoal {
 
 export interface PlanAITask {
   title: string
+  start?: string
   due?: string
+  /** 模型估算的工期（天）；起止日由前端按目标截止日倒排，不直接采用模型日期。 */
+  duration_days?: number
   priority?: string
   note?: string
 }

@@ -138,6 +138,10 @@
         <div class="ap-body">
           <!-- 身份行：类型 / 标题 / 项目·事项 / 等待时长 -->
           <div class="ap-r1">
+            <!-- 事项级定时运行产生的审批打「定时」标，其余来源不打，便于值班时一眼挑出无人值守卡住的流程 -->
+            <span v-if="entry.trigger_kind === 'item_schedule'" class="ap-trigger">
+              <i class="dot" />{{ $t('sop.appr.triggerScheduled') }}
+            </span>
             <span class="sop-kind" :class="`is-${entry.kind}`">{{ kindLabel(entry.kind) }}</span>
             <b class="ap-title" :title="entry.title">{{ entry.title }}</b>
             <span class="ap-where">

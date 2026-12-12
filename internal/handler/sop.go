@@ -54,6 +54,8 @@ type SOPHandler struct {
 	credSvc *sop.CredentialService
 	trigger *sop.TriggerService
 	ingest  *sop.ArchiveService
+	// schedule 是事项级定时服务（加入/移出/配置频率/暂停恢复都由它裁决）。
+	schedule *sop.ItemScheduleService
 	// notes/brief 是项目黑板与简报（T62）；kbSvc 供项目建库/改绑使用。
 	notes    *sop.NotesService
 	brief    *sop.BriefService
@@ -84,6 +86,8 @@ type SOPHandlerDeps struct {
 	Trigger *sop.TriggerService
 	// Ingest 是产物归档服务（T36）。
 	Ingest *sop.ArchiveService
+	// Schedule 是事项级定时服务（加入清单 / 配频率 / 暂停恢复）。
+	Schedule *sop.ItemScheduleService
 	// Notes/Brief 是项目黑板与简报（T62）。
 	Notes *sop.NotesService
 	Brief *sop.BriefService
@@ -104,6 +108,7 @@ func NewSOPHandler(d SOPHandlerDeps) *SOPHandler {
 		ai: d.AIService, airunner: d.AIRunner,
 		approvals: d.Approvals, triggers: d.Triggers, creds: d.Creds, credSvc: d.CredSvc,
 		trigger:    d.Trigger,
+		schedule:   d.Schedule,
 		credDelete: d.CredDelete, ingest: d.Ingest,
 		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc, agents: d.Agents,
 	}
@@ -157,14 +162,21 @@ var sopSentinels = []error{
 	sop.ErrSopClarificationOpen, sop.ErrSopIllegalTransition,
 	sop.ErrSopStatusChangedByOther, sop.ErrSopItemCannotClose,
 	sop.ErrSopTemplateReadonly, sop.ErrSopTemplateInvalid, sop.ErrSopTemplateNameRequired,
+	sop.ErrSopTemplateInUse,
 	sop.ErrSopTemplateUnpublished, sop.ErrSopRunInputMissing,
 	sop.ErrSopRunDefinitionInvalid, sop.ErrSopItemTerminalRun,
+	sop.ErrSopItemRunInFlight,
 	sop.ErrSopAIModeInvalid, sop.ErrSopAIOutputInvalid, sop.ErrSopAINoModel,
 	sop.ErrSopAIAgentUnavailable,
 	sop.ErrSopItemSplitTooDeep, sop.ErrSopItemSplitEmpty, sop.ErrSopItemSplitTooMany,
 	sop.ErrSopItemParentIsBig, sop.ErrSopItemChildNotFound,
 	// 产物归档：类型不支持/未绑定知识库属于用户可自行纠正的情况，给 400 而不是 500。
 	sop.ErrSopArchiveUnsupported, sop.ErrSopArchiveNoKB,
+	// 事项级定时：准入未满足、重复加入、未加入、已取消/未闭环、缺频率、配置非法都是可纠正的 400。
+	sop.ErrSopScheduleNotEligible, sop.ErrSopScheduleNoTemplate,
+	sop.ErrSopScheduleAlreadyJoined, sop.ErrSopScheduleNotJoined,
+	sop.ErrSopScheduleCancelled, sop.ErrSopScheduleNotClosed, sop.ErrSopScheduleNoConfig,
+	types.ErrInvalidSopItemSchedule,
 }
 
 // sopIsClientError 判断是否为业务校验错误（也接受 types 层直接给出的校验文案）。
@@ -683,7 +695,15 @@ func (h *SOPHandler) RegisterItemRoutes(sopGroup *gin.RouterGroup) {
 		items.PATCH("/:id/clarifications/:cid/answer", h.AnswerItemClarification)
 		items.GET("/:id/sessions", h.ListItemSessions)
 		items.GET("/:id/activities", h.ListItemActivities)
+		// 事项级定时：加入清单 → 配频率启用 → 暂停/恢复 → 移出清单。
+		items.POST("/:id/schedule", h.JoinItemSchedule)
+		items.PUT("/:id/schedule", h.UpdateItemSchedule)
+		items.POST("/:id/schedule/state", h.SetItemScheduleState)
+		items.DELETE("/:id/schedule", h.LeaveItemSchedule)
 	}
+	// 跳过留痕：运行记录页顶部提示条（最近 24 小时，只读）。挂在 items 组外，
+	// 避免与 /:id 通配段冲突。
+	sopGroup.GET("/schedule/skips", h.ListItemScheduleSkips)
 	projItems := sopGroup.Group("/projects/:id/items")
 	{
 		projItems.POST("", h.CreateItem)

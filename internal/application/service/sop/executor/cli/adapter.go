@@ -45,5 +45,11 @@ type Adapter interface {
 	FailureHint(stderr string) string
 }
 
+// ResumeIDSource 可选接口：会话 id 在启动参数里就已确定、输出流里不再回传的 CLI
+// （如 pi 的 --session-id）实现它。RunStream 启动后立即记录，保证重跑能续上会话。
+type ResumeIDSource interface {
+	ResumeIDFromArgs(args []string) string
+}
+
 // RegistryKey 返回适配器在 executor.Registry 里的键。
 func RegistryKey(a Adapter) string { return executor.ProviderKindCLIPrefix + a.Kind() }

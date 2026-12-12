@@ -105,6 +105,25 @@ export function deriveExecState(
   }
 }
 
+/** 活跃四态（与后端 types.IsSopRunActive 一致）：这期间同一事项再起一轮会被后端拒绝。 */
+export const ACTIVE_RUN_STATUSES: readonly string[] = ['queued', 'running', 'waiting', 'paused'];
+
+/**
+ * 该事项是否还有没结束的一轮。
+ *
+ * 后端只允许同一事项同时一轮在途，所以在途的那轮必然是「最近一轮」：主线与定时
+ * 两条节奏各取自己的最近状态，任一命中活跃四态即视为在途（含人工暂停的轮次）。
+ */
+export function hasRunInFlight(
+  row: { last_run_status?: string; scheduled_last_run_status?: string } | null | undefined,
+): boolean {
+  if (!row) return false;
+  return (
+    ACTIVE_RUN_STATUSES.includes(row.last_run_status || '') ||
+    ACTIVE_RUN_STATUSES.includes(row.scheduled_last_run_status || '')
+  );
+}
+
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
@@ -619,6 +638,8 @@ export function diffDefinitions(before: SopDefinition, after: SopDefinition): Di
 const TRIGGER_SOURCE_LABELS: Record<string, string> = {
   manual: '手动',
   schedule: 'SOP 任务',
+  // 事项级定时（定时事项列表里的频率自动派发），与项目级批量触发区分开。
+  item_schedule: '定时',
   api: 'API',
   child_run: '子流程',
 };

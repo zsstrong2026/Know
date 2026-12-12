@@ -120,6 +120,25 @@ export interface SopProjectInput {
 
 // ---- 事项 ----
 
+/** 事项级定时状态：空串=未加入定时清单（走原有单次执行路径）。 */
+export type ScheduleStatus = '' | 'unconfigured' | 'enabled' | 'paused';
+/** 定时频率模式：interval 固定档位 / cron 表达式 / once 指定时刻（只跑一次）。 */
+export type ScheduleMode = 'interval' | 'cron' | 'once';
+
+/** 运行记录页顶部的「被跳过」提示条（24h 窗口，只记最近一次）。 */
+export interface SopScheduleSkip {
+  item_id: string;
+  no: string;
+  title: string;
+  at: string;
+  reason: string;
+  reason_label: string;
+  next_run_at: string | null;
+}
+
+/** 定时暂停原因：manual=手动暂停、fails=连败止损、reopen=样板重开、dispatch=派发失败、once=一次性已完成。 */
+export type SchedulePauseReason = '' | 'manual' | 'fails' | 'reopen' | 'dispatch' | 'once';
+
 export interface SopItem {
   id: string;
   project_id: string;
@@ -142,6 +161,25 @@ export interface SopItem {
   is_big: boolean;
   parent_id: string;
   split_source: string;
+  /** 定时属性组：schedule_status 为空串表示未加入定时清单。 */
+  schedule_status: ScheduleStatus;
+  schedule_mode: ScheduleMode | '';
+  schedule_interval_key: string;
+  schedule_cron: string;
+  schedule_timezone: string;
+  schedule_once_at: string | null;
+  schedule_last_run_at: string | null;
+  schedule_next_run_at: string | null;
+  schedule_consecutive_fails: number;
+  /** 加入定时清单之后成功跑完的轮次（含手动立即运行），起点 schedule_added_at。 */
+  schedule_success_count: number;
+  schedule_owner: string;
+  schedule_added_at: string | null;
+  schedule_skip_at: string | null;
+  /** 本轮为什么没跑（只记最近一次），与「暂停原因」分工不同。 */
+  schedule_skip_reason: '' | 'overlap';
+  /** 以后为什么不再自动跑（等人干预）：空串表示不在暂停态。 */
+  schedule_pause_reason: SchedulePauseReason;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -152,6 +190,14 @@ export interface SopItemWithDerived extends SopItem {
   progress_done: number;
   progress_total: number;
   exec_state: ExecState;
+  /** 最近一轮「人工主线」运行状态（事项执行情况用它；无运行留空）。 */
+  last_run_status: RunStatus | '';
+  /** 最近一轮「定时轮次」运行状态（定时页「最近一轮」列用它；无定时运行留空）。 */
+  scheduled_last_run_status: RunStatus | '';
+  /** 人工主线轮次累计产出的文件数（不含定时轮次）。 */
+  artifact_count: number;
+  /** 定时轮次累计产出的文件数（不含人工主线轮次）。 */
+  scheduled_artifact_count: number;
   /** 大项（is_big）才有：子项总数 / 已完成数 / 子项汇总执行情况。 */
   child_total?: number;
   child_done?: number;
@@ -264,6 +310,8 @@ export interface SopItemFilter {
   kind?: string;
   exec_state?: string;
   parent_id?: string;
+  /** true=只看已加入定时清单的事项，false=只看未加入，不传=全部。 */
+  scheduled?: boolean;
   page?: number;
   page_size?: number;
 }
@@ -521,12 +569,25 @@ export interface SopRunFilter {
   project_id?: string;
   item_id?: string;
   status?: string;
-  /** 模糊搜索（后端参数名是 keyword）。 */
+  /** 模糊搜索（后端参数名是 keyword）：匹配运行 ID 与事项标题。 */
   keyword?: string;
+  /** 触发来源：manual / schedule（项目批量触发）/ item_schedule（定时事项）/ api / child_run。 */
+  trigger_kind?: string;
+  /** 时间范围（按 started_at 闭区间）；后端同时接受日期与 RFC3339。 */
+  started_from?: string;
+  started_to?: string;
   /** 前端侧过滤字段：后端 ListRuns 暂不按模板筛选。 */
   template_id?: string;
   page?: number;
   page_size?: number;
+}
+
+/** 分页运行列表：total 是当前筛选条件下的总条数（分页器用）。 */
+export interface SopRunPage {
+  data: SopRun[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 export interface SopCreateRunInput {
@@ -535,6 +596,8 @@ export interface SopCreateRunInput {
   input?: Record<string, unknown>;
   trigger_kind?: string;
   trigger_ref_id?: string;
+  /** 定时页「立即运行」用：豁免终态事项不可触发的校验（仍记 trigger_kind=manual）。 */
+  from_schedule?: boolean;
 }
 
 // ---- 审批中心 ----
@@ -552,6 +615,8 @@ export interface ApprovalEntry {
   item_id?: string;
   item_title?: string;
   reason: string;
+  /** 触发来源（仅 SOP 行有值）：item_schedule 时前端打「定时」徽标。 */
+  trigger_kind?: string;
   /** 当前等待的节点名（SOP 行）；其他来源为空。 */
   current_node?: string;
   waiting_since: string;
@@ -1029,6 +1094,28 @@ export async function listRuns(params: SopRunFilter = {}): Promise<SopRun[]> {
   return get<{ data: SopRun[] }>(`${SOP_BASE}/runs${suffix}`).then((r) => r.data);
 }
 
+/**
+ * 分页拉运行列表：附带 total 供分页器使用。
+ *
+ * 与 listRuns 打同一个接口，区别只是保留响应里的 total/page/page_size 包络字段，
+ * 供运行记录页做「共 N 条 · 每页 50」。事项看板取最近一次运行仍走 listRuns。
+ */
+export async function listRunsPaged(params: SopRunFilter = {}): Promise<SopRunPage> {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    qs.set(key, String(value));
+  }
+  const suffix = qs.toString() ? `?${qs}` : '';
+  const res = await get<Partial<SopRunPage> & { data: SopRun[] }>(`${SOP_BASE}/runs${suffix}`);
+  return {
+    data: res.data || [],
+    total: res.total ?? (res.data || []).length,
+    page: res.page || params.page || 1,
+    page_size: res.page_size || params.page_size || 0,
+  };
+}
+
 export async function runStats(projectId?: string): Promise<SopRunStats> {
   const suffix = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
   return get<{ data: SopRunStats }>(`${SOP_BASE}/runs/stats/summary${suffix}`).then((r) => r.data);
@@ -1327,4 +1414,131 @@ export async function installCLI(kind: string): Promise<{ kind: string; output: 
     // npm 全局安装通常 1–3 分钟，默认 30s 超时会导致刚点就报「请求超时」
     { timeout: 10 * 60 * 1000 },
   ).then((r) => r.data);
+}
+
+// ---- 定时事项（事项级调度）----
+
+/** 配置定时频率的入参：mode=once 时只认 once_at。 */
+export interface SopItemScheduleInput {
+  mode: ScheduleMode;
+  interval_key?: string;
+  cron?: string;
+  timezone?: string;
+  /** RFC3339，例如 2026-12-20T09:00:00+08:00。 */
+  once_at?: string;
+  owner?: string;
+}
+
+/** 把事项加入定时清单（第一阶段：待配置）。 */
+export async function joinItemSchedule(itemId: string, owner = ''): Promise<SopItem> {
+  return post<{ data: SopItem }>(`${SOP_BASE}/items/${itemId}/schedule`, { owner }).then((r) => r.data);
+}
+
+/** 配置频率并启用（第二阶段）；重复调用即改频率，会清零连续失败计数。 */
+export async function configureItemSchedule(itemId: string, input: SopItemScheduleInput): Promise<SopItem> {
+  return put<{ data: SopItem }>(`${SOP_BASE}/items/${itemId}/schedule`, input).then((r) => r.data);
+}
+
+/** 暂停 / 恢复定时；恢复按当前时刻重算下次运行，不补跑暂停期间的槽。 */
+export async function setItemScheduleState(itemId: string, enabled: boolean): Promise<SopItem> {
+  return post<{ data: SopItem }>(`${SOP_BASE}/items/${itemId}/schedule/state`, { enabled }).then((r) => r.data);
+}
+
+/** 移出定时清单：只清调度配置，事项本身与运行历史都保留。 */
+export async function leaveItemSchedule(itemId: string): Promise<SopItem> {
+  return del<{ data: SopItem }>(`${SOP_BASE}/items/${itemId}/schedule`).then((r) => r.data);
+}
+
+/** 最近 24h 被跳过的定时（运行记录页顶部提示条）。 */
+export async function listScheduleSkips(): Promise<SopScheduleSkip[]> {
+  return get<{ data: SopScheduleSkip[] }>(`${SOP_BASE}/schedule/skips`).then((r) => r.data);
+}
+
+// ---- 定时事项产物总览 ----
+
+/** 产物行：附带执行节点序号与名称（NodeNo 为 0 表示快照里找不到该节点）。 */
+export interface ItemArtifact {
+  id: string;
+  node_id: string;
+  node_no: number;
+  node_name: string;
+  name: string;
+  path: string;
+  media_type: string;
+  ext: string;
+  size: number;
+  created_at: string;
+  kb_id: string;
+  knowledge_id: string;
+}
+
+/** 一轮执行的产物分组。 */
+export interface ItemArtifactRun {
+  run_id: string;
+  /** 第几次运行（按该事项全部轮次倒序编号）。 */
+  seq: number;
+  status: RunStatus;
+  trigger_kind: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number;
+  error: string;
+  artifacts: ItemArtifact[];
+}
+
+export interface ItemArtifactOverview {
+  runs: ItemArtifactRun[];
+  /** 成功轮次数（不区分触发方式；scope 切换时用来显示分母）。 */
+  ok_runs: number;
+  all_runs: number;
+  file_count: number;
+  total_size: number;
+  latest_at: string | null;
+  loaded: number;
+  has_more: boolean;
+}
+
+export interface ItemArtifactQuery {
+  /** ok=只看成功轮次（默认，不区分触发方式），all=该事项全部轮次。 */
+  scope?: 'ok' | 'all';
+  limit?: number;
+  offset?: number;
+  node_id?: string;
+  ext?: string;
+  keyword?: string;
+}
+
+export async function getItemArtifacts(itemId: string, params: ItemArtifactQuery = {}): Promise<ItemArtifactOverview> {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    qs.set(key, String(value));
+  }
+  const suffix = qs.toString() ? `?${qs}` : '';
+  return get<{ data: ItemArtifactOverview }>(`${SOP_BASE}/items/${itemId}/artifacts${suffix}`).then((r) => r.data);
+}
+
+/** 整份产物包地址（需带鉴权头 fetch 成 blob，同 artifactFileURL 的约定）。 */
+export function itemArtifactArchiveURL(itemId: string, scope: 'ok' | 'all' = 'ok'): string {
+  return `${SOP_BASE}/items/${itemId}/artifacts/archive?scope=${scope}`;
+}
+
+/** 单轮产物包地址。 */
+export function runArtifactArchiveURL(runId: string): string {
+  return `${SOP_BASE}/runs/${runId}/artifacts/archive`;
+}
+
+// ---- 模板占用 ----
+
+export interface TemplateUsage {
+  template_id: string;
+  /** 引用该模板的事项总数。 */
+  total: number;
+  /** 其中未闭环（非 done/closed/cancelled）的数量；>0 时不允许删除。 */
+  open: number;
+  deletable: boolean;
+}
+
+export async function getTemplateUsage(templateId: string): Promise<TemplateUsage> {
+  return get<{ data: TemplateUsage }>(`${SOP_BASE}/templates/${templateId}/usage`).then((r) => r.data);
 }

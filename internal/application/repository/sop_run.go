@@ -70,7 +70,93 @@ func (r *SopRunRepo) GetRun(ctx context.Context, tenantID uint64, id string) (*t
 func (r *SopRunRepo) ListRuns(
 	ctx context.Context, tenantID uint64, f types.SopRunFilter, page, pageSize int,
 ) ([]types.SopRun, error) {
-	q := r.db.WithContext(ctx)
+	q := r.applyRunFilter(r.db.WithContext(ctx), tenantID, f)
+	if pageSize > 0 {
+		if page <= 0 {
+			page = 1
+		}
+		q = q.Offset((page - 1) * pageSize).Limit(pageSize)
+	}
+	var list []types.SopRun
+	err := q.Order("created_at DESC, id DESC").Find(&list).Error
+	return list, err
+}
+
+// StatItemArtifacts 统计某事项产物的文件数、总大小与最近产出时间。
+// onlySucceeded=true 时只算成功轮次，不区分触发方式（手动跑通的一轮同样是成功轮次）。
+func (r *SopRunRepo) StatItemArtifacts(
+	ctx context.Context, tenantID uint64, itemID string, onlySucceeded bool,
+) (*types.SopItemArtifactStat, error) {
+	stat := &types.SopItemArtifactStat{}
+	q := r.db.WithContext(ctx).Table("sop_artifacts AS a").
+		Joins("JOIN sop_runs AS r ON r.id = a.run_id").
+		Where("a.deleted_at IS NULL AND r.deleted_at IS NULL").
+		Where("r.tenant_id = ? AND r.item_id = ?", tenantID, itemID)
+	if onlySucceeded {
+		q = q.Where("r.status = ?", types.SopRunSucceeded)
+	}
+	err := q.Select("COUNT(a.id) AS file_count, COALESCE(SUM(a.size), 0) AS total_size, MAX(a.created_at) AS latest_at").
+		Scan(stat).Error
+	if err != nil {
+		return nil, err
+	}
+	return stat, nil
+}
+
+// CountArtifactsByItem 按事项统计产物文件数（一次查询覆盖整个项目，避免逐行统计）。
+// CountArtifactsByItem 按事项统计产物数，并区分来源：main=人工主线轮次、scheduled=定时轮次。
+//
+// 与「执行情况」同一套切分口径（见 ItemService.aggregateRuns）：事项侧只看主线产物，
+// 定时清单只看定时产物，两边不重复计。两次统计共用一次分组查询，不随行数放大。
+func (r *SopRunRepo) CountArtifactsByItem(
+	ctx context.Context, tenantID uint64, projectID string,
+) (main map[string]int64, scheduled map[string]int64, err error) {
+	type row struct {
+		ItemID     string
+		MainTotal  int64
+		SchedTotal int64
+	}
+	rows := make([]row, 0, 16)
+	err = r.db.WithContext(ctx).Table("sop_artifacts AS a").
+		Joins("JOIN sop_runs AS r ON r.id = a.run_id").
+		Where("a.deleted_at IS NULL AND r.deleted_at IS NULL").
+		Where("r.tenant_id = ? AND r.project_id = ?", tenantID, projectID).
+		Select(`r.item_id AS item_id,
+			COUNT(CASE WHEN r.trigger_kind = ? THEN a.id END) AS sched_total,
+			COUNT(CASE WHEN r.trigger_kind <> ? THEN a.id END) AS main_total`,
+			types.SopRunTriggerItemSchedule, types.SopRunTriggerItemSchedule).
+		Group("r.item_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, nil, err
+	}
+	main = make(map[string]int64, len(rows))
+	scheduled = make(map[string]int64, len(rows))
+	for _, it := range rows {
+		if it.ItemID == "" {
+			continue
+		}
+		main[it.ItemID] = it.MainTotal
+		scheduled[it.ItemID] = it.SchedTotal
+	}
+	return main, scheduled, nil
+}
+
+// CountRuns 返回与 ListRuns 同口径的命中总数（运行记录页分页用）。
+func (r *SopRunRepo) CountRuns(
+	ctx context.Context, tenantID uint64, f types.SopRunFilter,
+) (int64, error) {
+	var total int64
+	q := r.applyRunFilter(r.db.WithContext(ctx).Model(&types.SopRun{}), tenantID, f)
+	err := q.Count(&total).Error
+	return total, err
+}
+
+// applyRunFilter 把过滤条件拼到查询上：ListRuns 与 CountRuns 必须共用，
+// 否则「共 N 条」与实际列表会对不上。
+func (r *SopRunRepo) applyRunFilter(
+	q *gorm.DB, tenantID uint64, f types.SopRunFilter,
+) *gorm.DB {
 	if tenantID != 0 {
 		q = q.Where("tenant_id = ?", tenantID)
 	}
@@ -86,22 +172,33 @@ func (r *SopRunRepo) ListRuns(
 	if f.TemplateID != "" {
 		q = q.Where("template_id = ?", f.TemplateID)
 	}
+	if f.TriggerKind != "" {
+		q = q.Where("trigger_kind = ?", f.TriggerKind)
+	}
+	if len(f.ExcludeTriggerKinds) > 0 {
+		// 定时轮次与主线轮次分开统计：事项侧排除 item_schedule，定时侧只取它。
+		q = q.Where("trigger_kind NOT IN ?", f.ExcludeTriggerKinds)
+	}
+	if f.StartedAfter != nil {
+		q = q.Where("started_at >= ?", *f.StartedAfter)
+	}
+	if f.StartedBefore != nil {
+		q = q.Where("started_at <= ?", *f.StartedBefore)
+	}
 	if f.Q != "" {
+		// 运行记录页的检索框同时匹配运行 id 与事项标题：标题走子查询，
+		// 避免 join 影响分页/计数（一条运行只对应一个事项）。
 		like := "%" + strings.ToLower(escapeLike(f.Q)) + "%"
-		q = q.Where("LOWER(id) LIKE ? ESCAPE ?", like, likeEscapeChar)
+		q = q.Where(
+			"LOWER(id) LIKE ? ESCAPE ? OR item_id IN ("+
+				"SELECT id FROM sop_items WHERE deleted_at IS NULL AND LOWER(title) LIKE ? ESCAPE ?)",
+			like, likeEscapeChar, like, likeEscapeChar,
+		)
 	}
 	if f.CreatedBy != "" {
 		q = q.Where("created_by = ?", f.CreatedBy)
 	}
-	if pageSize > 0 {
-		if page <= 0 {
-			page = 1
-		}
-		q = q.Offset((page - 1) * pageSize).Limit(pageSize)
-	}
-	var list []types.SopRun
-	err := q.Order("created_at DESC, id DESC").Find(&list).Error
-	return list, err
+	return q
 }
 
 // sopRunUpdateColumns 是 UpdateRun 允许写入的列白名单（运行态字段）。
@@ -775,6 +872,19 @@ func (r *SopRunRepo) ListChildRuns(
 		Order("created_at ASC, id ASC").
 		Find(&list).Error
 	return list, err
+}
+
+// CountActiveRunsByItem 统计某事项下 status ∈ 活跃四态（queued/running/waiting/paused）的运行数。
+//
+// 事项级定时派发前用它判断「上一轮还没结束」：重叠时只跳过本次触发，不排补跑。
+func (r *SopRunRepo) CountActiveRunsByItem(
+	ctx context.Context, tenantID uint64, itemID string,
+) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&types.SopRun{}).
+		Where("tenant_id = ? AND item_id = ? AND status IN ?", tenantID, itemID, types.SopRunActiveStatuses).
+		Count(&n).Error
+	return n, err
 }
 
 // StatsByStatus 按状态分组计数（不含其它租户、不含软删）。

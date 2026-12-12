@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOP 工作台 · 审批中心重设计 v1</title>
+<style>
+/* ============ 设计令牌：与前三页共用 ============ */
+:root{
+  --paper:#fbfaf6;
+  --card:#ffffff;
+  --ink:#161d18;
+  --ink-2:#3b453d;
+  --muted:#8b9088;
+  --line:#e6e1d5;
+  --line-2:#d5cfc1;
+  --moss:#0b6b44;
+  --moss-bright:#17b86f;
+  --moss-tint:#eef5ef;
+  --amber:#a56a1c;
+  --amber-bg:#f7edda;
+  --red:#b0452f;
+  --red-bg:#f8e8e2;
+  --blue:#2b5d8a;
+  --blue-bg:#eaf1f7;
+  --slate:#6f7a86;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-panel:0 1px 0 rgba(22,29,24,.02),0 18px 40px -36px rgba(22,29,24,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;
+  background:radial-gradient(120% 70% at 50% -20%,#fffefb 0%,rgba(255,254,251,0) 60%),var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+input{font:inherit}
+::selection{background:rgba(11,107,68,.14)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ============ 顶部导航 ============ */
+.topbar{
+  position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:26px;
+  height:56px;padding:0 32px;background:rgba(251,250,246,.86);
+  backdrop-filter:blur(10px) saturate(1.1);border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
+.brand__mark{
+  display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;
+  border:1px solid var(--ink);border-radius:50%;font-family:var(--serif);font-size:10px;
+  line-height:1;transform:translateY(1px);
+}
+.brand__word{font-family:var(--serif);font-size:14px;letter-spacing:.04em}
+.tabs{display:flex;align-items:center;gap:24px;height:100%}
+.tab{
+  position:relative;display:flex;align-items:center;gap:6px;height:100%;
+  font-size:12.5px;color:var(--muted);letter-spacing:.02em;transition:color .18s;
+}
+.tab:hover,.tab.is-active{color:var(--ink)}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1.5px;background:var(--moss)}
+.tab__n{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.tab__dot{
+  display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;
+  padding:0 4px;border-radius:999px;background:var(--red);color:#fff;
+  font-family:var(--mono);font-size:8.5px;line-height:1;
+}
+.topbar__right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.project{
+  display:flex;align-items:center;gap:8px;height:30px;padding:0 11px;
+  border:1px solid var(--line);border-radius:999px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:border-color .18s,box-shadow .18s;
+}
+.project:hover{border-color:var(--line-2);box-shadow:0 1px 0 rgba(22,29,24,.03)}
+.project b{font-weight:600;color:var(--ink);letter-spacing:.01em}
+.project__sep{width:1px;height:11px;background:var(--line)}
+.icon-btn{
+  display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;
+  border:1px solid transparent;border-radius:8px;color:var(--muted);transition:all .18s;
+}
+.icon-btn:hover{color:var(--ink);border-color:var(--line);background:var(--card)}
+
+/* ============ 内容区 ============ */
+.page{max-width:1440px;margin:0 auto;padding:20px 32px 52px}
+.page > * + *{margin-top:14px}
+
+.rise{opacity:0;transform:translateY(9px);animation:rise .62s cubic-bezier(.2,.7,.2,1) forwards}
+.rise:nth-of-type(1){animation-delay:.04s}
+.rise:nth-of-type(2){animation-delay:.1s}
+.rise:nth-of-type(3){animation-delay:.16s}
+.rise:nth-of-type(4){animation-delay:.22s}
+@keyframes rise{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .rise{animation:none;opacity:1;transform:none}
+  *{transition:none!important}
+}
+
+/* ============ 开篇：待确认队列 ============ */
+.brief{
+  position:relative;display:flex;align-items:flex-start;gap:24px;
+  padding:20px 26px 18px;border:1px solid var(--line);border-radius:14px;
+  background:
+    radial-gradient(90% 120% at 92% -20%,rgba(23,184,111,.045),rgba(23,184,111,0) 58%),
+    radial-gradient(70% 90% at 0% 0%,#fffefb,rgba(255,254,251,0) 60%),
+    var(--card);
+  box-shadow:var(--sh-panel);overflow:hidden;
+}
+.brief::after{
+  content:"";position:absolute;right:-120px;top:-140px;width:320px;height:320px;border-radius:50%;
+  pointer-events:none;background:radial-gradient(circle at center,rgba(11,107,68,.05),transparent 62%);opacity:.7;
+}
+.brief__main{position:relative;z-index:1;min-width:0;flex:1}
+.eyebrow{
+  display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.16em;color:var(--muted);text-transform:uppercase;
+}
+.eyebrow .pulse{
+  width:5px;height:5px;border-radius:50%;background:var(--moss-bright);
+  box-shadow:0 0 0 0 rgba(23,184,111,.45);animation:pulse 2.4s infinite;
+}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}
+  70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}
+  100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}
+}
+.eyebrow__date{margin-left:auto;letter-spacing:.08em;color:var(--line-2)}
+.brief h1{margin:8px 0 0;font-family:var(--sans);font-weight:600;font-size:22px;line-height:1.5;letter-spacing:.01em}
+.brief h1 em{font-style:normal;color:var(--red);font-variant-numeric:tabular-nums}
+.brief__sub{margin:7px 0 0;font-family:var(--mono);font-size:10.5px;letter-spacing:.02em;color:var(--muted)}
+.brief__sub b{color:var(--ink-2);font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:13px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.7);
+  font-size:10.5px;color:var(--ink-2);letter-spacing:.01em;
+}
+.chip i{width:5px;height:5px;border-radius:50%;background:var(--moss);opacity:.75}
+.chip--ghost{color:var(--muted);background:transparent;border-style:dashed}
+
+/* 排序与刷新：放在开篇右侧，不单独占一行 */
+.head-tools{position:relative;z-index:2;display:flex;align-items:center;gap:6px;flex:0 0 auto;padding-top:2px}
+.sortbtn{
+  display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 10px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);white-space:nowrap;transition:all .18s;
+}
+.sortbtn:hover{border-color:var(--line-2);color:var(--ink)}
+.sortbtn svg{color:var(--muted)}
+.menu{
+  position:absolute;top:36px;right:0;z-index:30;min-width:172px;padding:5px;
+  border:1px solid var(--line-2);border-radius:10px;background:var(--card);
+  box-shadow:0 18px 38px -26px rgba(22,29,24,.6);display:none;
+}
+.menu.is-on{display:block}
+.menu button{
+  display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 9px;
+  border-radius:6px;font-size:11.5px;color:var(--ink-2);text-align:left;
+}
+.menu button:hover{background:#f4f2ea;color:var(--ink)}
+.menu button.is-on{color:var(--moss);background:var(--moss-tint)}
+.menu button.is-on::after{content:"✓";margin-left:auto;font-size:10px}
+
+/* ============ 三维汇总 ============ */
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.scard{
+  padding:14px 16px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+  box-shadow:var(--sh-panel);
+}
+.sc-head{
+  display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.12em;color:var(--ink-2);
+}
+.sc-head i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.sc-head i.is-exec{background:var(--red)}
+.sc-head i.is-artifact{background:var(--blue)}
+.sc-head i.is-progress{background:var(--moss)}
+.sc-head .hint{margin-left:auto;font-size:9px;letter-spacing:.06em;color:var(--line-2)}
+.sc-main{display:flex;align-items:baseline;gap:5px;margin-top:9px}
+.sc-main .big{
+  font-family:var(--mono);font-size:26px;font-weight:500;line-height:1;letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums;
+}
+.sc-main .unit{font-size:10.5px;color:var(--muted)}
+.sc-pill{
+  margin-left:auto;display:inline-flex;align-items:center;height:20px;padding:0 8px;
+  border-radius:999px;border:1px solid var(--line);font-size:10.5px;color:var(--ink-2);background:#faf9f4;
+}
+.sc-pill.is-danger{color:var(--red);border-color:rgba(176,69,47,.3);background:var(--red-bg)}
+.sc-pill.is-warn{color:var(--amber);border-color:rgba(165,106,28,.3);background:var(--amber-bg)}
+/* 环节构成条：与模板页同一套读法 */
+.stack{display:flex;height:5px;margin-top:11px;border-radius:3px;overflow:hidden;background:#f0eee6}
+.stack i{display:block;height:100%;transition:width .3s}
+.k-sop{background:var(--moss)}
+.k-agent{background:var(--blue)}
+.k-auto{background:var(--slate)}
+.legend{
+  display:flex;flex-wrap:wrap;gap:4px 11px;margin-top:7px;
+  font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.02em;
+}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend em{width:5px;height:5px;border-radius:1px}
+.sc-foot{
+  display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;padding-top:8px;
+  border-top:1px dashed var(--line);font-family:var(--mono);font-size:9.5px;color:var(--muted);
+  letter-spacing:.02em;
+}
+.sc-foot .is-warn{color:var(--amber)}
+.sc-foot .is-ok{color:var(--moss)}
+.sc-sub{display:flex;gap:12px;margin-top:10px;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.sc-sub b{color:var(--ink-2);font-weight:500}
+.bar-wrap{margin-top:11px}
+.bar-lab{
+  display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.02em;color:var(--muted);
+}
+.bar-lab b{margin-left:auto;color:var(--ink-2);font-weight:500}
+.bar{height:5px;margin-top:6px;border-radius:3px;background:#f0eee6;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px;background:var(--moss);transition:width .3s}
+
+/* ============ 类型 chips ============ */
+.kchips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.kchip{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:all .16s;
+}
+.kchip:hover{border-color:var(--line-2);color:var(--ink)}
+.kchip b{font-family:var(--mono);font-size:10px;font-weight:500;color:var(--muted)}
+.kchip.is-on{border-color:rgba(11,107,68,.35);background:var(--moss-tint);color:var(--moss)}
+.kchip.is-on b{color:var(--moss)}
+.ktip{margin-left:auto;font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--muted)}
+
+/* ============ 待办卡：一条 = 一个决定 ============ */
+.list{display:flex;flex-direction:column;gap:12px}
+.ap{
+  position:relative;display:flex;
+  border:1px solid var(--line);border-radius:12px;background:var(--card);
+  transition:border-color .2s,box-shadow .2s,opacity .2s,transform .2s;
+}
+/* 不能裁切溢出，否则「打回目标」下拉会被卡片边缘切掉 */
+.ap:hover{border-color:var(--line-2);box-shadow:0 16px 34px -30px rgba(22,29,24,.5)}
+.ap.is-hidden{display:none}
+/* 紧迫度轨：按等待时长着色，值班扫一眼就知道先看哪条 */
+.ap__rail{flex:0 0 2px;border-radius:12px 0 0 12px;background:var(--line-2)}
+.ap[data-urg="high"] .ap__rail{background:var(--red)}
+.ap[data-urg="mid"] .ap__rail{background:var(--amber)}
+.ap.is-done{opacity:0;transform:translateY(-4px)}
+.ap__body{flex:1;min-width:0;padding:14px 18px 12px}
+
+.ap__r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kind{
+  display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:5px;
+  font-size:10.5px;letter-spacing:.02em;white-space:nowrap;border:1px solid transparent;
+}
+.kind--sop{color:var(--moss);background:var(--moss-tint);border-color:rgba(11,107,68,.24)}
+.kind--agent{color:var(--blue);background:var(--blue-bg);border-color:rgba(43,93,138,.24)}
+.kind--auto{color:var(--slate);background:#f2f3f5;border-color:rgba(111,122,134,.26)}
+.trigger{
+  display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;
+  font-size:10.5px;color:var(--blue);background:var(--blue-bg);border:1px solid rgba(43,93,138,.2);
+}
+.trigger i{width:4px;height:4px;border-radius:50%;background:var(--blue)}
+.ap__title{
+  font-size:14px;font-weight:600;letter-spacing:.01em;color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(520px,46vw);
+}
+.ap__where{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.ap__wait{
+  margin-left:auto;display:inline-flex;align-items:center;gap:6px;
+  font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap;
+}
+.ap__wait::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.ap__wait.is-high{color:var(--red)}
+.ap__wait.is-high::before{background:var(--red)}
+.ap__wait.is-mid{color:var(--amber)}
+.ap__wait.is-mid::before{background:var(--amber)}
+
+/* 原因行：说明「为什么停在这里」 */
+.reason{
+  display:flex;align-items:flex-start;gap:7px;margin-top:9px;padding:7px 10px;
+  border:1px dashed var(--line);border-radius:7px;background:#fbfaf5;
+  font-size:11.5px;line-height:1.6;color:var(--ink-2);
+}
+.reason .ico{flex:0 0 auto;margin-top:1px;font-size:10px;color:var(--muted)}
+.reason .txt{flex:1;min-width:0}
+.reason .rid{
+  flex:0 0 auto;font-family:var(--mono);font-size:10px;color:var(--blue);
+  border-bottom:1px solid rgba(43,93,138,.3);padding-bottom:1px;
+}
+.reason.is-warn{border-color:rgba(165,106,28,.36);background:var(--amber-bg);color:#7d5215}
+.reason.is-warn .ico{color:var(--amber)}
+
+/* 指标行：进度 / 产出 / 运行 */
+.metrics{display:grid;grid-template-columns:1.35fr 1fr 1fr;margin-top:11px}
+.metric{padding:0 14px;border-left:1px dashed var(--line)}
+.metric:first-child{padding-left:0;border-left:0}
+.metric .k{
+  display:block;font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.metric .v{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:11.5px;color:var(--ink-2)}
+.metric .v b{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink)}
+.metric .v .sub{font-size:10.5px;color:var(--muted)}
+.metric .bar{flex:1;min-width:52px;height:4px;margin:0}
+.mono-mini{
+  display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:4px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.02em;
+}
+.mono-mini.is-warn{color:var(--amber);background:var(--amber-bg);border:1px solid rgba(165,106,28,.24)}
+.mono-mini.is-danger{color:var(--red);background:var(--red-bg);border:1px solid rgba(176,69,47,.24)}
+.mono-mini.is-wait{color:var(--blue);background:var(--blue-bg);border:1px solid rgba(43,93,138,.22)}
+
+/* 操作行：意见 → 破坏性动作降级 → 主操作最右 */
+.acts{display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap}
+.inp{
+  flex:1;min-width:180px;max-width:330px;height:30px;padding:0 10px;
+  border:1px solid var(--line);border-radius:7px;background:#fff;
+  font-size:11.5px;color:var(--ink);outline:0;transition:border-color .16s,box-shadow .16s;
+}
+.inp::placeholder{color:var(--muted);opacity:.9}
+.inp:focus{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.btn{
+  display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 12px;
+  border:1px solid var(--line);border-radius:7px;background:#fff;
+  font-size:11.5px;color:var(--ink-2);white-space:nowrap;transition:all .16s;
+}
+.btn:hover:not([disabled]){border-color:var(--line-2);color:var(--ink)}
+.btn--pri{background:var(--moss);border-color:var(--moss);color:#fff}
+.btn--pri:hover:not([disabled]){background:#0a5c3b;border-color:#0a5c3b;color:#fff}
+.btn--ghost{border-color:transparent;color:var(--muted)}
+.btn--ghost:hover{background:#f2f0e8;color:var(--ink);border-color:transparent}
+.btn--danger{border-color:rgba(176,69,47,.34);color:var(--red);background:#fdf3f0}
+.btn--danger:hover:not([disabled]){background:var(--red-bg);border-color:rgba(176,69,47,.5);color:var(--red)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn--more{width:28px;padding:0;justify-content:center;color:var(--muted)}
+.acts .push{margin-left:auto}
+
+/* 打回目标：下拉与按钮成组，未选目标时按钮不可点 */
+.reject{position:relative}
+.selbtn{
+  display:inline-flex;align-items:center;gap:6px;height:30px;max-width:186px;padding:0 9px;
+  border:1px dashed var(--line-2);border-radius:7px;background:#fbfaf5;
+  font-size:11px;color:var(--muted);white-space:nowrap;
+}
+.selbtn:hover{border-color:var(--line-2);color:var(--ink-2)}
+.selbtn.is-set{border-style:solid;border-color:rgba(176,69,47,.32);color:var(--ink-2);background:#fff}
+.selbtn span{overflow:hidden;text-overflow:ellipsis}
+.menu--left{top:34px;left:0;right:auto;min-width:206px}
+
+/* 空态 */
+.empty{
+  padding:56px 0;text-align:center;border:1px dashed var(--line);border-radius:12px;
+  background:rgba(255,255,255,.55);color:var(--muted);font-size:12px;
+}
+.empty b{display:block;margin-bottom:4px;font-size:13px;color:var(--ink-2);font-weight:600}
+
+/* 轻提示 */
+.toast{
+  position:fixed;left:50%;bottom:28px;transform:translate(-50%,8px);
+  padding:9px 16px;border-radius:999px;background:rgba(22,29,24,.94);color:#fbfaf6;
+  font-size:11.5px;letter-spacing:.02em;opacity:0;pointer-events:none;
+  transition:opacity .22s,transform .22s;z-index:60;box-shadow:0 18px 40px -24px rgba(0,0,0,.5);
+}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:1180px){
+  .sum{grid-template-columns:1fr 1fr}
+  .sum .scard:last-child{grid-column:1 / -1}
+  .ap__title{max-width:34vw}
+}
+@media (max-width:900px){
+  .brief{flex-direction:column}
+  .head-tools{align-self:flex-end}
+  .metrics{grid-template-columns:1fr;gap:8px}
+  .metric{padding:0;border-left:0}
+  .ap__title{max-width:none;white-space:normal}
+  .ap__wait{margin-left:0}
+}
+@media (max-width:760px){
+  .page{padding:16px 18px 40px}
+  .topbar{padding:0 18px;gap:16px}
+  .sum{grid-template-columns:1fr}
+  .inp{max-width:none}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand__mark">S</span>
+    <span class="brand__word">SOP 工作台</span>
+  </div>
+  <nav class="tabs" aria-label="SOP 工作台">
+    <a class="tab" href="sop-items-redesign-v1.html" data-tab="事项">事项<span class="tab__n">18</span></a>
+    <a class="tab" href="sop-templates-redesign-v1.html" data-tab="流程模板">流程模板</a>
+    <a class="tab" href="sop-runs-redesign-v1.html" data-tab="运行记录">运行记录</a>
+    <a class="tab is-active" href="#" data-tab="审批中心">审批中心<span class="tab__dot">4</span></a>
+    <a class="tab" href="#" data-tab="定时事项">定时事项</a>
+  </nav>
+  <div class="topbar__right">
+    <button class="project">
+      增长中台 <span class="project__sep"></span> <b>产品知识库</b>
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <button class="icon-btn" title="更多">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="page">
+  <!-- 开篇：待确认队列的紧迫感，排序与刷新收在右上 -->
+  <section class="brief rise">
+    <div class="brief__main">
+      <div class="eyebrow">
+        <i class="pulse"></i>SOP · 审批中心
+        <span class="eyebrow__date">2026-12-12 周五</span>
+      </div>
+      <h1>4 条待确认，最久已等 <em>1 天 4 小时</em>。</h1>
+      <p class="brief__sub">SOP 关口、智能体追问与自动化审批聚成一列 · 按 <b>等待时长</b> 排序 · 每 10 秒刷新</p>
+      <div class="chips">
+        <span class="chip"><i></i>值班人 · 周然</span>
+        <span class="chip">今日已处理 6 条</span>
+        <span class="chip chip--ghost">平均处理 12 分钟</span>
+      </div>
+    </div>
+    <div class="head-tools">
+      <button class="sortbtn" id="sortBtn" aria-haspopup="true" aria-expanded="false">
+        <span id="sortLabel">等待最久优先</span>
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="menu" id="sortMenu">
+        <button data-k="wait" class="is-on">等待最久优先</button>
+        <button data-k="recent">最近提交优先</button>
+        <button data-k="artifact">产出最多优先</button>
+      </div>
+      <button class="icon-btn" id="refreshBtn" title="刷新">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 6"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- 三维汇总：待审批不只是一个数字 -->
+  <section class="sum rise">
+    <article class="scard">
+      <div class="sc-head"><i class="is-exec"></i>执行情况<span class="hint">当前待办</span></div>
+      <div class="sc-main">
+        <span class="big" id="pendingBig">4</span>
+        <span class="unit">条待审批</span>
+        <span class="sc-pill is-danger">最久 1 天 4 小时</span>
+      </div>
+      <div class="stack" id="stackBar">
+        <i class="k-sop" style="width:50%"></i>
+        <i class="k-agent" style="width:25%"></i>
+        <i class="k-auto" style="width:25%"></i>
+      </div>
+      <div class="legend">
+        <span><em class="k-sop"></em>SOP 关口 <b data-kind-count="sop">2</b></span>
+        <span><em class="k-agent"></em>智能体追问 <b data-kind-count="agent">1</b></span>
+        <span><em class="k-auto"></em>自动化审批 <b data-kind-count="auto">1</b></span>
+      </div>
+      <div class="sc-foot">
+        <span>涉及 2 次运行</span>
+        <span>2 个事项</span>
+        <span>1 个项目</span>
+      </div>
+    </article>
+
+    <article class="scard">
+      <div class="sc-head"><i class="is-artifact"></i>产出情况<span class="hint">本轮运行</span></div>
+      <div class="sc-main">
+        <span class="big">14</span>
+        <span class="unit">件交付物</span>
+        <span class="sc-pill is-warn">待入库 3</span>
+      </div>
+      <div class="sc-sub">
+        <span>已入库 <b>11</b></span>
+        <span>待入库 <b>3</b></span>
+      </div>
+      <div class="sc-foot">
+        <span class="is-warn">缺失必需产物 1 件</span>
+      </div>
+    </article>
+
+    <article class="scard">
+      <div class="sc-head"><i class="is-progress"></i>进度情况<span class="hint">按节点完成度</span></div>
+      <div class="sc-main">
+        <span class="big">78</span>
+        <span class="unit">% 平均完成</span>
+        <span class="sc-pill">2 个环节待处理</span>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-lab"><span>节点完成 26 / 33</span><b>平均运行 12 分钟</b></div>
+        <div class="bar"><i id="progressBar" style="width:78%"></i></div>
+      </div>
+      <div class="sc-foot">
+        <span>卡在人工关口的节点 2 个</span>
+      </div>
+    </article>
+  </section>
+
+  <!-- 类型筛选 -->
+  <div class="kchips rise">
+    <button class="kchip is-on" data-kfilter="">全部 <b data-count="all">4</b></button>
+    <button class="kchip" data-kfilter="sop">SOP 关口 <b data-count="sop">2</b></button>
+    <button class="kchip" data-kfilter="agent">智能体追问 <b data-count="agent">1</b></button>
+    <button class="kchip" data-kfilter="auto">自动化审批 <b data-count="auto">1</b></button>
+    <span class="ktip">批注会写进下一轮任务书</span>
+  </div>
+
+  <!-- 待办列表：一条就是一个决定 -->
+  <div class="list rise" id="list">
+    <!-- ① SOP 关口：最久等待，紧迫度高 -->
+    <article class="ap" data-kind="sop" data-urg="high" data-wait="1680" data-artifacts="4">
+      <span class="ap__rail"></span>
+      <div class="ap__body">
+        <div class="ap__r1">
+          <span class="trigger"><i></i>定时</span>
+          <span class="kind kind--sop">SOP 关口</span>
+          <b class="ap__title">变更影响判断需人工确认</b>
+          <span class="ap__where">增长中台 · 竞品资料月度巡检</span>
+          <span class="ap__wait is-high">已等待 1 天 4 小时</span>
+        </div>
+        <div class="reason">
+          <span class="ico">ⓘ</span>
+          <span class="txt">上一步产出 3 份差异清单，其中定价页涉及调价，需确认是否继续推进到汇总环节。</span>
+          <button class="rid">#8f2a1c04 →</button>
+        </div>
+        <div class="metrics">
+          <div class="metric">
+            <span class="k">执行进度 · 当前：人工确认</span>
+            <div class="v">
+              <div class="bar"><i style="width:75%"></i></div>
+              <b>12/16</b><span class="sub">节点</span>
+            </div>
+          </div>
+          <div class="metric">
+            <span class="k">本轮产出</span>
+            <div class="v">
+              <b>4</b><span class="sub">件</span>
+              <span class="mono-mini is-warn">1 待入库</span>
+              <span class="mono-mini is-danger">缺失 1</span>
+            </div>
+          </div>
+          <div class="metric">
+            <span class="k">运行</span>
+            <div class="v">
+              <span class="mono-mini is-wait">待审批</span>
+              <span class="sub">已运行 34 分钟</span>
+            </div>
+          </div>
+        </div>
+        <div class="acts">
+          <input class="inp" placeholder="意见（会写进下一轮任务书）">
+          <div class="reject">
+            <button class="selbtn" data-sel><span>打回目标</span>
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="menu menu--left">
+              <button data-v="">按节点默认打回目标</button>
+              <button data-v="抓取竞品页">第 2 步 · 抓取竞品页</button>
+              <button data-v="差异比对">第 3 步 · 差异比对</button>
+            </div>
+          </div>
+          <button class="btn btn--danger" data-reject disabled>打回上游</button>
+          <button class="btn" data-rework>补充信息重跑</button>
+          <span class="push"></span>
+          <button class="btn btn--pri" data-approve>确认通过</button>
+          <button class="btn btn--more" title="更多">⋯</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- ② 智能体追问：只回答，不给「通过」 -->
+    <article class="ap" data-kind="agent" data-urg="mid" data-wait="180" data-artifacts="0">
+      <span class="ap__rail"></span>
+      <div class="ap__body">
+        <div class="ap__r1">
+          <span class="kind kind--agent">智能体追问</span>
+          <b class="ap__title">确认目标客群范围</b>
+          <span class="ap__where">增长中台 · 定价页改版方案</span>
+          <span class="ap__wait is-mid">已等待 3 小时</span>
+        </div>
+        <div class="reason">
+          <span class="ico">ⓘ</span>
+          <span class="txt">智能体在方案编写前需要你确认客群口径：只覆盖新客，还是含续费老客。</span>
+        </div>
+        <div class="acts">
+          <input class="inp" placeholder="输入回答">
+          <button class="btn btn--pri" data-answer disabled>提交并继续</button>
+          <button class="btn btn--ghost" data-session>打开会话</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- ③ 自动化审批：直接指引到自动化模块 -->
+    <article class="ap" data-kind="auto" data-urg="mid" data-wait="48" data-artifacts="0">
+      <span class="ap__rail"></span>
+      <div class="ap__body">
+        <div class="ap__r1">
+          <span class="kind kind--auto">自动化审批</span>
+          <b class="ap__title">脚本执行权限待批</b>
+          <span class="ap__where">增长中台 · 发票识别脚本</span>
+          <span class="ap__wait is-mid">已等待 48 分钟</span>
+        </div>
+        <div class="reason">
+          <span class="ico">ⓘ</span>
+          <span class="txt">该运行触发脚本执行权限审批，需在自动化模块处理，处理完运行会自动继续。</span>
+        </div>
+        <div class="acts">
+          <button class="btn" data-auto>前往自动化审批</button>
+          <button class="btn btn--ghost" data-run>查看运行</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- ④ SOP 关口：新提交，等待最短 -->
+    <article class="ap" data-kind="sop" data-urg="low" data-wait="22" data-artifacts="2">
+      <span class="ap__rail"></span>
+      <div class="ap__body">
+        <div class="ap__r1">
+          <span class="kind kind--sop">SOP 关口</span>
+          <b class="ap__title">评审结论确认</b>
+          <span class="ap__where">增长中台 · 需求评审闭环</span>
+          <span class="ap__wait">已等待 22 分钟</span>
+        </div>
+        <div class="reason">
+          <span class="ico">ⓘ</span>
+          <span class="txt">评审结论已生成，确认后归档到知识库，并自动把结论写回关联事项。</span>
+          <button class="rid">#5b8e4401 →</button>
+        </div>
+        <div class="metrics">
+          <div class="metric">
+            <span class="k">执行进度 · 当前：评审结论</span>
+            <div class="v">
+              <div class="bar"><i style="width:90%"></i></div>
+              <b>9/10</b><span class="sub">节点</span>
+            </div>
+          </div>
+          <div class="metric">
+            <span class="k">本轮产出</span>
+            <div class="v">
+              <b>2</b><span class="sub">件</span>
+              <span class="mono-mini is-warn">已入库 2</span>
+            </div>
+          </div>
+          <div class="metric">
+            <span class="k">运行</span>
+            <div class="v">
+              <span class="mono-mini is-wait">待审批</span>
+              <span class="sub">已运行 6 分钟</span>
+            </div>
+          </div>
+        </div>
+        <div class="acts">
+          <input class="inp" placeholder="意见（会写进下一轮任务书）">
+          <div class="reject">
+            <button class="selbtn" data-sel><span>打回目标</span>
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="menu menu--left">
+              <button data-v="">按节点默认打回目标</button>
+              <button data-v="需求拆解">第 2 步 · 需求拆解</button>
+              <button data-v="方案成稿">第 4 步 · 方案成稿</button>
+            </div>
+          </div>
+          <button class="btn btn--danger" data-reject disabled>打回上游</button>
+          <button class="btn" data-rework>补充信息重跑</button>
+          <span class="push"></span>
+          <button class="btn btn--pri" data-approve>确认通过</button>
+          <button class="btn btn--more" title="更多">⋯</button>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <div class="empty" id="empty" hidden>
+    <b>没有待确认的条目</b>
+    所有流程都在自动推进，新待办会出现在这里。
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const list = document.getElementById('list');
+  const cards = [...list.querySelectorAll('.ap')];
+  const kchips = [...document.querySelectorAll('.kchip')];
+  const empty = document.getElementById('empty');
+  const pendingBig = document.getElementById('pendingBig');
+  const stackBar = document.getElementById('stackBar');
+
+  let kfilter = '';
+
+  // 计数口径统一从卡片现算：处理后数字立刻跟着变，不会与列表打架
+  const sync = () => {
+    const shown = cards.filter(c => !c.classList.contains('is-hidden'));
+    pendingBig.textContent = shown.length;
+    const count = kind => shown.filter(c => c.dataset.kind === kind).length;
+    const n = { all: shown.length, sop: count('sop'), agent: count('agent'), auto: count('auto') };
+    document.querySelectorAll('[data-count]').forEach(el => { el.textContent = n[el.dataset.count]; });
+    document.querySelectorAll('[data-kind-count]').forEach(el => { el.textContent = n[el.dataset.kindCount]; });
+    // 构成条按比例重画
+    const total = n.all || 1;
+    [...stackBar.children].forEach((seg, i) => {
+      seg.style.width = `${(([n.sop, n.agent, n.auto][i]) / total) * 100}%`;
+    });
+    empty.hidden = shown.length > 0;
+  };
+
+  const applyFilter = () => {
+    cards.forEach(c => c.classList.toggle('is-hidden', !!kfilter && c.dataset.kind !== kfilter));
+    sync();
+  };
+
+  kchips.forEach(chip => chip.addEventListener('click', () => {
+    kfilter = chip.dataset.kfilter;
+    kchips.forEach(c => c.classList.toggle('is-on', c === chip));
+    applyFilter();
+  }));
+
+  // 轻提示
+  const toastEl = document.getElementById('toast');
+  let timer;
+  const toast = msg => {
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-on');
+    clearTimeout(timer);
+    timer = setTimeout(() => toastEl.classList.remove('is-on'), 1900);
+  };
+
+  // 排序：等待时长是默认口径，另外两种按提交时间与产出件数
+  const sortLabel = document.getElementById('sortLabel');
+  const sortBtn = document.getElementById('sortBtn');
+  const sortMenu = document.getElementById('sortMenu');
+  const sortText = { wait: '等待最久优先', recent: '最近提交优先', artifact: '产出最多优先' };
+  const sorters = {
+    wait: (a, b) => Number(b.dataset.wait) - Number(a.dataset.wait),
+    recent: (a, b) => Number(a.dataset.wait) - Number(b.dataset.wait),
+    artifact: (a, b) => Number(b.dataset.artifacts) - Number(a.dataset.artifacts)
+  };
+  sortBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    sortMenu.classList.toggle('is-on');
+  });
+  sortMenu.addEventListener('click', e => {
+    const item = e.target.closest('button');
+    if (!item) return;
+    sortMenu.querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b === item));
+    sortLabel.textContent = sortText[item.dataset.k];
+    [...cards].sort(sorters[item.dataset.k]).forEach(c => list.appendChild(c));
+    sortMenu.classList.remove('is-on');
+    applyFilter();
+  });
+  document.addEventListener('click', () => {
+    sortMenu.classList.remove('is-on');
+    document.querySelectorAll('.reject .menu').forEach(m => m.classList.remove('is-on'));
+  });
+
+  // 处理完成：卡片淡出后移出列表，计数随之收敛
+  const finish = (card, msg) => {
+    card.classList.add('is-done');
+    setTimeout(() => {
+      card.remove();
+      cards.splice(cards.indexOf(card), 1);
+      applyFilter();
+    }, 220);
+    toast(msg);
+  };
+
+  list.addEventListener('click', e => {
+    const card = e.target.closest('.ap');
+    if (!card) return;
+
+    // 打回目标下拉
+    const selBtn = e.target.closest('[data-sel]');
+    if (selBtn) {
+      e.stopPropagation();
+      const menu = selBtn.parentElement.querySelector('.menu');
+      const on = menu.classList.contains('is-on');
+      document.querySelectorAll('.reject .menu').forEach(m => m.classList.remove('is-on'));
+      menu.classList.toggle('is-on', !on);
+      return;
+    }
+    const opt = e.target.closest('.reject .menu button');
+    if (opt) {
+      const sel = opt.closest('.reject').querySelector('[data-sel]');
+      const rejectBtn = opt.closest('.acts').querySelector('[data-reject]');
+      sel.classList.add('is-set');
+      sel.querySelector('span').textContent = opt.dataset.v || '按节点默认';
+      rejectBtn.disabled = false;
+      opt.closest('.menu').classList.remove('is-on');
+      return;
+    }
+
+    if (e.target.closest('[data-approve]')) { finish(card, '已通过 · 流程继续到汇总环节'); return; }
+    if (e.target.closest('[data-reject]')) { finish(card, '已打回 · 上游节点重跑'); return; }
+    if (e.target.closest('[data-rework]')) { toast('已按意见重跑当前节点'); return; }
+    if (e.target.closest('[data-answer]')) { finish(card, '已提交回答 · 智能体继续推进'); return; }
+    if (e.target.closest('[data-session]')) { toast('打开该事项的会话'); return; }
+    if (e.target.closest('[data-auto]')) { toast('前往自动化审批处理脚本权限'); return; }
+    if (e.target.closest('[data-run]')) { toast('打开运行详情'); return; }
+    if (e.target.closest('.rid')) { toast('打开运行详情'); return; }
+    if (e.target.closest('.btn--more')) { toast('更多：终止运行 / 转交他人'); return; }
+  });
+
+  // 输入框有内容才允许提交，避免空提交打空流程
+  const bindInput = (card, btnSel, otherSel) => {
+    const input = card.querySelector('.inp');
+    const btn = card.querySelector(btnSel);
+    if (!input || !btn) return;
+    input.addEventListener('input', () => {
+      btn.disabled = !input.value.trim();
+      if (otherSel) {
+        const other = card.querySelector(otherSel);
+        if (other) other.disabled = !input.value.trim();
+      }
+    });
+  };
+  // 追问类必须有回答才能提交；SOP 关口通过不强制填意见
+  cards.forEach(c => bindInput(c, '[data-answer]'));
+
+  document.getElementById('refreshBtn').addEventListener('click', () => toast('已刷新 · 10 秒后自动再拉一次'));
+
+  applyFilter();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,382 @@
+// 事项产物总览：按执行轮次分组列产物，视觉与运行详情/定时清单保持一套卡片语言
+.sop-art {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--app-space-5);
+  overflow: auto;
+}
+
+// 面包屑：一级是「定时事项」，二级是事项编号，三级是标题
+.sop-art-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--app-space-2);
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-sm);
+
+  i {
+    font-style: normal;
+    color: var(--td-text-color-placeholder);
+  }
+
+  .crumb-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--td-brand-color);
+    font-size: var(--app-text-sm);
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .crumb-no {
+    color: var(--td-text-color-secondary);
+    font-family: var(--td-font-family-medium, inherit);
+  }
+
+  .crumb-cur {
+    color: var(--td-text-color-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.sop-art-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--app-space-4);
+  margin-bottom: var(--app-space-3);
+}
+
+.head-main {
+  min-width: 0;
+}
+
+.sop-art-title {
+  margin: 0;
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-2xl);
+  font-weight: 600;
+}
+
+.sop-art-desc {
+  margin: 6px 0 0;
+  max-width: 760px;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  line-height: 1.6;
+}
+
+.head-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+// KPI 四格
+.sop-art-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-3);
+}
+
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-lg);
+  background: var(--td-bg-color-container);
+
+  b {
+    color: var(--td-text-color-primary);
+    font-size: var(--app-text-3xl);
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  span {
+    color: var(--td-text-color-placeholder);
+    font-size: var(--app-text-xs);
+  }
+}
+
+// 筛选行：口径 chips 在左，节点/类型下拉与关键词在右
+.sop-art-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-3);
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  cursor: pointer;
+  transition: all var(--app-motion-fast);
+
+  em {
+    color: var(--td-text-color-placeholder);
+    font-size: var(--app-text-xs);
+    font-style: normal;
+  }
+
+  &.is-on {
+    border-color: var(--td-brand-color-3, var(--td-brand-color));
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+
+    em {
+      color: var(--td-brand-color);
+    }
+  }
+}
+
+.flt {
+  width: 148px;
+}
+
+.search {
+  width: 200px;
+}
+
+// 轮次分组卡片
+.sop-art-group {
+  // 必须钉死自身高度：卡片带 overflow: hidden，作为 .sop-art 的 flex 子项时
+  // 自动最小高度会退化成 0，轮次一多就被压扁，产物行只露出上半截。
+  flex: 0 0 auto;
+  margin-bottom: var(--app-space-3);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-xl);
+  background: var(--td-bg-color-container);
+  overflow: hidden;
+}
+
+.ghead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-secondarycontainer);
+
+  .idx {
+    color: var(--td-text-color-primary);
+    font-size: var(--app-text-md);
+    font-weight: 600;
+  }
+
+  .gmeta {
+    color: var(--td-text-color-placeholder);
+    font-size: var(--app-text-sm);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+}
+
+// 状态/触发来源 pill：与审批中心的标同款，用一个圆点区分颜色语义
+.sop-art-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--app-radius-pill);
+  font-size: var(--app-text-2xs);
+  white-space: nowrap;
+
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  &.is-ok {
+    background: var(--td-success-color-1);
+    color: var(--td-success-color);
+  }
+
+  &.is-fail {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color);
+  }
+
+  &.is-wait {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color);
+  }
+
+  &.is-trigger {
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+  }
+}
+
+.sop-art-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--td-component-stroke);
+    color: var(--td-text-color-placeholder);
+    font-size: var(--app-text-xs);
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--td-component-stroke);
+    color: var(--td-text-color-primary);
+    font-size: var(--app-text-sm);
+    vertical-align: middle;
+  }
+
+  tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .col-node {
+    width: 150px;
+    color: var(--td-text-color-secondary);
+  }
+
+  .col-type {
+    width: 88px;
+  }
+
+  .col-size {
+    width: 90px;
+  }
+
+  .col-time {
+    width: 90px;
+    color: var(--td-text-color-placeholder);
+    white-space: nowrap;
+  }
+
+  .col-actions {
+    width: 132px;
+    text-align: right;
+  }
+
+  .t-no {
+    margin-right: 6px;
+    color: var(--td-text-color-placeholder);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .name {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--td-brand-color);
+    font-size: var(--app-text-sm);
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .num {
+    color: var(--td-text-color-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nowrap {
+    white-space: nowrap;
+  }
+}
+
+// 产物类型标：按扩展名分区，扫一眼能区分文档/网页/表格/图片
+.ftype {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--app-radius-xs);
+  font-size: var(--app-text-2xs);
+  font-weight: 600;
+  line-height: 16px;
+
+  &.is-doc {
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+  }
+
+  &.is-web {
+    background: var(--td-warning-color-1);
+    color: var(--td-warning-color);
+  }
+
+  &.is-sheet {
+    background: var(--td-success-color-1);
+    color: var(--td-success-color);
+  }
+
+  &.is-img {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color);
+  }
+
+  &.is-data {
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-secondary);
+  }
+
+  &.is-other {
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-placeholder);
+  }
+}
+
+.sop-art-none {
+  padding: 14px 12px;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-sm);
+  text-align: center;
+}
+
+.sop-art-empty {
+  margin: var(--app-space-8) 0;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-base);
+  text-align: center;
+}
+
+.sop-art-more {
+  display: flex;
+  justify-content: center;
+  margin: var(--app-space-3) 0 var(--app-space-6);
+}

@@ -84,11 +84,14 @@
         </template>
 
         <template v-else-if="kind === 'html'">
+          <!-- allow-same-origin 仅用于父页面测量产物是否真横向溢出（未放行脚本，产物脚本不会执行） -->
           <iframe
+            ref="frameEl"
             class="sop-doc-iframe"
-            sandbox=""
+            sandbox="allow-same-origin"
             :src="htmlBlobUrl"
             :title="artifact?.name || basename"
+            @load="syncHScroll"
           />
         </template>
 
@@ -136,6 +139,7 @@ const sourceText = ref('');
 const copiedFallback = ref(false);
 const htmlBlobUrl = ref('');
 const bodyEl = ref<HTMLElement | null>(null);
+const frameEl = ref<HTMLIFrameElement | null>(null);
 
 const kind = computed(() => previewKind(props.artifact?.path || ''));
 
@@ -173,6 +177,31 @@ function authUrl(url: string): string {
   return url.startsWith('/') ? `${base}${url}` : url;
 }
 
+// 产物 HTML 常带宽元素（宽表格、装饰块），文档级会溢出出一根横向滚动条；
+// 预览时注入带 id 的样式，加载后按「是否真的溢出」决定去留：没溢出才隐藏，超宽保留横向滚动
+const NO_HSCROLL_ID = 'sop-preview-nohscroll';
+const NO_HSCROLL_CSS = 'html{overflow-x:hidden !important}';
+const NO_HSCROLL_STYLE = `<style id="${NO_HSCROLL_ID}">${NO_HSCROLL_CSS}</style>`;
+
+function withNoHScroll(html: string): string {
+  return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${NO_HSCROLL_STYLE}</head>`) : `${NO_HSCROLL_STYLE}${html}`;
+}
+
+/** 只在无溢出时隐藏横向滚动条：超宽内容（如宽表格）仍可横向滚动查看 */
+function syncHScroll() {
+  try {
+    const doc = frameEl.value?.contentDocument;
+    const root = doc?.documentElement;
+    const style = doc?.getElementById(NO_HSCROLL_ID);
+    if (!root || !style) return;
+    // overflow-x:hidden 时 scrollWidth 仍反映真实内容宽度；留 2px 容差抵消滚动条取整误差
+    const overflow = root.scrollWidth > root.clientWidth + 2;
+    style.textContent = overflow ? '' : NO_HSCROLL_CSS;
+  } catch {
+    // 读不到文档（跨源）时保持默认：隐藏滚动条
+  }
+}
+
 /** 产物文件必须带鉴权头：用 fetch 取 blob，再按类型分派渲染。 */
 async function loadFile() {
   const artifact = props.artifact;
@@ -196,7 +225,8 @@ async function loadFile() {
     }
     const blob = await resp.blob();
     if (kind.value === 'html') {
-      htmlBlobUrl.value = URL.createObjectURL(blob);
+      const html = await blob.text();
+      htmlBlobUrl.value = URL.createObjectURL(new Blob([withNoHScroll(html)], { type: 'text/html' }));
       return;
     }
     sourceText.value = await blob.text();

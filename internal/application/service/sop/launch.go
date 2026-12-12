@@ -85,7 +85,7 @@ func (s *ItemService) skipLaunch(ctx context.Context, tenantID uint64, it *types
 	if s.launchTemplate(ctx, tenantID, it) == "" {
 		return true
 	}
-	return s.isRunning(ctx, tenantID, it.ID)
+	return s.isRunning(ctx, it)
 }
 
 // launchTemplate 事项自己的模板优先，缺失时回落到项目默认模板。

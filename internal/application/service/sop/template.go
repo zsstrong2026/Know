@@ -21,10 +21,15 @@ var ErrSopTemplateInvalid = errors.New("流程校验未通过")
 // ErrSopTemplateNameRequired 模板名称不能为空。
 var ErrSopTemplateNameRequired = errors.New("模板名称不能为空")
 
+// ErrSopTemplateInUse 模板还有未闭环的事项在用，不能删除。
+var ErrSopTemplateInUse = errors.New("模板正在被事项使用，无法删除")
+
 // TemplateService 模板业务：保存草稿（派生门禁重算）、发布（白话校验）、副本。
 type TemplateService struct {
 	templates interfaces.SopTemplateRepository
 	projects  interfaces.SopProjectRepository
+	// items 用于删除前的占用校验；未注入时跳过校验（仅测试装配会走到）。
+	items interfaces.SopItemRepository
 }
 
 // NewTemplateService 构造模板服务。
@@ -32,6 +37,40 @@ func NewTemplateService(
 	templates interfaces.SopTemplateRepository, projects interfaces.SopProjectRepository,
 ) *TemplateService {
 	return &TemplateService{templates: templates, projects: projects}
+}
+
+// WithItems 注入事项仓储，启用「模板被事项占用时禁止删除」的校验。
+func (s *TemplateService) WithItems(items interfaces.SopItemRepository) *TemplateService {
+	s.items = items
+	return s
+}
+
+// TemplateUsage 模板的占用情况：Total 引用总数，Open 未闭环（非 done/closed/cancelled）数。
+// 只有 Open == 0 才允许删除模板。
+type TemplateUsage struct {
+	TemplateID string `json:"template_id"`
+	Total      int64  `json:"total"`
+	Open       int64  `json:"open"`
+	Deletable  bool   `json:"deletable"`
+}
+
+// Usage 统计模板被事项引用的情况（模板不存在返回 404 语义的 err）。
+func (s *TemplateService) Usage(
+	ctx context.Context, tenantID uint64, templateID string,
+) (*TemplateUsage, error) {
+	if _, err := s.templates.GetByID(ctx, tenantID, templateID); err != nil {
+		return nil, wrapTemplateRepoErr(err)
+	}
+	usage := &TemplateUsage{TemplateID: templateID, Deletable: true}
+	if s.items == nil {
+		return usage, nil
+	}
+	total, open, err := s.items.CountByTemplate(ctx, tenantID, templateID)
+	if err != nil {
+		return nil, err
+	}
+	usage.Total, usage.Open, usage.Deletable = total, open, open == 0
+	return usage, nil
 }
 
 // TemplateInput 新建/保存草稿的入参。
@@ -137,8 +176,18 @@ func (s *TemplateService) Publish(
 	return rev, nil
 }
 
-// Delete 软删模板（内置拒绝）。
+// Delete 软删模板（内置拒绝）。还有未闭环事项在用该模板时拒绝删除：
+// 事项已关闭/已完成/已取消后再删，历史运行仍能按快照回看。
 func (s *TemplateService) Delete(ctx context.Context, tenantID uint64, id string) error {
+	if s.items != nil {
+		_, open, err := s.items.CountByTemplate(ctx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if open > 0 {
+			return fmt.Errorf("%w：仍有 %d 个事项在使用，事项关闭/完成/取消后才能删除", ErrSopTemplateInUse, open)
+		}
+	}
 	if err := s.templates.Delete(ctx, tenantID, id); err != nil {
 		return wrapTemplateRepoErr(err)
 	}
