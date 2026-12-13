@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOP 工作台 · 新建事项弹窗重设计 v1</title>
+<style>
+/* ============ 设计令牌：与事项页/详情抽屉共用同一套纸感编辑风 ============ */
+:root{
+  --paper:#ffffff;--card:#fff;--card-2:#ffffff;
+  --ink:#161d18;--ink-2:#3b453d;--muted:#8b9088;
+  --line:#e6e1d5;--line-2:#d5cfc1;
+  --moss:#0b6b44;--moss-bright:#17b86f;--moss-tint:#eef5ef;
+  --amber:#a56a1c;--amber-bg:#f7edda;
+  --red:#b0452f;--red-bg:#f8e8e2;
+  --blue:#2b5d8a;--blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-modal:0 1px 0 rgba(22,29,24,.03),0 44px 90px -40px rgba(22,29,24,.45),0 0 0 1px rgba(22,29,24,.04);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{
+  color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;
+  background:var(--paper);
+  -webkit-font-smoothing:antialiased;overflow:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+::selection{background:rgba(11,107,68,.14)}
+
+/* ============ 顶部壳层（各页一致，此处作为背景保留） ============ */
+.topbar{
+  position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:26px;
+  height:56px;padding:0 32px;background:rgba(255,255,255,.9);
+  backdrop-filter:blur(10px) saturate(1.1);border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
+.brand__mark{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1px solid var(--ink);border-radius:50%;font-family:var(--serif);font-size:10px;line-height:1;transform:translateY(1px)}
+.brand__word{font-family:var(--serif);font-size:14px;letter-spacing:.04em}
+.tabs{display:flex;align-items:center;gap:24px;height:100%}
+.tab{position:relative;display:flex;align-items:center;gap:6px;height:100%;font-size:12.5px;color:var(--muted)}
+.tab.is-active{color:var(--ink)}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1.5px;background:var(--moss)}
+.tab__n{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.tab__dot{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--red);color:#fff;font-family:var(--mono);font-size:8.5px;line-height:1}
+.topbar__right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.project{display:flex;align-items:center;gap:8px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:11.5px;color:var(--ink-2)}
+.project b{font-weight:600;color:var(--ink)}
+.project__sep{width:1px;height:11px;background:var(--line)}
+
+/* ============ 背景页（弹窗压暗后的真实页面轮廓） ============ */
+.ghost{max-width:1440px;margin:0 auto;padding:20px 32px 56px;filter:saturate(.9)}
+.ghost__brief{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:28px;padding:22px 26px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.ghost__eyebrow{font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.ghost__brief h1{margin:8px 0 0;font-size:22px;font-weight:600;line-height:1.5}
+.ghost__brief h1 em{font-style:normal;color:var(--moss)}
+.ghost__sub{margin:7px 0 0;font-size:12px;color:var(--muted)}
+.ghost__stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ghost__stat{min-height:58px;padding:10px 12px;background:var(--card)}
+.ghost__stat i{display:block;width:5px;height:5px;border-radius:50%;background:var(--line-2);margin-bottom:6px}
+.ghost__stat b{display:block;font-family:var(--mono);font-size:19px;line-height:1}
+.ghost__toolbar{display:flex;align-items:center;gap:8px;margin-top:16px}
+.ghost__search{width:264px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.ghost__pill{height:30px;min-width:96px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.ghost__rows{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.ghost__row{display:grid;grid-template-columns:96px minmax(230px,1fr) 118px 62px;gap:14px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.ghost__row:last-child{border-bottom:0}
+.ghost__row span{height:9px;border-radius:4px;background:#efede4}
+.ghost__row span:first-child{background:#e7e4d9}
+.ghost__row span:nth-child(2){width:70%}
+
+/* ============ 遮罩 + 弹窗骨架 ============ */
+.overlay{
+  position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(22,29,24,.34);backdrop-filter:blur(3px) saturate(.96);
+  animation:fadein .22s ease-out;
+}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.modal{
+  position:relative;display:flex;flex-direction:column;
+  width:min(1280px,calc(100vw - 96px));max-height:calc(100vh - 56px);
+  border-radius:16px;background:var(--card);box-shadow:var(--sh-modal);
+  animation:popin .3s cubic-bezier(.2,.75,.2,1);
+  overflow:hidden;
+}
+@keyframes popin{from{opacity:0;transform:translateY(14px) scale(.988)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.overlay,.modal{animation:none}}
+
+/* 头部：标题 + 一句口径说明，右侧关闭 */
+.mhead{display:flex;align-items:flex-start;gap:16px;padding:20px 26px 16px;border-bottom:1px solid var(--line);
+  background:var(--card)}
+.mhead__eyebrow{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.mhead__eyebrow i{width:5px;height:5px;border-radius:50%;background:var(--moss-bright)}
+/* 标题与步骤同排，右侧腾给填写口径提示 */
+.mhead__title{display:flex;align-items:baseline;gap:16px;margin-top:6px}
+.mhead h2{margin:0;font-size:19px;font-weight:600;letter-spacing:.01em;line-height:1.3}
+.mhead__step{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--muted);white-space:nowrap}
+.mhead__step b{font-weight:500;color:var(--ink-2)}
+.mhead__step s{width:14px;height:1px;background:var(--line-2);text-decoration:none}
+/* 填写口径：右对齐的两行说明 + 关闭按钮，不再挤在标题下方 */
+.mhead__guide{display:flex;align-items:flex-start;gap:12px;margin-left:auto;max-width:540px;padding-left:20px;border-left:1px solid var(--line);text-align:right}
+.mhead__guide p{margin:1px 0 0;font-size:11px;line-height:1.7;color:var(--muted)}
+.mhead__guide p b{color:var(--ink-2);font-weight:600}
+.mhead__gkey{display:inline-block;margin-right:6px;padding:1px 5px 2px;border:1px solid rgba(11,107,68,.2);border-radius:4px;background:var(--moss-tint);color:var(--moss);font-family:var(--mono);font-size:9px;letter-spacing:.1em;vertical-align:1px}
+.close{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid transparent;border-radius:8px;color:var(--muted);transition:all .16s}
+.close:hover{color:var(--ink);border-color:var(--line);background:var(--card-2)}
+
+/* 主体：左表单（可滚）+ 右 AI（深一点的分栏） */
+.mbody{display:grid;grid-template-columns:minmax(0,1fr) 496px;min-height:0;flex:1}
+.form{padding:20px 26px 22px;overflow:auto;border-right:1px solid var(--line)}
+.form::-webkit-scrollbar{width:8px}
+.form::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px;border:2px solid var(--card)}
+
+.field{display:block;margin-bottom:16px}
+.field:last-child{margin-bottom:0}
+.label{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:11.5px;color:var(--ink-2);letter-spacing:.01em}
+.label b{font-weight:600}
+.label .req{color:var(--red)}
+.label .hint{margin-left:auto;font-size:10px;color:var(--muted);letter-spacing:0}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+
+/* 控件：与其他页一致——细描边、白底、聚焦时苔绿光圈 */
+.ctl{position:relative;display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;
+  border:1px solid var(--line);border-radius:9px;background:var(--card);transition:border-color .16s,box-shadow .16s}
+.ctl:hover{border-color:var(--line-2)}
+.ctl:focus-within{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07)}
+.ctl input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:12.5px}
+.ctl input::placeholder{color:var(--muted)}
+.ctl--title{height:46px;padding:0 14px}
+.ctl--title input{font-size:15px;font-weight:500;letter-spacing:.01em}
+.ctl__count{font-family:var(--mono);font-size:9.5px;color:var(--line-2);white-space:nowrap}
+.ctl.is-focus{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07)}
+/* 自绘下拉箭头，避免原生 select 在 Windows 上样式不一致 */
+.select{position:relative;height:38px;border:1px solid var(--line);border-radius:9px;background:var(--card);transition:border-color .16s,box-shadow .16s}
+.select:hover{border-color:var(--line-2)}
+.select:focus-within{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07)}
+.select select{width:100%;height:100%;padding:0 30px 0 12px;border:0;outline:0;background:transparent;
+  font-size:12.5px;appearance:none;cursor:pointer}
+.select::after{content:"";position:absolute;right:13px;top:15px;width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+
+/* 优先级：P0/P1/P2/P3 分段，选中态带各自的语义色 */
+.pips{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:3px;border:1px solid var(--line);border-radius:9px;background:#f1f3f1}
+.pip{height:30px;border-radius:6px;font-family:var(--mono);font-size:11px;color:var(--muted);transition:all .16s}
+.pip:hover{color:var(--ink-2)}
+.pip.is-on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px var(--line)}
+.pip[data-p="P0"].is-on{color:var(--red);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px rgba(176,69,47,.35);background:var(--red-bg)}
+.pip[data-p="P1"].is-on{color:var(--amber);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px rgba(165,106,28,.3);background:var(--amber-bg)}
+.pip[data-p="P2"].is-on{color:var(--moss);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px rgba(11,107,68,.28);background:var(--moss-tint)}
+
+/* 初步想法：带左侧语义条的多行输入 */
+.idea{position:relative;border:1px solid var(--line);border-radius:9px;background:var(--card-2);transition:border-color .16s,box-shadow .16s}
+.idea:focus-within{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07);background:var(--card)}
+.idea textarea{display:block;width:100%;height:150px;padding:12px 14px;border:0;outline:0;resize:vertical;
+  background:transparent;font-size:12.5px;line-height:1.85;color:var(--ink-2)}
+.idea__foot{display:flex;align-items:center;gap:10px;padding:0 12px 9px;font-size:10px;color:var(--muted)}
+.idea__foot .tpl{margin-left:auto;font-family:var(--mono);font-size:9.5px;letter-spacing:.04em}
+/* 行内小标签：把「哪些段落还没填」提示出来，减少空模板焦虑 */
+.tip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;background:var(--moss-tint);color:var(--moss);font-size:10px}
+.tip i{width:4px;height:4px;border-radius:50%;background:var(--moss)}
+
+/* 附件 */
+.upload{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn-ghost{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:11.5px;color:var(--ink-2);transition:all .16s}
+.btn-ghost:hover{border-color:var(--line-2);color:var(--ink);background:var(--card-2)}
+.file-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.file{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:7px;background:var(--card-2);font-size:11px;color:var(--ink-2);max-width:260px}
+.file svg{flex:0 0 auto;color:var(--muted)}
+.file em{font-style:normal;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.file button{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;color:var(--muted)}
+.file button:hover{background:var(--red-bg);color:var(--red)}
+
+/* ============ 右栏：AI 梳理 ============ */
+.ai{display:flex;flex-direction:column;min-height:0;background:linear-gradient(180deg,rgba(11,107,68,.028),rgba(11,107,68,0) 34%),var(--card-2)}
+.ai__head{display:flex;align-items:center;gap:8px;padding:14px 18px 12px;border-bottom:1px solid var(--line)}
+.ai__k{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--moss);text-transform:uppercase;white-space:nowrap}
+.ai__k i{width:5px;height:5px;border-radius:50%;background:var(--moss-bright);box-shadow:0 0 0 0 rgba(23,184,111,.45);animation:pulse 2.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}}
+.ai__agent{margin-left:auto;display:flex;align-items:center;gap:6px}
+.ai__agent .select{height:28px;border-radius:7px;background:var(--card)}
+.ai__agent .select select{font-size:11px;padding:0 26px 0 9px}
+.ai__agent .select::after{right:11px;top:11px;width:5px;height:5px}
+.ai__link{font-size:10.5px;color:var(--muted);padding:2px 2px;white-space:nowrap}
+.ai__link:hover{color:var(--moss)}
+.ai__body{flex:1;min-height:0;overflow:auto;padding:16px 18px 8px;display:flex;flex-direction:column;gap:10px}
+.ai__body::-webkit-scrollbar{width:8px}
+.ai__body::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px;border:2px solid var(--card-2)}
+.ai__empty{margin:auto 0;padding:26px 18px;text-align:center;border:1px dashed var(--line-2);border-radius:12px;background:rgba(255,255,255,.6)}
+.ai__empty p{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.7}
+.msg{display:flex;flex-direction:column;gap:5px;max-width:100%}
+.msg__who{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.msg__bubble{padding:9px 12px;border:1px solid var(--line);border-radius:2px 10px 10px 10px;background:var(--card);font-size:12px;color:var(--ink-2);line-height:1.7}
+.msg.is-me{align-items:flex-end}
+.msg.is-me .msg__bubble{border-radius:10px 2px 10px 10px;background:var(--moss-tint);border-color:rgba(11,107,68,.18);color:var(--ink)}
+/* AI 卡片：澄清追问 / 拆解建议共用一套骨架 */
+.card{border:1px solid var(--line);border-radius:11px;background:var(--card);padding:12px 14px 13px;box-shadow:0 1px 0 rgba(22,29,24,.02)}
+.card h4{display:flex;align-items:center;gap:7px;margin:0 0 9px;font-size:12px;font-weight:600;color:var(--ink)}
+.card h4 span{margin-left:auto;font-family:var(--mono);font-size:9px;letter-spacing:.08em;color:var(--muted);font-weight:400}
+.qs{margin:0;padding:0;list-style:none;counter-reset:q}
+.qs li{position:relative;padding:8px 0 8px 24px;border-top:1px dashed var(--line);font-size:11.5px;line-height:1.65}
+.qs li:first-child{border-top:0;padding-top:0}
+.qs li::before{counter-increment:q;content:counter(q);position:absolute;left:0;top:8px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:5px;background:var(--moss-tint);color:var(--moss);font-family:var(--mono);font-size:9px}
+.qs li:first-child::before{top:0}
+.qs b{display:block;font-weight:600;color:var(--ink)}
+.qs .guess{margin:4px 0 0;font-size:10.5px;color:var(--muted);line-height:1.6}
+.qs .guess em{font-style:normal;color:var(--ink-2)}
+.card__hint{margin:9px 0 0;padding-top:9px;border-top:1px dashed var(--line);font-size:10px;color:var(--muted);line-height:1.6}
+/* 目标单独一行：避免长句塞在 h4 里和右侧角标抢位 */
+.goal{margin:0 0 7px;font-size:11.5px;font-weight:600;color:var(--ink);line-height:1.6}
+/* 验收口径：浅底 + 左侧竖线，比纯灰字更容易被读到 */
+.card__acc{margin:10px 0 0;padding:8px 10px;border:0;border-left:2px solid var(--line-2);border-radius:0 7px 7px 0;background:var(--card-2);font-size:10.5px;color:var(--ink-2);line-height:1.65}
+/* 拆解建议：拆/不拆开关 + 子事项勾选 */
+.split{display:flex;align-items:center;gap:8px;margin:2px 0 10px;padding:8px 10px;border-radius:8px;background:var(--card-2);border:1px solid var(--line);font-size:11px;color:var(--ink-2)}
+.switch{position:relative;flex:0 0 auto;width:30px;height:17px;border-radius:999px;background:var(--line-2);transition:background .18s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(22,29,24,.2);transition:transform .18s}
+.switch.is-on{background:var(--moss)}
+.switch.is-on::after{transform:translateX(13px)}
+.subs{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.sub{display:flex;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;transition:all .16s}
+.sub:hover{border-color:var(--line-2);background:var(--card-2)}
+.sub.is-on{border-color:rgba(11,107,68,.3);background:var(--moss-tint)}
+.box{flex:0 0 auto;width:14px;height:14px;margin-top:1px;border:1px solid var(--line-2);border-radius:4px;background:var(--card);display:inline-flex;align-items:center;justify-content:center;color:#fff}
+.sub.is-on .box{background:var(--moss);border-color:var(--moss)}
+.box svg{opacity:0}
+.sub.is-on .box svg{opacity:1}
+.sub__t{font-size:11.5px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sub__d{margin:3px 0 0;font-size:10.5px;color:var(--muted);line-height:1.6}
+.tag{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;background:#f1f3f1;color:var(--ink-2);font-size:9.5px;font-weight:400}
+.tag--agent{background:var(--blue-bg);color:var(--blue)}
+.tag--cli{background:#f1f3f1;color:var(--ink-2)}
+.tag--approval{background:var(--amber-bg);color:var(--amber)}
+.card__acts{display:flex;gap:7px;margin-top:10px}
+
+/* AI 底部：工具行 + 输入 */
+.ai__foot{border-top:1px solid var(--line);padding:10px 18px 12px;background:var(--card-2)}
+.ai__tools{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.ai__tool{font-size:10.5px;color:var(--muted)}
+.ai__tool:hover{color:var(--moss)}
+.ai__tool:disabled{opacity:.4;cursor:not-allowed}
+.ai__input{display:flex;align-items:center;gap:8px}
+.ai__input .ctl{flex:1;height:36px;background:var(--card)}
+.ai__input .ctl input{font-size:12px}
+
+/* 底部操作栏：横跨两栏，白底上描边 */
+.mfoot{display:flex;align-items:center;gap:10px;padding:13px 26px;border-top:1px solid var(--line);
+  background:linear-gradient(180deg,var(--card),var(--card-2))}
+.mfoot__note{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted)}
+.mfoot__note i{width:4px;height:4px;border-radius:50%;background:var(--moss)}
+.mfoot__right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 15px;border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:12px;color:var(--ink-2);transition:all .16s}
+.btn:hover{border-color:var(--line-2);color:var(--ink);background:var(--card-2)}
+.btn--primary{border-color:var(--moss);background:var(--moss);color:#fff;font-weight:500;box-shadow:0 1px 0 rgba(11,107,68,.35),0 8px 18px -14px rgba(11,107,68,.9)}
+.btn--primary:hover{border-color:#095a39;background:#095a39;color:#fff}
+.btn--ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn--ghost:hover{border-color:var(--line);color:var(--ink);background:var(--card)}
+.btn--sm{height:28px;padding:0 11px;font-size:11px;border-radius:7px}
+.btn kbd{font-family:var(--mono);font-size:9px;padding:1px 4px;border-radius:4px;background:rgba(255,255,255,.18);color:rgba(255,255,255,.85)}
+
+/* 轻提示 */
+.toast{
+  position:fixed;left:50%;bottom:26px;z-index:80;transform:translate(-50%,14px);
+  padding:9px 16px;border:1px solid rgba(22,29,24,.06);border-radius:999px;
+  background:var(--ink);color:#f7f6f0;font-size:11.5px;letter-spacing:.01em;
+  box-shadow:0 18px 30px -22px rgba(22,29,24,.9);opacity:0;pointer-events:none;transition:all .22s;
+}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+
+/* 窄屏兜底：右栏下沉，弹窗铺满 */
+@media (max-width:1180px){
+  .mbody{grid-template-columns:minmax(0,1fr)}
+  .ai{border-top:1px solid var(--line);min-height:340px}
+  .form{border-right:0}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ 背景：事项页（弹窗压暗后仍能看出所处的页面） ============ -->
+<div class="topbar">
+  <div class="brand"><span class="brand__mark">S</span><span class="brand__word">SOP 工作台</span></div>
+  <nav class="tabs">
+    <a class="tab is-active">事项<span class="tab__n">18</span></a>
+    <a class="tab">流程模板</a>
+    <a class="tab">运行记录</a>
+    <a class="tab">审批中心<span class="tab__dot">4</span></a>
+    <a class="tab">定时事项<span class="tab__n">7</span></a>
+  </nav>
+  <div class="topbar__right">
+    <span class="project"><b>增长中台</b><span class="project__sep"></span>产品知识库</span>
+  </div>
+</div>
+
+<div class="ghost" aria-hidden="true">
+  <div class="ghost__brief">
+    <div>
+      <div class="ghost__eyebrow">SOP · 工作项台账 · 2026-12-12</div>
+      <h1>18 条事项在推进，<em>4 条</em>需要你看一眼。</h1>
+      <p class="ghost__sub">3 条等待审批 · 1 条阻塞超 24 小时 · 本周新入 5 条</p>
+    </div>
+    <div class="ghost__stats">
+      <div class="ghost__stat"><i></i><b>18</b></div>
+      <div class="ghost__stat"><i></i><b>7</b></div>
+      <div class="ghost__stat"><i></i><b>3</b></div>
+      <div class="ghost__stat"><i></i><b>5</b></div>
+      <div class="ghost__stat"><i></i><b>2</b></div>
+      <div class="ghost__stat"><i></i><b>1</b></div>
+    </div>
+  </div>
+  <div class="ghost__toolbar">
+    <div class="ghost__search"></div>
+    <div class="ghost__pill"></div>
+    <div class="ghost__pill"></div>
+    <div class="ghost__pill"></div>
+  </div>
+  <div class="ghost__rows">
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+  </div>
+</div>
+
+<!-- ============ 新建事项弹窗 ============ -->
+<div class="overlay" id="overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+
+    <header class="mhead">
+      <div>
+        <div class="mhead__eyebrow"><i></i>SOP · 新建工作项</div>
+        <div class="mhead__title">
+          <h2 id="mTitle">新建事项</h2>
+          <div class="mhead__step"><b>01</b> 填写<s></s>02 梳理<s></s>03 创建</div>
+        </div>
+      </div>
+      <div class="mhead__guide">
+        <p><span class="mhead__gkey">填写口径</span>标题写清<b>要做什么</b>，初步想法写清<b>背景与验收口径</b>；<br>越具体，右侧 AI 追问越少。</p>
+        <button class="close" id="btnClose" title="关闭 (Esc)">✕</button>
+      </div>
+    </header>
+
+    <div class="mbody">
+      <!-- 左：表单 -->
+      <section class="form">
+        <label class="field">
+          <span class="label"><b>标题</b><span class="req">*</span><span class="hint" style="margin-left:6px">一句话说清要做什么，不写执行细节</span></span>
+          <div class="ctl ctl--title" id="titleWrap">
+            <input id="fTitle" maxlength="200" placeholder="例如：竞品价格监控改成每天自动跑">
+            <span class="ctl__count" id="titleCount">0/200</span>
+          </div>
+        </label>
+
+        <div class="row2">
+          <label class="field">
+            <span class="label"><b>事项来源</b><span class="req">*</span></span>
+            <div class="select">
+              <select id="fSource">
+                <option>客户反馈</option>
+                <option selected>平台新建</option>
+                <option>数据洞察</option>
+                <option>竞品分析</option>
+                <option>战略规划</option>
+                <option>会议结论</option>
+                <option>其他</option>
+              </select>
+            </div>
+          </label>
+          <label class="field">
+            <span class="label"><b>提出人</b><span class="hint">留空则记为当前账号</span></span>
+            <div class="ctl"><input id="fProposer" maxlength="200" placeholder="谁提的"></div>
+          </label>
+        </div>
+
+        <div class="row2">
+          <div class="field">
+            <span class="label"><b>优先级</b></span>
+            <div class="pips" id="pips">
+              <button class="pip" data-p="P0">P0</button>
+              <button class="pip" data-p="P1">P1</button>
+              <button class="pip is-on" data-p="P2">P2</button>
+              <button class="pip" data-p="P3">P3</button>
+            </div>
+          </div>
+          <label class="field">
+            <span class="label"><b>类型</b><span class="hint">切换会套用对应模板</span></span>
+            <div class="select">
+              <select id="fKind">
+                <option selected>需求</option>
+                <option>缺陷</option>
+                <option>任务</option>
+                <option>故障</option>
+                <option>调研</option>
+                <option>自定义</option>
+                <option>其他</option>
+              </select>
+            </div>
+          </label>
+        </div>
+
+        <div class="field">
+          <span class="label"><b>初步想法</b><span class="tip"><i></i>模板已就位，按段落填空即可</span></span>
+          <div class="idea">
+            <textarea id="fDesc" rows="9" maxlength="2000"></textarea>
+            <div class="idea__foot">
+              <span>支持 Markdown</span>
+              <span class="tpl" id="descCount">0/2000</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="row2">
+          <label class="field">
+            <span class="label"><b>流程模板</b><span class="hint">可留空</span></span>
+            <div class="select">
+              <select id="fTemplate">
+                <option value="" selected>未绑定模板</option>
+                <option>需求评审与排期 v3</option>
+                <option>线上故障响应 v2</option>
+                <option>竞品监控周报 v1</option>
+                <option>数据回填与校验 v2</option>
+              </select>
+            </div>
+          </label>
+          <label class="field">
+            <span class="label"><b>归属大项</b><span class="hint">两级为止</span></span>
+            <div class="select">
+              <select id="fParent">
+                <option value="" selected>不归属大项</option>
+                <option>SOP-1039 每日行业资讯巡检</option>
+                <option>SOP-1028 月度经营复盘</option>
+              </select>
+            </div>
+          </label>
+        </div>
+
+        <div class="field">
+          <span class="label"><b>附件</b><span class="hint">创建后自动上传</span></span>
+          <div class="upload">
+            <button class="btn-ghost" id="btnPick">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 11V3m0 0L5 6m3-3l3 3M3 12v1.5h10V12"/></svg>
+              选择文件
+            </button>
+            <span class="hint" id="fileHint" style="font-size:10px;color:var(--muted)">已选 2 个附件</span>
+          </div>
+          <div class="file-row" id="fileRow">
+            <span class="file"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2h5l3 3v9H4z"/></svg>竞品报价对比-12月.xlsx<em>248 KB</em><button title="移除附件">✕</button></span>
+            <span class="file"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2h5l3 3v9H4z"/></svg>价格采集脚本说明.md<em>12 KB</em><button title="移除附件">✕</button></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右：AI 梳理（内容由脚本按阶段渲染） -->
+      <aside class="ai">
+        <div class="ai__head">
+          <span class="ai__k"><i></i>AI 梳理</span>
+          <div class="ai__agent">
+            <div class="select">
+              <select id="fAgent">
+                <option selected>跟随空间默认模型</option>
+                <option>产品拆解助手</option>
+                <option>缺陷分析助手</option>
+              </select>
+            </div>
+            <button class="ai__link" id="btnDefault">设为默认</button>
+          </div>
+        </div>
+        <div class="ai__body" id="aiBody"></div>
+        <div class="ai__foot">
+          <div class="ai__tools">
+            <button class="ai__tool" id="btnSkip">跳过追问直接拆解</button>
+            <button class="ai__tool" id="btnAdopt" hidden>采纳推测答案</button>
+            <span class="ai__tool" id="aiState" style="margin-left:auto">尚未开始梳理</span>
+          </div>
+          <div class="ai__input">
+            <div class="ctl"><input id="fFollow" placeholder="继续追问（Enter 发送）"></div>
+            <button class="btn btn--primary btn--sm" id="btnSend">发送</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="mfoot">
+      <span class="mfoot__note"><i></i>创建后可在事项详情里补 SOP 节点与定时；草稿不进入执行</span>
+      <div class="mfoot__right">
+        <button class="btn btn--ghost" id="btnCancel">取消</button>
+        <button class="btn" id="btnMeeting">先发起会议讨论</button>
+        <button class="btn" id="btnDraft">保存草稿</button>
+        <button class="btn btn--primary" id="btnConfirm">确认事项</button>
+      </div>
+    </footer>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 基础工具 ================= */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-on'), 1900);
+}
+
+/* ================= 各类型的「初步想法」模板（与 i18n ideaTemplates 一致） ================= */
+const TEMPLATES = {
+  需求: '【背景】谁在什么场景下遇到什么问题？\n\n【目标】想达成什么结果？\n\n【用户与场景】主要给谁用、在什么流程里用？\n\n【范围】包含什么、不包含什么？\n\n【已知约束】依赖、限制、相关系统。\n\n【验收要点】做到什么程度算完成。\n',
+  缺陷: '【现象】看到什么异常或报错？\n\n【复现步骤】按什么顺序操作能稳定复现？\n\n【期望结果】正常应该是怎样的？\n\n【实际结果】现在实际发生了什么？\n\n【影响范围】哪些用户、环境或版本受影响？\n\n【已知线索】日志、截图、最近改动。\n',
+  任务: '【任务内容】需要具体做什么？\n\n【背景与目标】为什么要做、要解决什么？\n\n【交付物】最终要产出什么？\n\n【完成标准】怎样算做完？\n\n【依赖与时间】需要谁配合、什么时候要。\n',
+  故障: '【现象与影响】影响了什么、有多严重？\n\n【发生时间与范围】什么时候开始、涉及哪些系统？\n\n【紧急处置】已经做了什么临时处理？\n\n【初步判断】可能的原因或线索。\n\n【恢复标准】服务或数据恢复到什么状态算解决？\n',
+  调研: '【调研问题】想回答哪些关键问题？\n\n【背景】为什么现在要调研？\n\n【调研对象】要对比哪些方案、产品或来源？\n\n【产出形式】输出报告、对比表还是结论建议？\n\n【判断标准】用什么依据做结论？\n',
+  自定义: '【背景】这个事项的来龙去脉是什么？\n\n【目标】想达成什么结果？\n\n【范围】包含什么、不包含什么？\n\n【已知约束】依赖、限制、相关系统。\n\n【验收要点】做到什么程度算完成。\n',
+  其他: '【背景】这件事的由来是什么？\n\n【要做的事】具体需要推进什么？\n\n【相关材料】涉及的系统、文档或人。\n\n【完成标准】做到什么程度算结束。\n'
+};
+
+/* ================= 表单：计数、类型模板、优先级 ================= */
+const fTitle = $('#fTitle');
+const fDesc = $('#fDesc');
+const fKind = $('#fKind');
+
+function syncCounts() {
+  $('#titleCount').textContent = fTitle.value.length + '/200';
+  $('#descCount').textContent = fDesc.value.length + '/2000';
+}
+fDesc.value = TEMPLATES['需求'];
+syncCounts();
+fTitle.addEventListener('input', syncCounts);
+fDesc.addEventListener('input', syncCounts);
+
+/* 切换类型：只有描述为空、或仍是某个模板原样时才替换，避免覆盖用户已写内容 */
+fKind.addEventListener('change', () => {
+  const val = fDesc.value.trim();
+  const untouched = !val || Object.values(TEMPLATES).some((tpl) => fDesc.value === tpl);
+  if (untouched) {
+    fDesc.value = TEMPLATES[fKind.value] || '';
+    syncCounts();
+    toast('已套用「' + fKind.value + '」模板');
+  } else {
+    toast('已有内容，未覆盖初步想法');
+  }
+});
+
+/* 优先级：单选，选中态带语义色 */
+$('#pips').addEventListener('click', (e) => {
+  const pip = e.target.closest('.pip');
+  if (!pip) return;
+  $$('#pips .pip').forEach((p) => p.classList.toggle('is-on', p === pip));
+});
+
+/* 附件：移除即从列表消失，提示文案跟着数量走 */
+$('#fileRow').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  btn.closest('.file').remove();
+  const n = $$('#fileRow .file').length;
+  const hint = $('#fileHint');
+  hint.textContent = n ? '已选 ' + n + ' 个附件' : '未选择附件';
+  toast('已移除该附件');
+});
+$('#btnPick').addEventListener('click', () => toast('演示用效果图，选择文件不生效'));
+
+/* ================= 右栏 AI：三阶段（待开始 / 澄清追问 / 拆解建议） ================= */
+const AI = {
+  clarify: [
+    { q: '监控的竞品范围是固定这 5 家，还是会随品类调整？', guess: '以当前 5 家为准，新增竞品由运营在后台补充' },
+    { q: '价格采集失败时，这一轮算失败还是等下一轮？', guess: '算失败并计入连续失败，3 次后自动暂停' },
+    { q: '周报的判定口径是「降价超过多少」才进正文？', guess: '幅度 ≥ 3% 进正文，其余放附表' }
+  ],
+  subs: [
+    { t: '接入竞品价格采集脚本', ex: 'platform_agent', d: '按 5 个站点抓取价格，写入价格快照表' },
+    { t: '价格变动判定与阈值配置', ex: 'script', d: '对比上一轮快照，输出涨跌幅度与异常告警' },
+    { t: '周报生成与订阅推送', ex: 'approval', d: '汇总一周变动，生成周报并推送到订阅群' }
+  ],
+  goal: '把竞品价格监控从人工抽查改成每天自动跑，并把一周变动汇总成可读的周报',
+  reason: '这条建议拆：采集、判定、周报三段的负责人和验收口径都不同，混在一条里无法分别验收',
+  acceptance: '连续 7 天每轮都产出快照；降价 ≥ 3% 的条目全部出现在周报正文；采集失败有明确告警与暂停记录'
+};
+
+const aiBody = $('#aiBody');
+const aiState = $('#aiState');
+const btnAdopt = $('#btnAdopt');
+const fFollow = $('#fFollow');
+const btnConfirm = $('#btnConfirm');
+
+/* 阶段一：尚未梳理的空态 */
+function renderIdle() {
+  aiState.textContent = '尚未开始梳理';
+  btnAdopt.hidden = true;
+  fFollow.placeholder = '继续追问（Enter 发送）';
+  aiBody.innerHTML =
+    '<div class="ai__empty"><p>让 AI 先追问几轮，把范围和验收口径问清楚；<br>回答完再拆成子事项，创建时一并落库。</p>' +
+    '<button class="btn btn--primary btn--sm" id="btnStart">开始梳理</button></div>';
+  $('#btnStart').addEventListener('click', startClarify);
+  syncConfirm();
+}
+
+/* 阶段二：澄清追问，每条带推测答案 */
+function renderClarify() {
+  aiState.textContent = '待你答复 · 3 问';
+  btnAdopt.hidden = false;
+  fFollow.placeholder = '逐条答复上面的问题（Enter 发送）';
+  aiBody.innerHTML = `
+    <div class="msg is-me">
+      <span class="msg__who">你</span>
+      <div class="msg__bubble">我想先跟你把这条需求确认清楚：请先提出最关键的 3–5 个问题，帮我把范围、目标和验收口径问明白，再判断要不要拆成子事项。</div>
+    </div>
+    <div class="msg">
+      <span class="msg__who">AI 梳理</span>
+      <div class="msg__bubble">还有 3 个关键点想跟你确认，直接在下边答复即可。</div>
+    </div>
+    <div class="card">
+      <h4>先确认几件事<span>CLARIFY · 3</span></h4>
+      <ol class="qs">${AI.clarify.map((q) => `
+        <li><b>${q.q}</b><p class="guess">推测答案：<em>${q.guess}</em></p></li>`).join('')}
+      </ol>
+      <p class="card__hint">可以整段答复，也可以直接采纳推测再改；答完点发送进入拆解。</p>
+    </div>`;
+  aiBody.scrollTop = aiBody.scrollHeight;
+  syncConfirm();
+}
+
+/* 阶段三：拆解建议，子事项可勾选，勾选数会同步到底部主按钮 */
+function renderBreakdown() {
+  aiState.textContent = '已出拆解建议 · 3 条';
+  btnAdopt.hidden = true;
+  fFollow.placeholder = '对拆解结果有意见？直接说';
+  aiBody.innerHTML = `
+    <div class="msg is-me">
+      <span class="msg__who">你</span>
+      <div class="msg__bubble">${escapeHtml(fFollow.dataset.answer || '按你的推测来，直接给拆解结果。')}</div>
+    </div>
+    <div class="msg">
+      <span class="msg__who">AI 梳理</span>
+      <div class="msg__bubble">已拆出 3 条建议子事项，可勾选后点「确认事项」创建。</div>
+    </div>
+    <div class="card">
+      <h4>拆解建议<span>BREAKDOWN · 3</span></h4>
+      <p class="goal">目标：${AI.goal}</p>
+      <p class="card__hint" style="border:0;margin:0 0 9px;padding:0">${AI.reason}</p>
+      <div class="split">
+        <span class="switch is-on" id="splitSwitch"></span>
+        <span id="splitText">拆成子事项，已选 3 / 3 条</span>
+      </div>
+      <ul class="subs" id="subs">${AI.subs.map((s, i) => `
+        <li class="sub is-on" data-i="${i}">
+          <span class="box"><svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5L4.6 9 10 3.4"/></svg></span>
+          <div>
+            <div class="sub__t">${s.t}${exTag(s.ex)}</div>
+            <p class="sub__d">${s.d}</p>
+          </div>
+        </li>`).join('')}
+      </ul>
+      <p class="card__acc">验收口径：${AI.acceptance}</p>
+      <div class="card__acts">
+        <button class="btn btn--sm" id="btnWriteAll">写入描述</button>
+        <button class="btn btn--sm" id="btnWritePicked">写入勾选的 3 条</button>
+      </div>
+    </div>`;
+  aiBody.scrollTop = aiBody.scrollHeight;
+  bindBreakdown();
+  syncConfirm();
+}
+
+function exTag(ex) {
+  const map = { platform_agent: ['平台智能体', 'tag--agent'], cli: ['本机 CLI', 'tag--cli'], script: ['脚本', 'tag--cli'], approval: ['人工关口', 'tag--approval'] };
+  const [label, cls] = map[ex] || map.platform_agent;
+  return `<span class="tag ${cls}">${label}</span>`;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+/* 拆解卡：勾选、拆/不拆开关、写入描述 */
+function bindBreakdown() {
+  const subsBox = $('#subs');
+  subsBox.addEventListener('click', (e) => {
+    const row = e.target.closest('.sub');
+    if (!row) return;
+    row.classList.toggle('is-on');
+    syncSplit();
+  });
+  $('#splitSwitch').addEventListener('click', () => {
+    const sw = $('#splitSwitch');
+    sw.classList.toggle('is-on');
+    subsBox.style.opacity = sw.classList.contains('is-on') ? '1' : '.42';
+    syncSplit();
+  });
+  $('#btnWriteAll').addEventListener('click', () => writeToDesc(AI.subs));
+  $('#btnWritePicked').addEventListener('click', () => {
+    const picked = $$('#subs .sub.is-on').map((r) => AI.subs[Number(r.dataset.i)]);
+    if (!picked.length) return toast('先勾选至少一条子事项');
+    writeToDesc(picked);
+  });
+}
+
+/* 拆/不拆与已选数量 → 卡片文案 + 底部主按钮文案 */
+function syncSplit() {
+  const total = AI.subs.length;
+  const picked = $$('#subs .sub.is-on').length;
+  const on = $('#splitSwitch').classList.contains('is-on');
+  $('#splitText').textContent = on
+    ? `拆成子事项，已选 ${picked} / ${total} 条`
+    : '不拆，作为一条需求创建';
+  $('#btnWritePicked').textContent = `写入勾选的 ${picked} 条`;
+  $('#btnWritePicked').disabled = !picked || !on;
+  syncConfirm();
+}
+
+/* 主按钮文案：有勾选才提示「含 n 个子事项」 */
+function syncConfirm() {
+  const picked = $$('#subs .sub.is-on').length;
+  const on = $('#splitSwitch') && $('#splitSwitch').classList.contains('is-on');
+  btnConfirm.textContent = on && picked ? `确认事项（含 ${picked} 个子事项）` : '确认事项';
+}
+
+/* 写入描述：用标记块覆盖，重复写入不叠加 */
+function writeToDesc(subs) {
+  const block = '<!--ai-breakdown-->\n【AI 拆解】目标：' + AI.goal + '\n' +
+    subs.map((s) => '- ' + s.t + '：' + s.d).join('\n') +
+    '\n【验收口径】' + AI.acceptance + '\n<!--/ai-breakdown-->';
+  const re = /<!--ai-breakdown-->[\s\S]*?<!--\/ai-breakdown-->/;
+  fDesc.value = re.test(fDesc.value) ? fDesc.value.replace(re, block) : fDesc.value.trimEnd() + '\n\n' + block + '\n';
+  syncCounts();
+  aiState.textContent = '已写入描述 · 待确认';
+  toast('拆解结果已写入初步想法');
+}
+
+/* 动作：开始梳理 / 发送 / 跳过追问 / 采纳推测 */
+function startClarify() {
+  aiState.textContent = '正在梳理…';
+  aiBody.innerHTML = '<div class="ai__empty"><p>正在读标题与初步想法，准备追问…</p></div>';
+  setTimeout(renderClarify, 480);
+}
+$('#btnSkip').addEventListener('click', () => {
+  aiState.textContent = '正在拆解…';
+  aiBody.innerHTML = '<div class="ai__empty"><p>跳过追问，直接生成拆解建议…</p></div>';
+  setTimeout(renderBreakdown, 520);
+});
+$('#btnAdopt').addEventListener('click', () => {
+  fFollow.value = AI.clarify.map((q, i) => `${i + 1}. ${q.q}\n回答：${q.guess}`).join('\n');
+  fFollow.focus();
+  toast('已填入推测答案，可改完再发');
+});
+function send() {
+  const text = fFollow.value.trim() || '按你的推测来，直接给拆解结果。';
+  fFollow.value = '';
+  fFollow.dataset.answer = text;
+  aiState.textContent = '正在拆解…';
+  aiBody.innerHTML = '<div class="ai__empty"><p>收到答复，正在拆解…</p></div>';
+  setTimeout(renderBreakdown, 560);
+}
+$('#btnSend').addEventListener('click', send);
+fFollow.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+
+/* ================= 底部动作 ================= */
+function requireTitle() {
+  if (fTitle.value.trim()) return true;
+  toast('请先填写标题');
+  fTitle.focus();
+  return false;
+}
+$('#btnDraft').addEventListener('click', () => { if (requireTitle()) toast('已保存为草稿（backlog），不进入执行'); });
+$('#btnMeeting').addEventListener('click', () => { if (requireTitle()) toast('带上标题与想法，去会议室先聊一轮'); });
+$('#btnConfirm').addEventListener('click', () => {
+  if (!requireTitle()) return;
+  const n = $$('#subs .sub.is-on').length;
+  toast(n ? `事项已创建，并拆出 ${n} 个子事项` : '事项已创建');
+});
+$('#btnDefault').addEventListener('click', () => toast('已设为项目默认，之后新建自动选中'));
+
+/* 关闭 / 重开：效果图里点背景可再次打开，方便反复看 */
+const overlay = $('#overlay');
+let closedAt = 0;
+function closeModal() {
+  overlay.hidden = true;
+  closedAt = Date.now();
+  toast('弹窗已关闭，点页面任意处可重新打开');
+}
+$('#btnClose').addEventListener('click', closeModal);
+$('#btnCancel').addEventListener('click', closeModal);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !overlay.hidden) closeModal();
+});
+document.addEventListener('click', (e) => {
+  if (!overlay.hidden) {
+    // 点在遮罩空白处也关闭，与真实弹窗行为一致
+    if (e.target === overlay) closeModal();
+    return;
+  }
+  // 刚关闭的那次点击不当作「重新打开」，避免一闪一合
+  if (Date.now() - closedAt < 300) return;
+  overlay.hidden = false;
+});
+
+renderIdle();
+</script>
+</body>
+</html>

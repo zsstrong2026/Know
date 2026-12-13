@@ -1,0 +1,2113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨匣 · To-do 重设计 v1</title>
+<style>
+/* ============ 设计令牌：沿用 SOP 工作台的纸感编辑风 ============ */
+:root{
+  --paper:#ffffff;
+  --card:#ffffff;
+  --soft:#f8f9f8;
+  --mute:#f1f3f1;
+  --track:#ecefec;
+  --ink:#161d18;
+  --ink-2:#3b453d;
+  --muted:#8b9088;
+  --line:#e6e1d5;
+  --line-2:#d5cfc1;
+  --moss:#0b6b44;
+  --moss-bright:#17b86f;
+  --moss-tint:#eef5ef;
+  --amber:#a56a1c;
+  --amber-bg:#f7edda;
+  --red:#b0452f;
+  --red-bg:#f8e8e2;
+  --blue:#2b5d8a;
+  --blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-panel:0 1px 0 rgba(22,29,24,.02),0 18px 40px -36px rgba(22,29,24,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:13px;
+  line-height:1.55;
+  background:var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+::selection{background:rgba(11,107,68,.14)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:transparent;border-radius:8px}
+*:hover::-webkit-scrollbar-thumb{background:var(--line-2)}
+
+/* ============ 壳层：左侧二级导航 + 右侧内容 ============ */
+.app{display:flex;height:100vh;min-height:720px;overflow:hidden}
+
+/* 导航：纸面卡片，选中项用苔绿细线 + 浅底，不走大面积填充 */
+.nav{
+  width:236px;flex:none;display:flex;flex-direction:column;
+  margin:12px 0 12px 12px;padding:14px 12px 12px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  box-shadow:var(--sh-panel);min-height:0;
+}
+.nav-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 12px}
+.brand{display:flex;align-items:baseline;gap:7px}
+.brand__mark{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:19px;height:19px;border:1px solid var(--ink);border-radius:50%;
+  font-family:var(--serif);font-size:11px;line-height:1;transform:translateY(1px);
+}
+.brand__word{font-family:var(--serif);font-size:15px;letter-spacing:.05em}
+.brand__beta{
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--moss);
+  border:1px solid rgba(11,107,68,.24);border-radius:999px;padding:1px 5px;
+  transform:translateY(-1px);background:var(--moss-tint);
+}
+.gear{
+  display:grid;place-items:center;width:26px;height:26px;border-radius:7px;
+  color:var(--muted);transition:.18s;
+}
+.gear:hover{color:var(--ink);background:var(--soft);border:1px solid var(--line)}
+.nav-new{
+  display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;margin:0 2px 12px;
+  border:1px solid var(--line-2);border-radius:8px;background:var(--card);
+  font-size:12.5px;color:var(--ink);transition:.18s;
+}
+.nav-new:hover{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.nav-new .plus{font-family:var(--mono);color:var(--moss);font-size:14px}
+.nav-scroll{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;
+  margin-bottom:1px;border-radius:7px;font-size:12.5px;color:var(--ink-2);
+  transition:background .16s,color .16s;
+}
+.nav-item svg{width:15px;height:15px;flex:none;color:var(--muted);transition:color .16s}
+.nav-item:hover{background:var(--soft);color:var(--ink)}
+.nav-item:hover svg{color:var(--ink-2)}
+.nav-item.is-active{background:var(--moss-tint);color:var(--moss);font-weight:500}
+.nav-item.is-active svg{color:var(--moss)}
+.nav-item.is-active::before{
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--moss);
+}
+.nav-count{
+  margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.nav-item.is-active .nav-count{color:var(--moss)}
+.nav-dot{
+  margin-left:auto;min-width:16px;height:16px;padding:0 4px;border-radius:999px;
+  background:var(--red);color:#fff;font-family:var(--mono);font-size:9px;line-height:16px;text-align:center;
+}
+.nav-group{
+  display:flex;align-items:center;gap:8px;margin:16px 0 6px;padding:12px 9px 0;
+  border-top:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.nav-group .add{margin-left:auto;color:var(--muted);font-size:13px;line-height:1}
+.nav-group .add:hover{color:var(--moss)}
+.folder{
+  display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;
+  font-size:12px;color:var(--ink-2);
+}
+.folder:hover{background:var(--soft)}
+.folder svg{width:13px;height:13px;color:var(--line-2)}
+.folder .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.nav-foot{padding-top:10px;border-top:1px solid var(--line)}
+.wk{
+  display:flex;align-items:center;gap:9px;padding:8px;border:1px solid var(--line);
+  border-radius:9px;background:#ffffff;width:100%;text-align:left;transition:.18s;
+}
+.wk:hover{border-color:rgba(11,107,68,.35);background:var(--moss-tint)}
+.wk__icon{
+  width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:7px;
+  background:var(--card);border:1px solid var(--line);color:var(--moss);
+}
+.wk__name{font-size:11.5px;color:var(--ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk__meta{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.02em}
+
+/* ============ 主区 ============ */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.topbar{
+  display:flex;align-items:center;gap:14px;height:52px;padding:0 28px;flex:none;
+  border-bottom:1px solid var(--line);background:rgba(255,255,255,.9);
+  backdrop-filter:blur(8px);
+}
+.crumb{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.crumb b{color:var(--ink-2);font-weight:500;letter-spacing:.06em}
+.crumb .sep{color:var(--line-2)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.avatar{
+  width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--moss-tint);border:1px solid rgba(11,107,68,.2);
+  color:var(--moss);font-family:var(--serif);font-size:11px;
+}
+.icon-btn{
+  display:grid;place-items:center;width:30px;height:30px;border-radius:8px;
+  border:1px solid transparent;color:var(--muted);transition:.16s;
+}
+.icon-btn:hover{color:var(--ink);background:var(--card);border-color:var(--line)}
+.page{flex:1;min-height:0;overflow-y:auto;padding:22px 28px 48px}
+.page-inner{max-width:1360px;margin:0 auto}
+
+/* ============ 载入编排：轻量上浮错峰 ============ */
+.rise{opacity:0;transform:translateY(9px);animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards}
+.rise:nth-of-type(1){animation-delay:.04s}
+.rise:nth-of-type(2){animation-delay:.10s}
+.rise:nth-of-type(3){animation-delay:.16s}
+.rise:nth-of-type(4){animation-delay:.22s}
+@keyframes rise{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .rise{animation:none;opacity:1;transform:none}
+  *{transition:none!important}
+}
+
+/* ============ 台账开篇：标题 + 统计马赛克 ============ */
+.brief{
+  display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:30px;align-items:start;
+  padding:22px 24px 20px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+  box-shadow:var(--sh-panel);margin-bottom:14px;
+}
+.eyebrow{
+  display:flex;align-items:center;gap:9px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.eyebrow .pulse{
+  width:5px;height:5px;border-radius:50%;background:var(--moss-bright);
+  animation:pulse 2.4s infinite;
+}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}
+  70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}
+  100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}
+}
+.eyebrow__date{margin-left:auto;color:var(--line-2)}
+.brief h1{
+  margin:8px 0 0;font-family:var(--serif);font-weight:600;font-size:25px;
+  line-height:1.35;letter-spacing:.02em;
+}
+.brief h1 em{font-style:normal;color:var(--moss);font-variant-numeric:tabular-nums}
+.brief__sub{
+  margin:8px 0 0;font-size:11.5px;line-height:1.7;color:var(--muted);max-width:46em;
+}
+.brief__sub b{color:var(--ink-2);font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.7);
+  font-size:10.5px;color:var(--ink-2);
+}
+.chip i{width:5px;height:5px;border-radius:50%;background:var(--moss);opacity:.75}
+.chip--ghost{color:var(--muted);border-style:dashed;background:transparent}
+
+/* 统计马赛克：1px 描边拼贴，点击即筛选 */
+.stats{
+  display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;
+}
+.stat{
+  display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+  padding:12px 13px 11px;background:var(--card);text-align:left;transition:background .18s;
+}
+.stat:hover{background:var(--soft)}
+.stat.is-on{background:var(--moss-tint);box-shadow:inset 0 0 0 1px rgba(11,107,68,.2)}
+.stat__k{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);
+  font-size:9px;letter-spacing:.1em;color:var(--muted);white-space:nowrap;
+}
+.stat__k i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.stat__v{
+  font-family:var(--mono);font-size:22px;font-weight:500;line-height:1;
+  font-variant-numeric:tabular-nums;letter-spacing:-.01em;
+}
+.stat__v small{font-family:var(--sans);font-size:9.5px;color:var(--muted);margin-left:3px;font-weight:400}
+.stat--all .stat__v{color:var(--moss)}
+.s-today i{background:var(--moss-bright)}
+.s-week i{background:var(--blue)}
+.s-pending i{background:var(--amber)}
+.s-star i{background:var(--red)}
+
+/* ============ 工具条 ============ */
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 16px;position:relative}
+/* 视图切换组脱流定位：整组右边缘对齐主视图区（268px 侧栏 + 22px 间隙），不参与首行排版 */
+.toolbar .viewswitch{position:absolute;right:290px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:8px}
+/* 窄屏兜底：首行放不下时，切换组回到流内换到第二行，仍用 290px 右边距贴齐卡片右边界 */
+@media (max-width:1400px){
+  .toolbar .viewswitch{position:static;transform:none;margin-left:auto;margin-right:290px}
+}
+.search{
+  display:flex;align-items:center;width:250px;height:32px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  transition:border-color .18s,box-shadow .18s;
+}
+.search:focus-within{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.search svg{margin:0 7px 0 10px;color:var(--muted);flex:none}
+.search input{
+  flex:1;min-width:0;border:0;outline:0;background:transparent;
+  font:inherit;font-size:12px;color:var(--ink);
+}
+.search input::placeholder{color:var(--line-2)}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:.16s;
+}
+.pill:hover{border-color:var(--line-2);color:var(--ink)}
+.pill.is-on{border-color:rgba(11,107,68,.35);background:var(--moss-tint);color:var(--moss)}
+.pill .caret{font-family:var(--mono);font-size:8px;color:var(--muted)}
+.tool-sep{width:1px;height:18px;background:var(--line);margin:0 3px}
+.spacer{flex:1}
+.meta{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--muted);white-space:nowrap}
+.meta b{color:var(--ink);font-weight:500}
+
+/* ============ 内容栅格：主栏 + 侧记 ============ */
+.columns{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:22px;align-items:start}
+.group-head{
+  display:flex;align-items:center;gap:10px;margin:2px 0 10px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.group-head::after{content:"";flex:1;height:1px;background:var(--line)}
+.group-head b{color:var(--ink-2);font-weight:500;letter-spacing:.1em}
+.group-head .n{color:var(--line-2)}
+.group + .group{margin-top:22px}
+
+/* 卡片：顶部一张纸的封面骨架，信息全部压到底部 */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{
+  position:relative;display:flex;flex-direction:column;background:var(--card);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;text-align:left;
+  transition:border-color .2s,box-shadow .2s,transform .2s;cursor:pointer;
+}
+.card:hover{border-color:var(--line-2);box-shadow:0 12px 28px -24px rgba(22,29,24,.6);transform:translateY(-1.5px)}
+.cover{
+  position:relative;height:104px;padding:14px 15px;overflow:hidden;
+  background:#ffffff;border-bottom:1px solid var(--line);
+}
+.cover::before{
+  content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(22,29,24,.055) 1px,transparent 1px);
+  background-size:9px 9px;opacity:.5;
+}
+.cover .paper{
+  position:relative;width:66%;height:100%;padding:9px 10px;background:var(--card);
+  border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 14px -12px rgba(22,29,24,.6);
+}
+.cover .ln{display:block;height:3px;border-radius:2px;background:var(--track);margin-bottom:5px}
+.cover .ln.title{height:5px;width:62%;background:var(--line-2);margin-bottom:8px}
+.cover .ln.short{width:48%}
+.cover .kind{
+  position:absolute;right:10px;bottom:9px;display:flex;align-items:center;gap:5px;
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:var(--muted);
+}
+.card-star{
+  position:absolute;right:9px;top:9px;z-index:2;display:grid;place-items:center;
+  width:22px;height:22px;border-radius:50%;color:var(--line-2);background:rgba(255,255,255,.8);
+  border:1px solid transparent;transition:.16s;
+}
+.card-star:hover{color:var(--amber);border-color:var(--line);background:var(--card)}
+.card-star.is-on{color:var(--amber)}
+.card-body{padding:11px 13px 10px;display:flex;flex-direction:column;gap:6px}
+.card-title{
+  display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--ink);
+  letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.card-title .emoji{font-size:12px;flex:none}
+.card-desc{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.03em;color:var(--muted);min-width:0;
+}
+.card-desc .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-foot{
+  display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed var(--line);
+}
+.badge{
+  display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:4px;
+  font-size:9.5px;letter-spacing:.02em;
+}
+.badge i{width:4px;height:4px;border-radius:50%}
+.badge--draft{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.badge--draft i{background:var(--line-2)}
+.badge--wait{background:var(--amber-bg);color:var(--amber)}
+.badge--wait i{background:var(--amber)}
+.badge--done{background:var(--moss-tint);color:var(--moss)}
+.badge--done i{background:var(--moss)}
+.card-time{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--line-2);letter-spacing:.02em}
+.card-more{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--line-2)}
+.card-more:hover{background:var(--soft);color:var(--ink-2)}
+
+/* 行：发丝分隔，行内无边框；悬停浅底 + 左侧苔绿短线 */
+.rows{border-top:1px solid var(--line)}
+.row{
+  position:relative;display:flex;align-items:center;gap:12px;padding:11px 8px;
+  border-bottom:1px solid var(--line);cursor:pointer;transition:background .16s;text-align:left;width:100%;
+}
+.row:hover{background:var(--soft)}
+.row:hover::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;background:var(--moss);opacity:.6}
+.row__time{
+  width:44px;flex:none;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.row__glyph{
+  width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:6px;
+  background:var(--soft);border:1px solid var(--line);color:var(--ink-2);
+}
+.row__main{min-width:0;flex:1}
+.row__title{
+  display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.row__sub{
+  display:flex;align-items:center;gap:8px;margin-top:2px;font-family:var(--mono);
+  font-size:9.5px;color:var(--muted);letter-spacing:.02em;
+}
+.tags{display:flex;gap:4px;align-items:center}
+.tag{
+  height:16px;padding:0 5px;border-radius:3px;border:1px solid var(--line);
+  font-family:var(--sans);font-size:9.5px;line-height:15px;color:var(--ink-2);background:var(--card);
+}
+.tag.is-moss{background:var(--moss-tint);border-color:rgba(11,107,68,.22);color:var(--moss)}
+.tag.is-amber{background:var(--amber-bg);border-color:rgba(165,106,28,.22);color:var(--amber)}
+.tag.is-blue{background:var(--blue-bg);border-color:rgba(43,93,138,.2);color:var(--blue)}
+.row__end{display:flex;align-items:center;gap:10px;flex:none}
+.row__star{color:var(--line-2);display:grid;place-items:center;width:22px;height:22px;border-radius:5px}
+.row__star.is-on{color:var(--amber)}
+.row__star:hover{background:var(--soft);color:var(--amber)}
+.row .card-more{opacity:0;transition:opacity .16s}
+.row:hover .card-more{opacity:1}
+
+/* 空态 / 浮出提示 */
+.empty{
+  padding:56px 20px;text-align:center;border:1px dashed var(--line);border-radius:12px;
+  background:rgba(255,255,255,.6);
+}
+.empty__t{font-family:var(--serif);font-size:15px;letter-spacing:.04em}
+.empty__s{margin-top:6px;font-size:11.5px;color:var(--muted)}
+
+/* ============ 右侧「侧记」栏 ============ */
+/* 右栏上提 48px（= 工具条高 32 + 下间距 16），顶边与搜索/筛选工具条那一行齐平 */
+.rail{display:flex;flex-direction:column;gap:12px;position:sticky;top:0;margin-top:-48px}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:13px 14px}
+.panel__head{
+  display:flex;align-items:center;gap:8px;padding-bottom:9px;margin-bottom:9px;
+  border-bottom:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.panel__head .more{margin-left:auto;color:var(--line-2);letter-spacing:0}
+.quick{display:flex;flex-direction:column;gap:2px}
+.quick button{
+  display:flex;align-items:center;gap:9px;padding:7px 6px;border-radius:6px;
+  font-size:11.5px;color:var(--ink-2);text-align:left;transition:.16s;
+}
+.quick button:hover{background:var(--soft);color:var(--ink)}
+.quick .q{
+  width:22px;height:22px;display:grid;place-items:center;flex:none;border-radius:5px;
+  border:1px solid var(--line);background:var(--soft);color:var(--moss);
+}
+.quick .kbd{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--line-2)}
+.mini-row{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:11px;color:var(--ink-2)}
+.mini-row + .mini-row{border-top:1px dashed var(--line)}
+.mini-row .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.bars{display:flex;align-items:flex-end;gap:5px;height:64px;padding:4px 2px 0}
+.bars span{
+  flex:1;border-radius:2px 2px 0 0;background:var(--track);position:relative;
+  transition:background .16s;
+}
+.bars span.is-max{background:var(--moss-bright)}
+.bars span.is-mid{background:rgba(23,184,111,.42)}
+.bars span:hover{background:var(--moss)}
+.bars-x{display:flex;gap:5px;margin-top:5px;font-family:var(--mono);font-size:8px;color:var(--line-2)}
+.bars-x span{flex:1;text-align:center}
+.rail-note{font-size:10.5px;line-height:1.65;color:var(--muted);padding:2px 2px 0}
+.rail-note b{color:var(--ink-2);font-weight:500}
+
+/* 窄屏：侧记下沉，卡片两列 */
+@media (max-width:1180px){
+  .brief{grid-template-columns:minmax(0,1fr) 340px}
+  .columns{grid-template-columns:minmax(0,1fr)}
+  .rail{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:900px){
+  .nav{display:none}
+  .page{padding:18px}
+  .brief{grid-template-columns:minmax(0,1fr)}
+  .cards{grid-template-columns:minmax(0,1fr)}
+}
+
+/* ============ To-do 页面 ============ */
+.tb-sep{width:1px;height:18px;background:var(--line)}
+.tb-meta{font-family:var(--mono);font-size:10px;letter-spacing:.08em;color:var(--muted)}
+.t-act{
+  height:28px;padding:0 12px;display:inline-flex;align-items:center;gap:5px;
+  border:1px solid var(--line);border-radius:7px;background:#fff;
+  font-size:11.5px;color:var(--ink-2);transition:.16s;
+}
+.t-act:hover{border-color:var(--line-2);background:var(--soft);color:var(--ink)}
+.t-act--main{border-color:var(--moss);background:var(--moss);color:#fff}
+.t-act--main:hover{background:var(--moss-bright);border-color:var(--moss-bright);color:#fff}
+
+/* ============ 新建 to-do 弹窗（模态：垂直居中、遮罩压暗） ============ */
+.sheet-mask{
+  position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;
+  padding:24px 20px;background:rgba(22,29,24,.32);backdrop-filter:blur(3px);
+  opacity:0;pointer-events:none;transition:opacity .2s;
+}
+.sheet-mask.is-open{opacity:1;pointer-events:auto}
+.sheet{
+  width:100%;max-width:540px;background:var(--card);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 40px 80px -40px rgba(22,29,24,.55),0 2px 6px rgba(22,29,24,.06);
+  /* 矮屏兜底：整面板不超过视口，正文区内部滚动，底部按钮常驻 */
+  display:flex;flex-direction:column;max-height:calc(100vh - 48px);
+  transform:translateY(10px) scale(.985);transition:transform .24s cubic-bezier(.2,.7,.2,1);
+}
+.sheet-mask.is-open .sheet{transform:none}
+.sheet__head{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--line);flex:none}
+.sheet__head .pulse{width:5px;height:5px;border-radius:50%;background:var(--moss-bright);animation:pulse 2.4s infinite}
+.sheet__eyebrow{font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--muted)}
+.sheet__x{margin-left:auto;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--muted);transition:.16s}
+.sheet__x:hover{background:var(--soft);color:var(--ink)}
+.sheet__body{flex:1;min-height:0;overflow-y:auto;padding:2px 16px 0}
+/* 字段行：极细分隔，聚焦时标签转苔绿 */
+.fld{padding:13px 0;border-bottom:1px solid var(--line)}
+.fld:last-child{border-bottom:0}
+.fld__k{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--muted)}
+.fld__k .req{color:var(--red)}
+.fld:focus-within .fld__k{color:var(--moss)}
+/* 必填校验：标题为空时字段底线转红 */
+.fld.is-err{border-bottom-color:rgba(176,69,47,.55)}
+.fld.is-err .fld__k{color:var(--red)}
+.fld input,.fld textarea{width:100%;border:0;outline:0;background:transparent;font:inherit;color:var(--ink);resize:none}
+.fld input{height:26px;font-family:var(--serif);font-size:16.5px;font-weight:600;letter-spacing:.02em}
+.fld textarea{height:48px;font-size:12px;line-height:1.65}
+.fld input::placeholder,.fld textarea::placeholder{color:var(--line-2);font-family:var(--sans);font-weight:400;letter-spacing:0}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opt{height:26px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:var(--card);font-size:11px;color:var(--ink-2);transition:.16s}
+.opt:hover{border-color:var(--line-2);color:var(--ink)}
+.opt.is-on{border-color:rgba(11,107,68,.4);background:var(--moss-tint);color:var(--moss);font-weight:500}
+.opt[data-pri="P1"].is-on{border-color:rgba(176,69,47,.35);background:var(--red-bg);color:var(--red)}
+.opt[data-pri="P2"].is-on{border-color:rgba(165,106,28,.35);background:var(--amber-bg);color:var(--amber)}
+/* 起止时间：两颗并排的日期胶囊，外观全部自绘，原生 input 透明覆盖整块 */
+.daterow{display:flex;align-items:center;gap:9px}
+.datef{
+  position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:8px;
+  height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;
+  background:var(--card);cursor:pointer;transition:.16s;
+}
+.datef:hover{border-color:var(--line-2);background:var(--soft)}
+.datef:focus-within{border-color:rgba(11,107,68,.42);background:var(--card);box-shadow:0 0 0 3px rgba(11,107,68,.08)}
+.datef.is-err{border-color:rgba(176,69,47,.55);background:var(--red-bg)}
+.datef__k{flex:none;font-size:10px;color:var(--muted)}
+.datef__v{flex:1;min-width:0;font-family:var(--mono);font-size:11.5px;letter-spacing:.02em;color:var(--ink);font-variant-numeric:tabular-nums}
+.datef__ico{flex:none;width:13px;height:13px;color:var(--muted);transition:color .16s}
+.datef:hover .datef__ico,.datef:focus-within .datef__ico{color:var(--moss)}
+/* 原生 input 铺满整块并透明：点哪儿都能唤起日期面板（日历图标也自绘） */
+.datef input{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:transparent;outline:0;opacity:0;cursor:pointer}
+.datef input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.daterow__sep{font-family:var(--mono);font-size:11px;color:var(--line-2)}
+.sheet__foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line);background:var(--soft);border-radius:0 0 13px 13px;flex:none}
+.sheet__hint{font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--muted)}
+.sheet__foot .t-act{height:30px}
+.sheet__foot .t-act:first-of-type{margin-left:auto}
+
+/* 轻提示：新建完成后从底部浮出 */
+.toast{
+  position:fixed;left:50%;bottom:28px;z-index:70;display:flex;align-items:center;gap:7px;
+  height:32px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#fff;
+  box-shadow:0 12px 26px -18px rgba(22,29,24,.5);font-size:11.5px;color:var(--ink-2);
+  opacity:0;transform:translate(-50%,8px);pointer-events:none;transition:.24s;
+}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+.toast i{width:5px;height:5px;border-radius:50%;background:var(--moss-bright)}
+
+.td-filters{display:flex;gap:6px;flex-wrap:wrap}
+.td-main{min-width:0}
+
+/* 分组卡：一组一个信封式纸卡 */
+.td-group{
+  border:1px solid var(--line);border-radius:10px;background:var(--card);
+  margin-bottom:12px;overflow:hidden;box-shadow:var(--sh-panel);
+}
+.td-ghead{display:flex;align-items:center;gap:10px;padding:9px 14px;background:var(--soft);border-bottom:1px solid var(--line)}
+.td-gname{font-family:var(--serif);font-size:13.5px;font-weight:600;letter-spacing:.03em}
+.td-gdate{font-family:var(--mono);font-size:9.5px;letter-spacing:.05em;color:var(--muted)}
+.td-gbar{flex:1;max-width:180px;height:3px;border-radius:2px;background:var(--track);overflow:hidden}
+.td-gbar i{display:block;height:100%;width:0;border-radius:2px;background:var(--moss);transition:width .25s}
+.td-gcount{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+
+/* 事项行 */
+.td-row{display:flex;align-items:flex-start;gap:11px;padding:11px 14px;border-bottom:1px solid #f0ece2;transition:background .16s}
+.td-row:last-child{border-bottom:0}
+.td-row:hover{background:var(--soft)}
+.td-check{
+  flex:none;width:16px;height:16px;margin-top:2px;display:grid;place-items:center;
+  border:1.4px solid var(--line-2);border-radius:50%;color:transparent;transition:.16s;
+}
+.td-check svg{width:9px;height:9px}
+.td-check:hover{border-color:var(--moss);color:var(--moss)}
+.td-row.is-done .td-check{background:var(--moss);border-color:var(--moss);color:#fff}
+.td-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.td-title{font-size:13px;line-height:1.45;color:var(--ink)}
+.td-row.is-done .td-title{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line-2)}
+.td-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:10px;color:var(--muted)}
+.td-src{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border:1px solid var(--line);border-radius:20px;background:#fff}
+.td-dot{width:4px;height:4px;border-radius:50%;background:var(--moss);flex:none}
+.td-dot.is-meet{background:var(--blue)}
+.td-dot.is-none{background:var(--line-2)}
+.td-due.is-over{color:var(--red)}
+/* 新建事项的备注：跟在 meta 下面一行，弱化处理 */
+.td-note{font-size:11px;line-height:1.6;color:var(--muted)}
+.td-rem{display:inline-flex;align-items:center;gap:3px}
+.td-rem svg{width:10px;height:10px}
+.td-pri{flex:none;margin-top:1px;padding:2px 6px;border-radius:5px;font-family:var(--mono);font-size:9px;letter-spacing:.06em}
+.td-pri.is-p1{color:var(--red);background:var(--red-bg)}
+.td-pri.is-p2{color:var(--amber);background:var(--amber-bg)}
+.td-pri.is-p3{color:var(--muted);background:var(--mute)}
+.td-more{flex:none;width:22px;height:22px;border-radius:6px;color:var(--muted);opacity:0;transition:.16s}
+.td-row:hover .td-more{opacity:1}
+.td-more:hover{background:var(--mute);color:var(--ink)}
+
+/* 右栏：待确认候选 */
+.td-hint{margin:0 0 10px;font-size:10px;line-height:1.65;color:var(--muted)}
+.cand{border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;background:#fff}
+.cand:last-child{margin-bottom:0}
+.cand__t{display:block;font-size:12px;line-height:1.5;color:var(--ink)}
+.cand__m{display:flex;align-items:center;gap:4px;margin-top:5px;font-size:9.5px;color:var(--muted)}
+.cand__a{display:flex;gap:6px;margin-top:8px}
+.mini{height:22px;padding:0 9px;border:1px solid var(--line);border-radius:6px;font-size:10px;color:var(--ink-2);transition:.16s}
+.mini:hover{border-color:var(--line-2);background:var(--soft)}
+.mini--main{background:var(--moss);border-color:var(--moss);color:#fff}
+.mini--main:hover{background:var(--moss-bright);border-color:var(--moss-bright);color:#fff}
+.cand-empty{margin:0;padding:8px 0;font-size:10.5px;color:var(--muted)}
+
+/* 右栏：本周节奏 */
+.td-rate{display:flex;align-items:flex-end;gap:7px;height:52px;margin:6px 0 6px}
+.td-rate span{flex:1;height:100%;position:relative;background:var(--mute);border-radius:3px 3px 0 0}
+.td-rate i{position:absolute;left:0;right:0;bottom:0;border-radius:3px 3px 0 0;background:var(--moss-tint);border-top:2px solid var(--moss)}
+.td-rate span.is-today{background:var(--soft)}
+.td-days{display:flex;gap:7px;font-family:var(--mono);font-size:8.5px;color:var(--muted)}
+.td-days span{flex:1;text-align:center}
+.td-days span.is-today{color:var(--moss);font-weight:600}
+.td-cap{display:flex;justify-content:space-between;margin-top:10px;padding-top:9px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}
+.td-cap b{font-family:var(--mono);color:var(--ink);font-weight:600}
+
+/* ============ 视图切换：表格 / 看板 / 日历 / 甘特 ============ */
+.seg{display:inline-flex;align-items:center;gap:1px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--mute);flex:none}
+.seg__btn{
+  width:56px;height:24px;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  border-radius:6px;font-size:11px;color:var(--muted);transition:.16s;white-space:nowrap;
+}
+.seg__btn svg{width:12px;height:12px;flex:none}
+.seg__btn:hover{color:var(--ink)}
+.seg__btn.is-on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(22,29,24,.09)}
+.seg__btn.is-on svg{color:var(--moss)}
+.td-view{display:none}
+.td-view.is-on{display:block;animation:rise .4s cubic-bezier(.2,.7,.2,1)}
+@media (prefers-reduced-motion:reduce){.td-view.is-on{animation:none}}
+
+/* 看板：五列泳道 */
+.kb{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:start}
+.kb-col{border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:9px 9px 10px;min-height:140px}
+.kb-head{display:flex;align-items:center;gap:6px;padding:0 2px 8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.kb-name{font-family:var(--serif);font-size:12px;font-weight:600;letter-spacing:.02em}
+.kb-n{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--muted)}
+.kb-card{
+  border:1px solid var(--line);border-left:2px solid var(--line-2);border-radius:8px;
+  background:var(--card);padding:8px 9px;margin-bottom:7px;cursor:grab;transition:.16s;
+}
+.kb-card:hover{border-color:var(--line-2);box-shadow:0 3px 10px -6px rgba(22,29,24,.4)}
+.kb-card.is-over{border-left-color:var(--red)}
+.kb-card.is-done{opacity:.62}
+.kb-card.is-done .kb-t{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line-2)}
+.kb-t{display:block;font-size:11.5px;line-height:1.45;color:var(--ink)}
+.kb-m{display:flex;align-items:center;gap:4px;margin-top:6px;font-size:9px;color:var(--muted)}
+.kb-f{display:flex;align-items:center;gap:6px;margin-top:7px}
+.kb-due{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--muted)}
+.kb-due.is-over{color:var(--red)}
+.kb-av{
+  width:16px;height:16px;border-radius:50%;display:grid;place-items:center;flex:none;
+  background:var(--moss-tint);color:var(--moss);font-family:var(--serif);font-size:8px;
+}
+.kb-add{width:100%;height:26px;border:1px dashed var(--line-2);border-radius:7px;font-size:10px;color:var(--muted);transition:.16s}
+.kb-add:hover{border-color:var(--moss);color:var(--moss);background:var(--card)}
+
+/* 日历：月视图 */
+.cal{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.cal-head{display:flex;align-items:center;gap:9px;padding:9px 13px;border-bottom:1px solid var(--line);background:var(--soft)}
+.cal-month{font-family:var(--serif);font-size:14px;font-weight:600;letter-spacing:.02em}
+.cal-nav{display:flex;gap:1px}
+.cal-nav button{width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--muted);font-family:var(--mono);font-size:11px;transition:.16s}
+.cal-nav button:hover{background:var(--card);color:var(--ink)}
+.cal-legend{margin-left:auto;display:flex;align-items:center;gap:11px;font-size:9.5px;color:var(--muted)}
+.cal-legend em{font-style:normal;display:inline-flex;align-items:center;gap:4px}
+.cal-legend i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.cal-legend i.p1{background:var(--red)}
+.cal-legend i.p2{background:var(--amber)}
+.cal-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line)}
+.cal-wd{padding:6px 0;text-align:center;font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted);background:var(--card)}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line)}
+.cal-cell{min-height:90px;padding:5px 6px 6px;background:var(--card);display:flex;flex-direction:column;gap:3px}
+.cal-cell.is-out{background:var(--soft)}
+.cal-d{width:17px;height:17px;display:grid;place-items:center;align-self:flex-start;border-radius:50%;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.cal-cell.is-today .cal-d{background:var(--moss);color:#fff}
+.cal-item{
+  display:block;padding:2px 5px;border-radius:4px;border-left:2px solid var(--line-2);
+  font-size:9px;line-height:1.35;color:var(--ink-2);background:var(--mute);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.cal-item.is-p1{background:var(--red-bg);border-left-color:var(--red);color:#8d3a26}
+.cal-item.is-p2{background:var(--amber-bg);border-left-color:var(--amber);color:#7f5314}
+.cal-item.is-done{background:transparent;border-left-color:var(--line);color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line-2)}
+.cal-more{font-size:8.5px;color:var(--line-2);padding-left:2px}
+.cal-foot{display:flex;align-items:center;gap:14px;padding:8px 13px;border-top:1px solid var(--line);background:var(--soft);font-size:9.5px;color:var(--muted)}
+.cal-foot b{font-family:var(--mono);color:var(--ink-2);font-weight:500}
+
+/* 甘特：左侧事项名 + 右侧时间轴 */
+.gt{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.gt-head{display:grid;grid-template-columns:210px minmax(0,1fr);border-bottom:1px solid var(--line);background:var(--soft)}
+.gt-hname{display:flex;align-items:center;padding:0 12px;border-right:1px solid var(--line);font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted)}
+.gt-days{display:grid;grid-template-columns:repeat(17,minmax(0,1fr))}
+.gt-days span{padding:7px 0;text-align:center;font-family:var(--mono);font-size:8px;color:var(--muted)}
+.gt-days span.is-today{background:var(--moss-tint);color:var(--moss);font-weight:600}
+.gt-body{position:relative}
+.gt-row{display:grid;grid-template-columns:210px minmax(0,1fr);border-bottom:1px solid #f0ece2}
+.gt-row:last-child{border-bottom:0}
+.gt-row:hover{background:var(--soft)}
+.gt-label{display:flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-right:1px solid var(--line);font-size:11.5px;min-width:0}
+.gt-label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gt-track{position:relative;height:34px;background-image:linear-gradient(to right,#f0ece2 1px,transparent 1px);background-size:calc(100%/17) 100%}
+.gt-bar{
+  position:absolute;top:8px;height:18px;padding:0 5px;border-radius:4px;
+  border:1px solid rgba(11,107,68,.3);border-left:3px solid var(--moss);
+  background:var(--moss-tint);color:var(--moss);
+  font-family:var(--mono);font-size:8px;line-height:16px;white-space:nowrap;overflow:hidden;
+}
+.gt-bar.is-over{background:var(--red-bg);border-color:rgba(176,69,47,.3);border-left-color:var(--red);color:var(--red)}
+.gt-bar.is-p2{background:var(--amber-bg);border-color:rgba(165,106,28,.28);border-left-color:var(--amber);color:var(--amber)}
+.gt-bar.is-p3{background:var(--mute);border-color:var(--line);border-left-color:var(--line-2);color:var(--muted)}
+.gt-today{position:absolute;top:0;bottom:0;width:1px;background:rgba(11,107,68,.45);pointer-events:none;z-index:2}
+.gt-today::before{
+  content:"今天";position:absolute;top:-1px;left:3px;font-family:var(--mono);
+  font-size:8px;color:var(--moss);letter-spacing:.06em;
+}
+
+/* 甘特粒度：日 / 周 / 月 */
+.gt-top{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.gt-title{font-family:var(--serif);font-size:12px;font-weight:600;letter-spacing:.02em}
+.gt-seg{display:flex;gap:1px;padding:1px;border:1px solid var(--line);border-radius:6px;background:var(--mute)}
+.gt-seg button{height:19px;padding:0 8px;border-radius:4px;font-family:var(--mono);font-size:9px;color:var(--muted);transition:.16s}
+.gt-seg button:hover{color:var(--ink)}
+.gt-seg button.is-on{background:var(--card);color:var(--moss);box-shadow:0 1px 2px rgba(22,29,24,.09)}
+.gt-range{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.02em}
+.gt-scale{display:none}
+.gt-scale.is-on{display:block;animation:rise .35s cubic-bezier(.2,.7,.2,1)}
+#gtWeek .gt-track{background-size:calc(100%/35) 100%}
+#gtMonth .gt-track{background-size:calc(100%/4) 100%}
+.gt-bar.is-phase{
+  top:9px;height:16px;background:transparent;border:1px dashed var(--line-2);
+  border-left:3px solid var(--line-2);color:var(--muted);border-radius:0;
+}
+.gt-row--phase{background:var(--soft)}
+.gt-row--phase .gt-label{color:var(--muted);font-size:11px}
+
+.gt-foot{display:flex;align-items:center;gap:14px;padding:8px 13px;border-top:1px solid var(--line);background:var(--soft);font-size:9.5px;color:var(--muted)}
+@media (max-width:1180px){
+  .kb{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .gt-head,.gt-row{grid-template-columns:160px minmax(0,1fr)}
+}
+
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ============ 左侧二级导航 ============ -->
+  <aside class="nav">
+    <div class="nav-head">
+      <div class="brand">
+        <span class="brand__mark">墨</span>
+        <span class="brand__word">墨匣</span>
+        <span class="brand__beta">BETA</span>
+      </div>
+      <button class="gear" aria-label="墨匣设置">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <button class="nav-new"><span class="plus">+</span>新建文档</button>
+
+    <div class="nav-scroll">
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>
+        最近 <span class="nav-count">24</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+        Journals
+      </a>
+      <a class="nav-item is-active" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
+        To-do <span class="nav-count">3</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>
+        洞察
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
+        总结
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        回声
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.3 6.2L12 17l-5.7 3 1.3-6.2L3 9.5l6.3-.8z"/></svg>
+        收藏 <span class="nav-count">6</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>
+        模板
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+        回收站
+      </a>
+
+      <div class="nav-group"><span>文件夹</span><button class="add" aria-label="新建文件夹">+</button></div>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        产品规划 <span class="n">8</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        客户访谈 <span class="n">5</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        会议纪要 <span class="n">12</span>
+      </a>
+    </div>
+
+    <div class="nav-foot">
+      <button class="wk">
+        <span class="wk__icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/></svg>
+        </span>
+        <span style="min-width:0">
+          <span class="wk__name">我的工作知识库</span>
+          <span class="wk__meta">共 128 个文档</span>
+        </span>
+      </button>
+    </div>
+  </aside>
+  <!-- ============ 右侧主区 ============ -->
+  <main class="main">
+    <div class="topbar">
+      <div class="crumb">
+        <span>墨匣</span><span class="sep">/</span><b>To-do</b>
+      </div>
+      <span class="tb-sep"></span>
+      <span class="tb-meta">TODAY · 3 OPEN</span>
+      <span class="spacer"></span>
+      <button class="t-act">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7z"/></svg>
+        AI 新建目标
+      </button>
+      <button class="t-act t-act--main" id="ntOpen">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 5v14M5 12h14"/></svg>
+        新建 to-do
+      </button>
+    </div>
+
+    <div class="page">
+      <div class="page-inner">
+
+        <!-- 开篇：今天还剩几件 -->
+        <section class="brief rise">
+          <div>
+            <div class="eyebrow">
+              <span class="pulse"></span>
+              <span>TO-DO · 事项</span>
+              <span class="eyebrow__date">2026 / 12 / 13 · 周日</span>
+            </div>
+            <h1>今天还有 <em>3</em> 件事，其中 <em>1</em> 件已逾期</h1>
+            <p class="brief__sub">
+              事项从手记与会议里识别，<b>确认后</b>才进入这里；完成后状态回写来源文档，不在两处维护两份进度。
+            </p>
+            <div class="chips">
+              <span class="chip"><i></i>今日 3</span>
+              <span class="chip"><i></i>待确认 3</span>
+              <span class="chip"><i></i>P1 · 2</span>
+              <span class="chip chip--ghost">提醒已开启 · 默认提前 30 分钟</span>
+            </div>
+          </div>
+          <div class="stats">
+            <button class="stat stat--all is-on" data-jump="today">
+              <span class="stat__k s-today"><i></i>今天</span>
+              <span class="stat__v">3<small>件</small></span>
+            </button>
+            <button class="stat" data-jump="week">
+              <span class="stat__k s-week"><i></i>本周</span>
+              <span class="stat__v">11<small>件</small></span>
+            </button>
+            <button class="stat" data-jump="overdue">
+              <span class="stat__k s-pending"><i></i>逾期</span>
+              <span class="stat__v">1<small>件</small></span>
+            </button>
+            <button class="stat" data-jump="done">
+              <span class="stat__k s-star"><i></i>已完成</span>
+              <span class="stat__v">42<small>件</small></span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 工具条：搜索 + 范围筛选 -->
+        <div class="toolbar rise">
+          <label class="search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+            <input id="tdSearch" type="text" placeholder="搜索事项、来源或标签…" />
+          </label>
+          <div class="td-filters" role="group" aria-label="范围筛选">
+            <button class="pill is-on" data-filter="all">全部</button>
+            <button class="pill" data-filter="today">今天</button>
+            <button class="pill" data-filter="week">本周</button>
+            <button class="pill" data-filter="overdue">逾期</button>
+            <button class="pill" data-filter="done">已完成</button>
+          </div>
+          <!-- 视图切换组：脱流贴齐主视图区右边界，统计文案在组内左侧，切换时整体不动 -->
+          <div class="viewswitch">
+            <span class="meta" id="tdMeta">共 <b>12</b> 条</span>
+            <div class="seg" role="group" aria-label="查看模式">
+            <button class="seg__btn is-on" data-view="table">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/></svg>表格
+            </button>
+            <button class="seg__btn" data-view="board">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg>看板
+            </button>
+            <button class="seg__btn" data-view="cal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>日历
+            </button>
+            <button class="seg__btn" data-view="gantt">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h6M8 12h8M12 17h7"/></svg>甘特
+            </button>
+          </div>
+          </div>
+        </div>
+
+        <div class="columns">
+          <div class="td-main">
+            <!-- 表格视图：按截止时间分组的信封卡 -->
+            <div class="td-view is-on" id="viewTable">
+
+            <!-- 今天 -->
+            <section class="td-group rise" data-g="today">
+              <div class="td-ghead">
+                <span class="td-gname">今天</span>
+                <span class="td-gdate">12 / 13 · 周日</span>
+                <span class="td-gbar"><i></i></span>
+                <span class="td-gcount">0 / 3</span>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">把重排耗时压到 200ms 以内</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot"></i>手记 · 12/13</span>
+                    <span class="td-due">截止 今天 18:00</span>
+                    <span class="td-rem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/></svg>提前 30 分钟</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p1">P1</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+
+              <div class="td-row is-overdue">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">确认检索链路的回滚方案</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot is-meet"></i>产品周会 · 12/12</span>
+                    <span class="td-due is-over">已逾期 · 昨天 18:00</span>
+                    <span class="td-rem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/></svg>已提醒 2 次</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p1">P1</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">给客户访谈 04 补三个追问</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot"></i>客户访谈 · 04</span>
+                    <span class="td-due">截止 今天 21:00</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p2">P2</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+            </section>
+
+            <!-- 明天 -->
+            <section class="td-group rise" data-g="tomorrow">
+              <div class="td-ghead">
+                <span class="td-gname">明天</span>
+                <span class="td-gdate">12 / 14 · 周一</span>
+                <span class="td-gbar"><i></i></span>
+                <span class="td-gcount">0 / 2</span>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">拆 12 月第 3 周的排期</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot"></i>周报 · 12/12</span>
+                    <span class="td-due">截止 明天 12:00</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p2">P2</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">与设计中台对齐标签体系</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot is-meet"></i>对齐会 · 12/14</span>
+                    <span class="td-due">截止 明天 15:00</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p2">P2</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+            </section>
+
+            <!-- 本周内 -->
+            <section class="td-group rise" data-g="week">
+              <div class="td-ghead">
+                <span class="td-gname">本周内</span>
+                <span class="td-gdate">12 / 15 – 12 / 19</span>
+                <span class="td-gbar"><i></i></span>
+                <span class="td-gcount">0 / 3</span>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">把候选事项的置信度阈值调到 0.7</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot"></i>手记 · 12/11</span>
+                    <span class="td-due">截止 周四</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p2">P2</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">回收站保留策略复盘</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot is-meet"></i>周会记录 · 12/06</span>
+                    <span class="td-due">截止 周五</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p3">P3</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">周报模板补「风险」一节</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot"></i>模板 · 周报</span>
+                    <span class="td-due">截止 周五</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p3">P3</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+            </section>
+
+            <!-- 以后 -->
+            <section class="td-group rise" data-g="later">
+              <div class="td-ghead">
+                <span class="td-gname">以后</span>
+                <span class="td-gdate">无明确截止</span>
+                <span class="td-gbar"><i></i></span>
+                <span class="td-gcount">0 / 2</span>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">读《卡片笔记写作法》第 3 章</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot is-none"></i>手动添加</span>
+                    <span class="td-due">无截止</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p3">P3</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+
+              <div class="td-row">
+                <button class="td-check" aria-label="标记完成" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">整理画布节点的命名规则</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot"></i>检索链路重构 · 画布</span>
+                    <span class="td-due">无截止</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p3">P3</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+            </section>
+
+            <!-- 已完成 -->
+            <section class="td-group rise" data-g="done">
+              <div class="td-ghead">
+                <span class="td-gname">已完成</span>
+                <span class="td-gdate">今天 · 2 件</span>
+                <span class="td-gbar"><i></i></span>
+                <span class="td-gcount">2 / 2</span>
+              </div>
+
+              <div class="td-row is-done">
+                <button class="td-check" aria-label="标记未完成" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">整理检索链路的指标口径</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot"></i>手记 · 12/12</span>
+                    <span>完成于 12/12 14:20</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p3">P3</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+
+              <div class="td-row is-done">
+                <button class="td-check" aria-label="标记未完成" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>
+                </button>
+                <div class="td-body">
+                  <span class="td-title">给周会补录决策清单</span>
+                  <span class="td-meta">
+                    <span class="td-src"><i class="td-dot is-meet"></i>产品周会 · 12/12</span>
+                    <span>完成于 12/12 16:05</span>
+                  </span>
+                </div>
+                <span class="td-pri is-p3">P3</span>
+                <button class="td-more" aria-label="更多操作">⋯</button>
+              </div>
+            </section>
+
+            </div>
+
+            <!-- 看板视图：按时间段分五列，卡片可拖拽（示意） -->
+            <div class="td-view" id="viewBoard">
+              <div class="kb">
+                <div class="kb-col">
+                  <div class="kb-head"><span class="kb-name">今天</span><span class="kb-n">3</span></div>
+                  <div class="kb-card is-over" data-g="today" data-over="1">
+                    <span class="kb-t">确认检索链路的回滚方案</span>
+                    <span class="kb-m"><i class="td-dot is-meet"></i>产品周会 · 12/12</span>
+                    <div class="kb-f"><span class="td-pri is-p1">P1</span><span class="kb-due is-over">已逾期 1 天</span><span class="kb-av">L</span></div>
+                  </div>
+                  <div class="kb-card" data-g="today">
+                    <span class="kb-t">把重排耗时压到 200ms 以内</span>
+                    <span class="kb-m"><i class="td-dot"></i>手记 · 12/13</span>
+                    <div class="kb-f"><span class="td-pri is-p1">P1</span><span class="kb-due">今天 18:00</span><span class="kb-av">L</span></div>
+                  </div>
+                  <div class="kb-card" data-g="today">
+                    <span class="kb-t">给客户访谈 04 补三个追问</span>
+                    <span class="kb-m"><i class="td-dot"></i>客户访谈 · 04</span>
+                    <div class="kb-f"><span class="td-pri is-p2">P2</span><span class="kb-due">今天 21:00</span><span class="kb-av">C</span></div>
+                  </div>
+                  <button class="kb-add">+ 添加事项</button>
+                </div>
+
+                <div class="kb-col">
+                  <div class="kb-head"><span class="kb-name">明天</span><span class="kb-n">2</span></div>
+                  <div class="kb-card" data-g="tomorrow">
+                    <span class="kb-t">拆 12 月第 3 周的排期</span>
+                    <span class="kb-m"><i class="td-dot"></i>周报 · 12/12</span>
+                    <div class="kb-f"><span class="td-pri is-p2">P2</span><span class="kb-due">明天 12:00</span><span class="kb-av">L</span></div>
+                  </div>
+                  <div class="kb-card" data-g="tomorrow">
+                    <span class="kb-t">与设计中台对齐标签体系</span>
+                    <span class="kb-m"><i class="td-dot is-meet"></i>对齐会 · 12/14</span>
+                    <div class="kb-f"><span class="td-pri is-p2">P2</span><span class="kb-due">明天 15:00</span><span class="kb-av">Z</span></div>
+                  </div>
+                  <button class="kb-add">+ 添加事项</button>
+                </div>
+
+                <div class="kb-col">
+                  <div class="kb-head"><span class="kb-name">本周内</span><span class="kb-n">3</span></div>
+                  <div class="kb-card" data-g="week">
+                    <span class="kb-t">把候选事项的置信度阈值调到 0.7</span>
+                    <span class="kb-m"><i class="td-dot"></i>手记 · 12/11</span>
+                    <div class="kb-f"><span class="td-pri is-p2">P2</span><span class="kb-due">周四</span><span class="kb-av">L</span></div>
+                  </div>
+                  <div class="kb-card" data-g="week">
+                    <span class="kb-t">回收站保留策略复盘</span>
+                    <span class="kb-m"><i class="td-dot is-meet"></i>周会记录 · 12/06</span>
+                    <div class="kb-f"><span class="td-pri is-p3">P3</span><span class="kb-due">周五</span><span class="kb-av">H</span></div>
+                  </div>
+                  <div class="kb-card" data-g="week">
+                    <span class="kb-t">周报模板补「风险」一节</span>
+                    <span class="kb-m"><i class="td-dot"></i>模板 · 周报</span>
+                    <div class="kb-f"><span class="td-pri is-p3">P3</span><span class="kb-due">周五</span><span class="kb-av">C</span></div>
+                  </div>
+                  <button class="kb-add">+ 添加事项</button>
+                </div>
+
+                <div class="kb-col">
+                  <div class="kb-head"><span class="kb-name">以后</span><span class="kb-n">2</span></div>
+                  <div class="kb-card" data-g="later">
+                    <span class="kb-t">读《卡片笔记写作法》第 3 章</span>
+                    <span class="kb-m"><i class="td-dot is-none"></i>手动添加</span>
+                    <div class="kb-f"><span class="td-pri is-p3">P3</span><span class="kb-due">无截止</span><span class="kb-av">L</span></div>
+                  </div>
+                  <div class="kb-card" data-g="later">
+                    <span class="kb-t">整理画布节点的命名规则</span>
+                    <span class="kb-m"><i class="td-dot"></i>检索链路重构 · 画布</span>
+                    <div class="kb-f"><span class="td-pri is-p3">P3</span><span class="kb-due">无截止</span><span class="kb-av">L</span></div>
+                  </div>
+                  <button class="kb-add">+ 添加事项</button>
+                </div>
+
+                <div class="kb-col">
+                  <div class="kb-head"><span class="kb-name">已完成</span><span class="kb-n">2</span></div>
+                  <div class="kb-card is-done" data-g="done">
+                    <span class="kb-t">整理检索链路的指标口径</span>
+                    <span class="kb-m"><i class="td-dot"></i>手记 · 12/12</span>
+                    <div class="kb-f"><span class="td-pri is-p3">P3</span><span class="kb-due">12/12 14:20</span><span class="kb-av">L</span></div>
+                  </div>
+                  <div class="kb-card is-done" data-g="done">
+                    <span class="kb-t">给周会补录决策清单</span>
+                    <span class="kb-m"><i class="td-dot is-meet"></i>产品周会 · 12/12</span>
+                    <div class="kb-f"><span class="td-pri is-p3">P3</span><span class="kb-due">12/12 16:05</span><span class="kb-av">C</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 日历视图：2026 年 12 月 -->
+            <div class="td-view" id="viewCal">
+              <div class="cal">
+                <div class="cal-head">
+                  <span class="cal-month">2026 年 12 月</span>
+                  <div class="cal-nav">
+                    <button aria-label="上一月">‹</button>
+                    <button aria-label="下一月">›</button>
+                  </div>
+                  <div class="cal-legend">
+                    <em><i class="p1"></i>P1</em>
+                    <em><i class="p2"></i>P2</em>
+                    <em><i></i>P3</em>
+                  </div>
+                </div>
+                <div class="cal-week">
+                  <span class="cal-wd">一</span><span class="cal-wd">二</span><span class="cal-wd">三</span>
+                  <span class="cal-wd">四</span><span class="cal-wd">五</span><span class="cal-wd">六</span>
+                  <span class="cal-wd">日</span>
+                </div>
+                <div class="cal-grid">
+                  <!-- 11/30 起排，12/13 为今天 -->
+                  <div class="cal-cell is-out"><span class="cal-d">30</span></div>
+                  <div class="cal-cell"><span class="cal-d">1</span></div>
+                  <div class="cal-cell"><span class="cal-d">2</span></div>
+                  <div class="cal-cell"><span class="cal-d">3</span></div>
+                  <div class="cal-cell"><span class="cal-d">4</span></div>
+                  <div class="cal-cell"><span class="cal-d">5</span></div>
+                  <div class="cal-cell"><span class="cal-d">6</span></div>
+
+                  <div class="cal-cell"><span class="cal-d">7</span></div>
+                  <div class="cal-cell"><span class="cal-d">8</span></div>
+                  <div class="cal-cell"><span class="cal-d">9</span>
+                    <span class="cal-item is-p1" data-g="today" data-over="1">开始确认回滚方案</span>
+                  </div>
+                  <div class="cal-cell"><span class="cal-d">10</span>
+                    <span class="cal-item is-p1" data-g="today">重排耗时 ≤ 200ms</span>
+                  </div>
+                  <div class="cal-cell"><span class="cal-d">11</span>
+                    <span class="cal-item is-p2" data-g="week">阈值调到 0.7</span>
+                  </div>
+                  <div class="cal-cell"><span class="cal-d">12</span>
+                    <span class="cal-item is-p1" data-g="today" data-over="1">回滚方案 · 18:00 截止</span>
+                    <span class="cal-item is-done" data-g="done">指标口径已整理</span>
+                    <span class="cal-item is-done" data-g="done">周会决策清单</span>
+                  </div>
+                  <div class="cal-cell is-today"><span class="cal-d">13</span>
+                    <span class="cal-item is-p1" data-g="today">重排耗时 ≤ 200ms</span>
+                    <span class="cal-item is-p2" data-g="today">访谈 04 补追问</span>
+                  </div>
+
+                  <div class="cal-cell"><span class="cal-d">14</span>
+                    <span class="cal-item is-p2" data-g="tomorrow">拆第 3 周排期</span>
+                    <span class="cal-item is-p2" data-g="tomorrow">对齐标签体系</span>
+                  </div>
+                  <div class="cal-cell"><span class="cal-d">15</span></div>
+                  <div class="cal-cell"><span class="cal-d">16</span></div>
+                  <div class="cal-cell"><span class="cal-d">17</span>
+                    <span class="cal-item is-p2" data-g="week">阈值调到 0.7</span>
+                  </div>
+                  <div class="cal-cell"><span class="cal-d">18</span>
+                    <span class="cal-item data-g="week">回收站策略复盘</span>
+                    <span class="cal-item data-g="week">周报模板补「风险」</span>
+                  </div>
+                  <div class="cal-cell"><span class="cal-d">19</span></div>
+                  <div class="cal-cell"><span class="cal-d">20</span></div>
+
+                  <div class="cal-cell"><span class="cal-d">21</span></div>
+                  <div class="cal-cell"><span class="cal-d">22</span></div>
+                  <div class="cal-cell"><span class="cal-d">23</span></div>
+                  <div class="cal-cell"><span class="cal-d">24</span></div>
+                  <div class="cal-cell"><span class="cal-d">25</span></div>
+                  <div class="cal-cell"><span class="cal-d">26</span></div>
+                  <div class="cal-cell"><span class="cal-d">27</span></div>
+
+                  <div class="cal-cell"><span class="cal-d">28</span></div>
+                  <div class="cal-cell"><span class="cal-d">29</span></div>
+                  <div class="cal-cell"><span class="cal-d">30</span></div>
+                  <div class="cal-cell"><span class="cal-d">31</span></div>
+                  <div class="cal-cell is-out"><span class="cal-d">1</span></div>
+                  <div class="cal-cell is-out"><span class="cal-d">2</span></div>
+                  <div class="cal-cell is-out"><span class="cal-d">3</span></div>
+                </div>
+                <div class="cal-foot">
+                  <span>本月 <b>8</b> 件有截止</span>
+                  <span>无截止 <b>2</b> 件</span>
+                  <span>点击日期可在右侧新建事项</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 甘特图：12/08 – 12/24 -->
+            <div class="td-view" id="viewGantt">
+              <div class="gt">
+                <div class="gt-top">
+                  <span class="gt-title">检索链路重构</span>
+                  <div class="gt-seg" role="group" aria-label="甘特时间粒度">
+                    <button class="is-on" data-scale="day">日</button>
+                    <button data-scale="week">周</button>
+                    <button data-scale="month">月</button>
+                  </div>
+                  <span class="gt-range" id="gtRange">12/08 – 12/24 · 17 天</span>
+                </div>
+
+                <div class="gt-scale is-on" id="gtDay">
+                <div class="gt-head">
+                  <div class="gt-hname">日期 · 日</div>
+                  <div class="gt-days">
+                    <span>08</span><span>09</span><span>10</span><span>11</span><span>12</span>
+                    <span class="is-today">13</span>
+                    <span>14</span><span>15</span><span>16</span><span>17</span><span>18</span>
+                    <span>19</span><span>20</span><span>21</span><span>22</span><span>23</span><span>24</span>
+                  </div>
+                </div>
+                <div class="gt-body">
+                  <span class="gt-today" style="left:calc(210px + (100% - 210px)/17*5)"></span>
+
+                  <div class="gt-row" data-g="today">
+                    <div class="gt-label"><span class="td-pri is-p1">P1</span><span>把重排耗时压到 200ms 以内</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar" style="left:calc(100%/17*2);width:calc(100%/17*4)">12/10 – 12/13</span>
+                    </div>
+                  </div>
+
+                  <div class="gt-row" data-g="today">
+                    <div class="gt-label"><span class="td-pri is-p2">P2</span><span>给客户访谈 04 补三个追问</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar is-p2" style="left:calc(100%/17*4);width:calc(100%/17*2)">今</span>
+                    </div>
+                  </div>
+
+                  <div class="gt-row" data-g="today" data-over="1">
+                    <div class="gt-label"><span class="td-pri is-p1">P1</span><span>确认检索链路的回滚方案</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar is-over" style="left:calc(100%/17*1);width:calc(100%/17*4)">逾期 4 天</span>
+                    </div>
+                  </div>
+
+                  <div class="gt-row" data-g="tomorrow">
+                    <div class="gt-label"><span class="td-pri is-p2">P2</span><span>拆 12 月第 3 周的排期</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar is-p2" style="left:calc(100%/17*5);width:calc(100%/17*2)">12/13 – 12/14</span>
+                    </div>
+                  </div>
+
+                  <div class="gt-row" data-g="tomorrow">
+                    <div class="gt-label"><span class="td-pri is-p2">P2</span><span>与设计中台对齐标签体系</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar is-p2" style="left:calc(100%/17*3);width:calc(100%/17*4)">12/11 – 12/14</span>
+                    </div>
+                  </div>
+
+                  <div class="gt-row" data-g="week">
+                    <div class="gt-label"><span class="td-pri is-p2">P2</span><span>候选事项置信度阈值调到 0.7</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar is-p2" style="left:calc(100%/17*3);width:calc(100%/17*7)">12/11 – 12/17</span>
+                    </div>
+                  </div>
+
+                  <div class="gt-row" data-g="week">
+                    <div class="gt-label"><span class="td-pri is-p3">P3</span><span>回收站保留策略复盘</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar is-p3" style="left:calc(100%/17*6);width:calc(100%/17*5)">12/14 – 12/18</span>
+                    </div>
+                  </div>
+
+                  <div class="gt-row" data-g="week">
+                    <div class="gt-label"><span class="td-pri is-p3">P3</span><span>周报模板补「风险」一节</span></div>
+                    <div class="gt-track">
+                      <span class="gt-bar is-p3" style="left:calc(100%/17*7);width:calc(100%/17*4)">12/15 – 12/18</span>
+                    </div>
+                  </div>
+                </div>
+                </div>
+
+                <!-- 周刻度：11/30 – 01/03，共 5 周 -->
+                <div class="gt-scale" id="gtWeek">
+                  <div class="gt-head">
+                    <div class="gt-hname">日期 · 周</div>
+                    <div class="gt-days" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+                      <span>W49 · 11/30</span>
+                      <span class="is-today">W50 · 12/07</span>
+                      <span>W51 · 12/14</span>
+                      <span>W52 · 12/21</span>
+                      <span>W53 · 12/28</span>
+                    </div>
+                  </div>
+                  <div class="gt-body">
+                    <span class="gt-today" style="left:calc(210px + (100% - 210px)/35*14)"></span>
+
+                    <div class="gt-row" data-g="today">
+                      <div class="gt-label"><span class="td-pri is-p1">P1</span><span>把重排耗时压到 200ms 以内</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar" title="12/10 – 12/13" style="left:calc(100%/35*10);width:calc(100%/35*4)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="today">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>给客户访谈 04 补三个追问</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/12 – 12/13" style="left:calc(100%/35*12);width:calc(100%/35*2)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="today" data-over="1">
+                      <div class="gt-label"><span class="td-pri is-p1">P1</span><span>确认检索链路的回滚方案</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-over" title="12/09 – 12/12" style="left:calc(100%/35*9);width:calc(100%/35*4)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="tomorrow">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>拆 12 月第 3 周的排期</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/13 – 12/14" style="left:calc(100%/35*13);width:calc(100%/35*2)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="tomorrow">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>与设计中台对齐标签体系</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/11 – 12/14" style="left:calc(100%/35*11);width:calc(100%/35*4)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="week">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>候选事项置信度阈值调到 0.7</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/11 – 12/17" style="left:calc(100%/35*11);width:calc(100%/35*7)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="week">
+                      <div class="gt-label"><span class="td-pri is-p3">P3</span><span>回收站保留策略复盘</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p3" title="12/14 – 12/18" style="left:calc(100%/35*14);width:calc(100%/35*5)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="week">
+                      <div class="gt-label"><span class="td-pri is-p3">P3</span><span>周报模板补「风险」一节</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p3" title="12/15 – 12/18" style="left:calc(100%/35*15);width:calc(100%/35*4)"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 月刻度：2026/10 – 2027/01，共 4 个月 -->
+                <div class="gt-scale" id="gtMonth">
+                  <div class="gt-head">
+                    <div class="gt-hname">日期 · 月</div>
+                    <div class="gt-days" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+                      <span>2026 / 10</span>
+                      <span>2026 / 11</span>
+                      <span class="is-today">2026 / 12</span>
+                      <span>2027 / 01</span>
+                    </div>
+                  </div>
+                  <div class="gt-body">
+                    <span class="gt-today" style="left:calc(210px + (100% - 210px)/123*73)"></span>
+
+                    <!-- 阶段轨道：跨月长条 -->
+                    <div class="gt-row gt-row--phase">
+                      <div class="gt-label"><span>阶段</span><span>检索链路重构</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-phase" title="10/15 – 12/31" style="left:calc(100%/123*14);width:calc(100%/123*78)">10/15 – 12/31</span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="today">
+                      <div class="gt-label"><span class="td-pri is-p1">P1</span><span>把重排耗时压到 200ms 以内</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar" title="12/10 – 12/13" style="left:calc(100%/123*70);width:calc(100%/123*4)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="today">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>给客户访谈 04 补三个追问</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/12 – 12/13" style="left:calc(100%/123*72);width:calc(100%/123*2)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="today" data-over="1">
+                      <div class="gt-label"><span class="td-pri is-p1">P1</span><span>确认检索链路的回滚方案</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-over" title="12/09 – 12/12" style="left:calc(100%/123*69);width:calc(100%/123*4)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="tomorrow">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>拆 12 月第 3 周的排期</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/13 – 12/14" style="left:calc(100%/123*73);width:calc(100%/123*2)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="tomorrow">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>与设计中台对齐标签体系</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/11 – 12/14" style="left:calc(100%/123*71);width:calc(100%/123*4)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="week">
+                      <div class="gt-label"><span class="td-pri is-p2">P2</span><span>候选事项置信度阈值调到 0.7</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p2" title="12/11 – 12/17" style="left:calc(100%/123*71);width:calc(100%/123*7)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="week">
+                      <div class="gt-label"><span class="td-pri is-p3">P3</span><span>回收站保留策略复盘</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p3" title="12/14 – 12/18" style="left:calc(100%/123*74);width:calc(100%/123*5)"></span>
+                      </div>
+                    </div>
+
+                    <div class="gt-row" data-g="week">
+                      <div class="gt-label"><span class="td-pri is-p3">P3</span><span>周报模板补「风险」一节</span></div>
+                      <div class="gt-track">
+                        <span class="gt-bar is-p3" title="12/15 – 12/18" style="left:calc(100%/123*75);width:calc(100%/123*4)"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="gt-foot">
+                  <span>条形为「开始 – 截止」区间</span>
+                  <span>日 / 周 / 月只改变刻度，不改数据</span>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <aside class="rail">
+            <!-- 待确认候选 -->
+            <div class="panel rise">
+              <div class="panel__head">
+                <span>待确认</span>
+                <span class="panel__more" id="candCount">3</span>
+              </div>
+              <p class="td-hint">从手记与会议中识别，确认后写入事项，原始出处一并保留。</p>
+
+              <div class="cand" data-cand>
+                <span class="cand__t">周五前给出重排方案的两个选项</span>
+                <span class="cand__m"><i class="td-dot"></i>手记 12/13 · 置信度 0.86</span>
+                <div class="cand__a">
+                  <button class="mini mini--main">确认</button>
+                  <button class="mini">忽略</button>
+                </div>
+              </div>
+
+              <div class="cand" data-cand>
+                <span class="cand__t">把回滚演练写进发布检查单</span>
+                <span class="cand__m"><i class="td-dot is-meet"></i>产品周会 12/12 · 置信度 0.78</span>
+                <div class="cand__a">
+                  <button class="mini mini--main">确认</button>
+                  <button class="mini">忽略</button>
+                </div>
+              </div>
+
+              <div class="cand" data-cand>
+                <span class="cand__t">归档前确认 3 篇文档的密级</span>
+                <span class="cand__m"><i class="td-dot"></i>手记 12/11 · 置信度 0.64</span>
+                <div class="cand__a">
+                  <button class="mini mini--main">确认</button>
+                  <button class="mini">忽略</button>
+                </div>
+              </div>
+
+              <p class="cand-empty" id="candEmpty" hidden>暂时没有待确认的候选。</p>
+            </div>
+
+            <!-- 本周节奏 -->
+            <div class="panel rise">
+              <div class="panel__head">
+                <span>本周节奏</span>
+                <span class="panel__more">W50</span>
+              </div>
+              <div class="td-rate" aria-hidden="true">
+                <span><i style="height:64%"></i></span>
+                <span><i style="height:88%"></i></span>
+                <span><i style="height:42%"></i></span>
+                <span><i style="height:100%"></i></span>
+                <span><i style="height:72%"></i></span>
+                <span><i style="height:36%"></i></span>
+                <span class="is-today"><i style="height:54%"></i></span>
+              </div>
+              <div class="td-days">
+                <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span class="is-today">日</span>
+              </div>
+              <div class="td-cap"><span>本周完成</span><b>9 件</b></div>
+              <div class="td-cap"><span>逾期未处理</span><b>1 件</b></div>
+            </div>
+
+            <!-- 说明 -->
+            <div class="panel rise">
+              <div class="panel__head"><span>NOTE</span></div>
+              <p class="td-hint">
+                事项与文档双向绑定：在这里勾选完成，来源手记底部会同步标记；反之亦然。提醒走本地通知，不再往日历里塞条目。
+              </p>
+            </div>
+          </aside>
+        </div>
+
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 新建 to-do 弹窗 ============ -->
+<div class="sheet-mask" id="ntMask" role="dialog" aria-modal="true" aria-labelledby="ntHeading">
+  <div class="sheet">
+    <div class="sheet__head">
+      <span class="pulse"></span>
+      <span class="sheet__eyebrow" id="ntHeading">TO-DO · 新建事项</span>
+      <button class="sheet__x" id="ntClose" aria-label="关闭">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet__body">
+      <div class="fld">
+        <label class="fld__k" for="ntTitle">标题 <span class="req">*</span></label>
+        <input id="ntTitle" type="text" placeholder="要做什么？一句话写清楚" autocomplete="off" />
+      </div>
+      <div class="fld">
+        <label class="fld__k" for="ntNote">备注</label>
+        <textarea id="ntNote" placeholder="补充上下文，稍后自己看得懂就行"></textarea>
+      </div>
+      <div class="fld">
+        <span class="fld__k">时间</span>
+        <div class="daterow">
+          <label class="datef">
+            <span class="datef__k">开始</span>
+            <span class="datef__v" data-for="ntStart">2026.12.13</span>
+            <svg class="datef__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+            <input id="ntStart" type="date" value="2026-12-13" aria-label="开始日期" />
+          </label>
+          <span class="daterow__sep">→</span>
+          <label class="datef">
+            <span class="datef__k">截止</span>
+            <span class="datef__v" data-for="ntDue">2026.12.13</span>
+            <svg class="datef__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+            <input id="ntDue" type="date" value="2026-12-13" aria-label="截止日期" />
+          </label>
+        </div>
+      </div>
+      <div class="fld">
+        <span class="fld__k">优先级</span>
+        <div class="opts" id="ntPri">
+          <button class="opt" data-pri="P1">P1 紧急</button>
+          <button class="opt is-on" data-pri="P2">P2 重要</button>
+          <button class="opt" data-pri="P3">P3 常规</button>
+        </div>
+      </div>
+    </div>
+    <div class="sheet__foot">
+      <span class="sheet__hint">Ctrl / ⌘ + ↵ 提交 · Esc 取消</span>
+      <button class="t-act" id="ntCancel">取消</button>
+      <button class="t-act t-act--main" id="ntCreate">创建</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"><i></i><span id="toastText"></span></div>
+
+<script>
+  // 完成勾选：同步分组进度与统计
+  function syncGroup(group) {
+    if (!group) return;
+    const rows = Array.from(group.querySelectorAll('.td-row'));
+    const done = rows.filter((row) => row.classList.contains('is-done')).length;
+    const count = group.querySelector('.td-gcount');
+    if (count) count.textContent = `${done} / ${rows.length}`;
+    const bar = group.querySelector('.td-gbar i');
+    if (bar) bar.style.width = `${Math.round((done / rows.length) * 100)}%`;
+  }
+
+  // 勾选：走事件委托，之后新建出来的行同样可勾选
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.td-check');
+    if (!btn) return;
+    const row = btn.closest('.td-row');
+    row.classList.toggle('is-done');
+    btn.setAttribute('aria-pressed', String(row.classList.contains('is-done')));
+    syncGroup(row.closest('.td-group'));
+    renderMeta();
+  });
+  document.querySelectorAll('.td-group').forEach(syncGroup);
+
+  // 范围筛选：表格 / 看板 / 日历 / 甘特共用同一套匹配规则
+  let filter = 'all';
+  const inScope = (key, kind) =>
+    kind === 'all' ||
+    key === kind ||
+    (kind === 'week' && ['today', 'tomorrow', 'week'].includes(key));
+
+  function applyFilter(kind) {
+    filter = kind;
+    // 表格：无匹配行的分组整体收起
+    document.querySelectorAll('.td-group').forEach((group) => {
+      const visible =
+        inScope(group.dataset.g, kind) ||
+        (kind === 'overdue' && group.querySelector('.td-row.is-overdue'));
+      group.style.display = visible ? '' : 'none';
+    });
+    document.querySelectorAll('.td-row').forEach((row) => {
+      row.style.display = kind === 'overdue' && !row.classList.contains('is-overdue') ? 'none' : '';
+    });
+    // 看板卡片与甘特条：按分组过滤，逾期只看 data-over
+    document.querySelectorAll('.kb-card, .gt-row').forEach((el) => {
+      const hit = inScope(el.dataset.g, kind) && (kind !== 'overdue' || el.dataset.over === '1');
+      el.style.display = hit ? '' : 'none';
+    });
+    // 日历：只隐藏事项条，日期网格保持完整
+    document.querySelectorAll('.cal-item').forEach((el) => {
+      const hit = inScope(el.dataset.g, kind) && (kind !== 'overdue' || el.dataset.over === '1');
+      el.style.display = hit ? '' : 'none';
+    });
+    // 看板列头计数跟随筛选结果
+    document.querySelectorAll('.kb-col').forEach((col) => {
+      const left = Array.from(col.querySelectorAll('.kb-card')).filter((c) => c.style.display !== 'none').length;
+      const badge = col.querySelector('.kb-n');
+      if (badge) badge.textContent = String(left);
+    });
+    document.querySelectorAll('.pill').forEach((pill) => {
+      pill.classList.toggle('is-on', pill.dataset.filter === kind);
+    });
+    document.querySelectorAll('.stat').forEach((stat) => {
+      const hit = stat.dataset.jump === kind || (kind === 'all' && stat.classList.contains('stat--all'));
+      stat.classList.toggle('is-on', hit);
+    });
+  }
+  document.querySelectorAll('.pill').forEach((pill) => {
+    pill.addEventListener('click', () => applyFilter(pill.dataset.filter));
+  });
+  document.querySelectorAll('.stat').forEach((stat) => {
+    stat.addEventListener('click', () => applyFilter(stat.dataset.jump || 'all'));
+  });
+
+  // 搜索：按标题与来源即时过滤四套视图
+  const search = document.getElementById('tdSearch');
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    document.querySelectorAll('.td-group').forEach((group) => {
+      let shown = 0;
+      group.querySelectorAll('.td-row').forEach((row) => {
+        const hit = !q || row.textContent.toLowerCase().includes(q);
+        row.style.display = hit ? '' : 'none';
+        if (hit) shown += 1;
+      });
+      group.style.display = !q || shown > 0 ? '' : 'none';
+    });
+    document.querySelectorAll('.kb-card, .gt-row, .cal-item').forEach((el) => {
+      el.style.display = !q || el.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+
+  // 视图切换：表格 / 看板 / 日历 / 甘特
+  let currentView = 'table';
+  let calDue = 8; // 日历「有截止」件数，与设计稿初始值一致，新建带截止的事项时 +1
+  // 文案从 DOM 反算，新建事项后条数会跟着变
+  function renderMeta() {
+    const n = (sel) => document.querySelectorAll(sel).length;
+    const meta = {
+      table: () => `共 <b>${n('#viewTable .td-row')}</b> 条`,
+      board: () => `进行中 ${n('#viewBoard .kb-card:not(.is-done)')} · 已完成 ${n('#viewBoard .kb-card.is-done')}`,
+      cal: () => `${calDue} 件有截止`,
+      gantt: () => '12/08 – 12/24',
+    };
+    tdMeta.innerHTML = meta[currentView]();
+  }
+  const viewId = { table: 'viewTable', board: 'viewBoard', cal: 'viewCal', gantt: 'viewGantt' };
+  const tdMeta = document.getElementById('tdMeta');
+  document.querySelectorAll('.seg__btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      currentView = btn.dataset.view;
+      document.querySelectorAll('.seg__btn').forEach((b) => b.classList.toggle('is-on', b === btn));
+      document.querySelectorAll('.td-view').forEach((el) => el.classList.toggle('is-on', el.id === viewId[currentView]));
+      renderMeta();
+      applyFilter(filter); // 切换后保持当前筛选
+    });
+  });
+
+  // 甘特粒度：日 / 周 / 月（只换刻度，不改数据）
+  const gtRange = document.getElementById('gtRange');
+  const gtRangeText = {
+    day: '12/08 – 12/24 · 17 天',
+    week: '11/30 – 01/03 · 5 周',
+    month: '2026/10 – 2027/01 · 4 个月',
+  };
+  const scaleId = { day: 'gtDay', week: 'gtWeek', month: 'gtMonth' };
+  document.querySelectorAll('.gt-seg button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const scale = btn.dataset.scale;
+      document.querySelectorAll('.gt-seg button').forEach((b) => b.classList.toggle('is-on', b === btn));
+      document.querySelectorAll('.gt-scale').forEach((el) => el.classList.toggle('is-on', el.id === scaleId[scale]));
+      gtRange.textContent = gtRangeText[scale];
+      applyFilter(filter);
+    });
+  });
+
+  // 待确认候选：确认/忽略后移除并更新计数
+  const candCount = document.getElementById('candCount');
+  const candEmpty = document.getElementById('candEmpty');
+  document.querySelectorAll('.cand').forEach((card) => {
+    card.querySelectorAll('.mini').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        card.remove();
+        const left = document.querySelectorAll('.cand').length;
+        candCount.textContent = String(left);
+        candEmpty.hidden = left > 0;
+      });
+    });
+  });
+
+  // ============ 新建 to-do 弹窗 ============
+  const ntMask = document.getElementById('ntMask');
+  const ntTitle = document.getElementById('ntTitle');
+  const ntNote = document.getElementById('ntNote');
+  const ntStart = document.getElementById('ntStart');
+  const ntDue = document.getElementById('ntDue');
+  const titleFld = ntTitle.closest('.fld');
+  const toastEl = document.getElementById('toast');
+  const toastText = document.getElementById('toastText');
+
+  // 原型设定的「今天」；起止日期都按这天为基准推导
+  const TODAY_ISO = '2026-12-13';
+  const dayOff = (iso) => Math.round((new Date(`${iso}T00:00:00`) - new Date(`${TODAY_ISO}T00:00:00`)) / 86400000);
+  const fmtDay = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+  // 由截止日推导归属分组：今天 / 明天 / 本周内
+  const groupOf = (due) => (dayOff(due) <= 0 ? 'today' : dayOff(due) === 1 ? 'tomorrow' : 'week');
+  const GROUP_LABEL = { today: '今天', tomorrow: '明天', week: '本周内' };
+  // 起止文案：同一天只写截止，跨天写成区间
+  const rangeText = (start, due) => (start === due ? `截止 ${fmtDay(due)}` : `${fmtDay(start)} – ${fmtDay(due)}`);
+  // 选项组 id -> dataset 键，用于单选与取值
+  const OPT_GROUPS = { ntPri: 'pri' };
+
+  // 建节点小工具：标签 + 类名 + 文本
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  };
+
+  // 选项组单选
+  Object.keys(OPT_GROUPS).forEach((id) => {
+    document.getElementById(id).addEventListener('click', (e) => {
+      const opt = e.target.closest('.opt');
+      if (!opt) return;
+      opt.parentElement.querySelectorAll('.opt').forEach((b) => b.classList.toggle('is-on', b === opt));
+    });
+  });
+  const picked = (id) => {
+    const opt = document.querySelector(`#${id} .opt.is-on`);
+    return opt ? opt.dataset[OPT_GROUPS[id]] : '';
+  };
+
+  // 日期文本由自绘的 .datef__v 承载，原生 input 只负责取值
+  const dateLabel = (iso) => (iso ? iso.replace(/-/g, '.') : '未设置');
+  function syncDateLabels() {
+    [ntStart, ntDue].forEach((input) => {
+      const out = document.querySelector(`.datef__v[data-for="${input.id}"]`);
+      if (out) out.textContent = dateLabel(input.value);
+    });
+  }
+
+  // 打开即回到默认组合：开始与截止都是今天，优先级 P2
+  function resetSheet() {
+    ntTitle.value = '';
+    ntNote.value = '';
+    titleFld.classList.remove('is-err');
+    ntStart.value = TODAY_ISO;
+    ntDue.value = TODAY_ISO;
+    syncDateLabels();
+    document.querySelectorAll('.datef').forEach((el) => el.classList.remove('is-err'));
+    const def = { ntPri: 'P2' };
+    Object.keys(def).forEach((id) => {
+      document.querySelectorAll(`#${id} .opt`).forEach((b) => {
+        b.classList.toggle('is-on', b.dataset[OPT_GROUPS[id]] === def[id]);
+      });
+    });
+  }
+  function openSheet() {
+    resetSheet();
+    ntMask.classList.add('is-open');
+    ntMask.setAttribute('aria-hidden', 'false');
+    setTimeout(() => ntTitle.focus(), 60);
+  }
+  function closeSheet() {
+    ntMask.classList.remove('is-open');
+    ntMask.setAttribute('aria-hidden', 'true');
+  }
+
+  document.getElementById('ntOpen').addEventListener('click', openSheet);
+  document.getElementById('ntClose').addEventListener('click', closeSheet);
+  document.getElementById('ntCancel').addEventListener('click', closeSheet);
+  document.getElementById('ntCreate').addEventListener('click', () => createTodo());
+  ntTitle.addEventListener('input', () => titleFld.classList.remove('is-err'));
+  ntTitle.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') createTodo();
+  });
+  // 改日期即同步自绘文本并清掉该框的错误态；点胶囊任意位置直接唤起原生日期面板
+  [ntStart, ntDue].forEach((input) => {
+    input.addEventListener('input', () => {
+      input.closest('.datef').classList.remove('is-err');
+      syncDateLabels();
+    });
+    input.closest('.datef').addEventListener('click', () => {
+      if (!input.showPicker) return;
+      try { input.showPicker(); } catch (err) { /* 面板已打开时忽略 */ }
+    });
+  });
+  // 点遮罩空白处关闭；Esc 取消；Ctrl / ⌘ + Enter 提交
+  ntMask.addEventListener('click', (e) => {
+    if (e.target === ntMask) closeSheet();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!ntMask.classList.contains('is-open')) return;
+    if (e.key === 'Escape') closeSheet();
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) createTodo();
+  });
+
+  // 轻提示
+  let toastTimer = null;
+  function toast(msg) {
+    toastText.textContent = msg;
+    toastEl.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-on'), 2600);
+  }
+
+  // 手工录入是唯一来源，行内固定标注
+  function manualChip() {
+    const chip = make('span', 'td-src');
+    chip.appendChild(make('i', 'td-dot'));
+    chip.appendChild(document.createTextNode('手动录入'));
+    return chip;
+  }
+
+  // 表格行：与既有 .td-row 同构
+  function buildRow(todo) {
+    const row = make('div', 'td-row');
+    const check = make('button', 'td-check');
+    check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 12l6 6L20 6"/></svg>';
+    check.setAttribute('aria-label', '标记完成');
+    check.setAttribute('aria-pressed', 'false');
+    const body = make('div', 'td-body');
+    body.appendChild(make('span', 'td-title', todo.title));
+    const meta = make('span', 'td-meta');
+    meta.appendChild(manualChip());
+    meta.appendChild(make('span', `td-due${todo.overdue ? ' is-over' : ''}`, todo.range));
+    body.appendChild(meta);
+    if (todo.note) body.appendChild(make('span', 'td-note', todo.note));
+    const more = make('button', 'td-more', '⋯');
+    more.setAttribute('aria-label', '更多操作');
+    row.append(check, body, make('span', `td-pri is-${todo.pri.toLowerCase()}`, todo.pri), more);
+    return row;
+  }
+
+  // 看板卡片：插到对应列顶部
+  function buildCard(todo, group) {
+    const card = make('div', 'kb-card');
+    card.dataset.g = group;
+    card.appendChild(make('span', 'kb-t', todo.title));
+    const m = make('span', 'kb-m');
+    m.appendChild(make('i', 'td-dot'));
+    m.appendChild(document.createTextNode('手动录入'));
+    card.appendChild(m);
+    const foot = make('div', 'kb-f');
+    foot.append(
+      make('span', `td-pri is-${todo.pri.toLowerCase()}`, todo.pri),
+      make('span', 'kb-due', todo.dueShort),
+      make('span', 'kb-av', 'L'),
+    );
+    card.appendChild(foot);
+    return card;
+  }
+
+  // 日历：按截止日的日号找到本月格子
+  function calCell(due) {
+    const day = String(Number(due.slice(8, 10)));
+    const cells = Array.from(document.querySelectorAll('#viewCal .cal-cell'));
+    return cells.find((c) => {
+      const d = c.querySelector('.cal-d');
+      return d && !c.classList.contains('is-out') && d.textContent.trim() === day;
+    }) || null;
+  }
+  function buildCalItem(todo, group) {
+    const tone = todo.pri === 'P1' ? ' is-p1' : todo.pri === 'P2' ? ' is-p2' : '';
+    const item = make('span', `cal-item${tone}`, todo.title);
+    item.dataset.g = group;
+    return item;
+  }
+
+  // 统计口径从 DOM 反算，避免多处自增漂移
+  function refreshCounts() {
+    const rows = (g) => document.querySelectorAll(`.td-group[data-g="${g}"] .td-row`).length;
+    const today = rows('today');
+    const week = today + rows('tomorrow') + rows('week');
+    const h1em = document.querySelector('.brief h1 em');
+    if (h1em) h1em.textContent = String(today);
+    const chip = document.querySelector('.chips .chip');
+    if (chip) chip.innerHTML = `<i></i>今日 ${today}`;
+    const setNum = (sel, val) => {
+      const v = document.querySelector(sel);
+      if (v && v.firstChild) v.firstChild.nodeValue = String(val);
+    };
+    setNum('.stat--all .stat__v', today);
+    setNum('.stat[data-jump="week"] .stat__v', week);
+    const navCount = document.querySelector('.nav-item.is-active .nav-count');
+    if (navCount) navCount.textContent = String(today);
+    const tbMeta = document.querySelector('.tb-meta');
+    if (tbMeta) tbMeta.textContent = `TODAY · ${today} OPEN`;
+  }
+
+  // 创建：同时写入表格行、看板卡、日历条（甘特图属项目排期，不接收手工事项）
+  function createTodo() {
+    const title = ntTitle.value.trim();
+    if (!title) {
+      titleFld.classList.add('is-err');
+      ntTitle.focus();
+      return;
+    }
+    // 起止时间必填，且截止不能早于开始
+    const start = ntStart.value;
+    const due = ntDue.value;
+    if (!start) {
+      ntStart.closest('.datef').classList.add('is-err');
+      ntStart.focus();
+      return;
+    }
+    if (!due || due < start) {
+      ntDue.closest('.datef').classList.add('is-err');
+      ntDue.focus();
+      return;
+    }
+    const group = groupOf(due);
+    const todo = {
+      title,
+      note: ntNote.value.trim(),
+      pri: picked('ntPri'),
+      range: rangeText(start, due),
+      dueShort: start === due ? fmtDay(due) : `${fmtDay(start)} – ${fmtDay(due)}`,
+      overdue: dayOff(due) < 0,
+    };
+    // 表格：插到分组顶部
+    const groupEl = document.querySelector(`.td-group[data-g="${group}"]`);
+    if (groupEl) {
+      groupEl.insertBefore(buildRow(todo), groupEl.querySelector('.td-row'));
+      syncGroup(groupEl);
+    }
+    // 看板：插到对应列顶部
+    const firstCard = document.querySelector(`#viewBoard .kb-card[data-g="${group}"]`);
+    if (firstCard) firstCard.parentElement.insertBefore(buildCard(todo, group), firstCard);
+    // 日历：插到截止日所在格子
+    const cell = calCell(due);
+    if (cell) {
+      cell.appendChild(buildCalItem(todo, group));
+      calDue += 1;
+      const calFoot = document.querySelector('.cal-foot b');
+      if (calFoot) calFoot.textContent = String(calDue);
+    }
+
+    refreshCounts();
+    renderMeta();
+    applyFilter(['done', 'overdue'].includes(filter) ? 'all' : filter);
+    closeSheet();
+    toast(`已加入「${GROUP_LABEL[group]}」 · ${title}`);
+  }
+
+  // 首屏即按同一口径校准各处计数，避免创建后出现数字跳变
+  refreshCounts();
+  renderMeta();
+</script>
+</body>
+</html>

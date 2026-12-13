@@ -1,0 +1,863 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOP 工作台 · 运行详情页重设计 v1</title>
+<style>
+/* ============ 设计令牌：与事项页 / 模板页 / 运行记录页共用 ============ */
+:root{
+  --paper:#ffffff;
+  --card:#ffffff;
+  --ink:#161d18;
+  --ink-2:#3b453d;
+  --muted:#8b9088;
+  --line:#e6e1d5;
+  --line-2:#d5cfc1;
+  --moss:#0b6b44;
+  --moss-bright:#17b86f;
+  --moss-tint:#eef5ef;
+  --amber:#a56a1c;
+  --amber-bg:#f7edda;
+  --red:#b0452f;
+  --red-bg:#f8e8e2;
+  --blue:#2b5d8a;
+  --blue-bg:#eaf1f7;
+  --slate:#6f7a86;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-panel:0 1px 0 rgba(22,29,24,.02),0 18px 40px -36px rgba(22,29,24,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;
+  background:var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+table{border-collapse:collapse;width:100%}
+::selection{background:rgba(11,107,68,.14)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ============ 顶部导航（与列表页一致） ============ */
+.topbar{
+  position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:26px;
+  height:56px;padding:0 32px;background:rgba(255,255,255,.9);
+  backdrop-filter:blur(10px) saturate(1.1);border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
+.brand__mark{
+  display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;
+  border:1px solid var(--ink);border-radius:50%;font-family:var(--serif);font-size:10px;
+  line-height:1;transform:translateY(1px);
+}
+.brand__word{font-family:var(--serif);font-size:14px;letter-spacing:.04em}
+.tabs{display:flex;align-items:center;gap:24px;height:100%}
+.tab{
+  position:relative;display:flex;align-items:center;gap:6px;height:100%;
+  font-size:12.5px;color:var(--muted);letter-spacing:.02em;transition:color .18s;
+}
+.tab:hover,.tab.is-active{color:var(--ink)}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1.5px;background:var(--moss)}
+.tab__n{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.tab__dot{
+  display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;
+  padding:0 4px;border-radius:999px;background:var(--red);color:#fff;
+  font-family:var(--mono);font-size:8.5px;line-height:1;
+}
+.topbar__right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.project{
+  display:flex;align-items:center;gap:8px;height:30px;padding:0 11px;
+  border:1px solid var(--line);border-radius:999px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:border-color .18s,box-shadow .18s;
+}
+.project:hover{border-color:var(--line-2);box-shadow:0 1px 0 rgba(22,29,24,.03)}
+.project b{font-weight:600;color:var(--ink);letter-spacing:.01em}
+.project__sep{width:1px;height:11px;background:var(--line)}
+.icon-btn{
+  display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;
+  border:1px solid transparent;border-radius:8px;color:var(--muted);transition:all .18s;
+}
+.icon-btn:hover{color:var(--ink);border-color:var(--line);background:var(--card)}
+
+/* ============ 内容区 ============ */
+.page{max-width:1440px;margin:0 auto;padding:20px 32px 48px}
+.page > * + *{margin-top:14px}
+
+.rise{opacity:0;transform:translateY(9px);animation:rise .62s cubic-bezier(.2,.7,.2,1) forwards}
+.rise:nth-of-type(1){animation-delay:.04s}
+.rise:nth-of-type(2){animation-delay:.1s}
+.rise:nth-of-type(3){animation-delay:.16s}
+@keyframes rise{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .rise{animation:none;opacity:1;transform:none}
+  *{transition:none!important}
+}
+
+/* ============ 开篇：本次运行的身份卡（身份 + KPI 同卡） ============ */
+.head{
+  position:relative;border:1px solid var(--line);border-radius:14px;
+  background:var(--card);box-shadow:var(--sh-panel);overflow:hidden;
+}
+/* 左：身份信息；右：操作按钮在上、五个统计在下 —— 卡片高度仍由左栏决定 */
+.head__body{
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr) 660px;
+  gap:24px;align-items:start;padding:18px 26px 18px;
+}
+.head__main{position:relative;z-index:1;min-width:0}
+.head__top{display:flex;align-items:center;gap:14px}
+.back{
+  display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);
+  transition:color .16s;white-space:nowrap;
+}
+.back:hover{color:var(--moss)}
+.head__date{font-size:9.5px;letter-spacing:.1em;color:var(--muted);opacity:.9;white-space:nowrap}
+.head__title{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:11px}
+.head h1{margin:0;font-size:22px;font-weight:600;line-height:1.35;letter-spacing:.01em}
+.head__meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:var(--muted)}
+.head__meta b{color:var(--ink-2);font-weight:500}
+.msep{width:1px;height:10px;background:var(--line)}
+.mk{
+  display:inline-flex;align-items:center;height:20px;padding:0 7px;border:1px solid var(--line);
+  border-radius:5px;background:#fff;font-family:var(--mono);font-size:10px;color:var(--ink-2);letter-spacing:.02em;
+}
+/* 右栏：操作按钮在上、五个统计在下，整体撑满卡片高度 */
+.head__side{
+  position:relative;z-index:1;display:flex;flex-direction:column;
+  justify-content:space-between;gap:12px;align-self:stretch;min-width:0;
+}
+.head__date{margin-left:0}
+.head__act{position:relative;z-index:1;display:flex;align-items:center;justify-content:flex-end;gap:8px}
+
+/* 状态胶囊：运行中（呼吸点）/ 人工待办（琥珀） */
+.pill{
+  display:inline-flex;align-items:center;gap:6px;height:23px;padding:0 9px;
+  border-radius:999px;font-size:11px;letter-spacing:.01em;white-space:nowrap;
+}
+.pill s{width:5px;height:5px;border-radius:50%;background:currentColor;text-decoration:none}
+.pill--run{color:var(--moss);background:var(--moss-tint);border:1px solid rgba(11,107,68,.22)}
+.pill--run s{background:var(--moss-bright);animation:blink 1.8s infinite}
+@keyframes blink{
+  0%,100%{box-shadow:0 0 0 0 rgba(23,184,111,.5)}
+  60%{box-shadow:0 0 0 4px rgba(23,184,111,0)}
+}
+.pill--gate{color:var(--amber);background:var(--amber-bg);border:1px solid rgba(165,106,28,.24)}
+
+/* ============ 按钮 ============ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;padding:0 12px;
+  border:1px solid var(--line);border-radius:8px;background:#fff;
+  font-size:11.5px;color:var(--ink-2);white-space:nowrap;transition:all .16s;
+}
+.btn:hover{border-color:var(--line-2);color:var(--ink)}
+.btn--outline-red{border-color:rgba(176,69,47,.3);color:var(--red);background:#fdf5f2}
+.btn--outline-red:hover{background:var(--red-bg);border-color:rgba(176,69,47,.45);color:var(--red)}
+.btn--solid{background:var(--moss);border-color:var(--moss);color:#fff}
+.btn--solid:hover{background:#095837;border-color:#095837;color:#fff}
+.btn--ghost{border-color:transparent;color:var(--muted)}
+.btn--ghost:hover{background:#f1f3f1;border-color:transparent;color:var(--ink)}
+
+/* ============ KPI：五格一行放在身份卡右侧空档，只读不参与筛选 ============ */
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin-top:auto}
+.stat{
+  display:flex;flex-direction:column;gap:3px;padding:0 0 0 16px;
+  border-left:1px solid var(--line);
+}
+.stat:first-child{border-left:0;padding-left:0}
+.stat__k{
+  display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:9px;
+  letter-spacing:.08em;color:var(--muted);white-space:nowrap;
+}
+.stat__k i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.stat__v{
+  font-family:var(--mono);font-size:18px;font-weight:500;line-height:1.1;color:var(--ink);
+  font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap;
+}
+.stat__v small{font-family:var(--sans);font-size:9.5px;color:var(--muted);margin-left:3px;letter-spacing:0;font-weight:400}
+.stat--key .stat__v{color:var(--moss)}
+.stat--warn .stat__v{color:var(--amber)}
+.s-run i{background:var(--moss-bright)}
+.s-warn i{background:var(--amber)}
+.s-ok i{background:var(--moss)}
+.s-fail i{background:var(--red)}
+
+/* ============ 主区两列 ============ */
+.work{display:grid;grid-template-columns:minmax(0,1fr) 404px;gap:14px;align-items:start}
+.colL{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{
+  border:1px solid var(--line);border-radius:12px;background:var(--card);
+  box-shadow:var(--sh-panel);overflow:hidden;
+}
+.card__head{
+  display:flex;align-items:center;gap:14px;min-height:46px;padding:0 18px;
+  border-bottom:1px solid var(--line);background:#fff;
+}
+.card__title{display:flex;align-items:center;gap:9px;min-width:0}
+.card__title b{font-size:12.5px;font-weight:600;letter-spacing:.01em}
+.card__title .hint{font-size:10px;color:var(--muted);letter-spacing:0;white-space:nowrap}
+.card__foot{
+  display:flex;align-items:center;gap:10px;padding:8px 18px;border-top:1px solid var(--line);
+  background:#fff;font-size:10px;color:var(--muted);
+}
+.card__foot .mono{margin-left:auto;font-size:9.5px;letter-spacing:.02em;color:var(--line-2)}
+.fold-btn{
+  display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;
+  margin-left:auto;border:1px solid transparent;border-radius:6px;color:var(--muted);transition:all .16s;
+}
+.fold-btn:hover{color:var(--ink);border-color:var(--line);background:#fff}
+
+/* ============ 流程进度：只读节点轨道 ============ */
+.prog{display:flex;align-items:center;gap:9px;margin-left:auto}
+.prog__bar{width:104px;height:4px;border-radius:2px;background:#ecefec;overflow:hidden}
+.prog__bar i{display:block;height:100%;background:linear-gradient(90deg,var(--moss),var(--moss-bright));border-radius:2px}
+.prog em{font-style:normal;font-size:9.5px;letter-spacing:.06em;color:var(--muted)}
+/* 轨道区放大：上下留白与节点高度一并增加，节点信息更舒展 */
+.pipe{display:flex;align-items:stretch;padding:24px 20px 26px}
+.node{
+  position:relative;flex:1 1 0;min-width:128px;max-width:200px;display:flex;flex-direction:column;gap:9px;
+  min-height:168px;padding:18px 15px 15px;border:1px solid var(--line);border-radius:10px;background:#fff;
+  text-align:left;transition:border-color .16s,box-shadow .16s,background .16s;
+}
+.node:hover{border-color:var(--line-2)}
+.node__i{
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--line-2);
+}
+.node__n{font-size:12.5px;font-weight:600;letter-spacing:.01em;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node__e{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node__f{
+  display:flex;align-items:center;gap:5px;margin-top:auto;padding-top:9px;border-top:1px dashed var(--line);
+  font-size:10px;color:var(--muted);
+}
+.node__f s{width:5px;height:5px;border-radius:50%;background:var(--line-2);text-decoration:none;flex:0 0 auto}
+.node__f em{margin-left:auto;font-style:normal;font-family:var(--mono);font-size:9.5px;color:var(--line-2)}
+/* 四种节点态：成功 / 运行中 / 等待人工 / 待运行 */
+.node.is-ok .node__f s{background:var(--moss)}
+.node.is-ok .node__f{color:var(--ink-2)}
+.node.is-run{border-color:rgba(11,107,68,.34);background:linear-gradient(180deg,rgba(238,245,239,.9),#fff 62%)}
+.node.is-run .node__f s{background:var(--moss-bright);animation:blink 1.8s infinite}
+.node.is-run .node__f{color:var(--moss)}
+.node.is-gate{border-color:rgba(165,106,28,.34);background:linear-gradient(180deg,rgba(247,237,218,.85),#fff 62%)}
+.node.is-gate .node__f s{background:var(--amber)}
+.node.is-gate .node__f{color:var(--amber)}
+.node.is-todo{border-style:dashed;background:#fff}
+.node.is-todo .node__n,.node.is-todo .node__e{color:var(--muted)}
+/* 选中态用中性描边，不和状态色抢语义 */
+.node.is-sel{border-color:var(--ink-2);box-shadow:0 0 0 3px rgba(22,29,24,.06);background:#fff}
+.link{display:flex;align-items:center;flex:0 1 46px;min-width:16px;padding:0 6px}
+.link::before{
+  content:"";flex:1;height:1px;background:var(--line-2);
+}
+.link::after{
+  content:"";width:4px;height:4px;margin-left:-4px;border-top:1px solid var(--line-2);border-right:1px solid var(--line-2);
+  transform:rotate(45deg);
+}
+.link.is-done::before{background:rgba(11,107,68,.45)}
+.link.is-done::after{border-color:rgba(11,107,68,.45)}
+.link.is-wait::before{background:repeating-linear-gradient(90deg,var(--line-2) 0 4px,transparent 4px 8px)}
+
+/* ============ 实时输出 ============ */
+.live{
+  display:inline-flex;align-items:center;gap:5px;height:18px;padding:0 7px;border-radius:999px;
+  background:var(--moss-tint);color:var(--moss);font-size:9.5px;letter-spacing:.06em;
+}
+.live s{width:4px;height:4px;border-radius:50%;background:var(--moss-bright);text-decoration:none;animation:blink 1.8s infinite}
+.seg{display:flex;align-items:center;gap:2px;margin-left:auto;padding:2px;border:1px solid var(--line);border-radius:8px;background:#f5f6f5}
+.seg button{
+  height:24px;padding:0 9px;border-radius:6px;font-size:11px;color:var(--muted);transition:all .16s;white-space:nowrap;
+}
+.seg button:hover{color:var(--ink)}
+.seg button.is-on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(22,29,24,.07)}
+.switch{
+  display:inline-flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted);white-space:nowrap;
+}
+.switch s{
+  position:relative;width:24px;height:13px;border-radius:999px;background:var(--line-2);text-decoration:none;transition:background .18s;
+}
+.switch s::after{
+  content:"";position:absolute;left:2px;top:2px;width:9px;height:9px;border-radius:50%;background:#fff;
+  transition:transform .18s;box-shadow:0 1px 1px rgba(22,29,24,.2);
+}
+.switch.is-on{color:var(--moss)}
+.switch.is-on s{background:var(--moss)}
+.switch.is-on s::after{transform:translateX(11px)}
+
+.evs{max-height:462px;overflow:auto;padding:6px 18px 10px}
+.evs::-webkit-scrollbar{width:8px}
+.evs::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px;border:2px solid var(--card)}
+.ev{
+  display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;padding:7px 8px 7px 0;
+  border-bottom:1px dashed rgba(230,225,213,.8);
+}
+.ev:last-child{border-bottom:0}
+.ev.is-hidden{display:none}
+.ev__t{font-family:var(--mono);font-size:9.5px;line-height:1.9;color:var(--line-2);letter-spacing:.02em}
+.ev__k{
+  display:inline-flex;align-items:center;height:16px;padding:0 5px;margin-right:7px;
+  border-radius:4px;font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;vertical-align:1px;
+}
+.k-sys{background:#f2f0e8;color:var(--slate)}
+.k-tool{background:var(--blue-bg);color:var(--blue)}
+.k-res{background:var(--moss-tint);color:var(--moss)}
+.k-txt{background:#f5f6f5;color:var(--ink-2)}
+.k-err{background:var(--red-bg);color:var(--red)}
+.k-hum{background:var(--amber-bg);color:var(--amber)}
+.ev__c{display:inline;font-size:11.5px;color:var(--ink-2);line-height:1.65}
+.ev__c code{
+  font-family:var(--mono);font-size:10.5px;color:var(--ink);
+  padding:1px 4px;border:1px solid var(--line);border-radius:4px;background:#fff;
+}
+.ev__c .rep{
+  font-family:var(--mono);font-size:9px;color:var(--muted);margin-left:3px;
+}
+.ev[data-kind="error"]{background:linear-gradient(90deg,var(--red-bg),rgba(248,232,226,0) 72%)}
+.ev[data-kind="human"]{background:linear-gradient(90deg,var(--amber-bg),rgba(247,237,218,0) 72%)}
+.ev__more{margin-left:6px;font-size:10.5px;color:var(--muted);border-bottom:1px dashed var(--line-2);white-space:nowrap}
+.ev__more:hover{color:var(--moss);border-color:rgba(11,107,68,.4)}
+
+/* ============ 右栏：节点面板 ============ */
+/* 面板贴顶：头部/页签/底部操作固定，中间任务书区独立滚动，保证人工关口按钮常驻可见 */
+.panel{position:sticky;top:70px;display:flex;flex-direction:column;max-height:calc(100vh - 86px)}
+.panel__head{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:14px 18px 12px;border-bottom:1px solid var(--line)}
+.panel__title{display:flex;flex-direction:column;gap:2px;min-width:0}
+.panel__title b{font-size:13px;font-weight:600;letter-spacing:.01em}
+.panel__title small{font-size:10px;color:var(--muted)}
+.panel__head .pill{margin-left:auto}
+.ptabs{flex:0 0 auto;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--line);background:#fff}
+.ptab{
+  position:relative;display:flex;align-items:center;gap:5px;height:34px;font-size:11.5px;color:var(--muted);transition:color .16s;
+}
+.ptab:hover{color:var(--ink)}
+.ptab.is-on{color:var(--ink)}
+.ptab.is-on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1.5px;background:var(--moss)}
+.ptab .n{font-family:var(--mono);font-size:9px;color:var(--line-2)}
+.ptab.is-on .n{color:var(--moss)}
+.pbody{flex:1;min-height:0;overflow:auto;padding:14px 18px 4px}
+.pane{display:none}
+.pane.is-on{display:block}
+/* 面板内滚动条收窄，避免和纸感底色打架 */
+.pbody::-webkit-scrollbar{width:8px}
+.pbody::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px;border:2px solid var(--card)}
+
+.flds{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;padding-bottom:13px;border-bottom:1px dashed var(--line)}
+.fld{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fld--wide{grid-column:1/-1}
+.fld__k{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted)}
+.fld__v{font-size:11.5px;color:var(--ink-2);line-height:1.5}
+.fld__v b{font-weight:600;color:var(--ink)}
+
+.sec{padding:12px 0 10px;border-bottom:1px dashed var(--line)}
+.sec:last-child{border-bottom:0}
+.sec__h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sec__h h4{margin:0;font-size:11.5px;font-weight:600;color:var(--ink);letter-spacing:.01em}
+.sec__n{margin-left:auto;font-family:var(--mono);font-size:9px;letter-spacing:.06em;color:var(--muted)}
+.sec__h .fold{font-size:10px;color:var(--muted);border-bottom:1px dashed var(--line-2)}
+.sec__h .fold:hover{color:var(--moss);border-color:rgba(11,107,68,.4)}
+.sec.is-fold .sec__b{display:none}
+
+.diff{font-size:10.5px;color:var(--ink-2)}
+.diff th{
+  padding:5px 8px;border-bottom:1px solid var(--line);background:#fff;
+  font-family:var(--mono);font-size:8.5px;font-weight:400;letter-spacing:.08em;color:var(--muted);text-align:left;
+}
+.diff td{padding:6px 8px;border-bottom:1px dashed rgba(230,225,213,.9);white-space:nowrap}
+.diff tr:last-child td{border-bottom:0}
+.diff td:first-child{white-space:normal}
+.d-up{color:var(--red)}
+.d-down{color:var(--moss)}
+.diff__note{margin:7px 0 0;font-size:10px;color:var(--muted);line-height:1.6}
+
+.quote{
+  margin:0;padding:8px 10px 8px 12px;border-left:2px solid var(--amber);border-radius:0 6px 6px 0;
+  background:#fdfaf3;font-size:11px;color:var(--ink-2);line-height:1.65;
+}
+.quote__tag{display:block;margin-bottom:4px;font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;color:var(--amber)}
+
+.hum{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.hum li{font-size:11px;color:var(--ink-2);line-height:1.6}
+.hum .tm{font-family:var(--mono);font-size:9px;color:var(--muted);margin-right:6px}
+.hum .src{
+  display:inline-block;margin-right:5px;padding:0 5px;border:1px solid var(--line);border-radius:4px;
+  background:#fff;font-size:9px;color:var(--slate);
+}
+
+.outs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.outs li{position:relative;padding-left:12px;font-size:11px;color:var(--ink-2);line-height:1.6}
+.outs li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:var(--line-2)}
+
+.panel__foot{flex:0 0 auto;padding:12px 18px 14px;border-top:1px solid var(--line);background:#fff}
+.panel__foot .hint{margin:0 0 9px;font-size:10px;color:var(--muted);line-height:1.6}
+.acts{display:flex;align-items:center;gap:7px}
+.acts .btn{flex:1;padding:0 8px}
+
+/* 产物 / 事件流 pane 的轻量列表 */
+.art{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;transition:border-color .16s}
+.art + .art{margin-top:7px}
+.art:hover{border-color:var(--line-2)}
+.art__i{
+  display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:0 0 auto;
+  border-radius:7px;background:var(--moss-tint);color:var(--moss);font-family:var(--mono);font-size:9px;
+}
+.art__b{min-width:0}
+.art__n{display:block;font-size:11.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.art__m{font-family:var(--mono);font-size:9px;color:var(--muted)}
+.art__go{margin-left:auto;font-size:10.5px;color:var(--moss);white-space:nowrap}
+.pev{padding:7px 0;border-bottom:1px dashed rgba(230,225,213,.8);font-size:11px;color:var(--ink-2);line-height:1.6}
+.pev:last-child{border-bottom:0}
+.pev .tm{font-family:var(--mono);font-size:9px;color:var(--muted);margin-right:6px}
+
+/* ============ Toast ============ */
+.toast{
+  position:fixed;left:50%;bottom:28px;z-index:60;display:flex;align-items:center;gap:8px;
+  padding:9px 14px;border:1px solid var(--line-2);border-radius:9px;background:var(--ink);color:#f7f5ee;
+  font-size:11.5px;box-shadow:0 20px 40px -24px rgba(22,29,24,.7);opacity:0;transform:translate(-50%,10px);
+  pointer-events:none;transition:opacity .2s,transform .2s;
+}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+.toast i{width:5px;height:5px;border-radius:50%;background:var(--moss-bright)}
+
+/* ============ 断点 ============ */
+@media (max-width:1320px){
+  /* 中屏：右栏收窄，统计仍一行五格 */
+  .head__body{grid-template-columns:minmax(0,1fr) 520px}
+}
+@media (max-width:1240px){
+  .work{grid-template-columns:minmax(0,1fr)}
+  .panel{position:static;max-height:none}
+  .pbody{overflow:visible}
+}
+@media (max-width:1000px){
+  /* 窄屏：右栏落到身份信息下方，统计保持一行五格 */
+  .head__body{grid-template-columns:minmax(0,1fr);gap:14px}
+  .head__side{min-width:0}
+  .head__act{justify-content:flex-start}
+  .stat{padding-left:12px}
+  .pipe{flex-wrap:wrap;gap:10px}
+  .link{display:none}
+  .node{max-width:none;min-width:150px;min-height:150px}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand__mark">S</span>
+    <span class="brand__word">SOP 工作台</span>
+  </div>
+  <nav class="tabs" aria-label="SOP 工作台">
+    <a class="tab" href="sop-items-redesign-v1.html">事项<span class="tab__n">18</span></a>
+    <a class="tab" href="sop-templates-redesign-v1.html">流程模板</a>
+    <a class="tab is-active" href="sop-runs-redesign-v1.html">运行记录</a>
+    <a class="tab" href="sop-approvals-redesign-v1.html">审批中心<span class="tab__dot">3</span></a>
+    <a class="tab" href="sop-schedules-redesign-v1.html">定时事项</a>
+  </nav>
+  <div class="topbar__right">
+    <button class="project">
+      增长中台 <span class="project__sep"></span> <b>产品知识库</b>
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <button class="icon-btn" title="更多">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="page">
+
+  <!-- 开篇：身份在左，操作与五个统计放在右侧空档（不额外占高） -->
+  <section class="head rise">
+    <div class="head__body">
+      <div class="head__main">
+        <div class="head__top">
+          <a class="back" href="sop-runs-redesign-v1.html">← 返回运行记录</a>
+          <span class="msep"></span>
+          <span class="head__date mono">2026-12-12 周五 · 10:24 起</span>
+        </div>
+        <div class="head__title">
+          <h1>竞品价格监控周报</h1>
+          <span class="pill pill--run"><s></s>运行中</span>
+          <span class="pill pill--gate"><s></s>等待人工确认</span>
+        </div>
+        <div class="head__meta">
+          <span class="mk">run-9c41f2</span>
+          <span class="msep"></span>
+          <span>模板 <b>竞品分析 v3</b></span>
+          <span class="msep"></span>
+          <span>定时触发 · 每周一 09:00</span>
+          <span class="msep"></span>
+          <span>已运行 <b class="mono">00:42:16</b></span>
+          <span class="msep"></span>
+          <span>执行人 <b>林舟</b></span>
+        </div>
+      </div>
+
+      <!-- 右栏：操作一行 + KPI 一行，竖向撑满左栏高度 -->
+      <div class="head__side">
+        <div class="head__act">
+          <button class="btn btn--ghost" data-toast="已打开事项「竞品价格监控周报」">查看事项</button>
+          <button class="btn" data-toast="已请求暂停，当前节点跑完后停止">暂停</button>
+          <button class="btn btn--outline-red" data-toast="已取消本次运行">取消运行</button>
+        </div>
+
+        <!-- KPI：只读，不参与筛选 -->
+        <div class="stats">
+          <div class="stat stat--key s-run">
+            <span class="stat__k"><i></i>已运行</span>
+            <span class="stat__v">00:42<small>16</small></span>
+          </div>
+          <div class="stat s-ok">
+            <span class="stat__k"><i></i>事件</span>
+            <span class="stat__v">128<small>条</small></span>
+          </div>
+          <div class="stat">
+            <span class="stat__k"><i></i>工具调用</span>
+            <span class="stat__v">26<small>次</small></span>
+          </div>
+          <div class="stat stat--warn s-warn">
+            <span class="stat__k"><i></i>自动重试</span>
+            <span class="stat__v">1<small>次</small></span>
+          </div>
+          <div class="stat s-ok">
+            <span class="stat__k"><i></i>已产出</span>
+            <span class="stat__v">2<small>份</small></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="work rise">
+    <div class="colL">
+
+      <!-- 流程进度：只读轨道，点击节点联动右栏任务书 -->
+      <section class="card">
+        <header class="card__head">
+          <div class="card__title">
+            <b>流程进度</b>
+            <span class="hint">只读视图 · 点击节点查看任务书</span>
+          </div>
+          <div class="prog">
+            <div class="prog__bar"><i style="width:60%"></i></div>
+            <em class="mono">3 / 5 节点</em>
+          </div>
+          <button class="fold-btn" id="foldPipe" title="收起流程进度">⌃</button>
+        </header>
+
+        <div class="pipe" id="pipe">
+          <button class="node is-ok" data-node="1">
+            <span class="node__i">01</span>
+            <span class="node__n">舆情采集</span>
+            <span class="node__e">平台智能体</span>
+            <span class="node__f"><s></s>成功<em>04:12</em></span>
+          </button>
+          <span class="link is-done"></span>
+
+          <button class="node is-ok" data-node="2">
+            <span class="node__i">02</span>
+            <span class="node__n">价格抽取</span>
+            <span class="node__e">脚本 · 站点解析</span>
+            <span class="node__f"><s></s>成功<em>06:38</em></span>
+          </button>
+          <span class="link is-done"></span>
+
+          <button class="node is-ok" data-node="3">
+            <span class="node__i">03</span>
+            <span class="node__n">竞品比对</span>
+            <span class="node__e">平台智能体</span>
+            <span class="node__f"><s></s>成功<em>12:04</em></span>
+          </button>
+          <span class="link is-done"></span>
+
+          <button class="node is-gate is-sel" data-node="4">
+            <span class="node__i">04</span>
+            <span class="node__n">人工确认</span>
+            <span class="node__e">人工关口 · 林舟</span>
+            <span class="node__f"><s></s>等待处理<em>00:31</em></span>
+          </button>
+          <span class="link is-wait"></span>
+
+          <button class="node is-todo" data-node="5">
+            <span class="node__i">05</span>
+            <span class="node__n">周报生成</span>
+            <span class="node__e">平台智能体</span>
+            <span class="node__f"><s></s>待运行<em>—</em></span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 实时输出：事件流按类型过滤 -->
+      <section class="card">
+        <header class="card__head">
+          <div class="card__title">
+            <b>实时输出</b>
+            <span class="live"><s></s>接收中</span>
+            <span class="hint">重复工具调用已合并</span>
+          </div>
+          <div class="seg" id="seg">
+            <button class="is-on" data-kind="all">全部</button>
+            <button data-kind="tool">工具</button>
+            <button data-kind="text">文本</button>
+            <button data-kind="error">错误</button>
+          </div>
+          <button class="switch is-on" id="autoscroll"><s></s>自动滚动</button>
+        </header>
+
+        <div class="evs" id="evs">
+          <div class="ev" data-kind="sys">
+            <span class="ev__t">10:24:06</span>
+            <div><span class="ev__k k-sys">节点开始</span><span class="ev__c">舆情采集 · 平台智能体</span></div>
+          </div>
+          <div class="ev" data-kind="tool">
+            <span class="ev__t">10:24:09</span>
+            <div><span class="ev__k k-tool">工具</span><span class="ev__c"><code>web.search</code><span class="rep">×3</span> 关键词「空气炸锅 竞品 价格」</span></div>
+          </div>
+          <div class="ev" data-kind="result">
+            <span class="ev__t">10:24:31</span>
+            <div><span class="ev__k k-res">结果</span><span class="ev__c">抓取 42 条舆情，去重后保留 31 条，命中 6 个竞品</span></div>
+          </div>
+          <div class="ev" data-kind="text">
+            <span class="ev__t">10:24:38</span>
+            <div><span class="ev__k k-txt">文本</span><span class="ev__c">已锁定 A 站与 B 站主推位商品，按 SKU 归并出 36 条价格样本。</span></div>
+          </div>
+          <div class="ev" data-kind="sys">
+            <span class="ev__t">10:24:41</span>
+            <div><span class="ev__k k-sys">节点完成</span><span class="ev__c">舆情采集 · 用时 <span class="mono">04:12</span> → 流转至「价格抽取」</span></div>
+          </div>
+          <div class="ev" data-kind="tool">
+            <span class="ev__t">10:24:55</span>
+            <div><span class="ev__k k-tool">工具</span><span class="ev__c"><code>page.open</code><span class="rep">×6</span> 逐个打开竞品详情页抓取到手价</span></div>
+          </div>
+          <div class="ev" data-kind="error">
+            <span class="ev__t">10:25:08</span>
+            <div><span class="ev__k k-err">重试</span><span class="ev__c">B 站选择器失效，已自动重试 1 次并切换备用规则</span></div>
+          </div>
+          <div class="ev" data-kind="result">
+            <span class="ev__t">10:25:14</span>
+            <div><span class="ev__k k-res">结果</span><span class="ev__c">抽取 36 个 SKU 的到手价，缺失 2 个（已标记，不阻塞）</span></div>
+          </div>
+          <div class="ev" data-kind="sys">
+            <span class="ev__t">10:25:31</span>
+            <div><span class="ev__k k-sys">节点完成</span><span class="ev__c">价格抽取 · 用时 <span class="mono">06:38</span> → 流转至「竞品比对」</span></div>
+          </div>
+          <div class="ev" data-kind="tool">
+            <span class="ev__t">10:25:50</span>
+            <div><span class="ev__k k-tool">工具</span><span class="ev__c"><code>sheet.write</code> 写入「价格差异表 v2」</span></div>
+          </div>
+          <div class="ev" data-kind="text">
+            <span class="ev__t">10:26:02</span>
+            <div><span class="ev__k k-txt">文本</span><span class="ev__c">比对完成：32 个 SKU 价格一致，3 处差异超过 5%，需要人工确认口径。</span></div>
+          </div>
+          <div class="ev" data-kind="human">
+            <span class="ev__t">10:26:18</span>
+            <div><span class="ev__k k-hum">人工</span><span class="ev__c">进入「人工确认」关卡，等待林舟处理；超过 30 分钟将提醒</span></div>
+          </div>
+        </div>
+
+        <footer class="card__foot">
+          <span>连接正常 · 最后心跳 10:26:18</span>
+          <span class="mono">ws · /sop/runs/9c41f2/stream</span>
+        </footer>
+      </section>
+    </div>
+
+    <!-- 右栏：选中节点的人工关口面板 -->
+    <aside class="card panel">
+      <header class="panel__head">
+        <div class="panel__title">
+          <b>人工确认</b>
+          <small>人工关口 · 第 04 步</small>
+        </div>
+        <span class="pill pill--gate"><s></s>等待处理</span>
+      </header>
+
+      <nav class="ptabs" id="ptabs">
+        <button class="ptab is-on" data-pane="tb">任务书</button>
+        <button class="ptab" data-pane="ev">事件流<span class="n">12</span></button>
+        <button class="ptab" data-pane="art">产物<span class="n">2</span></button>
+      </nav>
+
+      <div class="pbody">
+        <!-- 任务书：先给结论（要确认什么），再给背景与要求 -->
+        <div class="pane is-on" data-pane="tb">
+          <div class="flds">
+            <div class="fld fld--wide">
+              <span class="fld__k">角色与目标</span>
+              <span class="fld__v">人工关口 · 核对 <b>3 处</b>价格差异，确认后继续生成周报</span>
+            </div>
+            <div class="fld">
+              <span class="fld__k">事项背景</span>
+              <span class="fld__v">竞品价格监控周报</span>
+            </div>
+            <div class="fld">
+              <span class="fld__k">上游步骤产物</span>
+              <span class="fld__v">竞品比对 · 价格差异表 v2</span>
+            </div>
+          </div>
+
+          <section class="sec">
+            <div class="sec__h">
+              <h4>需要确认什么</h4>
+              <span class="sec__n">3 处差异</span>
+            </div>
+            <div class="sec__b">
+              <table class="diff">
+                <thead>
+                  <tr><th>商品</th><th>A 站到手价</th><th>B 站到手价</th><th>差异</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>空气炸锅 AF-320</td><td class="mono">¥399</td><td class="mono">¥379</td><td class="mono d-up">+5.3%</td></tr>
+                  <tr><td>破壁机 BL-08</td><td class="mono">¥549</td><td class="mono">¥566</td><td class="mono d-down">-3.0%</td></tr>
+                  <tr><td>电煮锅 EC-15</td><td class="mono">¥129</td><td class="mono">¥119</td><td class="mono d-up">+8.4%</td></tr>
+                </tbody>
+              </table>
+              <p class="diff__note">差异按「券后到手价」计算；超过 5% 的 2 条需人工确认是否进入本周调价清单，其余仅记录。</p>
+            </div>
+          </section>
+
+          <section class="sec">
+            <div class="sec__h">
+              <h4>返工意见</h4>
+              <button class="fold" data-fold="rework">收起</button>
+            </div>
+            <div class="sec__b" id="rework">
+              <blockquote class="quote">
+                <span class="quote__tag">来自人工打回 · 12-12 10:31</span>
+                上一轮把 A 站券后价与 B 站原价直接对比，口径不一致；本周统一按到手价重算，并保留原价列备查。
+              </blockquote>
+            </div>
+          </section>
+
+          <section class="sec">
+            <div class="sec__h">
+              <h4>人工补充意见</h4>
+              <span class="sec__n">2 条</span>
+            </div>
+            <ul class="hum">
+              <li><span class="tm">10:28</span><span class="src">林舟</span>电煮锅 EC-15 的 B 站价含平台补贴，需按补贴前口径复核。</li>
+              <li><span class="tm">10:31</span><span class="src">林舟</span>差异表保留「原价 / 券后」两列，方便运营判断。</li>
+            </ul>
+          </section>
+
+          <section class="sec">
+            <div class="sec__h">
+              <h4>产出要求</h4>
+            </div>
+            <ul class="outs">
+              <li>差异结论需写明口径（到手价 / 原价）与数据时间点。</li>
+              <li>3 处差异逐条给结论：进入调价清单 / 继续观察。</li>
+              <li>通过后自动生成周报，并回写到事项「竞品价格监控周报」。</li>
+            </ul>
+          </section>
+        </div>
+
+        <!-- 事件流：只保留本节点相关事件 -->
+        <div class="pane" data-pane="ev">
+          <div class="pev"><span class="tm">10:25:33</span>节点开始 · 竞品比对</div>
+          <div class="pev"><span class="tm">10:25:50</span>工具 <code>sheet.write</code> 写入「价格差异表 v2」</div>
+          <div class="pev"><span class="tm">10:26:02</span>比对完成：3 处差异超过 5%，转人工确认</div>
+          <div class="pev"><span class="tm">10:26:18</span>进入人工关口，等待林舟处理</div>
+          <div class="pev"><span class="tm">10:31:07</span>人工补充意见 2 条，已写入任务书</div>
+        </div>
+
+        <!-- 产物：与本节点相关的中间产物 -->
+        <div class="pane" data-pane="art">
+          <div class="art">
+            <span class="art__i">XLS</span>
+            <span class="art__b">
+              <span class="art__n">价格差异表 v2.xlsx</span>
+              <span class="art__m">36 行 · 10:25 生成</span>
+            </span>
+            <button class="art__go" data-toast="已打开价格差异表 v2">打开</button>
+          </div>
+          <div class="art">
+            <span class="art__i">MD</span>
+            <span class="art__b">
+              <span class="art__n">竞品采集摘要.md</span>
+              <span class="art__m">2.4 KB · 10:24 生成</span>
+            </span>
+            <button class="art__go" data-toast="已打开竞品采集摘要">打开</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="panel__foot">
+        <p class="hint">通过后自动继续「周报生成」；打回会退回上游节点重跑，本节点结论作废。</p>
+        <div class="acts">
+          <button class="btn btn--solid" data-toast="已通过人工确认，继续「周报生成」">确认通过</button>
+          <button class="btn btn--outline-red" data-toast="已打回「竞品比对」重跑">打回上游</button>
+          <button class="btn" data-toast="补充信息已提交，将重跑本节点">补充重跑</button>
+        </div>
+      </footer>
+    </aside>
+  </div>
+</main>
+
+<div class="toast" id="toast"><i></i><span id="toastText"></span></div>
+
+<script>
+/* 原型内的轻交互：筛选事件、切换面板页签、折叠区块、按钮回执 */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+let toastTimer = null;
+function toast(text) {
+  $('#toastText').textContent = text;
+  const el = $('#toast');
+  el.classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-on'), 1900);
+}
+
+// 事件流按类型过滤：all 显示全部，其余按 data-kind 命中
+$$('#seg button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    $$('#seg button').forEach((b) => b.classList.toggle('is-on', b === btn));
+    const kind = btn.dataset.kind;
+    $$('#evs .ev').forEach((row) => {
+      row.classList.toggle('is-hidden', kind !== 'all' && row.dataset.kind !== kind);
+    });
+  });
+});
+
+// 右栏页签：同一时刻只显示一个 pane
+$$('#ptabs .ptab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    $$('#ptabs .ptab').forEach((t) => t.classList.toggle('is-on', t === tab));
+    $$('.pane').forEach((pane) => pane.classList.toggle('is-on', pane.dataset.pane === tab.dataset.pane));
+  });
+});
+
+// 折叠：按钮文案随状态切换
+$$('[data-fold]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const sec = btn.closest('.sec');
+    const folded = sec.classList.toggle('is-fold');
+    btn.textContent = folded ? '展开' : '收起';
+  });
+});
+
+// 流程进度折叠
+$('#foldPipe').addEventListener('click', (e) => {
+  const pipe = $('#pipe');
+  const hidden = pipe.hidden;
+  pipe.hidden = !hidden;
+  e.currentTarget.textContent = hidden ? '⌃' : '⌄';
+  e.currentTarget.title = hidden ? '收起流程进度' : '展开流程进度';
+});
+
+// 自动滚动开关（原型只切换视觉状态）
+$('#autoscroll').addEventListener('click', (e) => {
+  const on = e.currentTarget.classList.toggle('is-on');
+  toast(on ? '已开启自动滚动' : '已暂停自动滚动');
+});
+
+// 操作按钮统一回执
+$$('[data-toast]').forEach((btn) => {
+  btn.addEventListener('click', () => toast(btn.dataset.toast));
+});
+</script>
+</body>
+</html>

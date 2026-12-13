@@ -7,9 +7,9 @@
 <style>
 /* ============ 设计令牌：与其他五页共用同一套纸感编辑风 ============ */
 :root{
-  --paper:#fbfaf6;
+  --paper:#ffffff;
   --card:#ffffff;
-  --card-2:#fcfbf7;
+  --card-2:#ffffff;
   --ink:#161d18;
   --ink-2:#3b453d;
   --muted:#8b9088;
@@ -34,7 +34,7 @@
 html,body{margin:0}
 body{
   color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;
-  background:radial-gradient(120% 70% at 50% -20%,#fffefb 0%,rgba(255,254,251,0) 60%),var(--paper);
+  background:var(--paper);
   -webkit-font-smoothing:antialiased;
 }
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
@@ -44,7 +44,7 @@ a{color:inherit;text-decoration:none}
 /* ============ 顶部工作台导航（壳层，各页一致） ============ */
 .topbar{
   position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:26px;
-  height:56px;padding:0 32px;background:rgba(251,250,246,.86);
+  height:56px;padding:0 32px;background:rgba(255,255,255,.9);
   backdrop-filter:blur(10px) saturate(1.1);border-bottom:1px solid var(--line);
 }
 .brand{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
@@ -88,12 +88,10 @@ a{color:inherit;text-decoration:none}
 .brief{
   position:relative;display:grid;grid-template-columns:minmax(0,1fr) 468px;gap:28px;align-items:start;
   padding:22px 26px 20px;border:1px solid var(--line);border-radius:14px;
-  background:
-    radial-gradient(90% 120% at 92% -20%,rgba(23,184,111,.045),rgba(23,184,111,0) 58%),
-    radial-gradient(70% 90% at 0% 0%,#fffefb,rgba(255,254,251,0) 60%),var(--card);
+  background:var(--card);
   box-shadow:var(--sh-panel);overflow:hidden;
 }
-.brief::after{content:"";position:absolute;right:-120px;top:-140px;width:320px;height:320px;border-radius:50%;pointer-events:none;background:radial-gradient(circle at center,rgba(11,107,68,.05),transparent 62%);opacity:.7}
+.brief::after{content:"";position:absolute;right:-120px;top:-140px;width:320px;height:320px;border-radius:50%;pointer-events:none;background:none;opacity:.7}
 .brief__main{position:relative;z-index:1;min-width:0}
 .eyebrow{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
 .eyebrow .pulse{width:5px;height:5px;border-radius:50%;background:var(--moss-bright);box-shadow:0 0 0 0 rgba(23,184,111,.45);animation:pulse 2.4s infinite}
@@ -126,8 +124,25 @@ a{color:inherit;text-decoration:none}
 .stat--clock{cursor:default;background:linear-gradient(160deg,rgba(11,107,68,.06),rgba(11,107,68,.015));}
 .stat--clock .stat__v{font-size:15px;letter-spacing:.01em}
 .stat--clock .stat__k{color:var(--moss)}
-.brief__note{grid-column:2;margin:9px 2px 0;font-size:10px;color:var(--muted);text-align:right}
-.brief__note b{color:var(--ink-2);font-weight:600}
+/* 注释图标：把「需处理」的口径从卡片脚注收进气泡，移入即看解释 */
+.stat__info{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;margin-left:-1px;
+  border:1px solid rgba(176,69,47,.34);border-radius:50%;background:var(--red-bg);color:var(--red);
+  font-family:var(--serif);font-size:9px;font-style:italic;line-height:1;cursor:help;transition:all .16s}
+.stat__info:hover,.stat__info:focus-visible{outline:0;border-color:var(--red);background:var(--red);color:#fff}
+/* 气泡用 fixed 定位跟随图标：统计格是网格且裁切溢出，放在格子里会被切掉 */
+.tooltip{position:fixed;left:0;top:0;z-index:60;width:252px;padding:9px 11px;
+  border:1px solid var(--line-2);border-radius:9px;background:var(--card);
+  box-shadow:0 18px 36px -20px rgba(22,29,24,.45),0 0 0 1px rgba(22,29,24,.02);
+  font-size:10.5px;line-height:1.7;color:var(--ink-2);text-align:left;
+  opacity:0;visibility:hidden;transform:translateY(-4px);pointer-events:none;
+  transition:opacity .16s,transform .16s,visibility .16s}
+.tooltip.is-on{opacity:1;visibility:visible;transform:none}
+/* 小三角指着注释图标，--tip-x 由脚本按图标位置写入 */
+.tooltip::after{content:"";position:absolute;left:var(--tip-x,24px);top:-5px;width:8px;height:8px;margin-left:-4px;
+  background:var(--card);border-left:1px solid var(--line-2);border-top:1px solid var(--line-2);transform:rotate(45deg)}
+.tooltip.is-up::after{top:auto;bottom:-5px;border:0;border-right:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+.tooltip span{display:block;margin-bottom:2px;font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.tooltip b{color:var(--ink);font-weight:600}
 /* ============ 今日触发节拍：定时页专属的横向时间轴 ============ */
 .beat{position:relative;padding:13px 22px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:var(--sh-panel)}
 .beat__head{display:flex;align-items:center;gap:9px;font-size:11.5px;color:var(--ink-2)}
@@ -194,7 +209,7 @@ a{color:inherit;text-decoration:none}
 .lhead > span{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
 .lrow{position:relative;min-height:62px;padding-top:10px;padding-bottom:10px;border-bottom:1px solid var(--line);transition:background .16s}
 .lrow:last-child{border-bottom:0}
-.lrow:hover{background:#fdfcf8}
+.lrow:hover{background:#f8f9f8}
 /* 左侧状态轨：启用=亮绿 / 待配置=虚线灰 / 暂停=琥珀 / 连败止损=红 */
 .lrow::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:transparent}
 .lrow[data-status="enabled"]::before{background:var(--moss-bright)}
@@ -210,7 +225,7 @@ a{color:inherit;text-decoration:none}
 .c-name__s .c-art:hover{color:var(--moss);border-color:var(--moss)}
 .c-freq{font-size:12px;color:var(--ink-2)}
 .c-freq .pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:5px;font-size:10.5px}
-.pill--gray{background:#f2f0e9;color:#7d8279;box-shadow:inset 0 0 0 1px var(--line)}
+.pill--gray{background:#f1f3f1;color:#7d8279;box-shadow:inset 0 0 0 1px var(--line)}
 .c-next,.c-last{display:flex;flex-direction:column;gap:1px;min-width:0}
 .c-next > span:first-child{font-family:var(--mono);font-size:11.5px;color:var(--ink);letter-spacing:.01em}
 .c-next .sub,.c-last .sub{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -236,7 +251,7 @@ a{color:inherit;text-decoration:none}
 .b-sm--pri{background:var(--moss);border-color:var(--moss);color:#fff;font-weight:500}
 .b-sm--pri:hover{background:#0a5c3a;border-color:#0a5c3a;color:#fff}
 .b-sm--ghost{border-color:transparent;color:var(--muted);padding:0 6px}
-.b-sm--ghost:hover{color:var(--ink);background:#f2f0e9;border-color:transparent}
+.b-sm--ghost:hover{color:var(--ink);background:#f1f3f1;border-color:transparent}
 .b-sm--del{border-color:transparent;color:#a6a29a;padding:0 6px}
 .b-sm--del:hover{color:var(--red);background:var(--red-bg)}
 .b-sm[disabled]{opacity:.45;cursor:not-allowed}
@@ -253,10 +268,10 @@ a{color:inherit;text-decoration:none}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .drawer{position:relative;width:480px;max-width:96vw;height:100%;display:flex;flex-direction:column;background:var(--card);border-left:1px solid var(--line);box-shadow:-24px 0 60px -40px rgba(22,29,24,.5);animation:slide .26s cubic-bezier(.2,.7,.2,1)}
 @keyframes slide{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
-.dwr__h{padding:18px 22px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fffefb,var(--card))}
+.dwr__h{padding:18px 22px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#ffffff,var(--card))}
 .dwr__k{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
 .dwr__k .x{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;color:var(--muted);transition:all .16s}
-.dwr__k .x:hover{background:#f2f0e9;color:var(--ink)}
+.dwr__k .x:hover{background:#f1f3f1;color:var(--ink)}
 .dwr__t{margin-top:7px;font-size:16px;font-weight:600;letter-spacing:.01em}
 .dwr__meta{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:11px;color:var(--muted)}
 .sched-pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:5px;font-size:10.5px}
@@ -265,7 +280,7 @@ a{color:inherit;text-decoration:none}
 .sched-pill.is-on i{background:var(--moss-bright)}
 .sched-pill.is-pause{background:var(--amber-bg);color:var(--amber)}
 .sched-pill.is-pause i{background:var(--amber)}
-.sched-pill.is-draft{background:#f2f0e9;color:#7d8279}
+.sched-pill.is-draft{background:#f1f3f1;color:#7d8279}
 .sched-pill.is-draft i{background:var(--line-2)}
 .dwr__body{flex:1;overflow:auto;padding:4px 22px 20px}
 .dsec{padding:15px 0;border-bottom:1px dashed var(--line)}
@@ -332,7 +347,6 @@ a{color:inherit;text-decoration:none}
 }
 @media (max-width:1000px){
   .brief{grid-template-columns:minmax(0,1fr);gap:18px}
-  .brief__note{grid-column:1;text-align:left}
   .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width:900px){
@@ -407,7 +421,7 @@ a{color:inherit;text-decoration:none}
         <span class="stat__v"><span data-count="paused">2</span><small>条</small></span>
       </button>
       <button class="stat s-fail" data-stat="attention" aria-pressed="false">
-        <span class="stat__k"><i></i>需处理</span>
+        <span class="stat__k"><i></i>需处理<span class="stat__info" tabindex="0" role="img" aria-label="需处理统计口径">i</span></span>
         <span class="stat__v"><span data-count="attention">3</span><small>条</small></span>
       </button>
       <div class="stat stat--clock">
@@ -415,7 +429,6 @@ a{color:inherit;text-decoration:none}
         <span class="stat__v"><span>11:15</span><small>今天</small></span>
       </div>
     </div>
-    <p class="brief__note">需处理 = 最近一轮失败或已暂停，与上面各项<b>交叉计数</b></p>
   </section>
 
   <!-- 今日节拍：定时页专属的时间轴，一眼看清今天跑过什么、还差几轮 -->
@@ -790,6 +803,12 @@ a{color:inherit;text-decoration:none}
 
 <div class="toast" id="toast"><i></i><span id="toastText"></span></div>
 
+<!-- 统计口径气泡：内容随图标 data-tip 切换，位置由 JS 按视口夹取 -->
+<div class="tooltip" id="statTip" role="tooltip">
+  <span>统计口径</span>
+  需处理 = 最近一轮失败<b>或</b>已暂停，与上面各项<b>交叉计数</b>；同一条可能同时落进多个格子。
+</div>
+
 </main>
 <script>/* ---------- 演示用的小工具 ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -915,6 +934,36 @@ $$('.stat').forEach((btn) => {
 
 $('#kw').addEventListener('input', apply);
 ['#fltFreq', '#fltOwner', '#fltResult'].forEach((s) => $(s).addEventListener('change', apply));
+
+/* ---------- 注释图标的口径气泡 ---------- */
+const statTip = $('#statTip');
+
+/** 按图标的视口坐标摆放气泡：默认向下展开（图标在统计格下排，向上会压住格内数字），
+ *  贴底时翻到上方；左右夹在视口内，小三角始终对准图标中心 */
+function showTip(el) {
+  const r = el.getBoundingClientRect();
+  const w = statTip.offsetWidth;
+  const h = statTip.offsetHeight;
+  const cx = r.left + r.width / 2;
+  let top = r.bottom + 10;
+  if (top + h > innerHeight - 12) top = Math.max(12, r.top - h - 10);
+  const left = Math.min(Math.max(12, cx - w / 2), innerWidth - w - 12);
+  statTip.style.left = `${left}px`;
+  statTip.style.top = `${top}px`;
+  statTip.style.setProperty('--tip-x', `${cx - left}px`);
+  statTip.classList.toggle('is-up', top < r.top);
+  statTip.classList.add('is-on');
+}
+function hideTip() {
+  statTip.classList.remove('is-on');
+}
+// 悬停与键盘聚焦共用一套显隐，避免只用鼠标才看得到口径
+$$('.stat__info').forEach((el) => {
+  el.addEventListener('mouseenter', () => showTip(el));
+  el.addEventListener('mouseleave', hideTip);
+  el.addEventListener('focus', () => showTip(el));
+  el.addEventListener('blur', hideTip);
+});
 
 /* ---------- 抽屉：定时配置 ---------- */
 const drawer = $('#drawerWrap');

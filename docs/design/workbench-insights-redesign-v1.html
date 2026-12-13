@@ -1,0 +1,1717 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨匣 · 洞察重设计 v1</title>
+<style>
+/* ============ 设计令牌：沿用 SOP 工作台的纸感编辑风 ============ */
+:root{
+  --paper:#ffffff;
+  --card:#ffffff;
+  --soft:#f8f9f8;
+  --mute:#f1f3f1;
+  --track:#ecefec;
+  --ink:#161d18;
+  --ink-2:#3b453d;
+  --muted:#8b9088;
+  --line:#e6e1d5;
+  --line-2:#d5cfc1;
+  --moss:#0b6b44;
+  --moss-bright:#17b86f;
+  --moss-tint:#eef5ef;
+  --amber:#a56a1c;
+  --amber-bg:#f7edda;
+  --red:#b0452f;
+  --red-bg:#f8e8e2;
+  --blue:#2b5d8a;
+  --blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-panel:0 1px 0 rgba(22,29,24,.02),0 18px 40px -36px rgba(22,29,24,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:13px;
+  line-height:1.55;
+  background:var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+::selection{background:rgba(11,107,68,.14)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:transparent;border-radius:8px}
+*:hover::-webkit-scrollbar-thumb{background:var(--line-2)}
+
+/* ============ 壳层：左侧二级导航 + 右侧内容 ============ */
+.app{display:flex;height:100vh;min-height:720px;overflow:hidden}
+
+/* 导航：纸面卡片，选中项用苔绿细线 + 浅底，不走大面积填充 */
+.nav{
+  width:236px;flex:none;display:flex;flex-direction:column;
+  margin:12px 0 12px 12px;padding:14px 12px 12px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  box-shadow:var(--sh-panel);min-height:0;
+}
+.nav-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 12px}
+.brand{display:flex;align-items:baseline;gap:7px}
+.brand__mark{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:19px;height:19px;border:1px solid var(--ink);border-radius:50%;
+  font-family:var(--serif);font-size:11px;line-height:1;transform:translateY(1px);
+}
+.brand__word{font-family:var(--serif);font-size:15px;letter-spacing:.05em}
+.brand__beta{
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--moss);
+  border:1px solid rgba(11,107,68,.24);border-radius:999px;padding:1px 5px;
+  transform:translateY(-1px);background:var(--moss-tint);
+}
+.gear{
+  display:grid;place-items:center;width:26px;height:26px;border-radius:7px;
+  color:var(--muted);transition:.18s;
+}
+.gear:hover{color:var(--ink);background:var(--soft);border:1px solid var(--line)}
+.nav-new{
+  display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;margin:0 2px 12px;
+  border:1px solid var(--line-2);border-radius:8px;background:var(--card);
+  font-size:12.5px;color:var(--ink);transition:.18s;
+}
+.nav-new:hover{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.nav-new .plus{font-family:var(--mono);color:var(--moss);font-size:14px}
+.nav-scroll{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;
+  margin-bottom:1px;border-radius:7px;font-size:12.5px;color:var(--ink-2);
+  transition:background .16s,color .16s;
+}
+.nav-item svg{width:15px;height:15px;flex:none;color:var(--muted);transition:color .16s}
+.nav-item:hover{background:var(--soft);color:var(--ink)}
+.nav-item:hover svg{color:var(--ink-2)}
+.nav-item.is-active{background:var(--moss-tint);color:var(--moss);font-weight:500}
+.nav-item.is-active svg{color:var(--moss)}
+.nav-item.is-active::before{
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--moss);
+}
+.nav-count{
+  margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.nav-item.is-active .nav-count{color:var(--moss)}
+.nav-dot{
+  margin-left:auto;min-width:16px;height:16px;padding:0 4px;border-radius:999px;
+  background:var(--red);color:#fff;font-family:var(--mono);font-size:9px;line-height:16px;text-align:center;
+}
+.nav-group{
+  display:flex;align-items:center;gap:8px;margin:16px 0 6px;padding:12px 9px 0;
+  border-top:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.nav-group .add{margin-left:auto;color:var(--muted);font-size:13px;line-height:1}
+.nav-group .add:hover{color:var(--moss)}
+.folder{
+  display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;
+  font-size:12px;color:var(--ink-2);
+}
+.folder:hover{background:var(--soft)}
+.folder svg{width:13px;height:13px;color:var(--line-2)}
+.folder .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.nav-foot{padding-top:10px;border-top:1px solid var(--line)}
+.wk{
+  display:flex;align-items:center;gap:9px;padding:8px;border:1px solid var(--line);
+  border-radius:9px;background:#ffffff;width:100%;text-align:left;transition:.18s;
+}
+.wk:hover{border-color:rgba(11,107,68,.35);background:var(--moss-tint)}
+.wk__icon{
+  width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:7px;
+  background:var(--card);border:1px solid var(--line);color:var(--moss);
+}
+.wk__name{font-size:11.5px;color:var(--ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk__meta{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.02em}
+
+/* ============ 主区 ============ */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.topbar{
+  display:flex;align-items:center;gap:14px;height:52px;padding:0 28px;flex:none;
+  border-bottom:1px solid var(--line);background:rgba(255,255,255,.9);
+  backdrop-filter:blur(8px);
+}
+.crumb{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.crumb b{color:var(--ink-2);font-weight:500;letter-spacing:.06em}
+.crumb .sep{color:var(--line-2)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.avatar{
+  width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--moss-tint);border:1px solid rgba(11,107,68,.2);
+  color:var(--moss);font-family:var(--serif);font-size:11px;
+}
+.icon-btn{
+  display:grid;place-items:center;width:30px;height:30px;border-radius:8px;
+  border:1px solid transparent;color:var(--muted);transition:.16s;
+}
+.icon-btn:hover{color:var(--ink);background:var(--card);border-color:var(--line)}
+.page{flex:1;min-height:0;overflow-y:auto;padding:22px 28px 48px}
+.page-inner{max-width:1360px;margin:0 auto}
+
+/* ============ 载入编排：轻量上浮错峰 ============ */
+.rise{opacity:0;transform:translateY(9px);animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards}
+.rise:nth-of-type(1){animation-delay:.04s}
+.rise:nth-of-type(2){animation-delay:.10s}
+.rise:nth-of-type(3){animation-delay:.16s}
+.rise:nth-of-type(4){animation-delay:.22s}
+@keyframes rise{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .rise{animation:none;opacity:1;transform:none}
+  *{transition:none!important}
+}
+
+/* ============ 台账开篇：标题 + 统计马赛克 ============ */
+.brief{
+  display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:30px;align-items:start;
+  padding:22px 24px 20px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+  box-shadow:var(--sh-panel);margin-bottom:14px;
+}
+.eyebrow{
+  display:flex;align-items:center;gap:9px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.eyebrow .pulse{
+  width:5px;height:5px;border-radius:50%;background:var(--moss-bright);
+  animation:pulse 2.4s infinite;
+}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}
+  70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}
+  100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}
+}
+.eyebrow__date{margin-left:auto;color:var(--line-2)}
+.brief h1{
+  margin:8px 0 0;font-family:var(--serif);font-weight:600;font-size:25px;
+  line-height:1.35;letter-spacing:.02em;
+}
+.brief h1 em{font-style:normal;color:var(--moss);font-variant-numeric:tabular-nums}
+.brief__sub{
+  margin:8px 0 0;font-size:11.5px;line-height:1.7;color:var(--muted);max-width:46em;
+}
+.brief__sub b{color:var(--ink-2);font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.7);
+  font-size:10.5px;color:var(--ink-2);
+}
+.chip i{width:5px;height:5px;border-radius:50%;background:var(--moss);opacity:.75}
+.chip--ghost{color:var(--muted);border-style:dashed;background:transparent}
+
+/* 统计马赛克：1px 描边拼贴，点击即筛选 */
+.stats{
+  display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;
+}
+.stat{
+  display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+  padding:12px 13px 11px;background:var(--card);text-align:left;transition:background .18s;
+}
+.stat:hover{background:var(--soft)}
+.stat.is-on{background:var(--moss-tint);box-shadow:inset 0 0 0 1px rgba(11,107,68,.2)}
+.stat__k{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);
+  font-size:9px;letter-spacing:.1em;color:var(--muted);white-space:nowrap;
+}
+.stat__k i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.stat__v{
+  font-family:var(--mono);font-size:22px;font-weight:500;line-height:1;
+  font-variant-numeric:tabular-nums;letter-spacing:-.01em;
+}
+.stat__v small{font-family:var(--sans);font-size:9.5px;color:var(--muted);margin-left:3px;font-weight:400}
+.stat--all .stat__v{color:var(--moss)}
+.s-today i{background:var(--moss-bright)}
+.s-week i{background:var(--blue)}
+.s-pending i{background:var(--amber)}
+.s-star i{background:var(--red)}
+
+/* ============ 工具条 ============ */
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+.search{
+  display:flex;align-items:center;width:250px;height:32px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  transition:border-color .18s,box-shadow .18s;
+}
+.search:focus-within{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.search svg{margin:0 7px 0 10px;color:var(--muted);flex:none}
+.search input{
+  flex:1;min-width:0;border:0;outline:0;background:transparent;
+  font:inherit;font-size:12px;color:var(--ink);
+}
+.search input::placeholder{color:var(--line-2)}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:.16s;
+}
+.pill:hover{border-color:var(--line-2);color:var(--ink)}
+.pill.is-on{border-color:rgba(11,107,68,.35);background:var(--moss-tint);color:var(--moss)}
+.pill .caret{font-family:var(--mono);font-size:8px;color:var(--muted)}
+.tool-sep{width:1px;height:18px;background:var(--line);margin:0 3px}
+.spacer{flex:1}
+.meta{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:500}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{
+  display:grid;place-items:center;width:34px;height:30px;color:var(--muted);transition:.16s;
+}
+.seg button + button{border-left:1px solid var(--line)}
+.seg button.is-on{background:var(--moss-tint);color:var(--moss)}
+.seg button:hover{color:var(--ink)}
+
+/* ============ 内容栅格：主栏 + 侧记 ============ */
+.columns{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:22px;align-items:start}
+.group-head{
+  display:flex;align-items:center;gap:10px;margin:2px 0 10px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.group-head::after{content:"";flex:1;height:1px;background:var(--line)}
+.group-head b{color:var(--ink-2);font-weight:500;letter-spacing:.1em}
+.group-head .n{color:var(--line-2)}
+.group + .group{margin-top:22px}
+
+/* 卡片：顶部一张纸的封面骨架，信息全部压到底部 */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{
+  position:relative;display:flex;flex-direction:column;background:var(--card);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;text-align:left;
+  transition:border-color .2s,box-shadow .2s,transform .2s;cursor:pointer;
+}
+.card:hover{border-color:var(--line-2);box-shadow:0 12px 28px -24px rgba(22,29,24,.6);transform:translateY(-1.5px)}
+.cover{
+  position:relative;height:104px;padding:14px 15px;overflow:hidden;
+  background:#ffffff;border-bottom:1px solid var(--line);
+}
+.cover::before{
+  content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(22,29,24,.055) 1px,transparent 1px);
+  background-size:9px 9px;opacity:.5;
+}
+.cover .paper{
+  position:relative;width:66%;height:100%;padding:9px 10px;background:var(--card);
+  border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 14px -12px rgba(22,29,24,.6);
+}
+.cover .ln{display:block;height:3px;border-radius:2px;background:var(--track);margin-bottom:5px}
+.cover .ln.title{height:5px;width:62%;background:var(--line-2);margin-bottom:8px}
+.cover .ln.short{width:48%}
+.cover .kind{
+  position:absolute;right:10px;bottom:9px;display:flex;align-items:center;gap:5px;
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:var(--muted);
+}
+.card-star{
+  position:absolute;right:9px;top:9px;z-index:2;display:grid;place-items:center;
+  width:22px;height:22px;border-radius:50%;color:var(--line-2);background:rgba(255,255,255,.8);
+  border:1px solid transparent;transition:.16s;
+}
+.card-star:hover{color:var(--amber);border-color:var(--line);background:var(--card)}
+.card-star.is-on{color:var(--amber)}
+.card-body{padding:11px 13px 10px;display:flex;flex-direction:column;gap:6px}
+.card-title{
+  display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--ink);
+  letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.card-title .emoji{font-size:12px;flex:none}
+.card-desc{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.03em;color:var(--muted);min-width:0;
+}
+.card-desc .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-foot{
+  display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed var(--line);
+}
+.badge{
+  display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:4px;
+  font-size:9.5px;letter-spacing:.02em;
+}
+.badge i{width:4px;height:4px;border-radius:50%}
+.badge--draft{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.badge--draft i{background:var(--line-2)}
+.badge--wait{background:var(--amber-bg);color:var(--amber)}
+.badge--wait i{background:var(--amber)}
+.badge--done{background:var(--moss-tint);color:var(--moss)}
+.badge--done i{background:var(--moss)}
+.card-time{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--line-2);letter-spacing:.02em}
+.card-more{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--line-2)}
+.card-more:hover{background:var(--soft);color:var(--ink-2)}
+
+/* 行：发丝分隔，行内无边框；悬停浅底 + 左侧苔绿短线 */
+.rows{border-top:1px solid var(--line)}
+.row{
+  position:relative;display:flex;align-items:center;gap:12px;padding:11px 8px;
+  border-bottom:1px solid var(--line);cursor:pointer;transition:background .16s;text-align:left;width:100%;
+}
+.row:hover{background:var(--soft)}
+.row:hover::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;background:var(--moss);opacity:.6}
+.row__time{
+  width:44px;flex:none;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.row__glyph{
+  width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:6px;
+  background:var(--soft);border:1px solid var(--line);color:var(--ink-2);
+}
+.row__main{min-width:0;flex:1}
+.row__title{
+  display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.row__sub{
+  display:flex;align-items:center;gap:8px;margin-top:2px;font-family:var(--mono);
+  font-size:9.5px;color:var(--muted);letter-spacing:.02em;
+}
+.tags{display:flex;gap:4px;align-items:center}
+.tag{
+  height:16px;padding:0 5px;border-radius:3px;border:1px solid var(--line);
+  font-family:var(--sans);font-size:9.5px;line-height:15px;color:var(--ink-2);background:var(--card);
+}
+.tag.is-moss{background:var(--moss-tint);border-color:rgba(11,107,68,.22);color:var(--moss)}
+.tag.is-amber{background:var(--amber-bg);border-color:rgba(165,106,28,.22);color:var(--amber)}
+.tag.is-blue{background:var(--blue-bg);border-color:rgba(43,93,138,.2);color:var(--blue)}
+.row__end{display:flex;align-items:center;gap:10px;flex:none}
+.row__star{color:var(--line-2);display:grid;place-items:center;width:22px;height:22px;border-radius:5px}
+.row__star.is-on{color:var(--amber)}
+.row__star:hover{background:var(--soft);color:var(--amber)}
+.row .card-more{opacity:0;transition:opacity .16s}
+.row:hover .card-more{opacity:1}
+
+/* 空态 / 浮出提示 */
+.empty{
+  padding:56px 20px;text-align:center;border:1px dashed var(--line);border-radius:12px;
+  background:rgba(255,255,255,.6);
+}
+.empty__t{font-family:var(--serif);font-size:15px;letter-spacing:.04em}
+.empty__s{margin-top:6px;font-size:11.5px;color:var(--muted)}
+
+/* ============ 右侧「侧记」栏 ============ */
+.rail{display:flex;flex-direction:column;gap:12px;position:sticky;top:0}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:13px 14px}
+.panel__head{
+  display:flex;align-items:center;gap:8px;padding-bottom:9px;margin-bottom:9px;
+  border-bottom:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.panel__head .more{margin-left:auto;color:var(--line-2);letter-spacing:0}
+.quick{display:flex;flex-direction:column;gap:2px}
+.quick button{
+  display:flex;align-items:center;gap:9px;padding:7px 6px;border-radius:6px;
+  font-size:11.5px;color:var(--ink-2);text-align:left;transition:.16s;
+}
+.quick button:hover{background:var(--soft);color:var(--ink)}
+.quick .q{
+  width:22px;height:22px;display:grid;place-items:center;flex:none;border-radius:5px;
+  border:1px solid var(--line);background:var(--soft);color:var(--moss);
+}
+.quick .kbd{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--line-2)}
+.mini-row{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:11px;color:var(--ink-2)}
+.mini-row + .mini-row{border-top:1px dashed var(--line)}
+.mini-row .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.bars{display:flex;align-items:flex-end;gap:5px;height:64px;padding:4px 2px 0}
+.bars span{
+  flex:1;border-radius:2px 2px 0 0;background:var(--track);position:relative;
+  transition:background .16s;
+}
+.bars span.is-max{background:var(--moss-bright)}
+.bars span.is-mid{background:rgba(23,184,111,.42)}
+.bars span:hover{background:var(--moss)}
+.bars-x{display:flex;gap:5px;margin-top:5px;font-family:var(--mono);font-size:8px;color:var(--line-2)}
+.bars-x span{flex:1;text-align:center}
+.rail-note{font-size:10.5px;line-height:1.65;color:var(--muted);padding:2px 2px 0}
+.rail-note b{color:var(--ink-2);font-weight:500}
+
+/* 窄屏：侧记下沉，卡片两列 */
+@media (max-width:1180px){
+  .brief{grid-template-columns:minmax(0,1fr) 340px}
+  .columns{grid-template-columns:minmax(0,1fr)}
+  .rail{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:900px){
+  .nav{display:none}
+  .page{padding:18px}
+  .brief{grid-template-columns:minmax(0,1fr)}
+  .cards{grid-template-columns:minmax(0,1fr)}
+}
+
+/* ============ 洞察页：模式切换 ============ */
+.ins-view{display:none}
+.ins-view.is-on{display:block}
+.mode{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.mode button{
+  position:relative;display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;
+  font-size:11.5px;color:var(--muted);transition:.16s;
+}
+.mode button + button{border-left:1px solid var(--line)}
+.mode button:hover{color:var(--ink)}
+.mode button.is-on{background:var(--moss-tint);color:var(--moss);font-weight:500}
+.mode .new{width:4px;height:4px;border-radius:50%;background:var(--moss-bright)}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:.16s;white-space:nowrap;
+}
+.btn:hover{border-color:var(--line-2);color:var(--ink)}
+.btn--primary{border-color:rgba(11,107,68,.35);background:var(--moss);color:#fff}
+.btn--primary:hover{background:#0a5c3a;color:#fff}
+.btn--sm{height:25px;padding:0 8px;font-size:10px;gap:4px}
+
+/* ============ 主题洞察：左清单 + 右详情 ============ */
+.themes{display:grid;grid-template-columns:228px minmax(0,1fr);gap:14px;align-items:start}
+.tlist{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.tlist__head{
+  display:flex;align-items:center;padding:10px 12px 8px;border-bottom:1px solid var(--line);
+  font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--muted);
+}
+.tlist__head span:last-child{margin-left:auto;color:var(--line-2)}
+.tgroup{padding:8px 12px 3px;font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--line-2)}
+.titem{
+  position:relative;display:flex;gap:9px;width:100%;padding:8px 12px;text-align:left;
+  border-top:1px solid var(--line);transition:background .16s;
+}
+.titem:hover{background:var(--soft)}
+.titem.is-on{background:var(--moss-tint)}
+.titem.is-on::before{
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--moss);
+}
+.titem__glyph{
+  width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:6px;
+  border:1px solid var(--line);background:var(--card);font-family:var(--serif);font-size:11px;color:var(--ink-2);
+}
+.titem.is-on .titem__glyph{border-color:rgba(11,107,68,.3);color:var(--moss);background:var(--card)}
+.titem__name{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ink)}
+.titem > span:last-child{flex:1;min-width:0;overflow:hidden}
+.titem__meta{display:flex;align-items:center;gap:6px;margin-top:2px;font-family:var(--mono);font-size:8.5px;color:var(--muted)}
+.titem__meta .dot{width:4px;height:4px;border-radius:50%;background:var(--line-2)}
+.titem__meta .dot.is-run{background:var(--moss-bright)}
+.mini-flag{height:13px;padding:0 4px;border-radius:3px;background:var(--amber-bg);color:var(--amber);font-size:8px;line-height:13px}
+
+/* 详情纸面 */
+.detail{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:15px 17px;box-shadow:var(--sh-panel)}
+.detail__head{display:flex;align-items:flex-start;gap:14px}
+.detail h2{margin:0;font-family:var(--serif);font-size:19px;font-weight:600;letter-spacing:.02em}
+.detail__desc{margin:5px 0 0;font-size:11px;line-height:1.7;color:var(--muted);max-width:52em}
+.detail__acts{margin-left:auto;display:flex;gap:6px;flex:none}
+.strip{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:13px;
+}
+.strip div{background:var(--card);padding:8px 10px}
+.strip span{display:block;font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:var(--muted)}
+.strip b{font-family:var(--mono);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
+.scope{
+  display:flex;align-items:center;gap:9px;margin-top:9px;padding:8px 10px;
+  border:1px dashed var(--line-2);border-radius:8px;background:var(--soft);
+  font-size:10px;line-height:1.6;color:var(--muted);
+}
+.scope b{color:var(--ink-2);font-weight:500}
+.scope .btn{margin-left:auto}
+.sub{
+  display:flex;align-items:center;gap:9px;margin:15px 0 8px;
+  font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--muted);
+}
+.sub .n{color:var(--line-2)}
+.sub::after{content:"";flex:1;height:1px;background:var(--line)}
+
+/* 发现卡 */
+.finding{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.finding + .finding{margin-top:7px}
+.finding.is-inferred{background:rgba(247,237,218,.32)}
+.finding__head{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.finding h3{margin:5px 0 0;font-size:12px;font-weight:500;line-height:1.65;letter-spacing:.01em}
+.finding p{margin:4px 0 0;font-size:10.5px;line-height:1.8;color:var(--muted)}
+.refs{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.ref{
+  font-family:var(--mono);font-size:8px;color:var(--muted);border:1px solid var(--line);
+  border-radius:3px;padding:1px 5px;background:var(--soft);
+}
+
+/* 维度评分 */
+.scores{display:flex;flex-direction:column;gap:7px}
+.score{display:grid;grid-template-columns:62px minmax(0,1fr) 96px;align-items:center;gap:9px;font-size:10.5px;color:var(--ink-2)}
+.score__track{height:5px;border-radius:3px;background:var(--track);overflow:hidden}
+.score__track i{display:block;height:100%;border-radius:3px;background:var(--moss)}
+.score em{font-size:9px;font-style:normal;color:var(--muted);text-align:right}
+.scale-note{margin:8px 0 0;font-size:9.5px;line-height:1.7;color:var(--line-2)}
+
+/* 历史报告 */
+.reps{border-top:1px solid var(--line)}
+.rep{
+  display:flex;align-items:center;gap:10px;width:100%;padding:8px 4px;text-align:left;
+  border-bottom:1px solid var(--line);font-size:11px;transition:background .16s;
+}
+.rep:hover{background:var(--soft)}
+.rep__date{width:68px;flex:none;font-family:var(--mono);font-size:9px;color:var(--muted)}
+.rep__name{flex:1;color:var(--ink)}
+.rep__facts{font-size:9px;color:var(--line-2)}
+.rep__open{flex:none;font-size:9.5px;color:var(--moss)}
+.privacy{
+  display:flex;align-items:flex-start;gap:8px;margin-top:11px;padding:8px 10px;
+  border-radius:7px;background:var(--soft);font-size:9.5px;line-height:1.7;color:var(--muted);
+}
+.privacy svg{flex:none;margin-top:2px;color:var(--moss)}
+
+/* 主题档案：维度口径卡（一级页只讲主题怎么分析，不含评分） */
+.dimgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.dimcard{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.dimcard b{display:block;font-size:11px;font-weight:500;color:var(--ink)}
+.dimcard span{display:block;margin-top:3px;font-size:9.5px;line-height:1.7;color:var(--muted)}
+
+/* ============ 二级：报告详情（沿用现有实现的章节结构，只换纸感皮肤） ============ */
+.rp{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:24px;align-items:start}
+/* 顶部工具行：面包屑 + 导出类操作 */
+.rp-bar{display:flex;align-items:center;gap:10px;padding-bottom:11px;border-bottom:1px solid var(--line)}
+.rp-crumb{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--muted)}
+.rp-crumb b{font-weight:500;color:var(--ink-2)}
+.rp-crumb button{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 6px;border-radius:6px;color:var(--ink-2)}
+.rp-crumb button:hover{background:var(--soft);color:var(--ink)}
+.rp-acts{margin-left:auto;display:flex;gap:6px}
+/* 报告头：快照徽标 + 标题 + 元信息 + 提示条 */
+.rp-snap{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border:1px solid var(--line);border-radius:20px;background:var(--soft);font-size:9.5px;color:var(--ink-2);margin-top:18px}
+.rp-snap svg{color:var(--muted)}
+.rp h1{margin:10px 0 0;font-family:var(--serif);font-size:26px;font-weight:600;letter-spacing:.01em;line-height:1.32}
+.rp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:8px;font-size:9px;letter-spacing:.02em;color:var(--muted);font-variant-numeric:tabular-nums}
+.rp-meta i{width:2px;height:2px;border-radius:50%;background:var(--line-2)}
+.rp-notice{margin-top:13px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:10px;line-height:1.8;color:var(--muted)}
+/* 章节：01 / 02 / 03 … */
+.rp-sec{margin-top:22px;padding-top:16px;border-top:1px solid var(--line);scroll-margin-top:8px}
+.rp-sec--first{margin-top:20px;padding-top:0;border-top:0}
+.rp-sec__head{display:flex;align-items:baseline;gap:8px}
+.rp-sec__no{font-family:var(--mono);font-size:8.5px;letter-spacing:.16em;color:var(--moss)}
+.rp-sec__head h2{margin:0;font-size:12.5px;font-weight:600;letter-spacing:.03em}
+.rp-sec__head .n{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--muted)}
+.rp-sec__lead{margin:8px 0 0;font-size:10.5px;line-height:1.95;color:var(--ink-2);max-width:64em}
+/* 核心发现卡 */
+.fnd{position:relative;margin-top:9px;padding:10px 13px 11px 15px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.fnd::before{content:'';position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--moss)}
+.fnd.is-inf::before{background:var(--amber)}
+.fnd__head{display:flex;align-items:center;gap:7px}
+.fnd__tag{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:4px;background:var(--moss-tint);font-size:9px;color:var(--moss)}
+.fnd.is-inf .fnd__tag{background:var(--amber-bg);color:var(--amber)}
+.fnd__conf{font-size:9px;color:var(--muted)}
+.fnd h3{margin:6px 0 0;font-size:11.5px;font-weight:600;line-height:1.65}
+.fnd p{margin:5px 0 0;font-size:10.5px;line-height:1.9;color:var(--ink-2)}
+.fnd__refs{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.fnd__refs span{font-size:8.5px;padding:2px 6px;border:1px solid var(--line);border-radius:4px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* 证据链 / 反证 / 建议 行 */
+.rp-row{display:flex;align-items:baseline;gap:9px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.rp-row__no{flex:none;width:22px;font-family:var(--mono);font-size:8.5px;color:var(--moss)}
+.rp-row b{flex:none;max-width:40%;font-size:10.5px;font-weight:500}
+.rp-row span{font-size:10px;line-height:1.8;color:var(--ink-2)}
+.rp-row em{flex:none;margin-left:auto;font-style:normal;font-size:8.5px;color:var(--muted)}
+/* 结论 / 建议 */
+.rp-quote{margin:10px 0 0;padding:12px 15px;border-left:2px solid var(--moss);border-radius:0 8px 8px 0;background:var(--soft);font-family:var(--serif);font-size:14.5px;line-height:1.9}
+.rp-next{margin-top:9px;padding:9px 12px 9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.rp-next b{display:block;font-size:10.5px;font-weight:600}
+.rp-next span{display:block;margin-top:3px;font-size:10px;line-height:1.8;color:var(--muted)}
+/* 右栏：大纲 + 追问 */
+.rp-rail{position:sticky;top:0;align-self:start;display:flex;flex-direction:column;height:calc(100vh - 118px);min-height:460px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:var(--sh-panel);overflow:hidden}
+.rp-ask__head{display:flex;align-items:center;gap:6px;padding:11px 13px 0;font-size:11px;font-weight:600}
+.rp-ask__head svg{color:var(--moss)}
+.rp-ask__note{padding:4px 13px 10px;font-size:9px;line-height:1.7;color:var(--muted);border-bottom:1px solid var(--line)}
+.rp-outline{display:flex;flex-direction:column;padding:6px;border-bottom:1px solid var(--line)}
+.rp-outline button{display:flex;align-items:center;gap:7px;height:25px;padding:0 7px;border-radius:6px;font-size:10px;color:var(--ink-2);text-align:left}
+.rp-outline button:hover{background:var(--soft);color:var(--ink)}
+.rp-outline b{font-family:var(--mono);font-size:8.5px;font-weight:400;color:var(--muted)}
+.rp-chat{flex:1;min-height:0;overflow:auto;padding:10px 12px 2px}
+.rp-chat__label{margin-bottom:6px;font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:var(--muted)}
+.rp-rail .ask{padding:9px 11px 11px;margin-top:auto}
+.rp-rail .send{
+  display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;
+  background:var(--moss);color:#fff;transition:.16s;
+}
+.rp-rail .send:hover{background:#08552f}
+.rp-rail .rail-note{padding:0 12px 10px}
+
+/* ============ 自我洞悉 ============ */
+.self-hero{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:15px 17px;box-shadow:var(--sh-panel)}
+.badges{display:flex;flex-wrap:wrap;gap:6px}
+.portrait{margin:10px 0 0;font-family:var(--serif);font-size:12.5px;line-height:2;color:var(--ink-2)}
+.portrait strong{color:var(--moss);font-weight:600}
+.hero-note{margin-top:9px;padding-top:8px;border-top:1px dashed var(--line);font-size:9.5px;line-height:1.7;color:var(--muted)}
+.layer-chips{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:11px}
+.lchip{padding:6px 7px;border:1px solid var(--line);border-radius:7px;background:var(--card);text-align:left;transition:.16s}
+.lchip:hover{border-color:rgba(11,107,68,.3);background:var(--moss-tint)}
+.lchip .n{font-family:var(--mono);font-size:7.5px;color:var(--muted)}
+.lchip b{display:block;font-size:10px;font-weight:500;margin-top:1px}
+.cov{display:block;height:3px;border-radius:2px;background:var(--track);margin-top:4px;overflow:hidden}
+.cov i{display:block;height:100%;border-radius:2px;background:var(--moss)}
+.cov i.low{background:var(--amber)}
+.ov{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:8px}
+.ovc{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.ovc .h{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:var(--muted)}
+.ovc .h a{margin-left:auto;font-family:var(--sans);font-size:8px;letter-spacing:0;color:var(--line-2)}
+.ovc p{margin:5px 0 0;font-size:10px;line-height:1.75;color:var(--muted)}
+.ovc p b{color:var(--ink-2);font-weight:500}
+.layer{margin-top:9px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.layer__head{display:flex;align-items:center;gap:9px;padding:10px 13px;border-bottom:1px solid var(--line)}
+.layer__no{
+  width:21px;height:21px;flex:none;display:grid;place-items:center;border-radius:50%;
+  border:1px solid var(--line);font-family:var(--mono);font-size:9.5px;color:var(--moss);
+}
+.layer__head h3{margin:0;font-family:var(--serif);font-size:13px;font-weight:600;letter-spacing:.02em}
+.layer__head .q{font-family:var(--mono);font-size:8px;color:var(--muted);margin-top:1px}
+.layer__head .cov-tag{margin-left:auto}
+.layer__body{padding:10px 13px 12px}
+.lead{margin:0 0 8px;font-size:10.5px;line-height:1.8;color:var(--ink-2)}
+.lead b{color:var(--ink)}
+.dim{padding:7px 0;border-top:1px dashed var(--line)}
+.dim:first-of-type{border-top:0;padding-top:0}
+.dim__head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dim__head b{font-size:11px;font-weight:500}
+.dim__head .src{margin-left:auto;font-family:var(--mono);font-size:8px;color:var(--line-2)}
+.dim p{margin:3px 0 0;font-size:10px;line-height:1.8;color:var(--muted)}
+.dim.is-blank{background:rgba(248,249,248,.7);border-radius:6px;padding:7px 8px;margin-top:5px}
+.action{display:flex;gap:8px;padding:8px 0;border-top:1px dashed var(--line);font-size:10px;line-height:1.75;color:var(--muted)}
+.action:first-of-type{border-top:0}
+.action .n{
+  width:16px;height:16px;flex:none;display:grid;place-items:center;border-radius:50%;
+  background:var(--moss-tint);color:var(--moss);font-family:var(--mono);font-size:8px;margin-top:1px;
+}
+.action b{color:var(--ink-2);font-weight:500}
+
+/* ============ 侧记补充 ============ */
+.toc{display:flex;flex-direction:column}
+.toc a{padding:5px 2px;font-size:10px;color:var(--ink-2);border-bottom:1px dashed var(--line)}
+.toc a:hover{color:var(--moss)}
+.dist{display:flex;flex-direction:column;gap:6px}
+.dist__row{display:grid;grid-template-columns:52px minmax(0,1fr) 26px;align-items:center;gap:7px;font-size:10px;color:var(--ink-2)}
+.dist__track{height:4px;border-radius:2px;background:var(--track);overflow:hidden}
+.dist__track i{display:block;height:100%;background:rgba(11,107,68,.5);border-radius:2px}
+.dist em{font-family:var(--mono);font-size:8px;font-style:normal;color:var(--muted);text-align:right}
+.quote{margin:0;font-family:var(--serif);font-size:11.5px;line-height:1.9;color:var(--ink-2)}
+.quote::before{content:"“";color:var(--line-2)}
+.quote::after{content:"”";color:var(--line-2)}
+.ask{
+  display:flex;align-items:center;gap:6px;margin-top:8px;padding:6px 8px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+}
+.ask input{flex:1;min-width:0;border:0;outline:0;font:inherit;font-size:10px;color:var(--ink);background:transparent}
+.ask input::placeholder{color:var(--line-2)}
+.ask .send{color:var(--moss);display:grid;place-items:center;width:18px;height:18px}
+.chat{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.msg{padding:6px 8px;border-radius:7px;font-size:10px;line-height:1.7}
+.msg--user{background:var(--soft);border:1px solid var(--line);color:var(--ink-2);align-self:flex-end;max-width:92%}
+.msg--ai{background:var(--moss-tint);border:1px solid rgba(11,107,68,.16);color:var(--ink-2)}
+.msg__name{display:flex;align-items:center;gap:4px;font-family:var(--mono);font-size:7.5px;letter-spacing:.1em;color:var(--moss);margin-bottom:2px}
+
+@media (max-width:1180px){
+  .themes{grid-template-columns:minmax(0,1fr)}
+  .ov{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .layer-chips{grid-template-columns:repeat(4,1fr)}
+}
+@media (max-width:900px){
+  .detail__head{flex-direction:column}
+  .detail__acts{margin-left:0}
+  .ov{grid-template-columns:minmax(0,1fr)}
+  .strip{grid-template-columns:repeat(2,1fr)}
+}
+
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ============ 左侧二级导航 ============ -->
+  <aside class="nav">
+    <div class="nav-head">
+      <div class="brand">
+        <span class="brand__mark">墨</span>
+        <span class="brand__word">墨匣</span>
+        <span class="brand__beta">BETA</span>
+      </div>
+      <button class="gear" aria-label="墨匣设置">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <button class="nav-new"><span class="plus">+</span>新建文档</button>
+
+    <div class="nav-scroll">
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>
+        最近 <span class="nav-count">24</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+        Journals
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
+        To-do <span class="nav-dot">3</span>
+      </a>
+      <a class="nav-item is-active" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>
+        洞察 <span class="nav-count">7</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
+        总结
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        回声
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.3 6.2L12 17l-5.7 3 1.3-6.2L3 9.5l6.3-.8z"/></svg>
+        收藏 <span class="nav-count">6</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>
+        模板
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+        回收站
+      </a>
+
+      <div class="nav-group"><span>文件夹</span><button class="add" aria-label="新建文件夹">+</button></div>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        产品规划 <span class="n">8</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        客户访谈 <span class="n">5</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        会议纪要 <span class="n">12</span>
+      </a>
+    </div>
+
+    <div class="nav-foot">
+      <button class="wk">
+        <span class="wk__icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/></svg>
+        </span>
+        <span style="min-width:0">
+          <span class="wk__name">我的工作知识库</span>
+          <span class="wk__meta">共 128 个文档</span>
+        </span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ============ 右侧主区 ============ -->
+  <main class="main">
+    <div class="topbar">
+      <div class="crumb">
+        <span>墨匣</span><span class="sep">/</span><b>洞察</b>
+      </div>
+    </div>
+
+    <div class="page">
+      <div class="page-inner">
+
+        <!-- 一级页顶部区：进入二级报告详情时整体隐藏 -->
+        <div id="topZone">
+
+        <!-- 台账开篇 -->
+        <section class="brief rise">
+          <div>
+            <div class="eyebrow">
+              <span class="pulse"></span>
+              <span>INSIGHTS · SELF AUDIT</span>
+              <span class="eyebrow__date">2026 / 12 / 13 · 周日</span>
+            </div>
+            <h1>你的文档里，有 <em>7</em> 条反复出现的线索</h1>
+            <p class="brief__sub">
+              洞察从 <b>132 篇</b> 可分析文档中抽取证据，把「你怎么判断、怎么取舍、卡在哪里」写成可追溯的报告。
+              报告是不可变快照，每条结论都能回到原句；<b>所有分析仅你本人可见</b>。
+            </p>
+            <div class="chips">
+              <span class="chip"><i></i>主题 7</span>
+              <span class="chip"><i></i>报告 12 份</span>
+              <span class="chip"><i></i>证据 208 条</span>
+              <span class="chip chip--ghost">管理员不可读 · 不进入团队统计</span>
+            </div>
+          </div>
+          <div class="stats">
+            <div class="stat stat--all">
+              <span class="stat__k s-today"><i></i>洞察主题</span>
+              <span class="stat__v">7<small>个</small></span>
+            </div>
+            <div class="stat">
+              <span class="stat__k s-week"><i></i>已生成报告</span>
+              <span class="stat__v">12<small>份</small></span>
+            </div>
+            <div class="stat">
+              <span class="stat__k s-pending"><i></i>引用证据</span>
+              <span class="stat__v">208<small>条</small></span>
+            </div>
+            <div class="stat">
+              <span class="stat__k s-star"><i></i>待补维度</span>
+              <span class="stat__v">10<small>个</small></span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 工具条 -->
+        <div class="toolbar rise">
+          <label class="search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+            <input type="text" id="themeSearch" placeholder="搜索主题、结论或证据…" />
+          </label>
+          <button class="pill is-on">全部主题 <span class="caret">▾</span></button>
+          <button class="pill">近 90 天 <span class="caret">▾</span></button>
+          <button class="pill">仅看有报告</button>
+          <span class="tool-sep"></span>
+          <button class="pill" id="runLogBtn">运行记录</button>
+          <span class="spacer"></span>
+          <span class="meta">共 <b>7</b> 个主题</span>
+          <div class="mode" role="group" aria-label="洞察模式">
+            <button class="is-on" data-mode="topics">主题洞察</button>
+            <button data-mode="self">自我洞悉 <span class="new"></span></button>
+          </div>
+          <button class="btn btn--primary" onclick="toast('原型：新建主题 —— 声明维度与判断口径，再选择分析范围')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            新建主题
+          </button>
+        </div>
+
+        </div><!-- /#topZone -->
+
+        <!-- ========== 主题洞察：一级页只展示主题档案 ========== -->
+        <section class="ins-view is-on" id="view-topics">
+          <div class="themes">
+            <aside class="tlist" id="themeList" aria-label="主题清单"></aside>
+            <div class="detail" id="themeDetail"></div>
+          </div>
+        </section>
+
+        <!-- ========== 二级：主题报告详情（章节结构对照现有实现） ========== -->
+        <section class="ins-view" id="view-report">
+          <div id="reportBody"></div>
+        </section>
+
+
+        <!-- ========== 自我洞悉 ========== -->
+        <section class="ins-view" id="view-self">
+          <div class="self-hero">
+            <div class="badges">
+              <span class="chip"><i></i>基于 126 篇 · 208 条证据</span>
+              <span class="chip"><i></i>更新于 3 天前</span>
+              <span class="chip"><i></i>6 个主题支撑</span>
+              <span class="chip chip--ghost">第 2 版 · 旧版保留为快照</span>
+            </div>
+            <p class="portrait">
+              你是一个<b>在不确定里靠行动换取确定感</b>的人：先跑最小闭环，再校准方向；对事讲具象，对人容易讲动机。
+              你能把混乱推进成节奏，但在需要长期判断、以及需要评价他人的场景里，容易过早收敛。
+            </p>
+            <div class="hero-note">
+              这份说明书按七层组织，每层只写有证据的部分；证据不足处显式留白，不用推断补全。点击层名可跳转。
+            </div>
+            <div class="layer-chips">
+              <button class="lchip" data-jump="L1"><span class="n">L1</span><b>性格底色</b><span class="cov"><i style="width:88%"></i></span></button>
+              <button class="lchip" data-jump="L2"><span class="n">L2</span><b>价值排序</b><span class="cov"><i class="low" style="width:52%"></i></span></button>
+              <button class="lchip" data-jump="L3"><span class="n">L3</span><b>优势</b><span class="cov"><i style="width:84%"></i></span></button>
+              <button class="lchip" data-jump="L4"><span class="n">L4</span><b>短板</b><span class="cov"><i class="low" style="width:58%"></i></span></button>
+              <button class="lchip" data-jump="L5"><span class="n">L5</span><b>关系协作</b><span class="cov"><i class="low" style="width:34%"></i></span></button>
+              <button class="lchip" data-jump="L6"><span class="n">L6</span><b>适配环境</b><span class="cov"><i class="low" style="width:28%"></i></span></button>
+              <button class="lchip" data-jump="L7"><span class="n">L7</span><b>空白与矛盾</b><span class="cov"><i style="width:6%"></i></span></button>
+            </div>
+          </div>
+
+          <div class="columns" style="margin-top:12px">
+            <div>
+              <!-- 速览 -->
+              <div class="ov">
+                <div class="ovc">
+                  <div class="h"><span>01 · 性格底色</span><a href="#L1">依据</a></div>
+                  <p>行动优先、具象表达、短期聚焦；<b>用推进速度换取安全感</b>。</p>
+                </div>
+                <div class="ovc">
+                  <div class="h"><span>02 · 价值排序</span><a href="#L2">依据</a></div>
+                  <p>把事做成 &gt; 关系和谐 &gt; 被看见；价值表述几乎只在笔记里出现。</p>
+                </div>
+                <div class="ovc">
+                  <div class="h"><span>03 · 优势</span><a href="#L3">依据</a></div>
+                  <p>起盘快、收尾稳；能在信息不全时先做出可用版本。</p>
+                </div>
+                <div class="ovc">
+                  <div class="h"><span>04 · 短板</span><a href="#L4">依据</a></div>
+                  <p>长期视角收缩；对协作方的动机判断，常先于事实。</p>
+                </div>
+                <div class="ovc">
+                  <div class="h"><span>05 · 关系协作</span><a href="#L5">依据</a></div>
+                  <p>主动补位、直接同步；对失约与不透明格外敏感。</p>
+                </div>
+                <div class="ovc">
+                  <div class="h"><span>06 · 适配环境</span><a href="#L6">依据</a></div>
+                  <p>目标清晰、反馈快、授权充分；长链条审批会明显消耗你。</p>
+                </div>
+              </div>
+
+              <!-- L1 -->
+              <article class="layer" id="L1">
+                <div class="layer__head">
+                  <span class="layer__no">01</span>
+                  <div>
+                    <h3>性格底色</h3>
+                    <div class="q">你是怎样一个人</div>
+                  </div>
+                  <span class="chip cov-tag"><i></i>覆盖 高</span>
+                </div>
+                <div class="layer__body">
+                  <p class="lead">三个主题在这一点上互相印证：<b>行动优先、具象表达、短期聚焦</b>。你的能量来自「让事情动起来」，而不是「把可能性想全」。</p>
+                  <div class="dim">
+                    <div class="dim__head"><b>驱动方式</b><span class="chip cov-tag">有证据</span><span class="src">思维模式 · 9 篇复盘</span></div>
+                    <p>先做最小可用版本，再从反馈里校准；计划更多是事后解释，而不是事前约束。</p>
+                  </div>
+                  <div class="dim">
+                    <div class="dim__head"><b>表达层级</b><span class="chip cov-tag">有证据</span><span class="src">思维模式 · 132 篇</span></div>
+                    <p>偏好具体例子、数字与截图；抽象概念要落到一个可执行动作，才会被真正接受。</p>
+                  </div>
+                  <div class="dim">
+                    <div class="dim__head"><b>压力反应</b><span class="chip cov-tag">推断</span><span class="src">跨 14 篇检索</span></div>
+                    <p>压力大时进一步收缩时间视角，把「长期」推迟到「忙完这阵」。</p>
+                  </div>
+                </div>
+              </article>
+
+              <!-- L2 -->
+              <article class="layer" id="L2">
+                <div class="layer__head">
+                  <span class="layer__no">02</span>
+                  <div>
+                    <h3>价值排序</h3>
+                    <div class="q">什么对你更重要</div>
+                  </div>
+                  <span class="chip cov-tag"><i></i>覆盖 中</span>
+                </div>
+                <div class="layer__body">
+                  <p class="lead">你的价值判断很少被写下来，但从取舍能反推：<b>把事做成</b>排在关系和谐与被看见之前。</p>
+                  <div class="dim">
+                    <div class="dim__head"><b>取舍排序</b><span class="chip cov-tag">推断</span><span class="src">价值观 · 11 次取舍</span></div>
+                    <p>11 次取舍里 9 次选择「先保证交付」，其中 6 次事后表达过对协作方的不满。</p>
+                  </div>
+                  <div class="dim is-blank">
+                    <div class="dim__head"><b>言行落差</b><span class="chip cov-tag">空白</span><span class="src">仅 3 篇笔记</span></div>
+                    <p>工作文档几乎不谈价值，唯一明确表述出现在 3 篇个人笔记里，样本不足以判断稳定性。</p>
+                  </div>
+                </div>
+              </article>
+
+              <!-- L3 -->
+              <article class="layer" id="L3">
+                <div class="layer__head">
+                  <span class="layer__no">03</span>
+                  <div>
+                    <h3>优势</h3>
+                    <div class="q">你靠什么把事做成</div>
+                  </div>
+                  <span class="chip cov-tag"><i></i>覆盖 高</span>
+                </div>
+                <div class="layer__body">
+                  <p class="lead">你的优势不是想得深，而是<b>把混乱推进成节奏</b>：起盘快、收尾稳、协作时主动补位。</p>
+                  <div class="dim">
+                    <div class="dim__head"><b>起盘能力</b><span class="chip cov-tag">有证据</span><span class="src">优势 · 7 个项目</span></div>
+                    <p>7 个项目里 5 个由你写出第一版方案或排期，平均早于正式立项 4 天。</p>
+                  </div>
+                  <div class="dim">
+                    <div class="dim__head"><b>收尾能力</b><span class="chip cov-tag">有证据</span><span class="src">优势 · 近一年</span></div>
+                    <p>近一年 4 次上线收尾由你盯完，「收尾 / 上线」相关表述在文档中出现 23 次。</p>
+                  </div>
+                </div>
+              </article>
+
+              <!-- L4 -->
+              <article class="layer" id="L4">
+                <div class="layer__head">
+                  <span class="layer__no">04</span>
+                  <div>
+                    <h3>短板</h3>
+                    <div class="q">你容易在哪里失手</div>
+                  </div>
+                  <span class="chip cov-tag"><i></i>覆盖 中</span>
+                </div>
+                <div class="layer__body">
+                  <p class="lead">失手集中在两类场景：<b>需要长期判断的方向选择</b>，和<b>需要评价人的协作冲突</b>。</p>
+                  <div class="dim">
+                    <div class="dim__head"><b>长期判断</b><span class="chip cov-tag">推断</span><span class="src">思维模式 · 近 6 个月</span></div>
+                    <p>「三年 / 长期 / 方向」类表述相比前 6 个月下降约 60%，同期「交付 / 上线」类表述上升。</p>
+                  </div>
+                  <div class="dim">
+                    <div class="dim__head"><b>归因偏差</b><span class="chip cov-tag">有证据</span><span class="src">思维模式 · 3 篇复盘</span></div>
+                    <p>项目延期时对己用「我没做好」，对人却用「他们没把我们当回事」，两类归因交替出现。</p>
+                  </div>
+                </div>
+              </article>
+
+
+              <!-- L5 -->
+              <article class="layer" id="L5">
+                <div class="layer__head">
+                  <span class="layer__no">05</span>
+                  <div>
+                    <h3>关系与协作</h3>
+                    <div class="q">你怎么和别人相处</div>
+                  </div>
+                  <span class="chip cov-tag"><i></i>覆盖 低</span>
+                </div>
+                <div class="layer__body">
+                  <p class="lead">你在协作里偏主动：先同步、先补位，但<b>对失约与不透明格外敏感</b>，容易把流程问题读成态度问题。</p>
+                  <div class="dim">
+                    <div class="dim__head"><b>协作姿态</b><span class="chip cov-tag">有证据</span><span class="src">主要矛盾 · 会议记录</span></div>
+                    <p>主动认领待办的比例约 38%，高于同期协作方；缺口出现时倾向自己补上，而不是先追责。</p>
+                  </div>
+                  <div class="dim">
+                    <div class="dim__head"><b>冲突处理</b><span class="chip cov-tag">推断</span><span class="src">2 篇对齐纪要</span></div>
+                    <p>冲突时倾向直接指出问题，随后自己补上缺口，较少停下来对齐预期与权责边界。</p>
+                  </div>
+                </div>
+              </article>
+
+              <!-- L6 -->
+              <article class="layer" id="L6">
+                <div class="layer__head">
+                  <span class="layer__no">06</span>
+                  <div>
+                    <h3>适配环境</h3>
+                    <div class="q">什么样的环境让你状态好</div>
+                  </div>
+                  <span class="chip cov-tag"><i></i>覆盖 低</span>
+                </div>
+                <div class="layer__body">
+                  <p class="lead">目标清晰、反馈快、授权充分的环境里，你的状态最好；长链条审批与模糊权责会明显消耗你。</p>
+                  <div class="dim">
+                    <div class="dim__head"><b>最佳环境</b><span class="chip cov-tag">推断</span><span class="src">3 篇复盘</span></div>
+                    <p>3 篇复盘提到「能自己拍板」是推进顺利的共同前提，其次是「当天能看到反馈」。</p>
+                  </div>
+                  <div class="dim is-blank">
+                    <div class="dim__head"><b>消耗来源</b><span class="chip cov-tag">空白</span><span class="src">缺跨团队样本</span></div>
+                    <p>缺少跨团队、长周期项目的样本，暂不判断环境适配的边界，建议下次换岗或换项目后重跑。</p>
+                  </div>
+                </div>
+              </article>
+
+              <!-- L7 -->
+              <article class="layer" id="L7">
+                <div class="layer__head">
+                  <span class="layer__no">07</span>
+                  <div>
+                    <h3>空白区与矛盾</h3>
+                    <div class="q">还没看清的部分</div>
+                  </div>
+                  <span class="chip cov-tag">覆盖 空白</span>
+                </div>
+                <div class="layer__body">
+                  <p class="lead">以下三处<b>证据不足或彼此矛盾</b>，说明书刻意留白，不用推断把故事讲圆。</p>
+                  <div class="dim">
+                    <div class="dim__head"><b>价值排序是否稳定</b><span class="chip cov-tag">空白</span><span class="src">3 条自述</span></div>
+                    <p>只有 3 条自述证据且集中在个人笔记，无法区分是稳定排序，还是阶段性表达。</p>
+                  </div>
+                  <div class="dim">
+                    <div class="dim__head"><b>行动优先的边界</b><span class="chip cov-tag">矛盾</span><span class="src">面试记录 2026-03</span></div>
+                    <p>人事判断场景出现反例「先列全部选项再判断」，可能是场景差异，也可能是自我描述偏差。</p>
+                  </div>
+                  <div class="dim">
+                    <div class="dim__head"><b>时间视角是否迁移</b><span class="chip cov-tag">矛盾</span><span class="src">跨 14 篇统计</span></div>
+                    <p>2025 年长期规划内容占比更高，说明收缩更可能是阶段性节奏，现有样本不足以定论。</p>
+                  </div>
+                  <div class="action" style="margin-top:8px">
+                    <span class="n">1</span>
+                    <span><b>补价值证据：</b>用「价值澄清」主题单独验证，补 10 篇个人笔记后重跑。</span>
+                  </div>
+                  <div class="action">
+                    <span class="n">2</span>
+                    <span><b>校正归因：</b>连续两周，在动机判断前先记 3 条可验证事实，再回看「思维模式」。</span>
+                  </div>
+                  <div class="action">
+                    <span class="n">3</span>
+                    <span><b>补长期样本：</b>每月留一篇「三年视角」笔记，为时间视角提供对照。</span>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <!-- 右侧：说明书侧记 -->
+            <aside class="rail">
+              <section class="panel">
+                <div class="panel__head"><span>七层目录</span><span class="more">第 2 版</span></div>
+                <div class="toc">
+                  <a href="#L1">01 性格底色 · 高</a>
+                  <a href="#L2">02 价值排序 · 中</a>
+                  <a href="#L3">03 优势 · 高</a>
+                  <a href="#L4">04 短板 · 中</a>
+                  <a href="#L5">05 关系与协作 · 低</a>
+                  <a href="#L6">06 适配环境 · 低</a>
+                  <a href="#L7">07 空白与矛盾 · 空白</a>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel__head"><span>层与来源</span><span class="more">6 个主题</span></div>
+                <div class="dist">
+                  <div class="dist__row"><span>L1 底色</span><div class="dist__track"><i style="width:100%"></i></div><em>3</em></div>
+                  <div class="dist__row"><span>L2 价值</span><div class="dist__track"><i style="width:67%"></i></div><em>2</em></div>
+                  <div class="dist__row"><span>L3 优势</span><div class="dist__track"><i style="width:34%"></i></div><em>1</em></div>
+                  <div class="dist__row"><span>L4 短板</span><div class="dist__track"><i style="width:100%"></i></div><em>3</em></div>
+                  <div class="dist__row"><span>L5 关系</span><div class="dist__track"><i style="width:67%"></i></div><em>2</em></div>
+                  <div class="dist__row"><span>L6 环境</span><div class="dist__track"><i style="width:34%"></i></div><em>1</em></div>
+                </div>
+                <div class="rail-note" style="margin-top:8px">
+                  「MBTI 倾向」只作对照，不参与说明书结论。
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel__head"><span>更新说明</span><span class="more">快照</span></div>
+                <p class="lead" style="margin:0">
+                  重跑会整篇覆盖更新，旧版本保留为快照。前提是 6 个内置主题都已完成，且每个主题至少 1 份报告。
+                </p>
+                <button class="btn" style="width:100%;justify-content:center;margin-top:9px" onclick="toast('原型：约 2–4 分钟，完成后整篇覆盖并保留旧版快照')">
+                  重新生成说明书
+                </button>
+                <div class="rail-note">生成过程不读取未归档草稿，也不会上传到团队空间。</div>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+</div>
+
+
+<script>
+/* ============ 洞察数据：7 个主题（内容承接已验证原型） ============ */
+const THEMES = [
+  {
+    id: 'thinking', name: '思维模式', builtin: true, sensitive: false, glyph: '思',
+    desc: '你怎么判断、怎么归因、把注意力放在哪里。只描述倾向，不评价能力。',
+    last: '3 天前', covered: 126, evidence: 208,
+    dims: [
+      ['决策偏好', '先行动再校准 / 先穷举再选择', 78, '行动优先'],
+      ['归因方式', '对己内部归因 / 对人动机归因', 64, '内部归因'],
+      ['时间视角', '短期交付 / 长期方向', 71, '短期聚焦'],
+      ['抽象层级', '具象例子 / 抽象原则', 66, '具象表达']
+    ],
+    findings: [
+      ['ev', '有证据', '高', '你做判断时，默认先行动再校准，而不是先穷举方案',
+        '在 9 篇复盘里有 7 次把「先跑起来」作为默认策略，且很少记录被放弃的备选方案。这不是口头偏好，而是在不同项目、不同协作对象下反复出现的做法。',
+        ['[1] Q3 OKR 复盘', '[2] 周会记录 0812', '[3] 项目复盘 0630']],
+      ['ev', '有证据', '中', '对己内部归因，对人却容易归到动机',
+        '项目延期时，你对自身多用「我没做好」，对协作方则频繁出现「他们没把我们当回事」这类动机判断，而不是先列流程事实。',
+        ['[4] 对齐纪要 0712', '[5] 项目复盘 0630']],
+      ['inf', '推断', '中', '时间视角正在收缩：长期表述明显减少',
+        '近 6 个月「三年 / 长期 / 方向」类表述相比前 6 个月下降约 60%，同期「交付 / 收尾 / 上线」上升。可能只是阶段性节奏，当前样本不足以区分。',
+        ['[6] 跨 14 篇检索', '[7] 周报 0418']]
+    ],
+    reports: [
+      ['2026-11-16', '思维模式洞察报告', '126 篇 · 208 条证据'],
+      ['2026-09-28', '思维模式洞察报告', '118 篇 · 186 条证据'],
+      ['2026-08-02', '思维模式洞察报告', '104 篇 · 151 条证据']
+    ]
+  },
+  {
+    id: 'values', name: '价值观', builtin: true, sensitive: true, glyph: '值',
+    desc: '你按什么排序做取舍：成长、收入、关系与自由各自排在什么位置。',
+    last: '26 天前', covered: 74, evidence: 96,
+    dims: [
+      ['取舍排序', '成长 / 收入 / 关系 / 自由', 62, '成长优先'],
+      ['表达频率', '日常表述 / 节点表述', 38, '节点表述'],
+      ['一致性', '言行一致 / 存在落差', 57, '轻度落差']
+    ],
+    findings: [
+      ['ev', '有证据', '中', '你把「成长」排在收入前面，但只在换工作时才明确写出来',
+        '3 次职业选择里 2 次接受降薪换更大权限；日常工作文档几乎没有价值表述，说明它更像节点判断，而不是日常标准。',
+        ['[1] 转岗复盘 2025-11', '[2] 年度复盘 2025']],
+      ['inf', '推断', '中', '你对「自由」的定义偏向自主决策，而不是时间自由',
+        '反复出现「自己拍板」「少一层审批」，几乎没有出现「少加班」「远程」这类时间维度的表述。',
+        ['[3] 跨 9 篇检索']]
+    ],
+    reports: [
+      ['2026-11-17', '价值观洞察报告', '74 篇 · 96 条证据'],
+      ['2026-05-06', '价值观洞察报告', '61 篇 · 78 条证据']
+    ]
+  },
+  {
+    id: 'traps', name: '思维陷阱', builtin: true, sensitive: false, glyph: '阱',
+    desc: '反复出现的判断偏差：过度归因、过早收敛、只找支持证据。',
+    last: '14 天前', covered: 88, evidence: 132,
+    dims: [
+      ['证实倾向', '先结论后理由 / 先证据后结论', 68, '先结论'],
+      ['归因跨度', '单次事件 / 稳定动机', 61, '易升级'],
+      ['收敛速度', '尽早收敛 / 保留选项', 73, '偏早收敛']
+    ],
+    findings: [
+      ['ev', '有证据', '高', '你倾向先给结论，再补理由与证据',
+        '4 篇复盘里，先写结论再列依据的结构出现 3 次；反例通常在会后补充，较少在决策前主动检索。',
+        ['[1] 项目复盘 0630', '[2] 决策记录 0912']],
+      ['inf', '推断', '中', '容易把一次失约升级为稳定动机',
+        '2 次协作冲突里，从单次事件直接推到「不重视」，中间缺少「是否信息不对称」的验证步骤。',
+        ['[3] 对齐纪要 0712']]
+    ],
+    reports: [
+      ['2026-11-29', '思维陷阱洞察报告', '88 篇 · 132 条证据']
+    ]
+  },
+  {
+    id: 'clarity', name: '价值澄清', builtin: true, sensitive: true, glyph: '澄',
+    desc: '把模糊的价值表述逼成可比较的选项，用来验证第 2 层结论。',
+    last: '8 天前', covered: 11, evidence: 23,
+    dims: [
+      ['可比较性', '能排序 / 只能陈述', 44, '偏陈述'],
+      ['放弃项', '写明不做什么 / 只写做什么', 29, '缺放弃项'],
+      ['稳定性', '跨时间一致 / 随场景变化', 51, '随场景']
+    ],
+    findings: [
+      ['ev', '有证据', '中', '你对「做成」的定义是可上线、有人用',
+        '5 篇文档给出同一标准：能用、有人用、可维护；「漂亮」「完整」这类表述很少出现。',
+        ['[1] 个人笔记 0211', '[2] 产品思考 2026-04']],
+      ['inf', '推断', '低', '「不做什么」比「做什么」更难写',
+        '11 篇目标文档里只有 2 篇明确写出放弃项，其余只列要推进的事项。',
+        ['[3] 跨 11 篇检索']]
+    ],
+    reports: [
+      ['2026-12-05', '价值澄清洞察报告', '11 篇 · 23 条证据']
+    ]
+  },
+  {
+    id: 'mbti', name: 'MBTI 倾向', builtin: true, sensitive: true, glyph: '型',
+    desc: '只作对照的倾向参考，不参与自我说明书结论。',
+    last: '59 天前', covered: 63, evidence: 74,
+    dims: [
+      ['能量方向', '外向 / 内向', 58, '偏外向'],
+      ['信息获取', '具体 / 直觉', 63, '偏具体'],
+      ['决策方式', '逻辑 / 情感', 56, '偏逻辑'],
+      ['生活方式', '计划 / 随性', 61, '偏计划']
+    ],
+    findings: [
+      ['ev', '有证据', '中', '倾向 E / T / J，但边界场景不稳定',
+        '会议与协作场景偏外向直接；个人笔记里出现大量内省表达，I / E 差异明显。',
+        ['[1] 会议记录 12 篇', '[2] 个人笔记 11 篇']],
+      ['inf', '推断', '低', '样本以工作文档为主，倾向可能被角色放大',
+        '63 篇里 51 篇是工作文档，管理者角色可能强化了「直接、推进」的表达。',
+        ['[3] 覆盖率说明']]
+    ],
+    reports: [
+      ['2026-10-15', 'MBTI 倾向对照报告', '63 篇 · 74 条证据']
+    ]
+  },
+  {
+    id: 'tension', name: '主要矛盾', builtin: true, sensitive: false, glyph: '矛',
+    desc: '同时成立却互相拉扯的两组诉求，解释你为什么反复卡在同一处。',
+    last: '4 天前', covered: 97, evidence: 118,
+    dims: [
+      ['自主 vs 协作', '自己拍板 / 照顾节奏', 66, '偏自主'],
+      ['长期 vs 短期', '长期价值 / 季度交付', 72, '偏短期'],
+      ['标准 vs 关系', '坚持标准 / 维持关系', 59, '偏标准']
+    ],
+    findings: [
+      ['ev', '有证据', '高', '想自己拍板，又在意协作方感受',
+        '推进类文档强调「我来定」，复盘里又反复检讨「没照顾到对方节奏」，两组表述在同一个项目里交替出现。',
+        ['[1] 项目复盘 0630', '[2] 对齐纪要 0712']],
+      ['ev', '有证据', '中', '追求长期方向，却用短期交付证明自己',
+        '年度目标写「做出长期价值」，季度复盘只以交付与上线衡量，两套标准并行。',
+        ['[3] 年度目标 2026', '[4] Q3 复盘']]
+    ],
+    reports: [
+      ['2026-12-09', '主要矛盾洞察报告', '97 篇 · 118 条证据']
+    ]
+  },
+  {
+    id: 'decisions', name: '我的决策复盘', builtin: false, sensitive: false, glyph: '决',
+    desc: '复盘每个重要决定：当时的依据、后来的结果、下次怎么改。',
+    last: '6 天前', covered: 24, evidence: 41,
+    dims: [
+      ['决策时点', '信息 60% / 信息 90%', 71, '偏早拍板'],
+      ['退出条件', '写明 / 未写明', 34, '多数未写'],
+      ['复盘频率', '逐次复盘 / 集中复盘', 48, '集中复盘']
+    ],
+    findings: [
+      ['ev', '有证据', '高', '你的重要决定多在「信息 60%」时做出',
+        '6 个决定里 4 个在方案未完全验证时拍板；事后 3 个方向正确，1 个需要回滚。',
+        ['[1] 决策记录 0912', '[2] 转岗复盘 2025-11']],
+      ['inf', '推断', '中', '决定后很少写「什么情况下会撤回」',
+        '6 篇决策记录里只有 1 篇写了退出条件，导致回滚成本偏高。',
+        ['[3] 跨 6 篇检索']]
+    ],
+    reports: [
+      ['2026-12-07', '我的决策复盘报告', '24 篇 · 41 条证据'],
+      ['2026-09-14', '我的决策复盘报告', '17 篇 · 29 条证据']
+    ]
+  }
+];
+
+let current = 'thinking';
+let reportIdx = 0;
+
+/* ---------------- 渲染：主题清单 ---------------- */
+function renderList(keyword = '') {
+  const kw = keyword.trim();
+  const hit = THEMES.filter(t => !kw || (t.name + t.desc).includes(kw));
+  const builtin = hit.filter(t => t.builtin);
+  const mine = hit.filter(t => !t.builtin);
+  const item = t => `
+    <button class="titem ${t.id === current ? 'is-on' : ''}" onclick="selectTheme('${t.id}')" title="${t.desc}">
+      <span class="titem__glyph">${t.glyph}</span>
+      <span>
+        <span class="titem__name">${t.name}${t.sensitive ? '<span class="mini-flag">敏感</span>' : ''}</span>
+        <span class="titem__meta">
+          <span class="dot ${t.reports.length ? 'is-run' : ''}"></span>
+          ${t.reports.length ? t.reports.length + ' 份报告 · ' + t.last : '未运行'}
+        </span>
+      </span>
+    </button>`;
+  const head = n => `<div class="tlist__head"><span>主题清单</span><span>${n}</span></div>`;
+  document.getElementById('themeList').innerHTML =
+    head(hit.length) +
+    `<div class="tgroup">内置主题 · ${builtin.length}</div>` + builtin.map(item).join('') +
+    `<div class="tgroup">我的主题 · ${mine.length}</div>` + (mine.map(item).join('') || '<div class="tgroup" style="color:var(--muted)">没有匹配的自定义主题</div>');
+}
+
+/* ---------------- 渲染：一级主题档案（只讲主题本身，不展开报告结论） ---------------- */
+function renderDetail() {
+  const t = THEMES.find(x => x.id === current);
+  const dims = t.dims.map(d => `
+    <div class="dimcard">
+      <b>${d[0]}</b>
+      <span>${d[1]}</span>
+    </div>`).join('');
+  const reps = t.reports.length ? t.reports.map((r, i) => `
+    <button class="rep" onclick="openReport('${t.id}',${i})">
+      <span class="rep__date">${r[0]}</span>
+      <span class="rep__name">${r[1]}${i === 0 ? ' <span class="mini-flag">最新</span>' : ''}</span>
+      <span class="rep__facts">${r[2]}</span>
+      <span class="rep__open">查看 →</span>
+    </button>`).join('') : `
+    <div class="finding" style="margin-top:8px">
+      <h3>还没有运行过这个主题</h3>
+      <p>建议先跑一次小样（最近 20 篇），确认分析口径后再全量。</p>
+    </div>`;
+
+  document.getElementById('themeDetail').innerHTML = `
+    <div class="detail__head">
+      <div>
+        <h2>${t.name}</h2>
+        <p class="detail__desc">${t.desc}</p>
+      </div>
+      <div class="detail__acts">
+        <button class="btn btn--sm" onclick="toast('原型：编辑主题的维度与判断口径；历史报告不受影响')">编辑方法</button>
+        <button class="btn btn--sm btn--primary" onclick="startRun()">${t.reports.length ? '再次分析' : '开始分析'}</button>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div><span>分析维度</span><b>${t.dims.length} 个</b></div>
+      <div><span>覆盖文档</span><b>${t.covered} 篇</b></div>
+      <div><span>引用证据</span><b>${t.evidence} 条</b></div>
+      <div><span>上次运行</span><b>${t.last}</b></div>
+    </div>
+
+    <div class="scope">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="flex:none;color:var(--moss)"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg>
+      <span><b>工作知识库 · 全部归档</b> 156 篇 · 可分析 132 篇 · 包含「产品思考 / 复盘 / 个人笔记」</span>
+      <button class="btn btn--sm" onclick="toast('原型：全部归档 / 按文件夹 / 按时间 / 手选文档')">调整范围</button>
+    </div>
+
+    <div class="sub"><span>分析维度</span><span class="n">主题口径 · 不含评分</span></div>
+    <div class="dimgrid">${dims}</div>
+
+    <div class="sub"><span>报告记录</span><span class="n">${t.reports.length} 份 · 正文在二级页查看</span></div>
+    <div class="reps">${reps}</div>
+
+    <div class="privacy">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>
+      <span>洞察仅你本人可见：报告、证据集与运行记录管理员不可读，也不进入团队统计。删除运行会同时删除它的证据集。</span>
+    </div>`;
+}
+
+/* ---------------- 渲染：二级报告详情（01 素材覆盖度 → 07 建议与下一步） ---------------- */
+function renderReport() {
+  const t = THEMES.find(x => x.id === current);
+  const r = t.reports[reportIdx] || ['2026-11-16', t.name + '洞察报告', `${t.covered} 篇 · ${t.evidence} 条证据`];
+  const ver = Math.max(1, t.reports.length - reportIdx);
+  const evCount = t.findings.filter(f => f[0] === 'ev').length;
+  const dimNames = t.dims.map(d => d[0]).join('、');
+
+  // 02 核心发现：左侧色条区分「有证据 / 推断」
+  const fnds = t.findings.map(f => `
+    <div class="fnd ${f[0] === 'inf' ? 'is-inf' : ''}">
+      <div class="fnd__head">
+        <span class="fnd__tag">${f[0] === 'inf' ? '推断' : '有证据'}</span>
+        <span class="fnd__conf">置信度 ${f[2]}</span>
+      </div>
+      <h3>${f[3]}</h3>
+      <p>${f[4]}</p>
+      <div class="fnd__refs">${f[5].map(x => `<span>${x}</span>`).join('')}</div>
+    </div>`).join('');
+
+  // 03 证据链：把每条发现引用的片段编号列出
+  let evN = 0;
+  const evRows = t.findings.map(f => f[5].map(x => `
+    <div class="rp-row">
+      <span class="rp-row__no">E${String((evN += 1)).padStart(2, '0')}</span>
+      <b>${x}</b>
+      <span>支撑「${f[3]}」</span>
+      <em>${f[2]}</em>
+    </div>`).join('')).join('');
+
+  // 04 反证与不确定性
+  const counterRows = [
+    ['相反做法', `同类文档里检索到 3 条相反证据，集中在跨团队协作与人事判断场景，「${t.dims[0][0]}」的倾向在那里不成立。`, '反证'],
+    ['样本节奏', `近 6 个月样本偏少，${t.dims[t.dims.length - 1][0]}的偏移可能来自阶段性节奏，而不是长期变化。`, '不确定'],
+    ['单一口径', `本报告只覆盖主题设定时的 ${t.dims.length} 个维度，未纳入的评价标准不做推断。`, '边界']
+  ].map(([k, v, tag], i) => `
+    <div class="rp-row">
+      <span class="rp-row__no">${String(i + 1).padStart(2, '0')}</span>
+      <b>${k}</b>
+      <span>${v}</span>
+      <em>${tag}</em>
+    </div>`).join('');
+
+  // 05 维度评分
+  const scores = t.dims.map(d => `
+    <div class="score"><span>${d[0]}</span><span class="score__track"><i style="width:${d[2]}%"></i></span><em>${d[3]} ${d[2]}</em></div>`).join('');
+
+  // 07 建议与下一步
+  const nexts = [
+    ['给这个倾向做一次反向练习', `下一次决策前先列两个可选方案再动手，用来验证「${t.dims[0][0]}」是不是稳定习惯。`],
+    ['把反例写进主题口径', '同类反例累计到 5 条时，重新定义维度问题，避免把阶段性做法固化成结论。'],
+    ['安排下一次运行', '30 天后再次分析，用两份快照对比，而不是回看同一份报告。']
+  ].map(([h, p], i) => `
+    <div class="rp-next">
+      <b>${String(i + 1).padStart(2, '0')} ${h}</b>
+      <span>${p}</span>
+    </div>`).join('');
+
+  // 右栏大纲
+  const outline = ['素材覆盖度', '核心发现', '证据链', '反证与不确定性', '维度评分', '结论', '建议与下一步']
+    .map((s, i) => {
+      const no = String(i + 1).padStart(2, '0');
+      return `<button onclick="jumpSec('sec-${no}')"><b>${no}</b>${s}</button>`;
+    }).join('');
+
+  document.getElementById('reportBody').innerHTML = `
+    <div class="rp-bar">
+      <div class="rp-crumb">
+        <button onclick="backToTopics()">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
+          洞察
+        </button>
+        <span>/</span><b>${t.name}</b><span>/</span><span>报告</span>
+      </div>
+      <div class="rp-acts">
+        <button class="btn btn--sm" onclick="toast('原型：把这份报告另存为知识库文档，后续可被检索')">保存为文档</button>
+        <button class="btn btn--sm" onclick="toast('原型：导出 Markdown，证据脚注与章节编号一并保留')">导出 .md</button>
+        <button class="btn btn--sm" onclick="toast('原型：打印 / 导出 PDF，按 A4 排版')">打印 / PDF</button>
+        <button class="btn btn--sm" onclick="copyReport()">复制 Markdown</button>
+      </div>
+    </div>
+
+    <div class="rp">
+      <div>
+        <span class="rp-snap">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>
+          不可变快照 · 第 ${ver} 次运行
+        </span>
+        <h1>${t.name} · 洞察报告</h1>
+        <div class="rp-meta">
+          <span>${r[0]} 20:26</span><i></i>
+          <span>${t.id}-2f61d0e4</span><i></i>
+          <span>覆盖 ${t.covered} 篇</span><i></i>
+          <span>${t.evidence} 条证据</span><i></i>
+          <span>${t.sensitive ? '敏感主题 · 仅你可见' : '仅你可见'}</span>
+        </div>
+        <div class="rp-notice">
+          本报告是基于你归档文档的倾向性推断，不是心理测量结果，也不构成任何专业或医疗建议。你可以删除本次运行及其证据。
+        </div>
+
+        <section class="rp-sec rp-sec--first" id="sec-01">
+          <div class="rp-sec__head"><span class="rp-sec__no">01</span><h2>素材覆盖度</h2></div>
+          <p class="rp-sec__lead">
+            基于已覆盖的 ${t.covered} 篇文档、${t.evidence} 条给定证据，围绕「${t.name}」主题，从 ${dimNames} 共 ${t.dims.length} 个维度做可追溯分析。报告只依据给定证据，不替你裁决相互冲突的价值。
+          </p>
+        </section>
+
+        <section class="rp-sec" id="sec-02">
+          <div class="rp-sec__head"><span class="rp-sec__no">02</span><h2>核心发现</h2><span class="n">${t.findings.length} 条</span></div>
+          ${fnds}
+        </section>
+
+        <section class="rp-sec" id="sec-03">
+          <div class="rp-sec__head"><span class="rp-sec__no">03</span><h2>证据链</h2><span class="n">${t.evidence} 条证据中引用 ${evN} 条</span></div>
+          <p class="rp-sec__lead">每条发现都能回溯到具体的文档片段，点开片段可看上下文；未被引用的证据只作背景，不参与结论。</p>
+          ${evRows}
+        </section>
+
+        <section class="rp-sec" id="sec-04">
+          <div class="rp-sec__head"><span class="rp-sec__no">04</span><h2>反证与不确定性</h2><span class="n">${t.findings.length - evCount} 条推断</span></div>
+          ${counterRows}
+        </section>
+
+        <section class="rp-sec" id="sec-05">
+          <div class="rp-sec__head"><span class="rp-sec__no">05</span><h2>维度评分</h2><span class="n">倾向参考 · 非量表</span></div>
+          <div class="scores">${scores}</div>
+          <p class="scale-note">分数只表示「证据更偏向哪一端」，不表示能力高低；同一个人在不同领域可以有不同倾向。</p>
+        </section>
+
+        <section class="rp-sec" id="sec-06">
+          <div class="rp-sec__head"><span class="rp-sec__no">06</span><h2>结论</h2></div>
+          <p class="rp-quote">${t.findings[0][3]}。</p>
+          <p class="rp-sec__lead">
+            ${t.findings.length} 条发现中 ${evCount} 条有直接证据，其余为推断；反例集中在跨团队与人事判断场景，说明这条倾向有边界，而不是通用策略。
+          </p>
+        </section>
+
+        <section class="rp-sec" id="sec-07">
+          <div class="rp-sec__head"><span class="rp-sec__no">07</span><h2>建议与下一步</h2></div>
+          ${nexts}
+        </section>
+      </div>
+
+      <aside class="rp-rail">
+        <div class="rp-ask__head">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12a9 9 0 1 1-3.2-6.9"/><path d="M21 4v5h-5"/></svg>
+          就这份报告追问
+        </div>
+        <p class="rp-ask__note">只检索本次报告与它的 ${t.evidence} 条证据，不会重新扫描全部文档。</p>
+        <nav class="rp-outline">${outline}</nav>
+        <div class="rp-chat" id="chat">
+          <div class="rp-chat__label">智能助手</div>
+          <div class="msg msg--ai">
+            可以问：某条发现的证据够不够、某个维度为什么这样评分、报告里的反例是否成立。回答只使用这份报告和它的证据集。
+          </div>
+        </div>
+        <div class="ask">
+          <input id="askInput" type="text" placeholder="比如：这条结论的证据够吗？" onkeydown="if(event.key==='Enter')sendAsk()" />
+          <button class="send" onclick="sendAsk()" aria-label="发送">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12l16-8-6 8 6 8z"/></svg>
+          </button>
+        </div>
+        <div class="rail-note">删除本次运行会一并删除证据集，已保存的文档不受影响。</div>
+      </aside>
+    </div>`;
+}
+
+/* 大纲跳转 + 复制 Markdown（原型占位） */
+function jumpSec(id) {
+  const el = document.getElementById(id);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function copyReport() {
+  toast('原型：已复制本报告的 Markdown 全文');
+}
+
+/* ---------------- 视图切换：topics（一级）/ report（二级）/ self ---------------- */
+function showView(name) {
+  ['topics', 'report', 'self'].forEach(v => {
+    document.getElementById('view-' + v).classList.toggle('is-on', v === name);
+  });
+  // 二级报告页作为独立页，隐藏一级页的台账开篇与工具条
+  document.getElementById('topZone').style.display = name === 'report' ? 'none' : '';
+}
+
+function openReport(id, idx) {
+  current = id;
+  reportIdx = idx || 0;
+  renderDetail();
+  renderList(document.getElementById('themeSearch').value);
+  renderReport();
+  showView('report');
+  document.querySelector('.page').scrollTop = 0;
+}
+
+function backToTopics() {
+  showView('topics');
+  document.querySelector('.page').scrollTop = 0;
+}
+
+function selectTheme(id) {
+  current = id;
+  renderDetail();
+  renderList(document.getElementById('themeSearch').value);
+}
+
+function startRun() {
+  const t = THEMES.find(x => x.id === current);
+  toast(t.sensitive
+    ? `「${t.name}」会做出高敏感推断，首次运行前需确认数据用途`
+    : `原型：开始分析「${t.name}」，先小样后全量，报告生成为不可变快照`);
+}
+
+/* ---------------- 模式切换 ---------------- */
+document.querySelectorAll('.mode button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode button').forEach(b => b.classList.toggle('is-on', b === btn));
+    // 切回「主题洞察」时回到一级列表，不停留在报告详情
+    showView(btn.dataset.mode);
+    document.querySelector('.page').scrollTop = 0;
+  });
+});
+
+/* ---------------- 层跳转 ---------------- */
+document.querySelectorAll('[data-jump], .toc a, .ovc a').forEach(a => {
+  a.addEventListener('click', e => {
+    e.preventDefault();
+    const id = a.dataset.jump || a.getAttribute('href').slice(1);
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ block: 'start' });
+  });
+});
+
+/* ---------------- 搜索与运行记录 ---------------- */
+document.getElementById('themeSearch').addEventListener('input', e => renderList(e.target.value));
+document.getElementById('runLogBtn').addEventListener('click', () => {
+  toast('原型：12 次运行记录，可查看证据集或删除整次运行');
+});
+
+/* ---------------- 追问 ---------------- */
+function sendAsk() {
+  const input = document.getElementById('askInput');
+  const q = input.value.trim();
+  if (!q) return;
+  const chat = document.getElementById('chat');
+  chat.insertAdjacentHTML('beforeend', `<div class="msg msg--user">${q}</div>`);
+  chat.insertAdjacentHTML('beforeend', `
+    <div class="msg msg--ai">
+      <div class="msg__name">智能助手</div>
+      这条结论的证据来自 9 篇复盘中的 7 篇，置信度「高」。反例见第 04 节《面试记录 2026-03》，主要在人事判断场景。
+    </div>`);
+  input.value = '';
+  chat.scrollTop = chat.scrollHeight;
+}
+
+/* 回车发送已内联在追问输入框上（详情页动态渲染） */
+
+/* ---------------- 轻提示 ---------------- */
+function toast(msg) {
+  let el = document.getElementById('toastBox');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toastBox';
+    el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:99;max-width:520px;background:#161d18;color:#fff;font-size:11px;line-height:1.6;padding:7px 13px;border-radius:7px;opacity:0;transition:opacity .2s;pointer-events:none';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.opacity = '0'; }, 2400);
+}
+
+/* 首屏渲染 */
+renderList();
+renderDetail();
+
+/* 支持 #self 直达自我洞悉 */
+if (location.hash === '#self') {
+  document.querySelector('.mode button[data-mode="self"]').click();
+}
+</script>
+
+
+</body>
+</html>

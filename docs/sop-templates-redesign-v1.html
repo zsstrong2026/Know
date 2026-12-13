@@ -7,7 +7,7 @@
 <style>
 /* ============ 设计令牌：与事项页 / 详情抽屉同一套 ============ */
 :root{
-  --paper:#fbfaf6;
+  --paper:#ffffff;
   --card:#ffffff;
   --ink:#161d18;
   --ink-2:#3b453d;
@@ -33,7 +33,7 @@
 html,body{margin:0}
 body{
   color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;
-  background:radial-gradient(120% 70% at 50% -20%,#fffefb 0%,rgba(255,254,251,0) 60%),var(--paper);
+  background:var(--paper);
   -webkit-font-smoothing:antialiased;
 }
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
@@ -43,7 +43,7 @@ a{color:inherit;text-decoration:none}
 /* ============ 顶部工作台导航 ============ */
 .topbar{
   position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:26px;
-  height:56px;padding:0 32px;background:rgba(251,250,246,.86);
+  height:56px;padding:0 32px;background:rgba(255,255,255,.9);
   backdrop-filter:blur(10px) saturate(1.1);border-bottom:1px solid var(--line);
 }
 .brand{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
@@ -101,15 +101,13 @@ a{color:inherit;text-decoration:none}
   position:relative;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:28px;align-items:start;
   padding:22px 26px 20px;border:1px solid var(--line);border-radius:14px;
   background:
-    radial-gradient(90% 120% at 92% -20%,rgba(23,184,111,.045),rgba(23,184,111,0) 58%),
-    radial-gradient(70% 90% at 0% 0%,#fffefb,rgba(255,254,251,0) 60%),
     var(--card);
   box-shadow:var(--sh-panel);overflow:hidden;
 }
 .brief::after{
   content:"";position:absolute;right:-120px;top:-140px;width:320px;height:320px;
   border-radius:50%;pointer-events:none;
-  background:radial-gradient(circle at center,rgba(11,107,68,.05),transparent 62%);opacity:.7;
+  background:none;opacity:.7;
 }
 .brief__main{position:relative;z-index:1;min-width:0}
 .eyebrow{
@@ -148,7 +146,7 @@ a{color:inherit;text-decoration:none}
   padding:11px 12px 10px;background:var(--card);text-align:left;
   transition:background .18s,box-shadow .18s;
 }
-.stat:hover{background:#fdfcf8}
+.stat:hover{background:#f8f9f8}
 .stat.is-on{background:var(--moss-tint);box-shadow:inset 0 0 0 1px rgba(11,107,68,.22)}
 .stat__k{
   display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9px;
@@ -221,7 +219,7 @@ a{color:inherit;text-decoration:none}
 .btn--outline-moss{border-color:rgba(11,107,68,.34);color:var(--moss);background:var(--moss-tint)}
 .btn--outline-moss:hover{background:#e7f1ea;color:var(--moss);border-color:rgba(11,107,68,.5)}
 .btn--ghost{border-color:transparent;color:var(--muted)}
-.btn--ghost:hover{background:#f2f0e8;color:var(--ink);border-color:transparent}
+.btn--ghost:hover{background:#f1f3f1;color:var(--ink);border-color:transparent}
 .btn--del{margin-left:auto;border-color:transparent;color:var(--muted)}
 .btn--del:hover{background:var(--red-bg);color:var(--red);border-color:transparent}
 .new-tpl{height:32px;padding:0 13px;font-size:12px;border-radius:8px}
@@ -252,7 +250,7 @@ a{color:inherit;text-decoration:none}
 .pill--run i{background:var(--moss-bright)}
 .pill--amber{color:var(--amber);border-color:rgba(165,106,28,.32);background:var(--amber-bg)}
 .pill--amber i{background:var(--amber)}
-.pill--mute{color:var(--muted);background:#f6f4ee}
+.pill--mute{color:var(--muted);background:#f1f3f1}
 
 .tcard__desc{
   margin:7px 0 0;font-size:11.5px;line-height:1.7;color:var(--muted);
@@ -260,7 +258,7 @@ a{color:inherit;text-decoration:none}
   min-height:39px;
 }
 /* 节点构成：一条堆叠细条，颜色即节点类型 */
-.mix{display:flex;height:5px;margin-top:12px;border-radius:3px;overflow:hidden;background:#f0eee6}
+.mix{display:flex;height:5px;margin-top:12px;border-radius:3px;overflow:hidden;background:#ecefec}
 .mix i{display:block;height:100%}
 /* 节点类型配色：同一色系里取中低饱和，避免细条出现荧光感 */
 .m-agent{background:#188a5a}
@@ -300,7 +298,7 @@ a{color:inherit;text-decoration:none}
 /* 轻提示 */
 .toast{
   position:fixed;left:50%;bottom:28px;transform:translate(-50%,8px);
-  padding:9px 16px;border-radius:999px;background:rgba(22,29,24,.94);color:#fbfaf6;
+  padding:9px 16px;border-radius:999px;background:rgba(22,29,24,.94);color:#ffffff;
   font-size:11.5px;letter-spacing:.02em;opacity:0;pointer-events:none;
   transition:opacity .22s,transform .22s;z-index:50;box-shadow:0 18px 40px -24px rgba(0,0,0,.5);
 }

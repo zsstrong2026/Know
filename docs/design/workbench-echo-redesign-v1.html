@@ -1,0 +1,2034 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨匣 · 回声重设计 v1</title>
+<style>
+/* ============ 设计令牌：沿用 SOP 工作台的纸感编辑风 ============ */
+:root{
+  --paper:#ffffff;
+  --card:#ffffff;
+  --soft:#f8f9f8;
+  --mute:#f1f3f1;
+  --track:#ecefec;
+  --ink:#161d18;
+  --ink-2:#3b453d;
+  --muted:#8b9088;
+  --line:#e6e1d5;
+  --line-2:#d5cfc1;
+  --moss:#0b6b44;
+  --moss-bright:#17b86f;
+  --moss-tint:#eef5ef;
+  --amber:#a56a1c;
+  --amber-bg:#f7edda;
+  --red:#b0452f;
+  --red-bg:#f8e8e2;
+  --blue:#2b5d8a;
+  --blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-panel:0 1px 0 rgba(22,29,24,.02),0 18px 40px -36px rgba(22,29,24,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:13px;
+  line-height:1.55;
+  background:var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+::selection{background:rgba(11,107,68,.14)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:transparent;border-radius:8px}
+*:hover::-webkit-scrollbar-thumb{background:var(--line-2)}
+
+/* ============ 壳层：左侧二级导航 + 右侧内容 ============ */
+.app{display:flex;height:100vh;min-height:720px;overflow:hidden}
+
+/* 导航：纸面卡片，选中项用苔绿细线 + 浅底，不走大面积填充 */
+.nav{
+  width:236px;flex:none;display:flex;flex-direction:column;
+  margin:12px 0 12px 12px;padding:14px 12px 12px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  box-shadow:var(--sh-panel);min-height:0;
+}
+.nav-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 12px}
+.brand{display:flex;align-items:baseline;gap:7px}
+.brand__mark{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:19px;height:19px;border:1px solid var(--ink);border-radius:50%;
+  font-family:var(--serif);font-size:11px;line-height:1;transform:translateY(1px);
+}
+.brand__word{font-family:var(--serif);font-size:15px;letter-spacing:.05em}
+.brand__beta{
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--moss);
+  border:1px solid rgba(11,107,68,.24);border-radius:999px;padding:1px 5px;
+  transform:translateY(-1px);background:var(--moss-tint);
+}
+.gear{
+  display:grid;place-items:center;width:26px;height:26px;border-radius:7px;
+  color:var(--muted);transition:.18s;
+}
+.gear:hover{color:var(--ink);background:var(--soft);border:1px solid var(--line)}
+.nav-new{
+  display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;margin:0 2px 12px;
+  border:1px solid var(--line-2);border-radius:8px;background:var(--card);
+  font-size:12.5px;color:var(--ink);transition:.18s;
+}
+.nav-new:hover{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.nav-new .plus{font-family:var(--mono);color:var(--moss);font-size:14px}
+.nav-scroll{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;
+  margin-bottom:1px;border-radius:7px;font-size:12.5px;color:var(--ink-2);
+  transition:background .16s,color .16s;
+}
+.nav-item svg{width:15px;height:15px;flex:none;color:var(--muted);transition:color .16s}
+.nav-item:hover{background:var(--soft);color:var(--ink)}
+.nav-item:hover svg{color:var(--ink-2)}
+.nav-item.is-active{background:var(--moss-tint);color:var(--moss);font-weight:500}
+.nav-item.is-active svg{color:var(--moss)}
+.nav-item.is-active::before{
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--moss);
+}
+.nav-count{
+  margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.nav-item.is-active .nav-count{color:var(--moss)}
+.nav-dot{
+  margin-left:auto;min-width:16px;height:16px;padding:0 4px;border-radius:999px;
+  background:var(--red);color:#fff;font-family:var(--mono);font-size:9px;line-height:16px;text-align:center;
+}
+.nav-group{
+  display:flex;align-items:center;gap:8px;margin:16px 0 6px;padding:12px 9px 0;
+  border-top:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.nav-group .add{margin-left:auto;color:var(--muted);font-size:13px;line-height:1}
+.nav-group .add:hover{color:var(--moss)}
+.folder{
+  display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;
+  font-size:12px;color:var(--ink-2);
+}
+.folder:hover{background:var(--soft)}
+.folder svg{width:13px;height:13px;color:var(--line-2)}
+.folder .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.nav-foot{padding-top:10px;border-top:1px solid var(--line)}
+.wk{
+  display:flex;align-items:center;gap:9px;padding:8px;border:1px solid var(--line);
+  border-radius:9px;background:#ffffff;width:100%;text-align:left;transition:.18s;
+}
+.wk:hover{border-color:rgba(11,107,68,.35);background:var(--moss-tint)}
+.wk__icon{
+  width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:7px;
+  background:var(--card);border:1px solid var(--line);color:var(--moss);
+}
+.wk__name{font-size:11.5px;color:var(--ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk__meta{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.02em}
+
+/* ============ 主区 ============ */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.topbar{
+  display:flex;align-items:center;gap:14px;height:52px;padding:0 28px;flex:none;
+  border-bottom:1px solid var(--line);background:rgba(255,255,255,.9);
+  backdrop-filter:blur(8px);
+}
+.crumb{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.crumb b{color:var(--ink-2);font-weight:500;letter-spacing:.06em}
+.crumb .sep{color:var(--line-2)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.avatar{
+  width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--moss-tint);border:1px solid rgba(11,107,68,.2);
+  color:var(--moss);font-family:var(--serif);font-size:11px;
+}
+.icon-btn{
+  display:grid;place-items:center;width:30px;height:30px;border-radius:8px;
+  border:1px solid transparent;color:var(--muted);transition:.16s;
+}
+.icon-btn:hover{color:var(--ink);background:var(--card);border-color:var(--line)}
+.page{flex:1;min-height:0;overflow-y:auto;padding:22px 28px 48px}
+.page-inner{max-width:1360px;margin:0 auto}
+
+/* ============ 载入编排：轻量上浮错峰 ============ */
+.rise{opacity:0;transform:translateY(9px);animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards}
+.rise:nth-of-type(1){animation-delay:.04s}
+.rise:nth-of-type(2){animation-delay:.10s}
+.rise:nth-of-type(3){animation-delay:.16s}
+.rise:nth-of-type(4){animation-delay:.22s}
+@keyframes rise{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .rise{animation:none;opacity:1;transform:none}
+  *{transition:none!important}
+}
+
+/* ============ 台账开篇：标题 + 统计马赛克 ============ */
+.brief{
+  display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:30px;align-items:start;
+  padding:22px 24px 20px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+  box-shadow:var(--sh-panel);margin-bottom:14px;
+}
+.eyebrow{
+  display:flex;align-items:center;gap:9px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.eyebrow .pulse{
+  width:5px;height:5px;border-radius:50%;background:var(--moss-bright);
+  animation:pulse 2.4s infinite;
+}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}
+  70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}
+  100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}
+}
+.eyebrow__date{margin-left:auto;color:var(--line-2)}
+.brief h1{
+  margin:8px 0 0;font-family:var(--serif);font-weight:600;font-size:25px;
+  line-height:1.35;letter-spacing:.02em;
+}
+.brief h1 em{font-style:normal;color:var(--moss);font-variant-numeric:tabular-nums}
+.brief__sub{
+  margin:8px 0 0;font-size:11.5px;line-height:1.7;color:var(--muted);max-width:46em;
+}
+.brief__sub b{color:var(--ink-2);font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.7);
+  font-size:10.5px;color:var(--ink-2);
+}
+.chip i{width:5px;height:5px;border-radius:50%;background:var(--moss);opacity:.75}
+.chip--ghost{color:var(--muted);border-style:dashed;background:transparent}
+
+/* 统计马赛克：1px 描边拼贴，点击即筛选 */
+.stats{
+  display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;
+}
+.stat{
+  display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+  padding:12px 13px 11px;background:var(--card);text-align:left;transition:background .18s;
+}
+.stat:hover{background:var(--soft)}
+.stat.is-on{background:var(--moss-tint);box-shadow:inset 0 0 0 1px rgba(11,107,68,.2)}
+.stat__k{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);
+  font-size:9px;letter-spacing:.1em;color:var(--muted);white-space:nowrap;
+}
+.stat__k i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.stat__v{
+  font-family:var(--mono);font-size:22px;font-weight:500;line-height:1;
+  font-variant-numeric:tabular-nums;letter-spacing:-.01em;
+}
+.stat__v small{font-family:var(--sans);font-size:9.5px;color:var(--muted);margin-left:3px;font-weight:400}
+.stat--all .stat__v{color:var(--moss)}
+.s-today i{background:var(--moss-bright)}
+.s-week i{background:var(--blue)}
+.s-pending i{background:var(--amber)}
+.s-star i{background:var(--red)}
+
+/* ============ 工具条 ============ */
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+.search{
+  display:flex;align-items:center;width:250px;height:32px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  transition:border-color .18s,box-shadow .18s;
+}
+.search:focus-within{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.search svg{margin:0 7px 0 10px;color:var(--muted);flex:none}
+.search input{
+  flex:1;min-width:0;border:0;outline:0;background:transparent;
+  font:inherit;font-size:12px;color:var(--ink);
+}
+.search input::placeholder{color:var(--line-2)}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:.16s;
+}
+.pill:hover{border-color:var(--line-2);color:var(--ink)}
+.pill.is-on{border-color:rgba(11,107,68,.35);background:var(--moss-tint);color:var(--moss)}
+.pill .caret{font-family:var(--mono);font-size:8px;color:var(--muted)}
+.tool-sep{width:1px;height:18px;background:var(--line);margin:0 3px}
+.spacer{flex:1}
+.meta{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:500}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{
+  display:grid;place-items:center;width:34px;height:30px;color:var(--muted);transition:.16s;
+}
+.seg button + button{border-left:1px solid var(--line)}
+.seg button.is-on{background:var(--moss-tint);color:var(--moss)}
+.seg button:hover{color:var(--ink)}
+
+/* ============ 内容栅格：主栏 + 侧记 ============ */
+.columns{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:22px;align-items:start}
+.group-head{
+  display:flex;align-items:center;gap:10px;margin:2px 0 10px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.group-head::after{content:"";flex:1;height:1px;background:var(--line)}
+.group-head b{color:var(--ink-2);font-weight:500;letter-spacing:.1em}
+.group-head .n{color:var(--line-2)}
+.group + .group{margin-top:22px}
+
+/* 卡片：顶部一张纸的封面骨架，信息全部压到底部 */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{
+  position:relative;display:flex;flex-direction:column;background:var(--card);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;text-align:left;
+  transition:border-color .2s,box-shadow .2s,transform .2s;cursor:pointer;
+}
+.card:hover{border-color:var(--line-2);box-shadow:0 12px 28px -24px rgba(22,29,24,.6);transform:translateY(-1.5px)}
+.cover{
+  position:relative;height:104px;padding:14px 15px;overflow:hidden;
+  background:#ffffff;border-bottom:1px solid var(--line);
+}
+.cover::before{
+  content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(22,29,24,.055) 1px,transparent 1px);
+  background-size:9px 9px;opacity:.5;
+}
+.cover .paper{
+  position:relative;width:66%;height:100%;padding:9px 10px;background:var(--card);
+  border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 14px -12px rgba(22,29,24,.6);
+}
+.cover .ln{display:block;height:3px;border-radius:2px;background:var(--track);margin-bottom:5px}
+.cover .ln.title{height:5px;width:62%;background:var(--line-2);margin-bottom:8px}
+.cover .ln.short{width:48%}
+.cover .kind{
+  position:absolute;right:10px;bottom:9px;display:flex;align-items:center;gap:5px;
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:var(--muted);
+}
+.card-star{
+  position:absolute;right:9px;top:9px;z-index:2;display:grid;place-items:center;
+  width:22px;height:22px;border-radius:50%;color:var(--line-2);background:rgba(255,255,255,.8);
+  border:1px solid transparent;transition:.16s;
+}
+.card-star:hover{color:var(--amber);border-color:var(--line);background:var(--card)}
+.card-star.is-on{color:var(--amber)}
+.card-body{padding:11px 13px 10px;display:flex;flex-direction:column;gap:6px}
+.card-title{
+  display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--ink);
+  letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.card-title .emoji{font-size:12px;flex:none}
+.card-desc{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.03em;color:var(--muted);min-width:0;
+}
+.card-desc .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-foot{
+  display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed var(--line);
+}
+.badge{
+  display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:4px;
+  font-size:9.5px;letter-spacing:.02em;
+}
+.badge i{width:4px;height:4px;border-radius:50%}
+.badge--draft{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.badge--draft i{background:var(--line-2)}
+.badge--wait{background:var(--amber-bg);color:var(--amber)}
+.badge--wait i{background:var(--amber)}
+.badge--done{background:var(--moss-tint);color:var(--moss)}
+.badge--done i{background:var(--moss)}
+.card-time{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--line-2);letter-spacing:.02em}
+.card-more{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--line-2)}
+.card-more:hover{background:var(--soft);color:var(--ink-2)}
+
+/* 行：发丝分隔，行内无边框；悬停浅底 + 左侧苔绿短线 */
+.rows{border-top:1px solid var(--line)}
+.row{
+  position:relative;display:flex;align-items:center;gap:12px;padding:11px 8px;
+  border-bottom:1px solid var(--line);cursor:pointer;transition:background .16s;text-align:left;width:100%;
+}
+.row:hover{background:var(--soft)}
+.row:hover::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;background:var(--moss);opacity:.6}
+.row__time{
+  width:44px;flex:none;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.row__glyph{
+  width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:6px;
+  background:var(--soft);border:1px solid var(--line);color:var(--ink-2);
+}
+.row__main{min-width:0;flex:1}
+.row__title{
+  display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.row__sub{
+  display:flex;align-items:center;gap:8px;margin-top:2px;font-family:var(--mono);
+  font-size:9.5px;color:var(--muted);letter-spacing:.02em;
+}
+.tags{display:flex;gap:4px;align-items:center}
+.tag{
+  height:16px;padding:0 5px;border-radius:3px;border:1px solid var(--line);
+  font-family:var(--sans);font-size:9.5px;line-height:15px;color:var(--ink-2);background:var(--card);
+}
+.tag.is-moss{background:var(--moss-tint);border-color:rgba(11,107,68,.22);color:var(--moss)}
+.tag.is-amber{background:var(--amber-bg);border-color:rgba(165,106,28,.22);color:var(--amber)}
+.tag.is-blue{background:var(--blue-bg);border-color:rgba(43,93,138,.2);color:var(--blue)}
+.row__end{display:flex;align-items:center;gap:10px;flex:none}
+.row__star{color:var(--line-2);display:grid;place-items:center;width:22px;height:22px;border-radius:5px}
+.row__star.is-on{color:var(--amber)}
+.row__star:hover{background:var(--soft);color:var(--amber)}
+.row .card-more{opacity:0;transition:opacity .16s}
+.row:hover .card-more{opacity:1}
+
+/* 空态 / 浮出提示 */
+.empty{
+  padding:56px 20px;text-align:center;border:1px dashed var(--line);border-radius:12px;
+  background:rgba(255,255,255,.6);
+}
+.empty__t{font-family:var(--serif);font-size:15px;letter-spacing:.04em}
+.empty__s{margin-top:6px;font-size:11.5px;color:var(--muted)}
+
+/* ============ 右侧「侧记」栏 ============ */
+.rail{display:flex;flex-direction:column;gap:12px;position:sticky;top:0}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:13px 14px}
+.panel__head{
+  display:flex;align-items:center;gap:8px;padding-bottom:9px;margin-bottom:9px;
+  border-bottom:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.panel__head .more{margin-left:auto;color:var(--line-2);letter-spacing:0}
+.quick{display:flex;flex-direction:column;gap:2px}
+.quick button{
+  display:flex;align-items:center;gap:9px;padding:7px 6px;border-radius:6px;
+  font-size:11.5px;color:var(--ink-2);text-align:left;transition:.16s;
+}
+.quick button:hover{background:var(--soft);color:var(--ink)}
+.quick .q{
+  width:22px;height:22px;display:grid;place-items:center;flex:none;border-radius:5px;
+  border:1px solid var(--line);background:var(--soft);color:var(--moss);
+}
+.quick .kbd{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--line-2)}
+.mini-row{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:11px;color:var(--ink-2)}
+.mini-row + .mini-row{border-top:1px dashed var(--line)}
+.mini-row .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.bars{display:flex;align-items:flex-end;gap:5px;height:64px;padding:4px 2px 0}
+.bars span{
+  flex:1;border-radius:2px 2px 0 0;background:var(--track);position:relative;
+  transition:background .16s;
+}
+.bars span.is-max{background:var(--moss-bright)}
+.bars span.is-mid{background:rgba(23,184,111,.42)}
+.bars span:hover{background:var(--moss)}
+.bars-x{display:flex;gap:5px;margin-top:5px;font-family:var(--mono);font-size:8px;color:var(--line-2)}
+.bars-x span{flex:1;text-align:center}
+.rail-note{font-size:10.5px;line-height:1.65;color:var(--muted);padding:2px 2px 0}
+.rail-note b{color:var(--ink-2);font-weight:500}
+
+/* 窄屏：侧记下沉，卡片两列 */
+@media (max-width:1180px){
+  .brief{grid-template-columns:minmax(0,1fr) 340px}
+  .columns{grid-template-columns:minmax(0,1fr)}
+  .rail{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:900px){
+  .nav{display:none}
+  .page{padding:18px}
+  .brief{grid-template-columns:minmax(0,1fr)}
+  .cards{grid-template-columns:minmax(0,1fr)}
+}
+
+/* ============ 回声模块：录音卡 / 播放条 / 纪要 / 转写 / 回音壁 ============ */
+.ico{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ico.flip{transform:rotate(180deg)}
+
+/* 详情阅读态：收起台账开篇与筛选工具条，把版面让给单条录音 */
+.page-inner.is-reading .brief,
+.page-inner.is-reading .toolbar{display:none}
+.page-inner.is-reading .columns{margin-top:2px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;
+  border:1px solid var(--line-2);border-radius:7px;background:var(--card);
+  font-size:11.5px;color:var(--ink);transition:.16s;white-space:nowrap;
+}
+.btn:hover{border-color:var(--moss);color:var(--moss)}
+.btn--primary{background:var(--moss);border-color:var(--moss);color:#fff}
+.btn--primary:hover{background:#095c3a;color:#fff}
+.btn--sm{height:26px;padding:0 9px;font-size:10.5px;border-radius:6px}
+.btn--sm .ico{width:12px;height:12px}
+.btn--ghost{border-color:transparent;color:var(--ink-2)}
+.btn--ghost:hover{background:var(--soft);border-color:transparent}
+.tag.is-red{background:var(--red-bg);border-color:rgba(176,69,47,.22);color:var(--red)}
+.tag.is-mute{background:var(--soft);border-color:var(--line);color:var(--muted)}
+
+/* ---------- 录音列表 ---------- */
+.recs{display:flex;flex-direction:column;gap:8px}
+.rec{
+  display:grid;grid-template-columns:38px minmax(0,1fr) 148px 80px;gap:14px;align-items:center;
+  width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);
+  text-align:left;cursor:pointer;transition:border-color .18s,box-shadow .2s,transform .2s;
+}
+.rec:hover{border-color:var(--line-2);box-shadow:0 12px 26px -24px rgba(22,29,24,.65);transform:translateY(-1px)}
+.rec.is-active{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.rec__glyph{
+  width:38px;height:38px;border-radius:9px;display:grid;place-items:center;
+  background:var(--moss-tint);border:1px solid rgba(11,107,68,.16);color:var(--moss);
+}
+.rec__glyph .ico{width:16px;height:16px}
+.rec__glyph.is-warn{background:var(--amber-bg);border-color:rgba(165,106,28,.22);color:var(--amber)}
+.rec__glyph.is-err{background:var(--red-bg);border-color:rgba(176,69,47,.22);color:var(--red)}
+.rec__title{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec__meta{
+  display:flex;align-items:center;gap:8px;margin-top:4px;font-family:var(--mono);
+  font-size:9.5px;color:var(--muted);letter-spacing:.02em;flex-wrap:wrap;
+}
+.rec__meta .warn{font-family:var(--sans);font-size:10px;color:var(--amber)}
+.rec__meta .err{font-family:var(--sans);font-size:10px;color:var(--red)}
+.rec__prog{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.bar{width:132px;height:4px;border-radius:99px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--moss-bright);transition:width .4s}
+.bar i.is-part{background:var(--amber)}
+.rec__end{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.rec__end b{font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
+
+/* ---------- 详情：标题区 + 播放条 ---------- */
+.res{display:none}
+.res.is-on{display:block}
+.res__head{display:flex;align-items:flex-start;gap:12px;padding-bottom:13px;border-bottom:1px solid var(--line)}
+.res__back{
+  width:28px;height:28px;flex:none;display:grid;place-items:center;margin-top:2px;
+  border:1px solid var(--line);border-radius:7px;color:var(--ink-2);transition:.16s;
+}
+.res__back:hover{border-color:var(--moss);color:var(--moss)}
+.res__title{min-width:0;flex:1}
+.res__title h2{
+  margin:0;font-family:var(--serif);font-weight:600;font-size:19px;letter-spacing:.02em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.res__meta{display:flex;align-items:center;gap:9px;margin-top:7px;font-family:var(--mono);font-size:9.5px;color:var(--muted);flex-wrap:wrap}
+.res__meta .dot{width:3px;height:3px;border-radius:50%;background:var(--line-2)}
+.res__acts{display:flex;align-items:center;gap:7px;flex:none}
+
+.player{display:flex;align-items:center;gap:12px;margin-top:14px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.playbtn{width:34px;height:34px;flex:none;border-radius:50%;background:var(--moss);color:#fff;display:grid;place-items:center;transition:.16s}
+.playbtn:hover{background:#095c3a}
+.playbtn .ico{width:15px;height:15px;stroke-width:1.9}
+.ptrack{flex:1;min-width:0}
+.pwave{display:flex;align-items:flex-end;gap:2px;height:26px;margin-bottom:7px}
+.pwave i{flex:1;min-height:3px;border-radius:1px;background:rgba(11,107,68,.2)}
+.pwave i.is-past{background:rgba(11,107,68,.55)}
+.pbar{position:relative;height:4px;border-radius:99px;background:var(--track);cursor:pointer}
+.pbar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--moss)}
+.pbar .knob{position:absolute;top:50%;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid var(--moss);transform:translate(-50%,-50%)}
+.ptime{display:flex;justify-content:space-between;margin-top:5px;font-family:var(--mono);font-size:9px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pnote{margin-top:6px;font-family:var(--mono);font-size:9px;color:var(--amber);text-align:right}
+.rate{height:24px;padding:0 7px;border:1px solid var(--line-2);border-radius:6px;background:var(--card);font-family:var(--mono);font-size:9.5px;color:var(--ink-2)}
+
+.asr{display:flex;align-items:flex-start;gap:9px;margin-top:12px;padding:9px 11px;border:1px solid rgba(165,106,28,.26);background:var(--amber-bg);border-radius:8px;font-size:11px;line-height:1.7;color:#7a4c12}
+.asr .ico{margin-top:2px;color:var(--amber)}
+.asr .acts{margin-left:auto;flex:none;display:flex;gap:6px}
+.asr .btn{background:rgba(255,255,255,.7);border-color:rgba(165,106,28,.35);color:#7a4c12}
+.asr .btn:hover{background:#fff;border-color:var(--amber);color:var(--amber)}
+
+/* ---------- 详情页签 ---------- */
+.dtabs{display:flex;align-items:center;gap:2px;margin-top:16px;border-bottom:1px solid var(--line)}
+.dtab{
+  display:inline-flex;align-items:center;gap:6px;padding:8px 11px;margin-bottom:-1px;
+  font-size:11.5px;color:var(--ink-2);border-bottom:2px solid transparent;transition:.16s;
+}
+.dtab:hover{color:var(--ink)}
+.dtab.is-on{color:var(--moss);border-bottom-color:var(--moss);font-weight:500}
+.dtab .n{font-family:var(--mono);font-size:9px;padding:0 4px;border-radius:3px;background:var(--soft);border:1px solid var(--line);color:var(--muted)}
+.dtab.is-on .n{color:var(--moss);background:var(--moss-tint);border-color:rgba(11,107,68,.2)}
+.dbody{padding-top:14px}
+
+/* 纪要 */
+.sumcard{border:1px solid var(--line);border-radius:10px;background:linear-gradient(180deg,#fbfdfb,#fff);padding:13px 15px}
+.sumcard .t{display:flex;align-items:center;gap:7px;font-family:var(--serif);font-size:14px;font-weight:600}
+.sumcard .t .tag{margin-left:auto}
+.sumcard .facts{display:flex;gap:12px;margin-top:6px;font-family:var(--mono);font-size:9px;color:var(--muted);flex-wrap:wrap}
+.sumcard p{margin:9px 0 0;font-size:12px;line-height:1.85;color:var(--ink-2)}
+.gsec{margin-top:16px}
+.gsec h4{display:flex;align-items:center;gap:7px;margin:0 0 6px;font-size:11px;font-weight:600;color:var(--ink-2)}
+.gsec h4 .n{
+  width:16px;height:16px;border-radius:4px;display:grid;place-items:center;
+  font-family:var(--mono);font-size:8.5px;background:var(--soft);border:1px solid var(--line);color:var(--muted);
+}
+.mi{display:flex;gap:8px;padding:6px 7px;border-radius:6px;font-size:11.5px;line-height:1.75;cursor:pointer}
+.mi:hover{background:var(--soft)}
+.mi .ts{
+  flex:none;height:17px;padding:0 5px;margin-top:1px;border-radius:4px;
+  display:inline-flex;align-items:center;font-family:var(--mono);font-size:9px;
+  background:var(--moss-tint);color:var(--moss);
+}
+.mi.is-blue .ts{background:var(--blue-bg);color:var(--blue)}
+.mi.is-amber .ts{background:var(--amber-bg);color:var(--amber)}
+.mi.is-violet .ts{background:#f2ecfd;color:#5f3fb0}
+.mi.is-done{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line-2)}
+.more-link{
+  display:inline-flex;align-items:center;gap:5px;margin-top:10px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--moss);
+}
+
+/* 转写时间轴 */
+.tl-tools{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.tl-tools .search{width:220px;height:30px}
+.tl-tools .meta{margin-left:auto}
+.utt{display:grid;grid-template-columns:54px 62px minmax(0,1fr);gap:10px;padding:6px 8px;border-radius:7px;font-size:11.5px;line-height:1.85;cursor:pointer}
+.utt:hover{background:var(--soft)}
+.utt.is-on{background:var(--moss-tint)}
+.utt .ts{font-family:var(--mono);font-size:9px;color:var(--muted);padding-top:3px}
+.utt.is-on .ts{color:var(--moss)}
+.utt .who{display:flex;align-items:flex-start;gap:5px;padding-top:2px;min-width:0}
+.utt .who b{font-size:10.5px;font-weight:500;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spk{width:6px;height:6px;border-radius:50%;flex:none;margin-top:6px}
+.spk-0{background:var(--moss-bright)}
+.spk-1{background:var(--blue)}
+.spk-2{background:var(--amber)}
+.spk-3{background:#7b53d3}
+.utt.is-gap{color:var(--amber);background:rgba(247,237,218,.45)}
+.utt.is-gap .who b{color:var(--amber)}
+.utt.is-gap .ts{color:var(--amber)}
+
+/* 事项 */
+.todo{display:flex;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:7px;background:var(--card)}
+.todo .chk{width:14px;height:14px;flex:none;margin-top:2px;border:1.5px solid var(--line-2);border-radius:3.5px;display:grid;place-items:center;color:#fff;cursor:pointer}
+.todo .chk .ico{width:9px;height:9px;stroke-width:2.4;opacity:0}
+.todo.is-on .chk{background:var(--moss);border-color:var(--moss)}
+.todo.is-on .chk .ico{opacity:1}
+.todo .d{font-size:11.5px;line-height:1.7}
+.todo.is-on .d{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line-2)}
+.todo .refs{display:flex;align-items:center;gap:7px;margin-top:4px;font-family:var(--mono);font-size:9px;color:var(--muted);flex-wrap:wrap}
+.todo .refs .ts{color:var(--moss);background:var(--moss-tint);border-radius:3px;padding:0 4px;cursor:pointer}
+.todo .refs .ev{font-family:var(--sans);font-size:9.5px;color:var(--line-2);max-width:30em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.targets{display:flex;gap:7px;margin-top:12px}
+.target{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border:1px dashed var(--line-2);border-radius:6px;font-size:10px;color:var(--muted)}
+.target .ico{width:11px;height:11px}
+
+/* 回音壁 */
+.echo{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:15px 16px}
+.echo__top{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--muted)}
+.echo__top .tag{margin-left:auto}
+.echo__title{margin:9px 0 0;font-family:var(--serif);font-size:17px;font-weight:600;line-height:1.55;letter-spacing:.02em}
+.echo__ex{margin:8px 0 0;font-size:11.5px;line-height:1.9;color:var(--ink-2)}
+.echo__meta{display:flex;align-items:center;gap:10px;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-family:var(--mono);font-size:9px;color:var(--muted)}
+.echo__meta .acts{margin-left:auto;display:flex;gap:6px}
+.echo--flat{border-style:dashed;background:var(--soft)}
+.echo--flat .echo__title{font-size:14px;color:var(--ink-2)}
+.echo--flat .echo__ex{color:var(--muted)}
+
+/* 转写中 / 失败时的流程条 */
+.flow{display:flex;align-items:center;gap:8px;margin-top:14px;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:var(--soft);flex-wrap:wrap}
+.fstep{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted)}
+.fstep i{width:14px;height:14px;border-radius:50%;border:1px solid var(--line-2);display:grid;place-items:center;font-family:var(--mono);font-size:8px;color:var(--muted);background:var(--card)}
+.fstep.is-done{color:var(--ink-2)}
+.fstep.is-done i{background:var(--moss);border-color:var(--moss);color:#fff}
+.fstep.is-now{color:var(--moss);font-weight:500}
+.fstep.is-now i{border-color:var(--moss);color:var(--moss);background:var(--moss-tint)}
+.fstep .ico{width:8px;height:8px;stroke-width:2.6}
+.flow .sep{color:var(--line-2);font-family:var(--mono);font-size:9px}
+.flow .acts{margin-left:auto;display:flex;gap:6px}
+
+/* ---------- 浮层与抽屉 ---------- */
+.scrim{position:fixed;inset:0;background:rgba(18,24,20,.26);opacity:0;pointer-events:none;transition:opacity .22s;z-index:39}
+.scrim.is-open{opacity:1;pointer-events:auto}
+.drawer{
+  position:fixed;top:0;right:0;bottom:0;width:400px;max-width:94vw;z-index:40;
+  display:flex;flex-direction:column;background:var(--card);border-left:1px solid var(--line);
+  box-shadow:-24px 0 60px -34px rgba(22,29,24,.5);transform:translateX(102%);
+  transition:transform .26s cubic-bezier(.3,.7,.2,1);
+}
+.drawer.is-open{transform:none}
+.drawer__head{display:flex;align-items:center;gap:10px;padding:15px 18px 13px;border-bottom:1px solid var(--line)}
+.drawer__head b{font-family:var(--serif);font-size:14px;font-weight:600}
+.drawer__head .icon-btn{margin-left:auto}
+.drawer__body{flex:1;min-height:0;overflow-y:auto;padding:16px 18px 20px}
+.drawer__foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--soft)}
+.srcpick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.srcpick button{padding:10px 11px;border:1px solid var(--line);border-radius:9px;text-align:left;background:var(--card);transition:.16s}
+.srcpick button:hover{border-color:var(--line-2)}
+.srcpick button.is-on{border-color:rgba(11,107,68,.45);background:var(--moss-tint);box-shadow:0 0 0 3px rgba(11,107,68,.05)}
+.srcpick .h{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500}
+.srcpick .h .ico{color:var(--moss)}
+.srcpick p{margin:5px 0 0;font-size:9.5px;line-height:1.6;color:var(--muted)}
+.field{margin-top:15px}
+.field>label{display:block;margin-bottom:6px;font-size:10.5px;color:var(--ink-2)}
+.input,.sel{width:100%;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:var(--card);font:inherit;font-size:11.5px;color:var(--ink);outline:0}
+.input:focus,.sel:focus{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.hint{margin-top:5px;font-size:9.5px;line-height:1.6;color:var(--muted)}
+.drop{margin-top:8px;padding:18px 14px;border:1.5px dashed var(--line-2);border-radius:9px;background:var(--soft);text-align:center;cursor:pointer;transition:.16s}
+.drop:hover{border-color:rgba(11,107,68,.5);background:var(--moss-tint)}
+.drop .glyph{width:34px;height:34px;margin:0 auto 8px;border-radius:9px;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);color:var(--moss)}
+.drop b{display:block;font-size:11.5px;font-weight:500}
+.drop p{margin:4px 0 0;font-size:9.5px;line-height:1.7;color:var(--muted)}
+.filechip{display:flex;align-items:center;gap:9px;margin-top:9px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.filechip .nm{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.filechip .sz{font-family:var(--mono);font-size:9px;color:var(--muted);margin-top:2px}
+.recstage{text-align:center;padding:4px 0 0}
+.recdot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--red);margin-right:6px;animation:recpulse 1.4s infinite}
+@keyframes recpulse{0%,100%{box-shadow:0 0 0 0 rgba(176,69,47,.42)}50%{box-shadow:0 0 0 6px rgba(176,69,47,0)}}
+.rectimer{margin-top:6px;font-family:var(--mono);font-size:30px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.recwave{display:flex;align-items:center;justify-content:center;gap:3px;height:44px;margin-top:6px}
+.recwave i{width:3px;border-radius:99px;background:var(--moss-bright);opacity:.6;animation:recwv 1s ease-in-out infinite}
+@keyframes recwv{0%,100%{height:7px}50%{height:30px}}
+.chunks{margin-top:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.chunk{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.chunk:last-child{border-bottom:none}
+.chunk.is-new{background:var(--moss-tint)}
+.chunk .st{margin-left:auto;display:inline-flex;align-items:center;gap:4px;color:var(--moss)}
+.chunk .st .ico{width:10px;height:10px}
+.chunk.is-up .st{color:var(--muted)}
+.note{display:flex;gap:7px;margin-top:12px;padding:9px 10px;border-radius:8px;background:var(--soft);font-size:10px;line-height:1.7;color:var(--muted)}
+.note .ico{margin-top:2px;color:var(--moss)}
+
+/* 居中弹窗 */
+.modal{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:rgba(18,24,20,.3)}
+.modal.is-open{display:grid}
+.modal__panel{
+  width:460px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);
+  display:flex;flex-direction:column;overflow:hidden;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;box-shadow:0 40px 90px -50px rgba(17,24,20,.6);
+}
+.modal__head{display:flex;align-items:center;gap:10px;padding:14px 16px 11px;border-bottom:1px solid var(--line)}
+.modal__head b{font-family:var(--serif);font-size:13.5px;font-weight:600}
+.modal__head .icon-btn{margin-left:auto}
+.modal__body{padding:14px 16px;overflow-y:auto;font-size:11.5px;line-height:1.8;color:var(--ink-2)}
+.modal__foot{display:flex;justify-content:flex-end;gap:8px;padding:11px 16px;border-top:1px solid var(--line);background:var(--soft)}
+.mlist{border:1px solid var(--line);border-radius:8px;margin-top:10px;overflow:hidden}
+.mrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);font-size:11.5px}
+.mrow:last-child{border-bottom:none}
+.mrow .chk{width:14px;height:14px;flex:none;border:1.5px solid var(--line-2);border-radius:3.5px;display:grid;place-items:center;color:#fff;cursor:pointer}
+.mrow .chk .ico{width:9px;height:9px;stroke-width:2.4;opacity:0}
+.mrow.is-on .chk{background:var(--moss);border-color:var(--moss)}
+.mrow.is-on .chk .ico{opacity:1}
+.mrow .o{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--muted)}
+
+/* 侧记补充 */
+.asrstate{display:flex;align-items:center;gap:7px;font-size:11px;margin-bottom:8px}
+.asrstate i{width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.asrstate.is-on i{background:var(--moss-bright)}
+.asrstate b{font-weight:500}
+.asrstate .mono{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--muted)}
+.panel p{margin:7px 0 0;font-size:10px;line-height:1.75;color:var(--muted)}
+.panel .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:11px}
+.panel .kv+.kv{border-top:1px dashed var(--line)}
+.panel .kv span{color:var(--muted)}
+.panel .kv b{font-weight:500;text-align:right}
+.panel .kv b.mono{font-family:var(--mono);font-size:10px}
+.panel .btn{width:100%;margin-top:10px}
+.spkrow{display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin-bottom:6px;background:var(--card)}
+.spkrow input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;font-size:11px;color:var(--ink)}
+.spkrow .cnt{flex:none;font-family:var(--mono);font-size:9px;color:var(--muted)}
+
+#toast{
+  position:fixed;left:50%;bottom:30px;z-index:80;max-width:76vw;
+  padding:8px 14px;border-radius:8px;background:#1c241f;color:#fff;
+  font-size:11.5px;line-height:1.6;opacity:0;pointer-events:none;
+  transform:translate(-50%,12px);transition:.22s;
+}
+#toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+/* 自适应：窄屏收敛录音卡与转写行 */
+@media (max-width:1180px){
+  .rec{grid-template-columns:38px minmax(0,1fr) 80px}
+  .rec__prog{display:none}
+}
+@media (max-width:900px){
+  .res__head{flex-wrap:wrap}
+  .res__acts{width:100%;justify-content:flex-end}
+  .utt{grid-template-columns:48px minmax(0,1fr)}
+  .utt .who{display:none}
+  .ptrack .pwave{display:none}
+}
+
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ============ 左侧二级导航 ============ -->
+  <aside class="nav">
+    <div class="nav-head">
+      <div class="brand">
+        <span class="brand__mark">墨</span>
+        <span class="brand__word">墨匣</span>
+        <span class="brand__beta">BETA</span>
+      </div>
+      <button class="gear" aria-label="墨匣设置">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <button class="nav-new"><span class="plus">+</span>新建文档</button>
+
+    <div class="nav-scroll">
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>
+        最近 <span class="nav-count">24</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+        Journals
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
+        To-do <span class="nav-dot">3</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>
+        洞察
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
+        总结
+      </a>
+      <a class="nav-item is-active" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        回声
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.3 6.2L12 17l-5.7 3 1.3-6.2L3 9.5l6.3-.8z"/></svg>
+        收藏 <span class="nav-count">6</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>
+        模板
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+        回收站
+      </a>
+
+      <div class="nav-group"><span>文件夹</span><button class="add" aria-label="新建文件夹">+</button></div>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        产品规划 <span class="n">8</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        客户访谈 <span class="n">5</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        会议纪要 <span class="n">12</span>
+      </a>
+    </div>
+
+    <div class="nav-foot">
+      <button class="wk">
+        <span class="wk__icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/></svg>
+        </span>
+        <span style="min-width:0">
+          <span class="wk__name">我的工作知识库</span>
+          <span class="wk__meta">共 128 个文档</span>
+        </span>
+      </button>
+    </div>
+  </aside>
+  <!-- ============ 右侧主区 ============ -->
+  <main class="main">
+    <div class="topbar">
+      <div class="crumb">
+        <span>墨匣</span><span class="sep">/</span><b>回声</b>
+      </div>
+    </div>
+
+    <div class="page">
+      <div class="page-inner">
+
+        <!-- 图标精灵：统一描边，随文字颜色变化 -->
+        <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+          <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+          <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/><path d="M12 15V4M8 8l4-4 4 4"/></symbol>
+          <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></symbol>
+          <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
+          <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></symbol>
+          <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></symbol>
+          <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+          <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+          <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></symbol>
+          <symbol id="i-todo" viewBox="0 0 24 24"><path d="M4 6l2 2 4-4M4 14l2 2 4-4"/><path d="M14 7h6M14 15h6"/></symbol>
+          <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4 10-10"/></symbol>
+          <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+          <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4"/><path d="M4 19h16"/></symbol>
+          <symbol id="i-sync" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 16"/><path d="M4 20v-4h4"/></symbol>
+          <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></symbol>
+          <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+          <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 8h.01"/></symbol>
+          <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+          <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></symbol>
+          <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+          <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+        </svg>
+
+        <!-- 开篇：回声台账 -->
+        <section class="brief rise">
+          <div>
+            <div class="eyebrow">
+              <span class="pulse"></span>ECHO · 录音与回响
+              <span class="eyebrow__date">2026 · 12 / 13</span>
+            </div>
+            <h1>把 <em>9</em> 场对话，收成可以回听的纪要</h1>
+            <p class="brief__sub">
+              录音在这里转成文字，再压成结构化纪要、待办，最后落成一篇回音壁文章。
+              <b>回声是墨匣里的独立条目</b>，收藏与回收站的其他视图不会混进这些记录。
+            </p>
+            <div class="chips">
+              <span class="chip"><i></i>Paraformer-zh 转写</span>
+              <span class="chip"><i></i>cam++ 说话人分离</span>
+              <span class="chip"><i></i>原声保留 30 天</span>
+              <span class="chip chip--ghost">ASR 引擎 1 台</span>
+            </div>
+          </div>
+          <div class="stats">
+            <button class="stat stat--all is-on s-today" data-filter="all">
+              <span class="stat__k"><i></i>全部录音</span>
+              <span class="stat__v">9<small>条</small></span>
+            </button>
+            <button class="stat s-week" data-filter="ready">
+              <span class="stat__k"><i></i>已就绪</span>
+              <span class="stat__v">6<small>条</small></span>
+            </button>
+            <button class="stat s-pending" data-filter="busy">
+              <span class="stat__k"><i></i>转写中</span>
+              <span class="stat__v">1<small>条</small></span>
+            </button>
+            <button class="stat s-star" data-filter="issue">
+              <span class="stat__k"><i></i>需处理</span>
+              <span class="stat__v">2<small>条</small></span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 工具条 -->
+        <div class="toolbar rise">
+          <label class="search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+            <input id="echoSearch" type="search" placeholder="搜索标题、转写内容">
+          </label>
+          <button class="pill is-on" data-filter="all">全部 <span class="caret">9</span></button>
+          <button class="pill" data-filter="ready">已就绪 <span class="caret">6</span></button>
+          <button class="pill" data-filter="busy">转写中 <span class="caret">1</span></button>
+          <button class="pill" data-filter="issue">需处理 <span class="caret">2</span></button>
+          <span class="tool-sep"></span>
+          <span class="meta" id="listMeta">9 条 · 共 <b>6 小时 41 分</b></span>
+          <span class="spacer"></span>
+          <button class="btn btn--primary" id="newRecBtn">
+            <svg class="ico"><use href="#i-mic"/></svg>新建录音
+          </button>
+        </div>
+
+        <!-- 主栏 + 侧记 -->
+        <div class="columns rise">
+          <div>
+            <div id="viewList">
+              <div class="group-head"><b>全部录音</b><span class="n">9</span></div>
+              <div class="recs" id="recList"></div>
+              <div class="empty" id="recEmpty" style="display:none">
+                <div class="empty__t">没有匹配的录音</div>
+                <div class="empty__s">换个关键词，或清掉状态筛选再看一眼。</div>
+              </div>
+            </div>
+            <article class="res" id="viewDetail"></article>
+          </div>
+
+          <aside class="rail">
+            <div id="railList">
+              <div class="panel">
+                <div class="panel__head">SNAPSHOT<span class="more">回声</span></div>
+                <div class="kv"><span>本周录音</span><b class="mono">3 条</b></div>
+                <div class="kv"><span>累计时长</span><b class="mono">6 小时 41 分</b></div>
+                <div class="kv"><span>说话人</span><b class="mono">11 位</b></div>
+                <div class="kv"><span>已同步事项</span><b class="mono">4 条</b></div>
+              </div>
+
+              <div class="panel" id="asrPanel">
+                <div class="panel__head">ASR ENGINE<span class="more">Paraformer</span></div>
+                <div class="asrstate" id="asrState"><i></i><b>未启动</b><span class="mono">offline</span></div>
+                <p>未启动时，上传的音频只会停在待转写；回声页可以一键把引擎拉起来。</p>
+                <button class="btn btn--sm" id="asrStartBtn">
+                  <svg class="ico"><use href="#i-refresh"/></svg>启动 ASR 引擎
+                </button>
+              </div>
+
+              <div class="panel">
+                <div class="panel__head">BOUNDARY<span class="more">条目</span></div>
+                <p style="margin-top:0">回声记录挂在墨匣条目下（<code style="font-family:var(--mono);font-size:9.5px">kind=meeting</code>），有自己的详情页与回音壁文章，不进文件夹、收藏、回收站的普通列表。</p>
+              </div>
+            </div>
+
+            <div id="railDetail" style="display:none"></div>
+          </aside>
+        </div>
+
+      </div>
+    </div>
+  </main>
+  </div>
+
+  <!-- 新建录音抽屉 -->
+  <div class="scrim" id="drawerScrim"></div>
+  <aside class="drawer" id="drawer">
+    <div class="drawer__head">
+      <b>新建录音</b>
+      <button class="icon-btn" id="drawerClose" aria-label="关闭">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer__body">
+      <div class="srcpick" id="srcPick">
+        <button class="is-on" data-src="upload">
+          <span class="h"><svg class="ico"><use href="#i-upload"/></svg>上传音视频</span>
+          <p>mp3 / m4a / wav / mp4，单文件 ≤ 2 GB</p>
+        </button>
+        <button data-src="mic">
+          <span class="h"><svg class="ico"><use href="#i-mic"/></svg>麦克风录音</span>
+          <p>边录边切片，停止后自动转写</p>
+        </button>
+      </div>
+
+      <div class="field">
+        <label>标题</label>
+        <input class="input" id="newTitle" placeholder="例如：Q4 产品规划周会">
+      </div>
+
+      <!-- 上传模式 -->
+      <div id="paneUpload">
+        <div class="field">
+          <label>音频文件</label>
+          <div class="drop" id="dropZone">
+            <div class="glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/><path d="M12 15V4M8 8l4-4 4 4"/></svg></div>
+            <b>把文件拖进来，或点击选择</b>
+            <p>上传后先做声道检测，再按 10 分钟切片转写</p>
+          </div>
+          <div class="filechip" id="fileChip" style="display:none">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--moss);flex:none"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
+            <div style="min-width:0;flex:1">
+              <div class="nm" id="fileName">q4-planning.m4a</div>
+              <div class="sz" id="fileSize">86.4 MB · 47:12</div>
+            </div>
+            <button class="icon-btn" id="fileRemove" aria-label="移除">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label>语言</label>
+          <select class="sel" id="newLang">
+            <option>中文（普通话）</option>
+            <option>中英混合</option>
+            <option>English</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>热词</label>
+          <input class="input" id="newHot" placeholder="产品名、人名，用逗号分隔">
+          <div class="hint">热词会参与 ASR 纠错，例如「墨匣, 回音壁, 话袋」。</div>
+        </div>
+        <div class="flow">
+          <span class="fstep"><i>1</i>切片转写</span><span class="sep">›</span>
+          <span class="fstep"><i>2</i>结构化纪要</span><span class="sep">›</span>
+          <span class="fstep"><i>3</i>回音壁</span>
+        </div>
+        <div class="hint" style="margin-top:8px">先出转写，再按片段增量生成纪要；回音壁要等纪要确认后手动触发。</div>
+      </div>
+
+      <!-- 麦克风模式 -->
+      <div id="paneMic" style="display:none">
+        <div class="field">
+          <label>录音</label>
+          <div class="recstage">
+            <div class="rectimer" id="recTimer">00:00</div>
+            <div class="recwave" id="recWave"></div>
+            <div class="hint" id="recHint">按下方「开始录音」，先确认麦克风权限。</div>
+          </div>
+          <div class="chunks" id="chunkList"></div>
+        </div>
+      </div>
+
+      <div class="note">
+        <svg class="ico"><use href="#i-info"/></svg>
+        <span>原声保留 30 天，到期只删音频；转写、纪要与回音壁文章永久留在回声里。</span>
+      </div>
+    </div>
+    <div class="drawer__foot">
+      <button class="btn" id="drawerCancel">取消</button>
+      <button class="btn btn--primary" id="drawerGo">开始转写</button>
+    </div>
+  </aside>
+
+  <!-- 居中弹窗：导出 / 同步 -->
+  <div class="modal" id="modal">
+    <div class="modal__panel">
+      <div class="modal__head">
+        <b id="modalTitle">导出为文档</b>
+        <button class="icon-btn" id="modalClose" aria-label="关闭">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal__body" id="modalBody"></div>
+      <div class="modal__foot">
+        <button class="btn" id="modalCancel">取消</button>
+        <button class="btn btn--primary" id="modalGo">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+<script>
+/* ============ 回声数据：演示用，字段对齐 meeting_recordings ============ */
+const D = [
+  {
+    id:'q4', title:'Q4 产品规划周会', st:'ready', src:'mic', date:'11-26', dur:'47:12', folder:'内部周会',
+    spk:[{n:'张三',c:186},{n:'李四',c:132},{n:'王五',c:74}],
+    summary:'今天主要对齐 Q4 优先级，确认移动端起量是最高目标，Web 端重构暂缓；预算归属还没定，需要财务给口径。',
+    points:[
+      {t:'Q4 主目标是移动端 DAU 翻倍，指标口径沿用 10 月版本',at:'00:08:41'},
+      {t:'Web 端重构整体后移，只保留线上问题修复',at:'00:20:05'},
+      {t:'招聘节奏按季度计划走，不额外加编',at:'00:33:10'}
+    ],
+    decisions:[{t:'放弃本轮 Web 端重构方案','at':'00:20:05'}],
+    questions:[{t:'预算归属还没定，需要财务给口径',at:'00:26:20'}],
+    blockers:[],
+    todos:[
+      {d:'输出移动端技术方案与排期',o:'李四',due:'12-05',at:'00:41:30',ev:'李四：我这周把方案出出来',on:true},
+      {d:'与财务确认 Q4 预算归属',o:'张三',due:'12-02',at:'00:26:20',ev:'张三：我去问一下财务那边',on:true},
+      {d:'整理移动端埋点缺口清单',o:'王五',due:'',at:'00:44:02',ev:'王五：埋点这块我列一下',on:false}
+    ],
+    utts:[
+      {s:0,at:'00:00:04',x:'今天人齐了，我们直接过 Q4 的优先级，先看移动端。'},
+      {s:0,at:'00:08:41',x:'我的判断是，Q4 主目标就压移动端 DAU 翻倍，口径还是按 10 月那版。'},
+      {s:1,at:'00:12:18',x:'翻倍有点激进，但如果我们只做拉新不做留存，这个数字会很难看。'},
+      {s:0,at:'00:20:05',x:'所以 Web 端重构整体后移，只留线上问题修复，这个我来拍。'},
+      {s:2,at:'00:24:47',x:'那重构的排期是取消还是顺延？我这边资源表要改。'},
+      {s:0,at:'00:26:20',x:'先顺延，预算归属还没定，我回头去问财务给个口径。'},
+      {s:1,at:'00:33:10',x:'招聘这块我建议按季度计划走，Q4 不额外加编。'},
+      {s:1,at:'00:37:55',x:'移动端方案我这周出，先给技术选型和排期，不写实现细节。'},
+      {s:2,at:'00:41:30',x:'埋点缺口我列个清单，重点看注册到首单这条链路。'},
+      {s:0,at:'00:44:02',x:'好，那就这三件事，下次周会前各自给出结果。'}
+    ],
+    echo:{state:'done',title:'把 Q4 押在移动端的这次周会',excerpt:'一次关于取舍的周会：移动端 DAU 翻倍被定为 Q4 唯一主目标，Web 端重构整体后移。文章保留了“为什么敢押”的三段原话，以及预算归属这个没有结论的悬点。',meta:'1,842 字 · 4 个回响片段 · 11-26 生成'}
+  },
+  {
+    id:'abc', title:'客户 ABC 需求澄清会', st:'transcribing', src:'upload', date:'11-26', dur:'32:08', folder:'客户访谈',
+    progress:64, stage:'转写中 2 / 3 片',
+    spk:[{n:'说话人 1',c:0},{n:'说话人 2',c:0}]
+  },
+  {
+    id:'mq', title:'技术评审：消息队列改造', st:'partial', src:'upload', date:'11-25', dur:'1:12:40', folder:'技术评审',
+    progress:82, stage:'3 片就绪 · 1 片失败',
+    warn:'第 4 片转写中断（audio_decode_failed），可只重试该片段',
+    spk:[{n:'李四',c:214},{n:'陈工',c:96}],
+    summary:'前半段确认改造范围只覆盖订单域，后半段因第 4 片失败缺失，纪要未覆盖最终结论。',
+    points:[
+      {t:'改造范围锁定订单域，营销域下一期再说',at:'00:06:12'},
+      {t:'双写期保留 7 天，回滚以消费位点为准',at:'00:21:40'}
+    ],
+    decisions:[{t:'先做订单域双写，观察一周再切读',at:'00:21:40'}],
+    questions:[],
+    blockers:[{t:'第 4 片音频解码失败，末尾 18 分钟没有文字',at:'00:54:02'}],
+    todos:[{d:'补转第 4 片音频并重跑纪要',o:'李四',due:'11-27',at:'00:54:02',ev:'李四：那段我重新导一份',on:false}],
+    utts:[
+      {s:0,at:'00:06:12',x:'范围就锁订单域，营销域下一期再说，别一次铺太开。'},
+      {s:1,at:'00:21:40',x:'双写保留 7 天，回滚看消费位点，不看时间。'},
+      {s:1,at:'00:54:02',x:'（该片段音频解码失败，转写缺失）',gap:true}
+    ],
+    echo:{state:'pending'}
+  },
+  {
+    id:'oneone', title:'1:1 沟通 · 团队反馈', st:'failed', src:'upload', date:'11-24', dur:'28:16', folder:'团队管理',
+    err:'转写失败：ASR 引擎未启动（engine_unavailable）',
+    spk:[{n:'说话人 1',c:0}]
+  },
+  {
+    id:'growth', title:'周会：增长实验复盘', st:'ready', src:'mic', date:'11-23', dur:'38:20', folder:'内部周会',
+    spk:[{n:'张三',c:142},{n:'王五',c:88}],
+    summary:'两个实验里只有一个显著，邀请裂变继续放量，签到改版回滚；下周补一次归因分析。',
+    points:[
+      {t:'邀请裂变次留 +3.2%，继续放量到 30% 流量',at:'00:11:06'},
+      {t:'签到改版使 D7 下降，回滚到旧版本',at:'00:24:33'}
+    ],
+    decisions:[{t:'签到改版回滚，实验结论归档',at:'00:24:33'}],
+    questions:[],blockers:[],
+    todos:[{d:'补一版归因分析，拆渠道看',o:'王五',due:'11-28',at:'00:30:12',ev:'王五：我按渠道再拆一次',on:false}],
+    utts:[
+      {s:0,at:'00:11:06',x:'邀请裂变次留涨了 3.2 个点，可以放到 30% 流量。'},
+      {s:1,at:'00:24:33',x:'签到那个改版 D7 掉得厉害，我建议直接回滚。'},
+      {s:0,at:'00:30:12',x:'下周补一版归因，按渠道拆开看再定。'}
+    ],
+    echo:{state:'done',title:'两个实验，一个信号',excerpt:'增长周会的结论很短：邀请裂变继续放量，签到改版回滚。文章留了归因未完成这个尾巴，提醒下一次复盘从哪里接。',meta:'1,206 字 · 3 个回响片段 · 11-23 生成'}
+  },
+  {
+    id:'renew', title:'客户续约沟通 · 星野', st:'ready', src:'upload', date:'11-21', dur:'55:04', folder:'客户访谈',
+    spk:[{n:'说话人 1',c:168},{n:'说话人 2',c:120},{n:'说话人 3',c:40}],
+    summary:'客户认可交付质量，但对明年涨价有顾虑；约定先给一版分级报价，再约一次决策人会。',
+    points:[
+      {t:'客户对交付质量认可，续约意愿明确',at:'00:14:22'},
+      {t:'涨价需要分级方案，不能只给一个数',at:'00:37:08'}
+    ],
+    decisions:[{t:'先出分级报价，再约决策人会',at:'00:41:36'}],
+    questions:[{t:'分级报价的档位谁来定？',at:'00:39:10'}],blockers:[],
+    todos:[
+      {d:'整理三档续约报价',o:'张三',due:'11-26',at:'00:41:36',ev:'张三：我这周把三档拉出来',on:true},
+      {d:'约客户决策人下一次会',o:'王五',due:'11-28',at:'00:48:02',ev:'王五：我去约时间',on:false}
+    ],
+    utts:[
+      {s:0,at:'00:14:22',x:'整体交付我们是认可的，续约方向没有问题。'},
+      {s:1,at:'00:37:08',x:'但涨价不能只给一个数，得让我们看到分档。'},
+      {s:0,at:'00:41:36',x:'那我们这周出三档报价，再约决策人聊一次。'}
+    ],
+    echo:{state:'done',title:'一次续约沟通里的三个顾虑',excerpt:'客户认可交付，却对涨价敏感。文章把“分级报价”这个折中方案和背后的顾虑放在一起，方便下一次决策人会直接引用。',meta:'1,530 字 · 3 个回响片段 · 11-21 生成'}
+  },
+  {
+    id:'design', title:'设计走查：墨匣侧栏', st:'ready', src:'mic', date:'11-20', dur:'26:48', folder:'产品规划',
+    spk:[{n:'张三',c:96},{n:'林设计',c:88}],
+    summary:'侧栏信息密度偏高，决定收掉一层分组；导航选中态统一用苔绿细线，不再用大面积填充。',
+    points:[
+      {t:'侧栏收掉一层分组，文件夹默认折叠',at:'00:07:18'},
+      {t:'选中态统一为苔绿细线 + 浅底',at:'00:15:40'}
+    ],
+    decisions:[{t:'导航选中态统一用细线方案',at:'00:15:40'}],
+    questions:[],blockers:[],
+    todos:[{d:'改一版侧栏密度对照图',o:'林设计',due:'11-22',at:'00:19:02',ev:'林设计：我出两版对比',on:true}],
+    utts:[
+      {s:1,at:'00:07:18',x:'侧栏还是太满，分组收掉一层，文件夹默认折起来。'},
+      {s:0,at:'00:15:40',x:'选中态就用苔绿细线加浅底，不要整块填色。'},
+      {s:1,at:'00:19:02',x:'我出两版密度对照，明天走查再看。'}
+    ],
+    echo:{state:'done',title:'侧栏减法的三个决定',excerpt:'一次 27 分钟的走查，只留下三条能落地的规则：收分组、默认折叠、选中态用细线。文章按决定而非讨论顺序重排。',meta:'968 字 · 2 个回响片段 · 11-20 生成'}
+  },
+  {
+    id:'ads', title:'复盘：双十一投放', st:'ready', src:'upload', date:'11-18', dur:'1:04:12', folder:'增长',
+    spk:[{n:'王五',c:204},{n:'张三',c:110},{n:'外部投放',c:52}],
+    summary:'整体 ROI 达标但结构失衡，信息流超投、搜索欠投；明年把预算按渠道 ROI 重新分配。',
+    points:[
+      {t:'整体 ROI 1.8，达标但依赖信息流',at:'00:18:30'},
+      {t:'搜索渠道欠投，明年预算重排',at:'00:42:12'}
+    ],
+    decisions:[{t:'明年预算按渠道 ROI 重新分配',at:'00:42:12'}],
+    questions:[{t:'外部投放的结算口径还没对完',at:'00:51:20'}],blockers:[],
+    todos:[{d:'对齐外部投放结算口径',o:'王五',due:'11-25',at:'00:51:20',ev:'王五：我去对结算单',on:false}],
+    utts:[
+      {s:0,at:'00:18:30',x:'整体 ROI 是 1.8，达标，但基本靠信息流扛着。'},
+      {s:1,at:'00:42:12',x:'搜索明显欠投，明年预算按渠道 ROI 重排。'},
+      {s:0,at:'00:51:20',x:'外部投放的结算口径还没对完，这块我盯。'}
+    ],
+    echo:{state:'done',title:'ROI 达标之后的结构问题',excerpt:'数字好看，结构不好看。文章把“达标但依赖单一渠道”这个判断单独拎出来，作为明年预算重排的依据。',meta:'1,712 字 · 4 个回响片段 · 11-18 生成'}
+  },
+  {
+    id:'interview', title:'招聘面试 · 后端', st:'ready', src:'upload', date:'11-17', dur:'41:36', folder:'团队管理',
+    spk:[{n:'李四',c:150},{n:'候选人',c:160}],
+    summary:'候选人工程能力扎实，对高并发有实战经验；对远程协作有顾虑，需要再聊一次。',
+    points:[
+      {t:'工程能力扎实，有过高并发线上经验',at:'00:12:04'},
+      {t:'对远程协作有顾虑，需要二次沟通',at:'00:33:18'}
+    ],
+    decisions:[{t:'进入二面，重点聊协作方式',at:'00:36:40'}],
+    questions:[],blockers:[],
+    todos:[{d:'安排二面并同步协作方式',o:'李四',due:'11-20',at:'00:36:40',ev:'李四：我来安排二面',on:true}],
+    utts:[
+      {s:0,at:'00:12:04',x:'他做过峰值十万 QPS 的写入优化，这块是真经验。'},
+      {s:1,at:'00:33:18',x:'远程协作我还是有点担心，沟通成本会高。'},
+      {s:0,at:'00:36:40',x:'那进二面，重点把协作方式聊清楚。'}
+    ],
+    echo:{state:'done',title:'一次面试里被记下的顾虑',excerpt:'面试结论不只是“能力达标”，还包括候选人对远程协作的顾虑。文章把这两面放在一起，供二面参考。',meta:'1,088 字 · 3 个回响片段 · 11-17 生成'}
+  }
+];
+
+const TAG = {
+  ready:'<span class="tag is-moss">已就绪</span>',
+  transcribing:'<span class="tag is-blue">转写中</span>',
+  partial:'<span class="tag is-amber">部分完成</span>',
+  failed:'<span class="tag is-red">转写失败</span>'
+};
+const SRC = {mic:'麦克风录音', upload:'上传文件'};
+const ico = (n, cls) => '<svg class="ico ' + (cls || '') + '"><use href="#i-' + n + '"/></svg>';
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+
+/* 运行状态：当前条目、页签、播放、筛选、ASR 开关 */
+const S = {cur:null, tab:'summary', playing:null, ms:0, filter:'all', q:'', asr:false, drawer:null, recTimer:null, recSec:0, modal:null};
+/* ============ 通用小工具 ============ */
+let toastTimer = null;
+function toast(msg){
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('is-show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-show'), 2400);
+}
+function dur2sec(d){
+  const p = d.split(':').map(Number);
+  return p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p[0]*60 + p[1];
+}
+function sec2dur(s){
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ':' + String(m).padStart(2,'0') : m) + ':' + String(x).padStart(2,'0');
+}
+/* 用条目标题生成稳定的波形高度，避免每次渲染跳动 */
+function waveHeights(seed, n){
+  return Array.from({length:n}, (_, i) => {
+    const c = seed.charCodeAt(i % seed.length) + i * 7;
+    return 18 + (c % 74);
+  });
+}
+function statusCls(rec){
+  return rec.st === 'failed' ? 'is-err' : (rec.st === 'partial' || rec.st === 'transcribing') ? 'is-warn' : '';
+}
+function statusIcon(rec){
+  if (rec.st === 'failed') return 'alert';
+  if (rec.st === 'partial') return 'alert';
+  if (rec.st === 'transcribing') return 'refresh';
+  return rec.src === 'mic' ? 'mic' : 'file';
+}
+
+/* ============ 列表 ============ */
+function matched(rec){
+  const f = S.filter;
+  const bySt = f === 'all' || (f === 'ready' && rec.st === 'ready') ||
+    (f === 'busy' && rec.st === 'transcribing') ||
+    (f === 'issue' && (rec.st === 'partial' || rec.st === 'failed'));
+  if (!bySt) return false;
+  if (!S.q) return true;
+  const hay = rec.title + (rec.summary || '') + (rec.utts || []).map(u => u.x).join('');
+  return hay.toLowerCase().includes(S.q.toLowerCase());
+}
+
+function recRow(rec){
+  const prog = rec.st === 'transcribing'
+    ? '<div class="rec__prog"><div class="bar"><i style="width:' + rec.progress + '%"></i></div><span class="tag is-blue">' + rec.stage + '</span></div>'
+    : rec.st === 'partial'
+      ? '<div class="rec__prog"><div class="bar"><i class="is-part" style="width:' + rec.progress + '%"></i></div><span class="tag is-amber">部分完成</span></div>'
+      : '<div class="rec__prog">' + TAG[rec.st] + '</div>';
+  const warn = rec.err
+    ? '<span class="err">' + rec.err + '</span>'
+    : rec.warn ? '<span class="warn">' + rec.warn + '</span>' : '';
+  return '<button class="rec' + (S.cur === rec.id ? ' is-active' : '') + '" data-id="' + rec.id + '">' +
+    '<span class="rec__glyph ' + statusCls(rec) + '">' + ico(statusIcon(rec)) + '</span>' +
+    '<span style="min-width:0">' +
+      '<span class="rec__title">' + rec.title + '</span>' +
+      '<span class="rec__meta">' + ico(rec.src === 'mic' ? 'mic' : 'upload', 'hg') +
+        SRC[rec.src] + '<span>·</span>' + rec.date + '<span>·</span>' + rec.folder +
+        (warn ? '<span>·</span>' + warn : '') +
+      '</span>' +
+    '</span>' + prog +
+    '<span class="rec__end"><b>' + rec.dur + '</b><span>' + (rec.spk.filter(s => s.c).length ? rec.spk.filter(s => s.c).length + ' 位说话人' : '待识别说话人') + '</span></span>' +
+  '</button>';
+}
+
+function renderList(){
+  const list = D.filter(matched);
+  $('#recList').innerHTML = list.map(recRow).join('');
+  $('#recEmpty').style.display = list.length ? 'none' : 'block';
+  $('#listMeta').innerHTML = S.q
+    ? '命中 <b>' + list.length + '</b> 条 · 关键词「' + S.q + '」'
+    : list.length + ' 条 · 共 <b>6 小时 41 分</b>';
+  $$('.pill[data-filter], .stat[data-filter]').forEach(b => {
+    b.classList.toggle('is-on', b.dataset.filter === S.filter);
+  });
+  $$('#recList .rec').forEach(el => el.onclick = () => openRec(el.dataset.id));
+}
+
+/* ============ 详情：头部 + 播放条 + 页签 ============ */
+function playerHTML(rec){
+  const h = waveHeights(rec.id, 96);
+  return '<div class="player">' +
+    '<button class="playbtn" id="playBtn" aria-label="播放">' + ico('play') + '</button>' +
+    '<div class="ptrack">' +
+      '<div class="pwave" id="pwave">' + h.map((v, i) => '<i data-i="' + i + '" style="height:' + v + '%"></i>').join('') + '</div>' +
+      '<div class="pbar" id="pbar"><i id="pfill" style="width:0%"></i><span class="knob" id="pknob" style="left:0%"></span></div>' +
+      '<div class="ptime"><span id="pcur">00:00</span><span>' + rec.dur + '</span></div>' +
+    '</div>' +
+    '<button class="rate" id="rateBtn">1.0×</button>' +
+  '</div>' +
+  '<div class="pnote">原声保留至 12-26，到期只删音频</div>';
+}
+
+function headHTML(rec){
+  return '<div class="res__head">' +
+    '<button class="res__back" id="backBtn" aria-label="返回列表">' + ico('back') + '</button>' +
+    '<div class="res__title"><h2>' + rec.title + '</h2>' +
+      '<div class="res__meta">' + TAG[rec.st] + '<span class="dot"></span>' + SRC[rec.src] +
+        '<span class="dot"></span>' + rec.date + '<span class="dot"></span>' + rec.dur +
+        '<span class="dot"></span>' + rec.spk.length + ' 位说话人<span class="dot"></span>' + rec.folder +
+      '</div></div>' +
+    '<div class="res__acts">' +
+      '<button class="btn btn--sm" data-act="export">' + ico('download') + '导出为文档</button>' +
+      '<button class="btn btn--sm" data-act="sync">' + ico('sync') + '同步事项</button>' +
+      '<button class="icon-btn" aria-label="更多">' + ico('dots') + '</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function tabsHTML(rec){
+  const n = c => c ? '<span class="n">' + c + '</span>' : '';
+  return '<div class="dtabs">' +
+    '<button class="dtab" data-tab="summary">纪要</button>' +
+    '<button class="dtab" data-tab="tl">转写' + n((rec.utts || []).length) + '</button>' +
+    '<button class="dtab" data-tab="todo">事项' + n((rec.todos || []).length) + '</button>' +
+    '<button class="dtab" data-tab="echo">回音壁</button>' +
+  '</div>';
+}
+
+/* 纪要页签 */
+function summaryBody(rec){
+  const sec = (title, n, arr, cls, extra) => {
+    if (!arr || !arr.length) return '';
+    return '<div class="gsec"><h4><span class="n">' + n + '</span>' + title + '</h4>' +
+      arr.map(x => '<div class="mi ' + (cls || '') + '" data-at="' + x.at + '"><span class="ts">' + x.at + '</span><span>' + x.t + '</span></div>').join('') +
+      (extra || '') + '</div>';
+  };
+  const todos = rec.todos || [];
+  const preview = todos.slice(0, 2).map(t => '<div class="mi is-violet" data-at="' + t.at + '"><span class="ts">' + t.at + '</span><span>' +
+    t.d + '<span style="color:var(--muted)"> · ' + t.o + (t.due ? ' · ' + t.due : '') + '</span></span></div>').join('');
+  return '<div class="sumcard">' +
+      '<div class="t">' + ico('spark') + '会议纪要<span class="tag is-moss">已生成</span></div>' +
+      '<div class="facts"><span>基于 ' + (rec.utts || []).length + ' 段转写</span><span>说话人 ' + rec.spk.length + ' 位</span><span>11-26 09:12 生成</span></div>' +
+      '<p>' + (rec.summary || '') + '</p>' +
+    '</div>' +
+    sec('要点', '1', rec.points, '') +
+    sec('决定', '2', rec.decisions, 'is-blue') +
+    sec('待确认', '3', rec.questions, 'is-amber') +
+    sec('阻塞', '4', rec.blockers, 'is-amber') +
+    (preview ? '<div class="gsec"><h4><span class="n">5</span>待办</h4>' + preview +
+      '<button class="more-link" data-tab="todo">查看全部 ' + todos.length + ' 条事项 ' + ico('back', 'flip') + '</button></div>' : '') +
+    '<p style="margin:14px 0 0;font-family:var(--mono);font-size:9px;color:var(--line-2)">纪要由模型生成，可点时间戳回到原声核对。</p>';
+}
+
+/* 转写页签 */
+function tlBody(rec){
+  const utts = rec.utts || [];
+  return '<div class="tl-tools">' +
+      '<label class="search">' + ico('search') + '<input id="tlSearch" type="search" placeholder="在转写里找一句话"></label>' +
+      '<button class="btn btn--sm" data-act="copy-tl">' + ico('copy') + '复制全文</button>' +
+      '<span class="meta" id="tlMeta">' + utts.length + ' 段 · 可点时间戳试听</span>' +
+    '</div>' +
+    '<div id="tlList">' + utts.map((u, i) =>
+      '<div class="utt' + (u.gap ? ' is-gap' : '') + '" data-at="' + u.at + '" data-i="' + i + '">' +
+        '<span class="ts">' + u.at + '</span>' +
+        '<span class="who"><i class="spk spk-' + (u.s % 4) + '"></i><b>' + rec.spk[u.s].n + '</b></span>' +
+        '<span>' + u.x + '</span>' +
+      '</div>').join('') + '</div>';
+}
+
+/* 事项页签 */
+function todoBody(rec){
+  const todos = rec.todos || [];
+  return '<div class="group-head" style="margin-top:0"><b>从纪要里抽出的待办</b><span class="n">' + todos.length + '</span></div>' +
+    todos.map((t, i) =>
+      '<div class="todo' + (t.on ? ' is-on' : '') + '" data-i="' + i + '">' +
+        '<button class="chk" data-check="' + i + '" aria-label="完成">' + ico('check') + '</button>' +
+        '<div><div class="d">' + t.d + '</div>' +
+          '<div class="refs"><span class="ts" data-at="' + t.at + '">' + t.at + '</span>' +
+            '<span>' + t.o + '</span>' + (t.due ? '<span>截止 ' + t.due + '</span>' : '<span style="color:var(--line-2)">未定截止</span>') +
+            '<span class="ev">原话：' + t.ev + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</div>').join('') +
+    '<div class="targets">' +
+      '<span class="target">' + ico('todo') + '墨匣 To-do</span>' +
+      '<span class="target">' + ico('doc') + '本期周报</span>' +
+      '<span class="target" style="border-style:solid;color:var(--moss);border-color:rgba(11,107,68,.3)">' + ico('check') + '已同步 2 条</span>' +
+    '</div>';
+}
+
+/* 回音壁页签 */
+function echoBody(rec){
+  const e = rec.echo || {state:'blocked'};
+  if (e.state === 'done') {
+    return '<div class="echo">' +
+      '<div class="echo__top">' + ico('spark') + '回音壁 · ECHO ARTICLE<span class="tag is-moss">已生成</span></div>' +
+      '<h3 class="echo__title">' + e.title + '</h3>' +
+      '<p class="echo__ex">' + e.excerpt + '</p>' +
+      '<div class="echo__meta"><span>' + e.meta + '</span>' +
+        '<span class="acts">' +
+          '<button class="btn btn--sm" data-act="echo-copy">' + ico('copy') + '复制</button>' +
+          '<button class="btn btn--sm" data-act="export">' + ico('download') + '导出</button>' +
+        '</span>' +
+      '</div>' +
+    '</div>' +
+    '<p style="margin:12px 0 0;font-size:10px;line-height:1.8;color:var(--muted)">回音壁文章是纪要的重写，不是摘要拼接：保留原话里的判断与犹豫，供以后回看。</p>';
+  }
+  if (e.state === 'pending') {
+    return '<div class="echo echo--flat">' +
+      '<div class="echo__top">' + ico('spark') + '回音壁 · ECHO ARTICLE<span class="tag is-amber">待补齐</span></div>' +
+      '<h3 class="echo__title">有 18 分钟没有转写，先不生成</h3>' +
+      '<p class="echo__ex">补齐失败的片段后，回音壁会按完整时间轴重写；现在生成会丢掉会后半段的结论。</p>' +
+      '<div class="echo__meta"><span>需要：第 4 片转写</span>' +
+        '<span class="acts"><button class="btn btn--sm" data-act="echo-gen">' + ico('refresh') + '仍要生成</button></span>' +
+      '</div>' +
+    '</div>';
+  }
+  return '<div class="echo echo--flat">' +
+    '<div class="echo__top">' + ico('spark') + '回音壁 · ECHO ARTICLE<span class="tag is-mute">未生成</span></div>' +
+    '<h3 class="echo__title">还没有可以写成文章的内容</h3>' +
+    '<p class="echo__ex">转写完成后，回音壁会从纪要里挑出判断、分歧和没结论的部分，重写成一篇可以转发的文章。</p>' +
+  '</div>';
+}
+
+/* 转写中 / 失败：流程条 + 提示 */
+function stateBar(rec){
+  if (rec.st === 'transcribing') {
+    return '<div class="flow">' +
+      '<span class="fstep is-done"><i>' + ico('check') + '</i>上传</span><span class="sep">›</span>' +
+      '<span class="fstep is-done"><i>' + ico('check') + '</i>切片</span><span class="sep">›</span>' +
+      '<span class="fstep is-now"><i>3</i>' + rec.stage + '</span><span class="sep">›</span>' +
+      '<span class="fstep"><i>4</i>纪要</span><span class="sep">›</span>' +
+      '<span class="fstep"><i>5</i>回音壁</span>' +
+      '<span class="acts"><button class="btn btn--sm" data-act="cancel-tl">取消转写</button></span>' +
+    '</div>';
+  }
+  if (rec.st === 'partial') {
+    return '<div class="asr">' + ico('alert') +
+      '<span>' + rec.warn + '</span>' +
+      '<span class="acts"><button class="btn btn--sm" data-act="retry">' + ico('refresh') + '只重试该片段</button></span>' +
+    '</div>';
+  }
+  if (rec.st === 'failed') {
+    return '<div class="asr">' + ico('alert') +
+      '<span>' + rec.err + '</span>' +
+      '<span class="acts"><button class="btn btn--sm" data-act="retry">' + ico('refresh') + '重试转写</button></span>' +
+    '</div>';
+  }
+  return '';
+}
+
+function emptyBody(rec){
+  return '<div class="empty" style="margin-top:14px">' +
+    '<div class="empty__t">' + (rec.st === 'failed' ? '转写没有跑完，所以还没有纪要' : '正在转写，纪要稍后到这里') + '</div>' +
+    '<div class="empty__s">' + (rec.st === 'failed'
+      ? '音频还在，修好引擎后重试即可，不需要重新上传。'
+      : '第 2 片转写完成后，纪要与待办会按片段增量生成。') + '</div>' +
+  '</div>';
+}
+/* ============ 详情渲染 ============ */
+function cur(){ return D.find(r => r.id === S.cur); }
+function hasText(rec){ return !!(rec.utts && rec.utts.length); }
+
+function railHTML(rec){
+  const spk = rec.spk.map((s, i) =>
+    '<div class="spkrow"><i class="spk spk-' + (i % 4) + '"></i>' +
+      '<input value="' + s.n + '" data-spk="' + i + '" aria-label="说话人名称">' +
+      '<span class="cnt">' + (s.c ? s.c + ' 句' : '待识别') + '</span>' +
+    '</div>').join('');
+  const pieces = rec.st === 'ready' ? '1 / 1 片就绪'
+    : rec.st === 'partial' ? '3 / 4 片就绪'
+    : rec.st === 'transcribing' ? (rec.progress > 55 ? '2 / 3 片' : '1 / 3 片')
+    : '0 / 1 片';
+  return '<div class="panel">' +
+      '<div class="panel__head">SPEAKERS<span class="more">' + rec.spk.length + ' 位</span></div>' +
+      spk +
+      '<p>改名只作用于这条记录的时间轴与纪要。</p>' +
+      '<button class="btn btn--sm" id="reSpkBtn">' + ico('refresh') + '按新名字重算纪要</button>' +
+    '</div>' +
+    '<div class="panel">' +
+      '<div class="panel__head">SOURCE<span class="more">来源</span></div>' +
+      '<div class="kv"><span>采集方式</span><b>' + SRC[rec.src] + '</b></div>' +
+      '<div class="kv"><span>时长</span><b class="mono">' + rec.dur + '</b></div>' +
+      '<div class="kv"><span>转写模型</span><b class="mono">Paraformer-zh</b></div>' +
+      '<div class="kv"><span>说话人模型</span><b class="mono">' + (rec.spk.length > 1 ? 'cam++' : '未启用') + '</b></div>' +
+      '<div class="kv"><span>片段</span><b class="mono">' + pieces + '</b></div>' +
+      '<div class="kv"><span>原声保留</span><b class="mono" style="color:var(--amber)">至 12-26</b></div>' +
+    '</div>' +
+    '<div class="panel">' +
+      '<div class="panel__head">LINKS<span class="more">关联</span></div>' +
+      '<div class="kv"><span>文件夹</span><b>' + rec.folder + '</b></div>' +
+      '<div class="kv"><span>回音壁</span><b>' + (rec.echo && rec.echo.state === 'done' ? '已生成' : '未生成') + '</b></div>' +
+      '<div class="kv"><span>已同步事项</span><b class="mono">' + (rec.synced || 0) + ' 条</b></div>' +
+      '<p style="margin-top:9px">回声不参与文件夹、收藏、回收站的普通列表查询（<code style="font-family:var(--mono);font-size:9px">exclude_kind=meeting</code>）。</p>' +
+    '</div>';
+}
+
+function renderDetail(){
+  const rec = cur();
+  if (!rec) return;
+  const body = S.tab === 'summary' ? (hasText(rec) ? summaryBody(rec) : emptyBody(rec))
+    : S.tab === 'tl' ? (hasText(rec) ? tlBody(rec) : emptyBody(rec))
+    : S.tab === 'todo' ? ((rec.todos && rec.todos.length) ? todoBody(rec) : emptyBody(rec))
+    : echoBody(rec);
+  $('#viewDetail').innerHTML = headHTML(rec) + stateBar(rec) +
+    (rec.st === 'failed' ? '' : playerHTML(rec)) + tabsHTML(rec) +
+    '<div class="dbody" id="dbody">' + body + '</div>';
+  $('#railDetail').innerHTML = railHTML(rec);
+  $$('#viewDetail .dtab').forEach(b => b.classList.toggle('is-on', b.dataset.tab === S.tab));
+  paintPlay();
+  bindDetail(rec);
+}
+
+/* ============ 播放：只在进度条与时间轴上局部更新 ============ */
+function paintPlay(){
+  const rec = cur();
+  if (!rec || !$('#pfill')) return;
+  const total = dur2sec(rec.dur);
+  const pct = Math.min(100, S.ms / total * 100);
+  $('#pfill').style.width = pct + '%';
+  $('#pknob').style.left = pct + '%';
+  $('#pcur').textContent = sec2dur(S.ms);
+  const on = S.playing === rec.id;
+  $('#playBtn').innerHTML = ico(on ? 'pause' : 'play');
+  $$('#pwave i').forEach(el => el.classList.toggle('is-past', +el.dataset.i / 96 * total <= S.ms));
+  let near = null;
+  $$('#tlList .utt').forEach(el => {
+    const at = dur2sec(el.dataset.at);
+    el.classList.toggle('is-on', on && at <= S.ms);
+    if (at <= S.ms) near = el;
+  });
+  if (near && S.tab === 'tl') near.scrollIntoView({block:'nearest'});
+}
+function stopPlay(){
+  clearInterval(S.playTimer);
+  S.playTimer = null;
+  S.playing = null;
+}
+function togglePlay(){
+  const rec = cur();
+  if (!rec) return;
+  if (S.playing === rec.id) { stopPlay(); paintPlay(); return; }
+  stopPlay();
+  S.playing = rec.id;
+  if (S.ms >= dur2sec(rec.dur)) S.ms = 0;
+  paintPlay();
+  S.playTimer = setInterval(() => {
+    S.ms = Math.min(dur2sec(rec.dur), S.ms + 1000);
+    if (S.ms >= dur2sec(rec.dur)) stopPlay();
+    paintPlay();
+  }, 700);
+}
+function jumpTo(at){
+  const p = at.split(':').map(Number);
+  S.ms = p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p[0]*60 + p[1];
+  paintPlay();
+  toast('已跳到 ' + at + '，播放从这里继续');
+}
+
+/* ============ 详情内交互 ============ */
+function bindDetail(rec){
+  $('#backBtn').onclick = backList;
+  $$('#viewDetail .dtab').forEach(b => b.onclick = () => {
+    S.tab = b.dataset.tab;
+    renderDetail();
+  });
+  if ($('#playBtn')) {
+    $('#playBtn').onclick = togglePlay;
+    $('#pbar').onclick = e => {
+      const r = e.currentTarget.getBoundingClientRect();
+      S.ms = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur2sec(rec.dur));
+      paintPlay();
+    };
+    $('#rateBtn').onclick = e => {
+      const seq = ['1.0×', '1.25×', '1.5×'];
+      const next = seq[(seq.indexOf(e.currentTarget.textContent) + 1) % seq.length];
+      e.currentTarget.textContent = next;
+      toast('播放速度 ' + next);
+    };
+  }
+  $$('#viewDetail [data-at]').forEach(el => {
+    if (el.dataset.at) el.onclick = e => { e.stopPropagation(); jumpTo(el.dataset.at); };
+  });
+  $$('#viewDetail .chk').forEach(el => el.onclick = e => {
+    e.stopPropagation();
+    const t = rec.todos[+el.dataset.check];
+    t.on = !t.on;
+    renderDetail();
+    toast(t.on ? '已标记完成：' + t.d : '已取消完成：' + t.d);
+  });
+  $$('#viewDetail [data-act]').forEach(el => el.onclick = e => {
+    e.stopPropagation();
+    act(el.dataset.act, rec);
+  });
+  const tls = $('#tlSearch');
+  if (tls) tls.oninput = () => {
+    const q = tls.value.trim().toLowerCase();
+    let n = 0;
+    $$('#tlList .utt').forEach(el => {
+      const hit = !q || el.textContent.toLowerCase().includes(q);
+      el.style.display = hit ? '' : 'none';
+      if (hit) n++;
+    });
+    $('#tlMeta').textContent = n + ' 段 · 可点时间戳试听';
+  };
+  $$('#railDetail input[data-spk]').forEach(el => el.onchange = () => {
+    const i = +el.dataset.spk;
+    rec.spk[i].n = el.value.trim() || ('说话人 ' + (i + 1));
+    renderDetail();
+    toast('说话人已改为「' + rec.spk[i].n + '」');
+  });
+  if ($('#reSpkBtn')) $('#reSpkBtn').onclick = () => toast('已按新名字重算纪要，时间戳不变');
+}
+
+function act(name, rec){
+  if (name === 'export') openModal('export', rec);
+  else if (name === 'sync') openModal('sync', rec);
+  else if (name === 'copy-tl') toast('已复制全文 · ' + (rec.utts || []).length + ' 段');
+  else if (name === 'echo-copy') toast('回音壁文章已复制');
+  else if (name === 'echo-gen') {
+    rec.echo = {state:'done', title:'缺一段的评审：先做订单域双写', excerpt:'纪要缺了末尾 18 分钟，文章把已确认的部分单独成篇：范围只覆盖订单域、双写观察 7 天。缺失处保留标记，不补写。', meta:'1,104 字 · 2 个回响片段 · 今天生成'};
+    renderDetail();
+    toast('已在缺片段的前提下生成回音壁');
+    S.tab = 'echo';
+    renderDetail();
+  }
+  else if (name === 'retry') {
+    if (!S.asr) { toast('ASR 引擎未启动，先在右侧点「启动 ASR 引擎」'); return; }
+    rec.st = 'transcribing';
+    rec.progress = 8;
+    rec.stage = '预处理中 1 / 3 片';
+    delete rec.err; delete rec.warn;
+    renderList(); renderDetail();
+    toast('已重新入队：音频复用，不会重复上传');
+  }
+  else if (name === 'cancel-tl') {
+    rec.st = 'failed';
+    rec.err = '转写已取消，音频仍保留在回声里';
+    renderList(); renderDetail();
+    toast('已取消转写，音频保留 30 天');
+  }
+}
+
+/* ============ 列表 / 详情切换 ============ */
+function openRec(id){
+  stopPlay();
+  S.cur = id;
+  S.ms = 0;
+  S.tab = 'summary';
+  $('.page-inner').classList.add('is-reading');
+  $('#viewList').style.display = 'none';
+  $('#viewDetail').classList.add('is-on');
+  $('#railList').style.display = 'none';
+  $('#railDetail').style.display = 'block';
+  renderDetail();
+  renderList();
+  $('.page').scrollTop = 0;
+}
+function backList(){
+  stopPlay();
+  S.cur = null;
+  $('.page-inner').classList.remove('is-reading');
+  $('#viewDetail').classList.remove('is-on');
+  $('#viewList').style.display = '';
+  $('#railList').style.display = '';
+  $('#railDetail').style.display = 'none';
+  $('#railDetail').innerHTML = '';
+  renderList();
+  $('.page').scrollTop = 0;
+}
+/* ============ 筛选 / 搜索 ============ */
+function refreshCounts(){
+  const n = f => D.filter(r => f === 'all' ? true
+    : f === 'ready' ? r.st === 'ready'
+    : f === 'busy' ? r.st === 'transcribing'
+    : (r.st === 'partial' || r.st === 'failed')).length;
+  // 工具条胶囊
+  $$('.pill[data-filter]').forEach(b => {
+    const c = b.querySelector('.caret');
+    if (c) c.textContent = n(b.dataset.filter);
+  });
+  // 统计马赛克
+  $$('.stat[data-filter]').forEach(b => {
+    const v = b.querySelector('.stat__v');
+    if (v) v.innerHTML = n(b.dataset.filter) + '<small>条</small>';
+  });
+  const gh = $('#recList') && $('#recList').previousElementSibling;
+  if (gh) gh.querySelector('.n').textContent = D.length;
+}
+function setFilter(f){
+  S.filter = f;
+  renderList();
+}
+function onSearch(e){
+  S.q = e.target.value.trim();
+  renderList();
+}
+
+/* ============ ASR 引擎状态 ============ */
+function renderAsrPanel(){
+  const box = $('#asrState');
+  const btn = $('#asrStartBtn');
+  if (!box || !btn) return;
+  box.classList.toggle('is-on', S.asr);
+  box.innerHTML = '<i></i><b>' + (S.asr ? '运行中' : '未启动') + '</b>' +
+    '<span class="mono">' + (S.asr ? 'ready' : 'offline') + '</span>';
+  btn.innerHTML = ico('refresh') + (S.asr ? '重启 ASR 引擎' : '启动 ASR 引擎');
+}
+function startAsr(){
+  if (S.asr) { toast('ASR 引擎已在运行 · Paraformer-zh'); return; }
+  S.asr = true;
+  renderAsrPanel();
+  toast('ASR 引擎已启动 · 之前失败的录音可以直接重试');
+}
+
+/* ============ 新建录音抽屉 ============ */
+const REC = {mode:'upload', file:null, timer:null, sec:0, chunks:0};
+
+function openDrawer(){
+  S.drawer = 'new';
+  REC.mode = 'upload';
+  REC.file = null;
+  REC.sec = 0;
+  REC.chunks = 0;
+  $('#newTitle').value = '';
+  $('#newHot').value = '';
+  $('#fileChip').style.display = 'none';
+  $('#dropZone').style.display = '';
+  $('#chunkList').innerHTML = '';
+  $('#recTimer').textContent = '00:00';
+  $('#recHint').textContent = '按下方「开始录音」，先确认麦克风权限。';
+  $('#recWave').innerHTML = '';
+  syncSrcPane();
+  $('#drawerScrim').classList.add('is-open');
+  $('#drawer').classList.add('is-open');
+}
+function closeDrawer(){
+  stopRec();
+  S.drawer = null;
+  $('#drawerScrim').classList.remove('is-open');
+  $('#drawer').classList.remove('is-open');
+}
+function syncSrcPane(){
+  $$('#srcPick button').forEach(b => b.classList.toggle('is-on', b.dataset.src === REC.mode));
+  $('#paneUpload').style.display = REC.mode === 'upload' ? '' : 'none';
+  $('#paneMic').style.display = REC.mode === 'mic' ? '' : 'none';
+  $('#drawerGo').textContent = REC.mode === 'mic'
+    ? (REC.timer ? '停止并转写' : REC.sec ? '开始转写' : '开始录音')
+    : '开始转写';
+}
+function pickFile(name, size){
+  REC.file = {name, size};
+  $('#fileName').textContent = name;
+  $('#fileSize').textContent = size;
+  $('#fileChip').style.display = 'flex';
+  $('#dropZone').style.display = 'none';
+  if (!$('#newTitle').value.trim()) $('#newTitle').value = name.replace(/\.[^.]+$/, '');
+}
+
+/* 麦克风：只做演示计时与切片，不调用真实设备 */
+function startRec(){
+  REC.sec = 0;
+  REC.chunks = 0;
+  $('#chunkList').innerHTML = '';
+  $('#recWave').innerHTML = Array.from({length:22}, () =>
+    '<i style="animation-delay:' + (Math.random() * .9).toFixed(2) + 's"></i>').join('');
+  $('#recHint').innerHTML = '<span class="recdot"></span>正在录音 · 边录边按 10 分钟切片上传';
+  REC.timer = setInterval(() => {
+    REC.sec++;
+    $('#recTimer').textContent = sec2dur(REC.sec);
+    if (REC.sec % 6 === 0) addChunk();
+  }, 1000);
+  syncSrcPane();
+}
+function addChunk(){
+  REC.chunks++;
+  const box = $('#chunkList');
+  const row = document.createElement('div');
+  row.className = 'chunk is-new';
+  row.innerHTML = '<span>CHUNK ' + String(REC.chunks).padStart(2, '0') + '</span>' +
+    '<span>10:00</span><span class="st">' + ico('check') + '已上传</span>';
+  box.appendChild(row);
+  setTimeout(() => row.classList.remove('is-new'), 900);
+}
+function stopRec(){
+  if (!REC.timer) return;
+  clearInterval(REC.timer);
+  REC.timer = null;
+  if ($('#recHint')) $('#recHint').textContent = '已停止 · 共 ' + REC.chunks + ' 片，点「开始转写」入队。';
+  syncSrcPane();
+}
+
+/* 提交：ASR 未启动时直接落为失败，与真实引擎行为一致 */
+function submitRec(){
+  if (REC.timer) {
+    stopRec();
+    toast('录音已停止，再点一次「开始转写」入队');
+    return;
+  }
+  if (REC.mode === 'upload' && !REC.file) { toast('先选一个音频文件'); return; }
+  if (REC.mode === 'mic' && !REC.sec) { toast('先录一段，再开始转写'); return; }
+  const title = $('#newTitle').value.trim() ||
+    (REC.mode === 'upload' ? '未命名录音' : '未命名录音 · 麦克风');
+  const item = {
+    id: 'n' + Date.now(),
+    title,
+    st: S.asr ? 'transcribing' : 'failed',
+    src: REC.mode,
+    date: '12-13',
+    dur: REC.mode === 'mic' ? sec2dur(REC.sec) : '47:12',
+    folder: '未归档',
+    spk: [{n:'说话人 1', c:0}],
+    hot: $('#newHot').value.trim()
+  };
+  if (S.asr) {
+    item.progress = 6;
+    item.stage = '预处理中 1 / 3 片';
+  } else {
+    item.err = '转写失败：ASR 引擎未启动（engine_unavailable）';
+  }
+  D.unshift(item);
+  closeDrawer();
+  backList();
+  refreshCounts();
+  openRec(item.id);
+  if (S.asr) { toast('已入队 · 切片完成后自动转写'); simulate(item); }
+  else toast('录音已保存；ASR 引擎未启动，转写没有开始');
+}
+
+/* 演示用的转写进度推进 */
+function simulate(rec){
+  const t = setInterval(() => {
+    rec.progress = Math.min(100, (rec.progress || 0) + 23);
+    rec.stage = rec.progress < 100
+      ? '转写中 ' + Math.min(3, Math.ceil(rec.progress / 34)) + ' / 3 片'
+      : '';
+    if (rec.progress >= 100) {
+      clearInterval(t);
+      rec.st = 'ready';
+      rec.summary = '这段录音已完成转写，纪要与事项已按片段增量生成。';
+      rec.points = [{t:'这是演示数据：真实环境会写入模型输出的要点', at:'00:00:06'}];
+      rec.decisions = [];
+      rec.questions = [];
+      rec.blockers = [];
+      rec.todos = [];
+      rec.utts = [{s:0, at:'00:00:06', x:'（演示）新录音的第一段转写，时间戳可点回原声。'}];
+      rec.echo = {state:'blocked'};
+      rec.spk = [{n:'说话人 1', c:1}];
+      if (S.cur === rec.id) renderDetail();
+      toast('转写完成 · 纪要已生成');
+    }
+    renderList();
+    refreshCounts();
+    if (S.cur === rec.id) renderDetail();
+  }, 1400);
+}
+
+/* ============ 弹窗：导出 / 同步事项 ============ */
+function modalBody(type, rec){
+  if (type === 'export') {
+    return '<p style="margin:0">导出会把纪要、转写全文与事项合并成一份文档，原声不随文档导出。</p>' +
+      '<div class="mlist" id="expList">' +
+        '<div class="mrow is-on" data-fmt="docx"><span class="chk">' + ico('check') + '</span><span>DOCX · 纪要 + 转写 + 事项</span><span class="o">推荐</span></div>' +
+        '<div class="mrow" data-fmt="md"><span class="chk">' + ico('check') + '</span><span>Markdown · 便于贴进知识库</span><span class="o">.md</span></div>' +
+        '<div class="mrow" data-fmt="tl"><span class="chk">' + ico('check') + '</span><span>纯转写 · 带时间戳与说话人</span><span class="o">.txt</span></div>' +
+      '</div>' +
+      '<p style="margin:10px 0 0;font-size:10px;color:var(--muted)">音频原声保留至 12-26，到期只删音频。</p>';
+  }
+  const todos = rec.todos || [];
+  return '<p style="margin:0">勾选要落成待办的事项，同步到墨匣 To-do；已同步过的会标记来源录音。</p>' +
+    '<div class="mlist" id="syncList">' +
+      todos.map((t, i) => '<div class="mrow' + (t.on ? '' : '') + '" data-i="' + i + '">' +
+        '<span class="chk">' + ico('check') + '</span><span>' + t.d + '</span><span class="o">' + t.o + '</span></div>').join('') +
+    '</div>' +
+    '<div class="mlist" id="syncTargets">' +
+      '<div class="mrow is-on" data-t="todo"><span class="chk">' + ico('check') + '</span><span>墨匣 To-do</span><span class="o">默认</span></div>' +
+      '<div class="mrow" data-t="weekly"><span class="chk">' + ico('check') + '</span><span>本期周报</span><span class="o">汇总</span></div>' +
+    '</div>';
+}
+function openModal(type, rec){
+  S.modal = {type, rec};
+  $('#modalTitle').textContent = type === 'export' ? '导出为文档' : '同步事项';
+  $('#modalBody').innerHTML = modalBody(type, rec);
+  $('#modalGo').textContent = type === 'export' ? '导出' : '同步';
+  // 导出只能选一种格式；同步默认只勾还没同步过的事项
+  $$('#modalBody .mrow').forEach(row => {
+    if (type === 'sync' && !row.closest('#syncTargets')) {
+      const t = (rec.todos || [])[+row.dataset.i];
+      if (t && !t.on) row.classList.add('is-on');
+    }
+    row.onclick = () => {
+      if (type === 'export') {
+        $$('#expList .mrow').forEach(r => r.classList.remove('is-on'));
+        row.classList.add('is-on');
+      } else if (row.closest('#syncTargets')) {
+        $$('#syncTargets .mrow').forEach(r => r.classList.remove('is-on'));
+        row.classList.add('is-on');
+      } else row.classList.toggle('is-on');
+    };
+  });
+  $('#modal').classList.add('is-open');
+}
+function closeModal(){
+  S.modal = null;
+  $('#modal').classList.remove('is-open');
+}
+function confirmModal(){
+  const m = S.modal;
+  if (!m) return;
+  if (m.type === 'export') {
+    const on = $('#expList .mrow.is-on');
+    const fmt = on ? on.dataset.fmt : 'docx';
+    closeModal();
+    toast('已导出 · ' + (fmt === 'docx' ? 'DOCX（含纪要、转写、事项）' : fmt === 'md' ? 'Markdown 文档' : '纯转写文本'));
+    return;
+  }
+  const picked = $$('#syncList .mrow.is-on').length;
+  if (!picked) { toast('至少勾一条事项'); return; }
+  m.rec.synced = picked;
+  closeModal();
+  renderDetail();
+  toast('已同步 ' + picked + ' 条事项到墨匣 To-do');
+}
+
+/* ============ 初始化 ============ */
+function init(){
+  renderList();
+  renderAsrPanel();
+  refreshCounts();
+
+  $('#echoSearch').oninput = onSearch;
+  $$('.pill[data-filter], .stat[data-filter]').forEach(b => b.onclick = () => setFilter(b.dataset.filter));
+  $('#newRecBtn').onclick = openDrawer;
+  $('#asrStartBtn').onclick = startAsr;
+
+  // 抽屉
+  $('#srcPick').onclick = e => {
+    const b = e.target.closest('button[data-src]');
+    if (!b) return;
+    REC.mode = b.dataset.src;
+    syncSrcPane();
+  };
+  $('#dropZone').onclick = () => pickFile('q4-planning.m4a', '86.4 MB · 47:12');
+  $('#dropZone').ondragover = e => e.preventDefault();
+  $('#dropZone').ondrop = e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    pickFile(f ? f.name : 'q4-planning.m4a', f ? (f.size / 1048576).toFixed(1) + ' MB' : '86.4 MB · 47:12');
+  };
+  $('#fileRemove').onclick = () => {
+    REC.file = null;
+    $('#fileChip').style.display = 'none';
+    $('#dropZone').style.display = '';
+  };
+  $('#drawerGo').onclick = submitRec;
+  $('#drawerClose').onclick = closeDrawer;
+  $('#drawerCancel').onclick = closeDrawer;
+  $('#drawerScrim').onclick = closeDrawer;
+
+  // 弹窗
+  $('#modalClose').onclick = closeModal;
+  $('#modalCancel').onclick = closeModal;
+  $('#modalGo').onclick = confirmModal;
+  $('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
+
+  // 纪要里的「查看全部事项」跳页签
+  document.addEventListener('click', e => {
+    const ml = e.target.closest('.more-link[data-tab]');
+    if (ml) { S.tab = ml.dataset.tab; renderDetail(); }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if ($('#modal').classList.contains('is-open')) closeModal();
+    else if ($('#drawer').classList.contains('is-open')) closeDrawer();
+    else if (S.cur) backList();
+  });
+}
+init();
+
+</script>
+</body>
+</html>

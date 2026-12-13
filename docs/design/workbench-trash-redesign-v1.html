@@ -1,0 +1,1074 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨匣 · 回收站重设计 v1</title>
+<style>
+/* ============ 设计令牌：沿用 SOP 工作台的纸感编辑风 ============ */
+:root{
+  --paper:#ffffff;
+  --card:#ffffff;
+  --soft:#f8f9f8;
+  --mute:#f1f3f1;
+  --track:#ecefec;
+  --ink:#161d18;
+  --ink-2:#3b453d;
+  --muted:#8b9088;
+  --line:#e6e1d5;
+  --line-2:#d5cfc1;
+  --moss:#0b6b44;
+  --moss-bright:#17b86f;
+  --moss-tint:#eef5ef;
+  --amber:#a56a1c;
+  --amber-bg:#f7edda;
+  --red:#b0452f;
+  --red-bg:#f8e8e2;
+  --blue:#2b5d8a;
+  --blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-panel:0 1px 0 rgba(22,29,24,.02),0 18px 40px -36px rgba(22,29,24,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:13px;
+  line-height:1.55;
+  background:var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+::selection{background:rgba(11,107,68,.14)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:transparent;border-radius:8px}
+*:hover::-webkit-scrollbar-thumb{background:var(--line-2)}
+
+/* ============ 壳层：左侧二级导航 + 右侧内容 ============ */
+.app{display:flex;height:100vh;min-height:720px;overflow:hidden}
+
+/* 导航：纸面卡片，选中项用苔绿细线 + 浅底，不走大面积填充 */
+.nav{
+  width:236px;flex:none;display:flex;flex-direction:column;
+  margin:12px 0 12px 12px;padding:14px 12px 12px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  box-shadow:var(--sh-panel);min-height:0;
+}
+.nav-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 12px}
+.brand{display:flex;align-items:baseline;gap:7px}
+.brand__mark{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:19px;height:19px;border:1px solid var(--ink);border-radius:50%;
+  font-family:var(--serif);font-size:11px;line-height:1;transform:translateY(1px);
+}
+.brand__word{font-family:var(--serif);font-size:15px;letter-spacing:.05em}
+.brand__beta{
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--moss);
+  border:1px solid rgba(11,107,68,.24);border-radius:999px;padding:1px 5px;
+  transform:translateY(-1px);background:var(--moss-tint);
+}
+.gear{
+  display:grid;place-items:center;width:26px;height:26px;border-radius:7px;
+  color:var(--muted);transition:.18s;
+}
+.gear:hover{color:var(--ink);background:var(--soft);border:1px solid var(--line)}
+.nav-new{
+  display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;margin:0 2px 12px;
+  border:1px solid var(--line-2);border-radius:8px;background:var(--card);
+  font-size:12.5px;color:var(--ink);transition:.18s;
+}
+.nav-new:hover{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.nav-new .plus{font-family:var(--mono);color:var(--moss);font-size:14px}
+.nav-scroll{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;
+  margin-bottom:1px;border-radius:7px;font-size:12.5px;color:var(--ink-2);
+  transition:background .16s,color .16s;
+}
+.nav-item svg{width:15px;height:15px;flex:none;color:var(--muted);transition:color .16s}
+.nav-item:hover{background:var(--soft);color:var(--ink)}
+.nav-item:hover svg{color:var(--ink-2)}
+.nav-item.is-active{background:var(--moss-tint);color:var(--moss);font-weight:500}
+.nav-item.is-active svg{color:var(--moss)}
+.nav-item.is-active::before{
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--moss);
+}
+.nav-count{
+  margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.nav-item.is-active .nav-count{color:var(--moss)}
+.nav-dot{
+  margin-left:auto;min-width:16px;height:16px;padding:0 4px;border-radius:999px;
+  background:var(--red);color:#fff;font-family:var(--mono);font-size:9px;line-height:16px;text-align:center;
+}
+.nav-group{
+  display:flex;align-items:center;gap:8px;margin:16px 0 6px;padding:12px 9px 0;
+  border-top:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.nav-group .add{margin-left:auto;color:var(--muted);font-size:13px;line-height:1}
+.nav-group .add:hover{color:var(--moss)}
+.folder{
+  display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;
+  font-size:12px;color:var(--ink-2);
+}
+.folder:hover{background:var(--soft)}
+.folder svg{width:13px;height:13px;color:var(--line-2)}
+.folder .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.nav-foot{padding-top:10px;border-top:1px solid var(--line)}
+.wk{
+  display:flex;align-items:center;gap:9px;padding:8px;border:1px solid var(--line);
+  border-radius:9px;background:#ffffff;width:100%;text-align:left;transition:.18s;
+}
+.wk:hover{border-color:rgba(11,107,68,.35);background:var(--moss-tint)}
+.wk__icon{
+  width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:7px;
+  background:var(--card);border:1px solid var(--line);color:var(--moss);
+}
+.wk__name{font-size:11.5px;color:var(--ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk__meta{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.02em}
+
+/* ============ 主区 ============ */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.topbar{
+  display:flex;align-items:center;gap:14px;height:52px;padding:0 28px;flex:none;
+  border-bottom:1px solid var(--line);background:rgba(255,255,255,.9);
+  backdrop-filter:blur(8px);
+}
+.crumb{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.crumb b{color:var(--ink-2);font-weight:500;letter-spacing:.06em}
+.crumb .sep{color:var(--line-2)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.avatar{
+  width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--moss-tint);border:1px solid rgba(11,107,68,.2);
+  color:var(--moss);font-family:var(--serif);font-size:11px;
+}
+.icon-btn{
+  display:grid;place-items:center;width:30px;height:30px;border-radius:8px;
+  border:1px solid transparent;color:var(--muted);transition:.16s;
+}
+.icon-btn:hover{color:var(--ink);background:var(--card);border-color:var(--line)}
+.page{flex:1;min-height:0;overflow-y:auto;padding:22px 28px 48px}
+.page-inner{max-width:1360px;margin:0 auto}
+
+/* ============ 载入编排：轻量上浮错峰 ============ */
+.rise{opacity:0;transform:translateY(9px);animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards}
+.rise:nth-of-type(1){animation-delay:.04s}
+.rise:nth-of-type(2){animation-delay:.10s}
+.rise:nth-of-type(3){animation-delay:.16s}
+.rise:nth-of-type(4){animation-delay:.22s}
+@keyframes rise{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .rise{animation:none;opacity:1;transform:none}
+  *{transition:none!important}
+}
+
+/* ============ 台账开篇：标题 + 统计马赛克 ============ */
+.brief{
+  display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:30px;align-items:start;
+  padding:22px 24px 20px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+  box-shadow:var(--sh-panel);margin-bottom:14px;
+}
+.eyebrow{
+  display:flex;align-items:center;gap:9px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.eyebrow .pulse{
+  width:5px;height:5px;border-radius:50%;background:var(--moss-bright);
+  animation:pulse 2.4s infinite;
+}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}
+  70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}
+  100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}
+}
+.eyebrow__date{margin-left:auto;color:var(--line-2)}
+.brief h1{
+  margin:8px 0 0;font-family:var(--serif);font-weight:600;font-size:25px;
+  line-height:1.35;letter-spacing:.02em;
+}
+.brief h1 em{font-style:normal;color:var(--moss);font-variant-numeric:tabular-nums}
+.brief__sub{
+  margin:8px 0 0;font-size:11.5px;line-height:1.7;color:var(--muted);max-width:46em;
+}
+.brief__sub b{color:var(--ink-2);font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.7);
+  font-size:10.5px;color:var(--ink-2);
+}
+.chip i{width:5px;height:5px;border-radius:50%;background:var(--moss);opacity:.75}
+.chip--ghost{color:var(--muted);border-style:dashed;background:transparent}
+
+/* 统计马赛克：1px 描边拼贴，点击即筛选 */
+.stats{
+  display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;
+}
+.stat{
+  display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+  padding:12px 13px 11px;background:var(--card);text-align:left;transition:background .18s;
+}
+.stat:hover{background:var(--soft)}
+.stat.is-on{background:var(--moss-tint);box-shadow:inset 0 0 0 1px rgba(11,107,68,.2)}
+.stat__k{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);
+  font-size:9px;letter-spacing:.1em;color:var(--muted);white-space:nowrap;
+}
+.stat__k i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.stat__v{
+  font-family:var(--mono);font-size:22px;font-weight:500;line-height:1;
+  font-variant-numeric:tabular-nums;letter-spacing:-.01em;
+}
+.stat__v small{font-family:var(--sans);font-size:9.5px;color:var(--muted);margin-left:3px;font-weight:400}
+.stat--all .stat__v{color:var(--moss)}
+.s-today i{background:var(--moss-bright)}
+.s-week i{background:var(--blue)}
+.s-pending i{background:var(--amber)}
+.s-star i{background:var(--red)}
+
+/* ============ 工具条 ============ */
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+.search{
+  display:flex;align-items:center;width:250px;height:32px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  transition:border-color .18s,box-shadow .18s;
+}
+.search:focus-within{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.search svg{margin:0 7px 0 10px;color:var(--muted);flex:none}
+.search input{
+  flex:1;min-width:0;border:0;outline:0;background:transparent;
+  font:inherit;font-size:12px;color:var(--ink);
+}
+.search input::placeholder{color:var(--line-2)}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:.16s;
+}
+.pill:hover{border-color:var(--line-2);color:var(--ink)}
+.pill.is-on{border-color:rgba(11,107,68,.35);background:var(--moss-tint);color:var(--moss)}
+.pill .caret{font-family:var(--mono);font-size:8px;color:var(--muted)}
+.tool-sep{width:1px;height:18px;background:var(--line);margin:0 3px}
+.spacer{flex:1}
+.meta{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:500}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{
+  display:grid;place-items:center;width:34px;height:30px;color:var(--muted);transition:.16s;
+}
+.seg button + button{border-left:1px solid var(--line)}
+.seg button.is-on{background:var(--moss-tint);color:var(--moss)}
+.seg button:hover{color:var(--ink)}
+
+/* ============ 内容栅格：主栏 + 侧记 ============ */
+.columns{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:22px;align-items:start}
+.group-head{
+  display:flex;align-items:center;gap:10px;margin:2px 0 10px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);
+}
+.group-head::after{content:"";flex:1;height:1px;background:var(--line)}
+.group-head b{color:var(--ink-2);font-weight:500;letter-spacing:.1em}
+.group-head .n{color:var(--line-2)}
+.group + .group{margin-top:22px}
+
+/* 卡片：顶部一张纸的封面骨架，信息全部压到底部 */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{
+  position:relative;display:flex;flex-direction:column;background:var(--card);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;text-align:left;
+  transition:border-color .2s,box-shadow .2s,transform .2s;cursor:pointer;
+}
+.card:hover{border-color:var(--line-2);box-shadow:0 12px 28px -24px rgba(22,29,24,.6);transform:translateY(-1.5px)}
+.cover{
+  position:relative;height:104px;padding:14px 15px;overflow:hidden;
+  background:#ffffff;border-bottom:1px solid var(--line);
+}
+.cover::before{
+  content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(22,29,24,.055) 1px,transparent 1px);
+  background-size:9px 9px;opacity:.5;
+}
+.cover .paper{
+  position:relative;width:66%;height:100%;padding:9px 10px;background:var(--card);
+  border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 14px -12px rgba(22,29,24,.6);
+}
+.cover .ln{display:block;height:3px;border-radius:2px;background:var(--track);margin-bottom:5px}
+.cover .ln.title{height:5px;width:62%;background:var(--line-2);margin-bottom:8px}
+.cover .ln.short{width:48%}
+.cover .kind{
+  position:absolute;right:10px;bottom:9px;display:flex;align-items:center;gap:5px;
+  font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:var(--muted);
+}
+.card-star{
+  position:absolute;right:9px;top:9px;z-index:2;display:grid;place-items:center;
+  width:22px;height:22px;border-radius:50%;color:var(--line-2);background:rgba(255,255,255,.8);
+  border:1px solid transparent;transition:.16s;
+}
+.card-star:hover{color:var(--amber);border-color:var(--line);background:var(--card)}
+.card-star.is-on{color:var(--amber)}
+.card-body{padding:11px 13px 10px;display:flex;flex-direction:column;gap:6px}
+.card-title{
+  display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--ink);
+  letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.card-title .emoji{font-size:12px;flex:none}
+.card-desc{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.03em;color:var(--muted);min-width:0;
+}
+.card-desc .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-foot{
+  display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed var(--line);
+}
+.badge{
+  display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:4px;
+  font-size:9.5px;letter-spacing:.02em;
+}
+.badge i{width:4px;height:4px;border-radius:50%}
+.badge--draft{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.badge--draft i{background:var(--line-2)}
+.badge--wait{background:var(--amber-bg);color:var(--amber)}
+.badge--wait i{background:var(--amber)}
+.badge--done{background:var(--moss-tint);color:var(--moss)}
+.badge--done i{background:var(--moss)}
+.card-time{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--line-2);letter-spacing:.02em}
+.card-more{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--line-2)}
+.card-more:hover{background:var(--soft);color:var(--ink-2)}
+
+/* 行：发丝分隔，行内无边框；悬停浅底 + 左侧苔绿短线 */
+.rows{border-top:1px solid var(--line)}
+.row{
+  position:relative;display:flex;align-items:center;gap:12px;padding:11px 8px;
+  border-bottom:1px solid var(--line);cursor:pointer;transition:background .16s;text-align:left;width:100%;
+}
+.row:hover{background:var(--soft)}
+.row:hover::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;background:var(--moss);opacity:.6}
+.row__time{
+  width:44px;flex:none;font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.row__glyph{
+  width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:6px;
+  background:var(--soft);border:1px solid var(--line);color:var(--ink-2);
+}
+.row__main{min-width:0;flex:1}
+.row__title{
+  display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.row__sub{
+  display:flex;align-items:center;gap:8px;margin-top:2px;font-family:var(--mono);
+  font-size:9.5px;color:var(--muted);letter-spacing:.02em;
+}
+.tags{display:flex;gap:4px;align-items:center}
+.tag{
+  height:16px;padding:0 5px;border-radius:3px;border:1px solid var(--line);
+  font-family:var(--sans);font-size:9.5px;line-height:15px;color:var(--ink-2);background:var(--card);
+}
+.tag.is-moss{background:var(--moss-tint);border-color:rgba(11,107,68,.22);color:var(--moss)}
+.tag.is-amber{background:var(--amber-bg);border-color:rgba(165,106,28,.22);color:var(--amber)}
+.tag.is-blue{background:var(--blue-bg);border-color:rgba(43,93,138,.2);color:var(--blue)}
+.row__end{display:flex;align-items:center;gap:10px;flex:none}
+.row__star{color:var(--line-2);display:grid;place-items:center;width:22px;height:22px;border-radius:5px}
+.row__star.is-on{color:var(--amber)}
+.row__star:hover{background:var(--soft);color:var(--amber)}
+.row .card-more{opacity:0;transition:opacity .16s}
+.row:hover .card-more{opacity:1}
+
+/* 空态 / 浮出提示 */
+.empty{
+  padding:56px 20px;text-align:center;border:1px dashed var(--line);border-radius:12px;
+  background:rgba(255,255,255,.6);
+}
+.empty__t{font-family:var(--serif);font-size:15px;letter-spacing:.04em}
+.empty__s{margin-top:6px;font-size:11.5px;color:var(--muted)}
+
+/* ============ 右侧「侧记」栏 ============ */
+.rail{display:flex;flex-direction:column;gap:12px;position:sticky;top:0}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:13px 14px}
+.panel__head{
+  display:flex;align-items:center;gap:8px;padding-bottom:9px;margin-bottom:9px;
+  border-bottom:1px solid var(--line);font-family:var(--mono);font-size:9px;
+  letter-spacing:.16em;color:var(--muted);
+}
+.panel__head .more{margin-left:auto;color:var(--line-2);letter-spacing:0}
+.quick{display:flex;flex-direction:column;gap:2px}
+.quick button{
+  display:flex;align-items:center;gap:9px;padding:7px 6px;border-radius:6px;
+  font-size:11.5px;color:var(--ink-2);text-align:left;transition:.16s;
+}
+.quick button:hover{background:var(--soft);color:var(--ink)}
+.quick .q{
+  width:22px;height:22px;display:grid;place-items:center;flex:none;border-radius:5px;
+  border:1px solid var(--line);background:var(--soft);color:var(--moss);
+}
+.quick .kbd{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--line-2)}
+.mini-row{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:11px;color:var(--ink-2)}
+.mini-row + .mini-row{border-top:1px dashed var(--line)}
+.mini-row .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.bars{display:flex;align-items:flex-end;gap:5px;height:64px;padding:4px 2px 0}
+.bars span{
+  flex:1;border-radius:2px 2px 0 0;background:var(--track);position:relative;
+  transition:background .16s;
+}
+.bars span.is-max{background:var(--moss-bright)}
+.bars span.is-mid{background:rgba(23,184,111,.42)}
+.bars span:hover{background:var(--moss)}
+.bars-x{display:flex;gap:5px;margin-top:5px;font-family:var(--mono);font-size:8px;color:var(--line-2)}
+.bars-x span{flex:1;text-align:center}
+.rail-note{font-size:10.5px;line-height:1.65;color:var(--muted);padding:2px 2px 0}
+.rail-note b{color:var(--ink-2);font-weight:500}
+
+/* 窄屏：侧记下沉，卡片两列 */
+@media (max-width:1180px){
+  .brief{grid-template-columns:minmax(0,1fr) 340px}
+  .columns{grid-template-columns:minmax(0,1fr)}
+  .rail{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:900px){
+  .nav{display:none}
+  .page{padding:18px}
+  .brief{grid-template-columns:minmax(0,1fr)}
+  .cards{grid-template-columns:minmax(0,1fr)}
+}
+/* ============ 回收站页专属样式（壳层与基础组件来自 head） ============ */
+.col-main{min-width:0}
+
+/* 列表顶部标题与计数 */
+.list-top{
+  display:flex;align-items:baseline;gap:8px;margin:2px 0 8px;
+  font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--muted);
+}
+.list-top .n{color:var(--ink-2);letter-spacing:.02em}
+.group-head .g-n{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--muted)}
+
+/* 清空回收站：危险但低频，用描边按钮 */
+.btn--danger-ghost{color:var(--red);border-color:rgba(176,69,47,.28)}
+.btn--danger-ghost:hover{background:var(--red-bg);border-color:rgba(176,69,47,.45);color:var(--red)}
+.btn[hidden]{display:none}
+
+/* 统计马赛克里的配额格：不可点击，只报数 */
+.stat--quota{cursor:default}
+.stat--quota:hover{background:var(--card)}
+.stat--quota .stat__v{color:var(--ink)}
+.stat--quota .stat__v small{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.s-own i{background:var(--moss)}
+.s-builtin i{background:var(--blue)}
+.s-quota i{background:var(--line-2)}
+
+/* 工具条按钮 */
+.btn{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;
+  border:1px solid var(--line);border-radius:8px;background:var(--card);
+  font-size:11.5px;color:var(--ink-2);transition:.16s;white-space:nowrap;
+}
+.btn:hover{border-color:var(--line-2);color:var(--ink)}
+.btn--primary{background:var(--moss);border-color:var(--moss);color:#fff}
+.btn--primary:hover{background:#095c3a;border-color:#095c3a;color:#fff}
+.btn--danger{background:var(--red);border-color:var(--red);color:#fff}
+.btn--danger:hover{background:#9c3b28;border-color:#9c3b28;color:#fff}
+.btn--ghost{border-style:dashed;color:var(--muted)}
+.btn--ghost:hover{color:var(--moss);border-color:rgba(11,107,68,.35)}
+
+/* 下拉菜单：来源筛选 / 排序 */
+.menu-wrap{position:relative}
+.menu{
+  position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:158px;padding:5px;
+  border:1px solid var(--line);border-radius:9px;background:var(--card);
+  box-shadow:0 18px 40px -24px rgba(22,29,24,.45);display:none;
+}
+.menu.is-open{display:block}
+.menu button{
+  display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 9px;
+  border-radius:6px;font-size:11.5px;color:var(--ink-2);text-align:left;
+}
+.menu button:hover{background:var(--soft);color:var(--ink)}
+.menu button.is-on{color:var(--moss)}
+.menu button .tick{margin-left:auto;font-family:var(--mono);font-size:9px;opacity:0}
+.menu button.is-on .tick{opacity:1}
+
+/* 列表行：名称 + 描述 + 大小 + 更新时间 + 操作 */
+.row{align-items:center}
+.row__main .row__title{gap:7px}
+.row__desc{
+  margin-top:2px;font-size:10.5px;color:var(--muted);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.row__size{
+  width:56px;flex:none;text-align:right;font-family:var(--mono);font-size:9.5px;
+  color:var(--muted);font-variant-numeric:tabular-nums;
+}
+.row__upd{
+  width:118px;flex:none;text-align:right;font-family:var(--mono);font-size:9.5px;
+  color:var(--muted);font-variant-numeric:tabular-nums;letter-spacing:.02em;white-space:nowrap;
+}
+.row__acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;width:136px;flex:none;opacity:0;transition:opacity .16s}
+.row:hover .row__acts,.row:focus-within .row__acts{opacity:1}
+.act{
+  height:24px;padding:0 7px;border:1px solid transparent;border-radius:6px;
+  font-size:10.5px;color:var(--muted);white-space:nowrap;transition:.14s;
+}
+.act:hover{background:var(--card);border-color:var(--line);color:var(--ink)}
+/* 永久删除是回收站里的不可逆动作，静态就给出危险色 */
+.act--danger{color:var(--red)}
+.act--danger:hover{color:var(--red);border-color:rgba(176,69,47,.26);background:var(--red-bg)}
+.row__acts .sep{width:1px;height:12px;background:var(--line);margin:0 2px}
+
+/* 卡片：沿用纸面封面，底部压操作 */
+.cards .card{cursor:default}
+.card-desc .txt{font-family:var(--sans);font-size:10.5px}
+.card-foot .act{margin-left:0}
+/* 左「只读」右动作：只读说明真实状态，不重复类型与时间 */
+.card-foot .ro{margin-right:auto;font-family:var(--mono);font-size:9px;color:var(--line-2);letter-spacing:.08em}
+.card-tags{margin-top:1px}
+
+/* 空态里的动作按钮 */
+.empty__act{margin-top:14px}
+.empty__act .btn{height:30px}
+
+/* 右侧：配额与口径 */
+.quota{margin-top:2px}
+.quota__nums{display:flex;align-items:baseline;gap:5px}
+.quota__v{font-family:var(--mono);font-size:21px;line-height:1;font-variant-numeric:tabular-nums}
+.quota__of{font-family:var(--mono);font-size:10px;color:var(--muted)}
+.quota__bar{height:4px;border-radius:2px;background:var(--track);margin-top:9px;overflow:hidden}
+.quota__fill{height:100%;border-radius:2px;background:var(--moss);transition:width .3s}
+.quota__note{margin-top:8px;font-size:10.5px;line-height:1.7;color:var(--muted)}
+.quota__note b{color:var(--ink-2);font-weight:500}
+.rules{display:flex;flex-direction:column;gap:8px}
+.rule{display:flex;gap:8px;font-size:10.5px;line-height:1.6;color:var(--ink-2)}
+.rule i{width:5px;height:5px;flex:none;border-radius:50%;background:var(--moss);margin-top:6px;opacity:.7}
+.rule b{font-weight:500;color:var(--ink)}
+.rule--mute i{background:var(--line-2)}
+
+/* 弹层 */
+.scrim{
+  position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
+  padding:24px;background:rgba(22,29,24,.26);backdrop-filter:blur(2px);
+}
+.scrim.is-open{display:flex}
+.dialog{
+  width:min(440px,100%);padding:20px 22px 18px;background:var(--card);
+  border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 40px 90px -44px rgba(22,29,24,.55);
+}
+.dialog h3{margin:0;font-family:var(--serif);font-size:17px;font-weight:600;letter-spacing:.03em}
+.dialog__sub{margin:7px 0 14px;font-size:11px;line-height:1.7;color:var(--muted)}
+.dialog__sub b{color:var(--ink-2);font-weight:500}
+.field{display:block;margin-bottom:10px}
+.field > span{
+  display:block;margin-bottom:5px;font-family:var(--mono);font-size:9px;
+  letter-spacing:.12em;color:var(--muted);
+}
+.field input,.field textarea{
+  width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
+  background:var(--card);font:inherit;font-size:12px;color:var(--ink);outline:0;
+}
+.field textarea{resize:vertical;min-height:56px;line-height:1.6}
+.field input:focus,.field textarea:focus{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.field__hint{margin-top:5px;font-size:10px;line-height:1.6;color:var(--muted)}
+.dialog__foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.dialog__foot .btn{height:32px}
+
+/* 浮出提示 */
+#toast{
+  position:fixed;left:50%;bottom:26px;z-index:80;display:flex;align-items:center;gap:12px;
+  padding:10px 14px;border-radius:10px;background:var(--ink);color:#fff;font-size:11.5px;
+  opacity:0;transform:translate(-50%,12px);pointer-events:none;transition:opacity .22s,transform .22s;
+  box-shadow:0 20px 50px -20px rgba(22,29,24,.7);
+}
+#toast.is-on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toastAct{
+  padding-left:12px;border-left:1px solid rgba(255,255,255,.2);
+  font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:#9fe0bd;
+}
+#toastAct[hidden]{display:none}
+
+/* dialog type switch */
+.seg--text{display:flex !important}
+.seg--text button{width:auto;min-width:0;padding:0 14px;height:32px;font-size:12px}
+
+/* 统计格按条目类型配色 */
+.s-doc i{background:var(--moss)}
+.s-canvas i{background:var(--blue)}
+.s-db i{background:var(--amber)}
+
+/* 回收站行只有两个操作 */
+.row__acts{width:136px}
+
+/* 已归档标记：与普通 tag 区分，提示归档知识仍在 */
+.badge-arch{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:3px;background:var(--amber-bg);border:1px solid rgba(165,106,28,.22);font-size:9.5px;line-height:15px;color:var(--amber)}
+
+/* 卡片视图：回收站条目整体压灰，避免误以为是可用文档 */
+.card.is-dead .cover{opacity:.66}
+.card.is-dead .card-title{color:var(--ink-2)}
+.card-dead__meta{margin-top:6px;font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.02em}
+
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ============ 左侧二级导航 ============ -->
+  <aside class="nav">
+    <div class="nav-head">
+      <div class="brand">
+        <span class="brand__mark">墨</span>
+        <span class="brand__word">墨匣</span>
+        <span class="brand__beta">BETA</span>
+      </div>
+      <button class="gear" aria-label="墨匣设置">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <button class="nav-new"><span class="plus">+</span>新建文档</button>
+
+    <div class="nav-scroll">
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>
+        最近 <span class="nav-count">24</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+        Journals
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
+        To-do <span class="nav-dot">3</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>
+        洞察
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
+        总结
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        回声
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.3 6.2L12 17l-5.7 3 1.3-6.2L3 9.5l6.3-.8z"/></svg>
+        收藏 <span class="nav-count">6</span>
+      </a>
+      <a class="nav-item" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>
+        模板 <span class="nav-count" id="navTplN">8</span>
+      </a>
+      <a class="nav-item is-active" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+        回收站 <span class="nav-count" id="navTrashN">5</span>
+      </a>
+
+      <div class="nav-group"><span>文件夹</span><button class="add" aria-label="新建文件夹">+</button></div>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        产品规划 <span class="n">8</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        客户访谈 <span class="n">5</span>
+      </a>
+      <a class="folder" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        会议纪要 <span class="n">12</span>
+      </a>
+    </div>
+
+    <div class="nav-foot">
+      <button class="wk">
+        <span class="wk__icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/></svg>
+        </span>
+        <span style="min-width:0">
+          <span class="wk__name">我的工作知识库</span>
+          <span class="wk__meta">共 128 个文档</span>
+        </span>
+      </button>
+    </div>
+  </aside>
+  <!-- ============ 右侧主区 ============ -->
+  <main class="main">
+  <div class="topbar">
+    <div class="crumb">
+      <span>WORKBENCH</span><span class="sep">/</span><b>回收站</b><span class="sep">·</span><span>TRASH</span>
+    </div>
+  </div>
+
+  <div class="page">
+  <div class="page-inner">
+  <section class="brief rise">
+    <div>
+      <div class="eyebrow">TRASH · 回收站</div>
+      <h1 id="h1"><em>5</em> 个条目，删错了还能捞回来</h1>
+      <p class="brief__sub">
+        删除的条目在这里保留 <b>30 天</b>。恢复后重新回到列表；永久删除不可撤销。
+        清空回收站只清这里，不动其他文档，也不删已归档的知识。
+      </p>
+      <div class="chips">
+        <span class="chip"><i></i>30 天可恢复</span>
+        <span class="chip"><i></i>恢复不丢内容</span>
+        <span class="chip"><i></i>删除需确认</span>
+        <span class="chip chip--ghost">模板不进回收站</span>
+      </div>
+    </div>
+
+    <div class="stats" id="statHost">
+      <button class="stat stat--all is-on" data-kind="all">
+        <span class="stat__k"><i></i>全部条目</span>
+        <span class="stat__v" id="stAll">5</span>
+      </button>
+      <button class="stat s-doc" data-kind="doc">
+        <span class="stat__k"><i></i>文档</span>
+        <span class="stat__v" id="stDoc">3</span>
+      </button>
+      <button class="stat s-canvas" data-kind="canvas">
+        <span class="stat__k"><i></i>画布</span>
+        <span class="stat__v" id="stCanvas">1</span>
+      </button>
+      <button class="stat s-db" data-kind="db">
+        <span class="stat__k"><i></i>数据库</span>
+        <span class="stat__v" id="stDb">1</span>
+      </button>
+    </div>
+  </section>
+
+  <div class="toolbar rise">
+    <div class="search">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>
+      </svg>
+      <input id="q" placeholder="搜索回收站里的标题" aria-label="搜索回收站">
+    </div>
+
+    <div class="menu-wrap">
+      <button class="pill" id="sortPill" aria-haspopup="true">
+        <span id="sortLabel">排序 · 最近删除</span><span class="caret">▾</span>
+      </button>
+      <div class="menu" id="menuSort">
+        <button data-sort="del" class="is-on">最近删除<span class="tick">✓</span></button>
+        <button data-sort="name">名称<span class="tick">✓</span></button>
+      </div>
+    </div>
+
+    <span class="toolbar-meta">共 <b id="metaN">5</b> 个</span>
+    <span class="spacer"></span>
+
+    <div class="seg" id="viewSeg" role="tablist" aria-label="视图">
+      <button data-view="list" class="is-on" aria-label="列表视图">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M4 6h16M4 12h16M4 18h10"/>
+        </svg>
+      </button>
+      <button data-view="cards" aria-label="卡片视图">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/>
+          <rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>
+        </svg>
+      </button>
+    </div>
+
+    <button class="btn btn--danger-ghost" id="emptyBtn">清空回收站</button>
+  </div>
+
+  <div class="columns">
+    <section class="col-main">
+      <div class="list-top">
+        <span id="listHead">全部</span>
+        <span class="n">·</span>
+        <span class="n" id="listCount">5</span>
+      </div>
+      <div id="listHost"></div>
+    </section>
+    <aside class="rail" id="railHost"></aside>
+  </div>
+
+  <div class="scrim" id="scrim">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+      <h3 id="dlgTitle">永久删除</h3>
+      <p class="dialog__sub" id="dlgSub"></p>
+      <div class="dialog__foot">
+        <button class="btn" id="dlgCancel">取消</button>
+        <button class="btn btn--danger" id="dlgOk">永久删除</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite">
+    <span id="toastMsg"></span>
+    <button id="toastAct" hidden></button>
+  </div>
+  </div>
+  </div>
+</main>
+</div>
+
+<script>
+/* ====== 回收站数据：kind 对齐工作台条目类型，arch 表示条目里带已归档的知识 ====== */
+const ITEMS = [
+  { id:'r1', title:'竞品拆解：Figma vs 墨刀', kind:'doc', arch:true, del:'2026-12-12 09:20', day:'今天' },
+  { id:'r2', title:'用户访谈 · 陈老师', kind:'doc', arch:false, del:'2026-12-12 08:05', day:'今天' },
+  { id:'r3', title:'白板：增长实验假设', kind:'canvas', arch:false, del:'2026-12-11 21:40', day:'昨天' },
+  { id:'r4', title:'Q4 目标与关键结果', kind:'doc', arch:true, del:'2026-12-10 18:15', day:'12/10' },
+  { id:'r5', title:'事项：发布检查单', kind:'db', arch:false, del:'2026-12-09 11:30', day:'12/09' }
+];
+const KIND_LABEL = { doc:'文档', canvas:'画布', db:'数据库' };
+const SORT_LABEL = { del:'最近删除', name:'名称' };
+const S = { q:'', kind:'all', sort:'del', view:'list', mode:null, target:null };
+
+/* ====== 渲染：统计、分组列表、卡片、空态 ====== */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+/* '2026-12-12 09:20' → '12/12 09:20' */
+const fmtDel = t => t.slice(5).replace('-', '/');
+
+const GLYPH = {
+  doc:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>',
+  canvas:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/></svg>',
+  db:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>'
+};
+
+function visible() {
+  const q = S.q.trim().toLowerCase();
+  const list = ITEMS.filter(t => (S.kind === 'all' || t.kind === S.kind)
+    && (!q || t.title.toLowerCase().includes(q)));
+  if (S.sort === 'name') list.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
+  else list.sort((a, b) => b.del.localeCompare(a.del));
+  return list;
+}
+
+/* 按删除日期分组：组头给日期与条数 */
+function grouped(list) {
+  const out = [];
+  list.forEach(t => {
+    const last = out[out.length - 1];
+    if (last && last.day === t.day) last.items.push(t);
+    else out.push({ day: t.day, items: [t] });
+  });
+  return out;
+}
+
+const archBadge = t => t.arch ? '<span class="badge-arch">已归档</span>' : '';
+
+function rowHTML(t) {
+  return '<div class="row" data-id="' + t.id + '" tabindex="0" role="button" aria-label="预览 ' + esc(t.title) + '">'
+    + '<span class="row__glyph">' + GLYPH[t.kind] + '</span>'
+    + '<span class="row__main"><span class="row__title">' + esc(t.title) + archBadge(t) + '</span>'
+    + '<span class="row__desc">' + KIND_LABEL[t.kind] + ' · 只读</span></span>'
+    + '<span class="row__upd">删除于 ' + fmtDel(t.del) + '</span>'
+    + '<span class="row__acts"><button class="act" data-act="restore">恢复</button>'
+    + '<span class="sep"></span><button class="act act--danger" data-act="purge">永久删除</button></span></div>';
+}
+
+function cardHTML(t) {
+  return '<article class="card is-dead" data-id="' + t.id + '">'
+    + '<div class="cover"><div class="paper"><i class="ln title"></i><i class="ln"></i><i class="ln"></i><i class="ln short"></i></div>'
+    + '<span class="kind">' + KIND_LABEL[t.kind].toUpperCase() + ' · ' + fmtDel(t.del).slice(0, 5) + '</span></div>'
+    + '<div class="card-body"><div class="card-title">' + esc(t.title) + archBadge(t) + '</div>'
+    + '<div class="card-desc"><span class="txt">删除于 ' + fmtDel(t.del) + '</span></div>'
+    + '<div class="card-foot"><span class="ro">只读</span>'
+    + '<button class="act" data-act="restore">恢复</button>'
+    + '<button class="act act--danger" data-act="purge">永久删除</button></div></div></article>';
+}
+
+/* 两种空态：整站清空 vs 当前筛选没有结果 */
+function emptyHTML(kind) {
+  if (kind === 'filter') {
+    return '<div class="empty"><div class="empty__t">没有找到条目</div>'
+      + '<div class="empty__s">换个关键词，或把类型切回「全部条目」。</div>'
+      + '<div class="empty__act"><button class="btn btn--ghost" data-empty="reset">清除筛选</button></div></div>';
+  }
+  return '<div class="empty"><div class="empty__t">回收站是空的</div>'
+    + '<div class="empty__s">删除的文档、画布与数据库会在这里保留 30 天。</div></div>';
+}
+
+function renderList(list) {
+  const host = $('#listHost');
+  if (!list.length) { host.className = ''; host.innerHTML = emptyHTML(ITEMS.length ? 'filter' : 'all'); return; }
+  if (S.view === 'cards') {
+    host.className = 'cards';
+    host.innerHTML = list.map(cardHTML).join('');
+    return;
+  }
+  host.className = '';
+  host.innerHTML = grouped(list).map(g =>
+    '<div class="group"><div class="group-head"><span>' + g.day + '</span>'
+    + '<span class="g-n">' + g.items.length + '</span></div>'
+    + '<div class="rows">' + g.items.map(rowHTML).join('') + '</div></div>'
+  ).join('');
+}
+
+function renderChrome() {
+  const n = ITEMS.length, list = visible();
+  $('#stAll').textContent = n;
+  $('#stDoc').textContent = ITEMS.filter(t => t.kind === 'doc').length;
+  $('#stCanvas').textContent = ITEMS.filter(t => t.kind === 'canvas').length;
+  $('#stDb').textContent = ITEMS.filter(t => t.kind === 'db').length;
+  $('#metaN').textContent = list.length;
+  $('#listCount').textContent = list.length;
+  $('#listHead').textContent = S.kind === 'all' ? '全部条目' : KIND_LABEL[S.kind];
+  $('#sortLabel').textContent = '排序 · ' + SORT_LABEL[S.sort];
+  $$('#menuSort button').forEach(b => b.classList.toggle('is-on', b.dataset.sort === S.sort));
+  $$('#viewSeg button').forEach(b => b.classList.toggle('is-on', b.dataset.view === S.view));
+  $$('#statHost .stat[data-kind]').forEach(b => b.classList.toggle('is-on', b.dataset.kind === S.kind));
+  $('#emptyBtn').hidden = n === 0;
+  const nav = $('#navTrashN');
+  if (nav) nav.textContent = n;
+  $('#h1').innerHTML = n ? '<em>' + n + '</em> 个条目，删错了还能捞回来' : '回收站是空的';
+}
+
+/* 右侧三块：保留口径、清空说明、边界 */
+function renderRail() {
+  const n = ITEMS.length, arch = ITEMS.filter(t => t.arch).length;
+  $('#railHost').innerHTML =
+    '<section class="panel"><div class="panel__head">回收站口径</div><div class="rules">'
+    + '<div class="rule"><i></i><span>删除的条目在回收站保留 <b>30 天</b>。</span></div>'
+    + '<div class="rule"><i></i><span>恢复后重新出现在原列表，<b>内容不丢</b>。</span></div>'
+    + '<div class="rule"><i></i><span>永久删除<b>不可撤销</b>，请先确认。</span></div>'
+    + '<div class="rule rule--mute"><i></i><span>模板是硬删除，<b>不经过回收站</b>。</span></div>'
+    + '</div></section>'
+    + '<section class="panel"><div class="panel__head">清空之前</div>'
+    + '<div class="quota__note">当前 <b>' + n + '</b> 个条目，其中 <b>' + arch
+    + '</b> 个带已归档的知识。清空只删回收站里的条目，<b>已归档的知识不会被删除</b>，其他文档也不受影响。</div></section>'
+    + '<section class="panel"><div class="panel__head">BOUNDARY</div><div class="rules">'
+    + '<div class="rule"><i></i><span>回收站内容<b>不参与搜索与 AI 召回</b>。</span></div>'
+    + '<div class="rule"><i></i><span>条目只读预览，恢复后才能继续编辑。</span></div>'
+    + '<div class="rule"><i></i><span>只看得到<b>自己删的</b>条目。</span></div>'
+    + '</div></section>';
+}
+
+function render() { renderChrome(); renderList(visible()); renderRail(); }
+
+/* ====== 交互：提示、排序菜单、永久删除/清空确认、恢复 ====== */
+let toastTimer = 0;
+function toast(msg) {
+  $('#toastMsg').textContent = msg;
+  $('#toastAct').hidden = true;
+  $('#toast').classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.remove('is-on'), 3200);
+}
+
+function closeMenus() { $$('.menu.is-open').forEach(m => m.classList.remove('is-open')); }
+function toggleMenu(sel) {
+  const m = $(sel), open = m.classList.contains('is-open');
+  closeMenus();
+  if (!open) m.classList.add('is-open');
+}
+
+/* 永久删除（单条）与清空回收站（全部）共用同一个危险确认弹层 */
+function openDlg(mode, id) {
+  S.mode = mode; S.target = id || null;
+  const t = ITEMS.find(x => x.id === id);
+  if (mode === 'all') {
+    $('#dlgTitle').textContent = '清空回收站';
+    $('#dlgSub').innerHTML = '回收站里的 <b>' + ITEMS.length + '</b> 个条目将被永久删除，'
+      + '已归档的知识不会被删除。此操作不可撤销。';
+    $('#dlgOk').textContent = '清空回收站';
+  } else {
+    $('#dlgTitle').textContent = '永久删除';
+    $('#dlgSub').innerHTML = '将「<b>' + esc(t.title) + '</b>」从回收站彻底移除，删除后无法恢复。';
+    $('#dlgOk').textContent = '永久删除';
+  }
+  $('#scrim').classList.add('is-open');
+}
+function closeDlg() { $('#scrim').classList.remove('is-open'); S.mode = null; S.target = null; }
+
+function submitDlg() {
+  if (S.mode === 'all') {
+    const n = ITEMS.length;
+    ITEMS.length = 0;
+    closeDlg(); render(); toast('已清空回收站（' + n + ' 个条目）');
+    return;
+  }
+  const i = ITEMS.findIndex(x => x.id === S.target);
+  if (i < 0) { closeDlg(); return; }
+  const t = ITEMS.splice(i, 1)[0];
+  closeDlg(); render(); toast('已永久删除「' + t.title + '」');
+}
+
+function restore(id) {
+  const i = ITEMS.findIndex(x => x.id === id);
+  if (i < 0) return;
+  const t = ITEMS.splice(i, 1)[0];
+  render(); toast('已恢复「' + t.title + '」');
+}
+
+/* 回收站里点条目：只读预览，避免误以为可直接编辑 */
+function openItem(id) {
+  const t = ITEMS.find(x => x.id === id);
+  if (t) toast('只读预览「' + t.title + '」：恢复后才能编辑');
+}
+
+/* 清除搜索词与类型筛选，回到全部条目 */
+function resetFilters() { S.q = ''; S.kind = 'all'; $('#q').value = ''; render(); }
+
+/* ====== 装配：所有事件绑定一次，渲染交给 render() ====== */
+function bind() {
+  $('#q').addEventListener('input', e => { S.q = e.target.value; render(); });
+
+  $('#sortPill').addEventListener('click', e => { e.stopPropagation(); toggleMenu('#menuSort'); });
+  $$('#menuSort button').forEach(b => b.addEventListener('click', () => {
+    S.sort = b.dataset.sort; closeMenus(); render();
+  }));
+
+  /* 统计马赛克：全部 / 文档 / 画布 / 数据库 */
+  $('#statHost').addEventListener('click', e => {
+    const b = e.target.closest('[data-kind]');
+    if (b) { S.kind = b.dataset.kind; render(); }
+  });
+
+  $$('#viewSeg button').forEach(b => b.addEventListener('click', () => { S.view = b.dataset.view; render(); }));
+
+  $('#emptyBtn').addEventListener('click', () => openDlg('all'));
+
+  /* 行 / 卡片共用事件委托：恢复、永久删除、空态里的清除筛选 */
+  $('#listHost').addEventListener('click', e => {
+    const empty = e.target.closest('[data-empty]');
+    if (empty) { resetFilters(); return; }
+    const act = e.target.closest('[data-act]');
+    const item = e.target.closest('[data-id]');
+    if (!item) return;
+    if (act) {
+      e.stopPropagation();
+      if (act.dataset.act === 'restore') restore(item.dataset.id);
+      else openDlg('one', item.dataset.id);
+      return;
+    }
+    openItem(item.dataset.id);
+  });
+
+  $('#listHost').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.target.dataset.id === undefined) return;
+    openItem(e.target.dataset.id);
+  });
+
+  $('#dlgOk').addEventListener('click', submitDlg);
+  $('#dlgCancel').addEventListener('click', closeDlg);
+  $('#scrim').addEventListener('click', e => { if (e.target === $('#scrim')) closeDlg(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenus(); closeDlg(); } });
+  document.addEventListener('click', closeMenus);
+
+  render();
+}
+
+bind();
+
+</script>
+</body>
+</html>
