@@ -1,11 +1,274 @@
 <template>
   <!-- 列表页：最近 / 数据库 / 收藏 / 回收站 / 文件夹 共用一个组件，靠 scope 区分 -->
-  <section class="wb-page">
+  <section class="wb-page" :class="{ 'wb-paper': isPaperScope, 'is-paper': isPaperScope }">
     <!-- 事项是全局单例：不渲染列表，进入后直接打开唯一事项 -->
     <div v-if="scope === 'database'" class="wb-loading">
       <t-loading :loading="true" size="small" />
     </div>
 
+    <template v-else>
+    <!-- ============ 纸感列表：最近 / 收藏 / 回收站（对照 docs/design/workbench-*-redesign-v1.html） ============ -->
+    <template v-if="isPaperScope">
+      <!-- 开篇简报：左边一句话交代语境，右边四格统计 -->
+      <section class="brief">
+        <div>
+          <div class="eyebrow">
+            <span class="pulse" />
+            <span>{{ paperEyebrow }}</span>
+            <span class="eyebrow-date">{{ todayLabel }}</span>
+          </div>
+          <h1>{{ title }} · <em>{{ store.items.length }}</em> {{ $t('workbench.paper.unit') }}</h1>
+          <p class="brief-sub">{{ paperHint }}</p>
+          <div class="chips">
+            <span v-for="chip in kindChips" :key="chip.key" class="chip">
+              <i />{{ chip.label }} {{ chip.count }}
+            </span>
+            <span class="chip chip--ghost">{{ $t('workbench.paper.groupedHint') }}</span>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat stat--all is-on">
+            <span class="stat-k s-today"><i />{{ $t('workbench.paper.todayUpdated') }}</span>
+            <span class="stat-v">{{ statCounts.today }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+          </div>
+          <div class="stat">
+            <span class="stat-k s-week"><i />{{ $t('workbench.paper.weekAdded') }}</span>
+            <span class="stat-v">{{ statCounts.week }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+          </div>
+          <div class="stat">
+            <span class="stat-k s-pending"><i />{{ $t('workbench.paper.pendingArchive') }}</span>
+            <span class="stat-v">{{ statCounts.pending }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+          </div>
+          <div class="stat">
+            <span class="stat-k s-star"><i />{{ $t('workbench.paper.favorites') }}</span>
+            <span class="stat-v">{{ statCounts.favorite }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+          </div>
+        </div>
+      </section>
+
+      <div class="paper-toolbar">
+        <t-input
+          v-model="keyword"
+          class="list-search"
+          :placeholder="$t('workbench.list.searchPlaceholder')"
+          clearable
+          @change="reload"
+        >
+          <template #prefix-icon><t-icon name="search" /></template>
+        </t-input>
+        <t-select
+          v-if="tags.length > 0 && scope !== 'trash'"
+          v-model="tagId"
+          class="list-tag-filter"
+          clearable
+          :placeholder="$t('workbench.tags.filterPlaceholder')"
+          :options="tagOptions"
+          @change="reload"
+        />
+        <t-select
+          v-model="sort"
+          class="list-sort"
+          :aria-label="$t('workbench.list.sortLabel')"
+          :options="sortOptions"
+          @change="reload"
+        />
+        <span class="tool-sep" />
+        <!-- 导入资料保留在最近页：纸感工具条把原来的头部按钮收了进来 -->
+        <t-button v-if="scope === 'recent'" variant="text" size="small" @click="importOpen = true">
+          {{ $t('workbench.import.entry') }}
+        </t-button>
+        <t-button
+          v-if="scope === 'trash' && store.items.length > 0"
+          variant="text"
+          size="small"
+          :loading="emptying"
+          @click="confirmEmptyTrash"
+        >
+          {{ $t('workbench.list.emptyTrashAction') }}
+        </t-button>
+        <t-button
+          v-else-if="store.items.length > 0"
+          variant="text"
+          size="small"
+          @click="toggleSelectMode"
+        >
+          {{ selectMode ? $t('workbench.batchArchive.exitSelect') : $t('workbench.batchArchive.selectMode') }}
+        </t-button>
+        <span class="spacer" />
+        <span class="meta">{{ $t('workbench.list.total', { count: store.items.length }) }}</span>
+        <div class="seg" role="group" :aria-label="$t('workbench.list.cards')">
+          <button
+            type="button"
+            :class="{ 'is-on': viewMode === 'cards' }"
+            :aria-label="$t('workbench.list.cards')"
+            @click="viewMode = 'cards'"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" />
+              <rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            :class="{ 'is-on': viewMode === 'list' }"
+            :aria-label="$t('workbench.list.list')"
+            @click="viewMode = 'list'"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <BatchArchiveBar
+        v-if="selectMode"
+        class="batch-bar-host"
+        :selected-count="selectedIds.size"
+        :actionable-count="actionableSelection.length"
+        :skipped-count="selectedIds.size - actionableSelection.length"
+        :trashable-count="selectedIds.size"
+        @select-all-actionable="selectAllActionable"
+        @archive="openBatchDialog"
+        @trash="confirmBatchTrash"
+        @cancel="toggleSelectMode"
+      />
+
+      <div v-if="store.loading" class="wb-loading">
+        <t-loading :loading="true" size="small" />
+      </div>
+
+      <div v-else-if="store.items.length === 0" class="paper-empty">
+        <div class="empty-title">{{ emptyTitle }}</div>
+        <div class="empty-sub">{{ emptyHint }}</div>
+        <t-button v-if="keyword" size="small" variant="outline" @click="clearSearch">
+          {{ $t('workbench.list.clearSearch') }}
+        </t-button>
+      </div>
+
+      <div v-else class="columns">
+        <div>
+          <section v-for="group in groupedItems" :key="group.day" class="group">
+            <div v-if="group.label" class="paper-group-head">
+              <b>{{ group.label }}</b>
+              <span v-if="groupDateText(group.day)">{{ groupDateText(group.day) }}</span>
+              <span class="n">{{ $t('workbench.paper.countItems', { count: group.items.length }) }}</span>
+            </div>
+
+            <div v-if="viewMode === 'cards'" class="paper-cards">
+              <div
+                v-for="item in group.items"
+                :key="item.id"
+                class="card-cell"
+                :class="{ 'is-selecting': selectMode, 'is-checked': selectedIds.has(item.id) }"
+              >
+                <label v-if="selectMode" class="card-check">
+                  <input
+                    type="checkbox"
+                    :checked="selectedIds.has(item.id)"
+                    :aria-label="item.title"
+                    @change="toggleCandidate(item)"
+                  />
+                </label>
+                <WorkbenchItemCard
+                  :item="item"
+                  :trashed="scope === 'trash'"
+                  @open="selectMode ? toggleCandidate(item) : open(item)"
+                  @favorite="toggleFavorite"
+                  @menu="onItemMenu"
+                />
+              </div>
+            </div>
+
+            <div v-else class="paper-rows">
+              <WorkbenchItemRow
+                v-for="item in group.items"
+                :key="item.id"
+                :item="item"
+                :trashed="scope === 'trash'"
+                :selectable="selectMode"
+                :selected="selectedIds.has(item.id)"
+                :busy="archivingIds.has(item.id)"
+                @open="selectMode ? toggleCandidate(item) : open(item)"
+                @favorite="toggleFavorite"
+                @archive="archiveItem"
+                @menu="onItemMenu"
+              />
+            </div>
+          </section>
+        </div>
+
+        <!-- 侧记：收藏页看分布，其它页看本周动向与最近更新；数据全部来自当前列表 -->
+        <aside class="rail">
+          <template v-if="scope === 'favorites'">
+            <div class="panel">
+              <div class="panel-head">
+                <span>{{ $t('workbench.paper.byFolder') }}</span>
+                <span class="more">{{ favoriteFolders.length }}</span>
+              </div>
+              <div class="dist">
+                <div v-for="row in favoriteFolders" :key="row.id" class="dist-row">
+                  <span class="dist-top">{{ row.name }}<span class="n">{{ row.count }}</span></span>
+                  <span class="dist-bar"><i :style="{ width: `${row.pct}%` }" /></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span>{{ $t('workbench.paper.byStatus') }}</span>
+                <span class="more">{{ store.items.length }}</span>
+              </div>
+              <div class="dist">
+                <div v-for="row in favoriteStatus" :key="row.key" class="dist-row">
+                  <span class="dist-top">{{ row.label }}<span class="n">{{ row.count }}</span></span>
+                  <span class="dist-bar"><i :style="{ width: `${row.pct}%` }" /></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head"><span>SCOPE</span></div>
+              <p class="rail-note">{{ $t('workbench.paper.favoriteScope') }}</p>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="panel">
+              <div class="panel-head">
+                <span>{{ $t('workbench.paper.weekTrend') }}</span>
+                <span class="more">{{ $t('workbench.paper.weekRange') }}</span>
+              </div>
+              <div class="bars">
+                <span
+                  v-for="bar in weekBars"
+                  :key="bar.key"
+                  :class="bar.level"
+                  :style="{ height: bar.height }"
+                  :title="bar.title"
+                />
+              </div>
+              <div class="bars-x">
+                <span v-for="bar in weekBars" :key="`${bar.key}-x`">{{ bar.weekday }}</span>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head"><span>{{ $t('workbench.paper.recentUpdated') }}</span></div>
+              <div v-for="item in recentMini" :key="item.id" class="mini-row">
+                <span class="t">{{ item.title || $t('workbench.item.untitled') }}</span>
+                <span class="n">{{ miniTime(item) }}</span>
+              </div>
+              <div v-if="recentMini.length === 0" class="rail-note">{{ $t('workbench.paper.emptyMini') }}</div>
+            </div>
+
+            <p class="rail-note">{{ $t('workbench.paper.railNote') }}</p>
+          </template>
+        </aside>
+      </div>
+    </template>
+
+    <!-- ============ 文件夹 / 其它：保留旧版布局 ============ -->
     <template v-else>
     <header class="page-head">
       <div>
@@ -175,6 +438,8 @@
       </section>
     </div>
 
+    </template>
+
     <div v-if="store.nextCursor && !store.loading" class="wb-load-more">
       <t-button variant="text" :loading="store.loadingMore" @click="loadMore">
         {{ $t('workbench.list.loadMore') }}
@@ -246,7 +511,7 @@ import { useWorkbenchStore } from '@/stores/workbench'
 import { canDeleteArchive } from '@/workbench/archive-status'
 import { batchOpFor, capBatchSelection, type BatchArchiveCandidate } from '@/workbench/batch-archive'
 import { todayISO } from '@/workbench/journals/date-only'
-import { groupItemsByDay, todayStart } from '@/workbench/item-display'
+import { groupItemsByDay, formatRelativeTime, todayStart } from '@/workbench/item-display'
 import type { WorkbenchItemMenuAction } from '@/workbench/item-menu'
 import { deleteArchive, getArchiveState } from '@/api/workbench'
 import { runSingleArchive } from '@/workbench/use-batch-archive'
@@ -313,6 +578,162 @@ function formatDayLabel(day: number): string {
     day: 'numeric',
   })
 }
+
+// ---- 纸感布局（最近 / 收藏 / 回收站）----
+
+/** 文件夹与数据库沿用旧版布局，纸感只覆盖这三个 scope。 */
+const isPaperScope = computed(() =>
+  props.scope === 'recent' || props.scope === 'favorites' || props.scope === 'trash',
+)
+
+/** 简报左上角的等宽小标：英文短语，不参与本地化（与设计稿一致）。 */
+const PAPER_EYEBROW: Record<string, string> = {
+  recent: 'RECENT · LEDGER',
+  favorites: 'FAVORITES · SHELF',
+  trash: 'TRASH · BIN',
+}
+const paperEyebrow = computed(() => PAPER_EYEBROW[props.scope] ?? 'RECENT · LEDGER')
+
+const paperHint = computed(() => {
+  if (props.scope === 'favorites') return t('workbench.paper.favoritesHint')
+  if (props.scope === 'trash') return t('workbench.paper.trashHint')
+  return t('workbench.paper.recentHint')
+})
+
+const todayLabel = computed(() => {
+  const now = new Date()
+  const weekday = now.toLocaleDateString(locale.value, { weekday: 'short' })
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()} / ${month} / ${day} · ${weekday}`
+})
+
+/** 取「今天往前 offset 天」的零点，统计与柱图共用同一口径。 */
+function dayStart(offset: number): Date {
+  const date = new Date()
+  date.setHours(0, 0, 0, 0)
+  date.setDate(date.getDate() - offset)
+  return date
+}
+
+/**
+ * 四格统计。
+ *
+ * 口径是「当前已加载的条目」：最近页本身就是按更新时间倒序的一屏，
+ * 与设计稿「最近七天共更新」的语境一致；不做额外请求，翻页后随 items 一起变。
+ */
+const statCounts = computed(() => {
+  const todayMs = dayStart(0).getTime()
+  const weekMs = dayStart(6).getTime()
+  const counts = { today: 0, week: 0, pending: 0, favorite: 0 }
+  for (const item of store.items) {
+    const at = new Date(item.updated_at).getTime()
+    if (at >= todayMs) counts.today += 1
+    if (at >= weekMs) counts.week += 1
+    // 待归档 = 还没归档，或归档已过期（stale）
+    if (!item.archive_status || item.archive_status === 'none' || item.archive_status === 'stale') {
+      counts.pending += 1
+    }
+    if (item.is_favorite) counts.favorite += 1
+  }
+  return counts
+})
+
+/** 类型分布：文档 / 画布 / To-do，文档与画布按当前查看模式区分。 */
+const kindChips = computed(() => {
+  let page = 0
+  let canvas = 0
+  let table = 0
+  for (const item of store.items) {
+    if (item.kind === 'database') table += 1
+    else if ((item.current_mode ?? 'edgeless') === 'page') page += 1
+    else canvas += 1
+  }
+  return [
+    { key: 'page', label: t('workbench.item.document'), count: page },
+    { key: 'canvas', label: t('workbench.item.canvas'), count: canvas },
+    { key: 'table', label: t('workbench.item.database'), count: table },
+  ]
+})
+
+/** 分组头的「月 / 日」：今天这组只写「今天」，不重复日期。 */
+function groupDateText(day: number): string {
+  if (!Number.isFinite(day) || day === todayStart()) return ''
+  const date = new Date(day)
+  return `${String(date.getMonth() + 1).padStart(2, '0')} / ${String(date.getDate()).padStart(2, '0')}`
+}
+
+/** 本周动向：最近七天每天更新的条目数，柱高按峰值归一。 */
+const weekBars = computed(() => {
+  const days = Array.from({ length: 7 }, (_, index) => dayStart(6 - index))
+  const counts = days.map((day) => {
+    const from = day.getTime()
+    const to = from + 86_400_000
+    return store.items.filter((item) => {
+      const at = new Date(item.updated_at).getTime()
+      return at >= from && at < to
+    }).length
+  })
+  const peak = Math.max(1, ...counts)
+  return days.map((day, index) => {
+    const count = counts[index]!
+    const ratio = count / peak
+    return {
+      key: String(day.getTime()),
+      weekday: day.toLocaleDateString(locale.value, { weekday: 'narrow' }),
+      height: `${Math.max(6, Math.round(ratio * 60))}px`,
+      level: count === 0 ? '' : ratio >= 0.99 ? 'is-max' : ratio >= 0.5 ? 'is-mid' : '',
+      title: `${day.toLocaleDateString(locale.value, { month: 'long', day: 'numeric' })} · ${t(
+        'workbench.paper.countItems',
+        { count },
+      )}`,
+    }
+  })
+})
+
+/** 侧记「最近更新」：取当前列表前三条，不额外请求。 */
+const recentMini = computed(() => store.items.slice(0, 3))
+const miniTime = (item: WorkbenchItem) => formatRelativeTime(item.updated_at)
+
+/** 收藏页侧记：按文件夹分布，未归入文件夹的单列一档。 */
+const favoriteFolders = computed(() => {
+  const total = Math.max(1, store.items.length)
+  const buckets = new Map<string, { id: string; name: string; count: number }>()
+  for (const item of store.items) {
+    const id = item.folder_id ?? ''
+    const name = item.folder_id
+      ? store.folders.find((folder) => folder.id === item.folder_id)?.name ?? t('workbench.paper.unfiled')
+      : t('workbench.paper.unfiled')
+    const row = buckets.get(id) ?? { id, name, count: 0 }
+    row.count += 1
+    buckets.set(id, row)
+  }
+  return [...buckets.values()]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6)
+    .map((row) => ({ ...row, pct: Math.round((row.count / total) * 100) }))
+})
+
+/** 收藏页侧记：按归档状态分布，其余状态并入「其它」。 */
+const favoriteStatus = computed(() => {
+  const total = Math.max(1, store.items.length)
+  let archived = 0
+  let pending = 0
+  let other = 0
+  for (const item of store.items) {
+    const status = item.archive_status ?? 'none'
+    if (status === 'active') archived += 1
+    else if (status === 'none') pending += 1
+    else other += 1
+  }
+  return [
+    { key: 'active', label: t('workbench.archive.status.active'), count: archived },
+    { key: 'none', label: t('workbench.paper.pendingArchive'), count: pending },
+    { key: 'other', label: t('workbench.paper.otherStatus'), count: other },
+  ]
+    .filter((row) => row.count > 0)
+    .map((row) => ({ ...row, pct: Math.round((row.count / total) * 100) }))
+})
 
 /** 「…」菜单只上报动作，卡片与列表行共用这一处派发 */
 function onItemMenu(item: WorkbenchItem, action: WorkbenchItemMenuAction) {
@@ -825,6 +1246,30 @@ async function archiveItem(item: WorkbenchItem) {
   flex-direction: column;
   padding: var(--app-space-5) var(--app-space-6) 0;
   overflow: hidden;
+}
+
+/**
+ * 纸感布局：最近 / 收藏 / 回收站改为整页滚动。
+ *
+ * 设计稿里简报与工具条随内容一起滚走（不是固定表头），
+ * 因此这里放弃 flex 分栏，交回文档流；底边多留一屏份的呼吸位。
+ */
+.wb-page.is-paper {
+  display: block;
+  overflow-y: auto;
+  background: var(--sop-paper);
+  padding: var(--app-space-5) var(--app-space-6) var(--app-space-8);
+}
+
+/* 工具条里的 TDesign 控件收到与自绘胶囊同一档圆角 */
+.wb-page.is-paper .paper-toolbar :deep(.t-input),
+.wb-page.is-paper .paper-toolbar :deep(.t-select__wrap) {
+  border-radius: var(--app-radius-md);
+}
+
+/* 纸感布局下加载态和大列表同高，避免骨架一闪一闪 */
+.wb-page.is-paper .wb-loading {
+  min-height: 240px;
 }
 
 .page-head {

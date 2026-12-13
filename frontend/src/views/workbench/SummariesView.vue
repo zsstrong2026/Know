@@ -1,24 +1,68 @@
 <template>
-  <section class="sum-page">
+  <!-- 方案列表套纸感布局；范围确认与结果页维持原布局，避免影响表格与阅读态 -->
+  <section class="sum-page" :class="{ 'wb-paper': screen === 'plans' }">
     <!-- ================= 界面一：总结方案 ================= -->
     <template v-if="screen === 'plans'">
-      <div class="page-head">
+      <!-- 开篇简报：这一页在做什么 + 四格统计 -->
+      <section class="brief">
         <div>
-          <h1>{{ t('workbench.summaries.title') }}</h1>
-          <p>{{ t('workbench.summaries.subtitle') }}</p>
+          <div class="eyebrow">
+            <span class="pulse" />
+            <span>SUMMARIES · DIGEST</span>
+            <span class="eyebrow-date">{{ todayText }}</span>
+          </div>
+          <h1>{{ t('workbench.summaries.title') }} · <em>{{ plans.length }}</em> {{ t('workbench.paper.unitPlan') }}</h1>
+          <p class="brief-sub">{{ t('workbench.summaries.subtitle') }}</p>
+          <div class="chips">
+            <span class="chip"><i />{{ t('workbench.summaries.plans') }} {{ plans.length }}</span>
+            <span class="chip"><i />{{ t('workbench.paper.coveredDocs', { n: planStats.covered }) }}</span>
+            <span class="chip chip--ghost">{{ t('workbench.paper.twoStage') }}</span>
+          </div>
         </div>
+        <div class="stats">
+          <div class="stat stat--all is-on">
+            <span class="stat-k s-today"><i />{{ t('workbench.summaries.plans') }}</span>
+            <span class="stat-v">{{ plans.length }}<small>{{ t('workbench.paper.unitPlan') }}</small></span>
+          </div>
+          <div class="stat">
+            <span class="stat-k s-week"><i />{{ t('workbench.paper.runs') }}</span>
+            <span class="stat-v">{{ runs.length }}<small>{{ t('workbench.paper.unitTimes') }}</small></span>
+          </div>
+          <div class="stat">
+            <span class="stat-k s-pending"><i />{{ t('workbench.paper.coveredDocsShort') }}</span>
+            <span class="stat-v">{{ planStats.covered }}<small>{{ t('workbench.paper.unitDoc') }}</small></span>
+          </div>
+          <div class="stat">
+            <span class="stat-k s-star"><i />{{ t('workbench.paper.failedRuns') }}</span>
+            <span class="stat-v">{{ planStats.failed }}<small>{{ t('workbench.paper.unitTimes') }}</small></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 工具条：方案 / 最近生成 切换，右侧新建 -->
+      <div class="paper-toolbar">
+        <div class="seg seg--text" role="group" :aria-label="t('workbench.summaries.plans')">
+          <button
+            type="button"
+            :class="{ 'is-on': plansTab === 'plans' }"
+            @click="plansTab = 'plans'"
+          >
+            {{ t('workbench.summaries.plans') }}
+          </button>
+          <button
+            type="button"
+            :class="{ 'is-on': plansTab === 'history' }"
+            @click="plansTab = 'history'"
+          >
+            {{ t('workbench.summaries.recent') }}
+          </button>
+        </div>
+        <span class="spacer" />
+        <span class="meta">
+          {{ t('workbench.paper.planMeta', { plans: plans.length, runs: runs.length }) }}
+        </span>
         <button v-if="plansTab === 'plans'" class="sum-btn primary" @click="openCreate">
           <t-icon name="add" size="14px" />{{ t('workbench.summaries.newPlan') }}
-        </button>
-      </div>
-
-      <!-- 方案 / 最近生成 顶部切换 -->
-      <div class="page-tabs">
-        <button :class="{ on: plansTab === 'plans' }" @click="plansTab = 'plans'">
-          {{ t('workbench.summaries.plans') }}
-        </button>
-        <button :class="{ on: plansTab === 'history' }" @click="plansTab = 'history'">
-          {{ t('workbench.summaries.recent') }}
         </button>
       </div>
 
@@ -507,6 +551,22 @@ const activeRun = ref<SummaryRun | SummaryRunSummary | null>(null)
 const tags = ref<WorkbenchTag[]>([])
 const userTemplates = ref<WorkbenchTemplateSummary[]>([])
 const models = ref<ModelConfig[]>([])
+
+/** 简报右上角日期：与最近 / 模板页同一格式（YYYY / MM / DD）。 */
+const todayText = computed(() => {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()} / ${pad(now.getMonth() + 1)} / ${pad(now.getDate())}`
+})
+
+/** 简报四格汇总：覆盖文档与失败次数都来自「最近生成」列表，不额外请求。 */
+const planStats = computed(() => {
+  const covered = runs.value.reduce((sum, run) => sum + (run.docs_used ?? 0), 0)
+  const failed = runs.value.filter(
+    (run) => run.status === 'failed' || run.status === 'cancelled',
+  ).length
+  return { covered, failed }
+})
 
 const dateField = ref<SummaryDateField>('updated_at')
 const rangeKind = ref<RangeKind>('week')
@@ -1077,10 +1137,6 @@ function formatTime(value: string): string {
 .sum-btn.primary { background: var(--td-brand-color); border-color: var(--td-brand-color); color: #fff; }
 .sum-btn.sm { height: 28px; padding: 0 12px; font-size: 12px; }
 .sum-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.page-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--td-component-stroke); margin: -4px 0 16px; }
-.page-tabs button { position: relative; padding: 8px 14px; border: 0; background: transparent; font-size: 13px; color: var(--td-text-color-secondary); cursor: pointer; }
-.page-tabs button.on { color: var(--td-brand-color); font-weight: 600; }
-.page-tabs button.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--td-brand-color); }
 
 /* ---------- 方案页 ---------- */
 .plan-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
@@ -1210,6 +1266,259 @@ function formatTime(value: string): string {
 .drawer-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .drawer-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--td-component-stroke); }
 .hint { font-style: normal; font-size: 10.5px; line-height: 1.5; color: var(--td-text-color-placeholder); }
+
+/* ============ 纸感皮肤：只作用于方案列表（.wb-paper 只在 screen==='plans' 时挂上） ============ */
+.sum-page.wb-paper {
+  background: var(--sop-paper);
+}
+
+/* 简报统计：与最近 / 收藏 / 回声同一套 2×2 拼贴马赛克（覆盖范围页的 4 列统计条） */
+.sum-page.wb-paper .stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-line);
+  overflow: hidden;
+}
+
+.sum-page.wb-paper .stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 12px 13px 11px;
+  background: var(--sop-card);
+}
+
+.sum-page.wb-paper .stat.is-on {
+  background: var(--sop-moss-tint);
+}
+
+/* 范围页的 `.stat span` 会把数字也压成 10.5px，这里按标签 / 数值分别复位 */
+.sum-page.wb-paper .stat .stat-k {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.1em;
+  color: var(--sop-muted);
+  white-space: nowrap;
+}
+
+.sum-page.wb-paper .stat .stat-v {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-4xl);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: normal;
+  color: var(--sop-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.sum-page.wb-paper .stat .stat-v small {
+  margin-left: 3px;
+  font-family: var(--app-font-family);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  color: var(--sop-muted);
+}
+
+.sum-page.wb-paper .stat--all .stat-v {
+  color: var(--sop-moss);
+}
+
+.sum-page.wb-paper .chips {
+  gap: var(--app-space-2);
+  margin-top: var(--app-space-3);
+}
+
+.sum-page.wb-paper .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-card);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-ink-2);
+}
+
+.sum-page.wb-paper .chip.tpl {
+  border-color: color-mix(in srgb, var(--sop-moss) 22%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+.sum-page.wb-paper .chip.tag {
+  border-color: color-mix(in srgb, var(--sop-blue) 20%, transparent);
+  background: var(--sop-blue-bg);
+  color: var(--sop-blue);
+}
+
+/* 方案卡：纸面卡 + 发丝线，悬停只抬一档 */
+.sum-page.wb-paper .plan-grid {
+  gap: var(--app-space-3);
+}
+
+.sum-page.wb-paper .plan-card {
+  gap: var(--app-space-3);
+  padding: var(--app-space-4);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
+  transition: border-color var(--app-motion-base), box-shadow var(--app-motion-base);
+}
+
+.sum-page.wb-paper .plan-card:hover {
+  border-color: var(--sop-line-2);
+  box-shadow: 0 12px 28px -24px rgba(22, 29, 24, 0.6);
+}
+
+.sum-page.wb-paper .plan-card.new {
+  border: 1px dashed var(--sop-line);
+  background: color-mix(in srgb, var(--sop-card) 70%, transparent);
+  color: var(--sop-muted);
+}
+
+.sum-page.wb-paper .plan-card.new:hover {
+  border-color: color-mix(in srgb, var(--sop-moss) 35%, transparent);
+  color: var(--sop-moss);
+}
+
+.sum-page.wb-paper .plan-glyph {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-surface-soft);
+  color: var(--sop-moss);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+}
+
+.sum-page.wb-paper .plan-copy h3 {
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--sop-ink);
+}
+
+.sum-page.wb-paper .plan-copy p {
+  color: var(--sop-muted);
+}
+
+.sum-page.wb-paper .plan-meta {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--sop-muted);
+}
+
+.sum-page.wb-paper .plan-actions {
+  border-top: 1px dashed var(--sop-line);
+  padding-top: var(--app-space-2);
+}
+
+.sum-page.wb-paper .sum-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
+}
+
+.sum-page.wb-paper .sum-btn:hover {
+  border-color: var(--sop-line-2);
+  color: var(--sop-ink);
+}
+
+.sum-page.wb-paper .sum-btn.primary {
+  border-color: var(--sop-moss);
+  background: var(--sop-moss);
+  color: #fff;
+}
+
+.sum-page.wb-paper .sum-btn.primary:hover {
+  border-color: var(--sop-moss-bright);
+  background: var(--sop-moss-bright);
+}
+
+/* 方案 / 最近生成：文字分段，与纸感工具条同高 */
+.sum-page.wb-paper .seg.seg--text {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+}
+
+.sum-page.wb-paper .seg--text button {
+  width: auto;
+  min-width: 84px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+.sum-page.wb-paper .seg--text button + button {
+  border-left: 1px solid var(--sop-line);
+}
+
+.sum-page.wb-paper .seg--text button.is-on {
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+/* 最近生成：行列表，发丝分隔 */
+.sum-page.wb-paper .history-list {
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
+  overflow: hidden;
+}
+
+.sum-page.wb-paper .hist-row {
+  gap: var(--app-space-3);
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--sop-line);
+}
+
+.sum-page.wb-paper .hist-row:last-child {
+  border-bottom: 0;
+}
+
+.sum-page.wb-paper .hist-row:hover {
+  background: var(--sop-surface-soft);
+}
+
+.sum-page.wb-paper .hist-title {
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink);
+}
+
+.sum-page.wb-paper .hist-time {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+}
+
+.sum-page.wb-paper .empty-block {
+  border: 1px dashed var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: color-mix(in srgb, var(--sop-card) 70%, transparent);
+  color: var(--sop-muted);
+}
 
 @media (max-width: 1080px) {
   .plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -104,6 +104,19 @@ const FILTER_KEYS = [
   { key: 'date', columnId: WORKBENCH_DB_COLUMNS.date, kind: 'date' },
 ] as const
 
+/** 自绘 To-do 视图的一行：只带分组与行内展示需要的字段。 */
+export interface TodoRow {
+  rowId: string
+  title: string
+  /** 截止日（YYYY-MM-DD），空串表示「以后 / 无明确截止」 */
+  dueIso: string
+  startIso: string
+  priority: string
+  source: string
+  sourceDoc: string
+  done: boolean
+}
+
 export class DatabaseToolbarController {
   state: DatabaseToolbarState = { ...EMPTY_DATABASE_STATE }
   private readonly disposers: Array<() => void> = []
@@ -574,7 +587,7 @@ export class DatabaseToolbarController {
    * 表格此前是行内聚焦标题，但新建入口在工具条最右侧，长表格里新行与入口相距很远；
    * 现在三种视图统一走右侧抽屉（上游 openDetailPanel），交互一致。
    */
-  newRow(): string {
+  newRow(dueIso?: string): string {
     if (!this.ensureBound()) return ''
     // 有筛选时新行往往不满足条件，会被过滤掉、看起来像「点了没反应」。
     // 新增前先清空当前视图的筛选，保证新行落在第一页首行并能直接编辑。
@@ -584,8 +597,52 @@ export class DatabaseToolbarController {
     const position = this.state.currentViewMode === 'table' ? 'start' : 'end'
     const rowId: string = this.dataSource.rowAdd(position)
     this.applyDefaultStatus(rowId)
+    // 日历格 / 看板列里新建时带上截止日，省掉一次手动补日期
+    if (dueIso) {
+      const stamp = dateOnlyToTimestamp(dueIso)
+      if (stamp !== null) this.dataSource.cellValueChange(rowId, WORKBENCH_DB_COLUMNS.date, stamp)
+    }
     // 三种视图统一：新建后在右侧抽屉里编辑，不再在表格里行内聚焦标题。
     this.openRow(rowId)
+    return rowId
+  }
+
+  /**
+   * 新建事项（弹窗口径）：一次写齐标题 / 备注 / 起止日 / 优先级。
+   *
+   * 与 newRow 的区别：不打开行抽屉，把「下一步做什么」交给调用方（弹窗可继续新建）。
+   */
+  createTodo(input: {
+    title: string
+    note?: string
+    startIso?: string
+    dueIso?: string
+    priority?: string
+  }): string {
+    if (!this.ensureBound() || this.state.readonly) return ''
+    if (this.state.currentViewMode === 'table') this.clearActiveFilters()
+    const rowId: string = this.dataSource.rowAdd('start')
+    this.applyDefaultStatus(rowId)
+    if (input.title) this.setCell(rowId, WORKBENCH_DB_COLUMNS.title, input.title)
+    // 备注列是后加的：老条目在挂载时会补齐；万一缺失就跳过，不让整次新建失败
+    const properties: string[] = this.dataSource.properties$.value ?? []
+    if (input.note && properties.includes(WORKBENCH_DB_COLUMNS.note)) {
+      this.setCell(rowId, WORKBENCH_DB_COLUMNS.note, input.note)
+    }
+    const writeDate = (columnId: string, iso?: string) => {
+      if (!iso) return
+      const stamp = dateOnlyToTimestamp(iso)
+      if (stamp !== null) this.dataSource.cellValueChange(rowId, columnId, stamp)
+    }
+    writeDate(WORKBENCH_DB_COLUMNS.start, input.startIso)
+    writeDate(WORKBENCH_DB_COLUMNS.date, input.dueIso)
+    if (input.priority) {
+      const data = this.dataSource.propertyDataGet(WORKBENCH_DB_COLUMNS.priority) as
+        | { options?: Array<{ id: string; value: string }> }
+        | null
+      const option = data?.options?.find((item) => item.value === input.priority)
+      if (option) this.dataSource.cellValueChange(rowId, WORKBENCH_DB_COLUMNS.priority, option.id)
+    }
     return rowId
   }
 
@@ -822,6 +879,60 @@ export class DatabaseToolbarController {
         dueIso: cellDate(rowId, WORKBENCH_DB_COLUMNS.date),
       }
     })
+  }
+
+  /**
+   * To-do 行数据（自绘的日期分组视图用）。
+   *
+   * 只取分组与行内展示需要的字段；顺序沿用当前视图（已应用筛选 / 排序），
+   * 与表格、甘特看到的是同一批行。
+   */
+  todoRows(): TodoRow[] {
+    if (!this.ensureBound()) return []
+    const columns = columnsFromModel(this.dbModel, this.dataSource)
+    const byId = new Map(columns.map((column) => [column.id, column]))
+    const cellText = (rowId: string, columnId: string): string => {
+      const raw = this.dataSource.cellValueGet(rowId, columnId)
+      if (raw == null) return ''
+      return typeof raw?.toString === 'function' ? String(raw.toString()).trim() : String(raw).trim()
+    }
+    const cellDate = (rowId: string, columnId: string): string =>
+      byId.get(columnId) ? timestampToDateOnly(this.dataSource.cellValueGet(rowId, columnId)) : ''
+    return this.viewRowIds().map((rowId) => ({
+      rowId,
+      title: cellText(rowId, WORKBENCH_DB_COLUMNS.title),
+      dueIso: cellDate(rowId, WORKBENCH_DB_COLUMNS.date),
+      startIso: cellDate(rowId, WORKBENCH_DB_COLUMNS.start),
+      priority: cellText(rowId, WORKBENCH_DB_COLUMNS.priority),
+      source: cellText(rowId, WORKBENCH_DB_COLUMNS.source),
+      sourceDoc: cellText(rowId, WORKBENCH_DB_COLUMNS.sourceDoc),
+      done:
+        String(this.dataSource.cellValueGet(rowId, WORKBENCH_DB_COLUMNS.status) ?? '') === 'wb-opt-done',
+    }))
+  }
+
+  /** 勾选完成：只改状态列，读写共用同一个 dataSource，不复制行状态。 */
+  setTodoDone(rowId: string, done: boolean): void {
+    if (!this.ensureBound() || this.state.readonly) return
+    this.dataSource.cellValueChange(
+      rowId,
+      WORKBENCH_DB_COLUMNS.status,
+      done ? 'wb-opt-done' : 'wb-opt-todo',
+    )
+  }
+
+  /**
+   * 按视图模式切换当前视图（工作台自绘视图切换用）。
+   * 找不到对应模式的视图时返回 false，由调用方决定是否提示。
+   */
+  setViewMode(mode: 'table' | 'kanban' | 'calendar'): boolean {
+    if (!this.ensureBound()) return false
+    const manager = this.dataSource.viewManager
+    const ids: string[] = manager.views$.value ?? []
+    const target = ids.find((id) => this.dataSource.viewDataGet(id)?.mode === mode)
+    if (!target) return false
+    manager.setCurrentView(target)
+    return true
   }
 
   /** 导出当前全部行（不受筛选影响）：往返不丢列是 P3-4 的硬约束。 */

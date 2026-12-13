@@ -28,14 +28,18 @@
 
     <!-- 写入目标：事项库是唯一落点。关联文档只给提示，不给一个永远点不亮的复选框 -->
     <section class="mact-target">
-      <h4>
-        <t-icon name="layers" size="13px" />
-        {{ t('workbench.meeting.detail.actions.targets') }}
-      </h4>
-      <label class="mact-row is-on">
-        <t-checkbox :model-value="true" disabled />
-        <span>{{ t('workbench.meeting.detail.actions.targetLibrary') }}</span>
-      </label>
+      <h4>{{ t('workbench.meeting.detail.actions.targets') }}</h4>
+      <div class="mact-targets">
+        <span class="mact-target-chip is-on">
+          <t-icon name="check" size="11px" />
+          {{ t('workbench.meeting.detail.actions.targetLibrary') }}
+          <b v-if="pickedCount">{{ pickedCount }}</b>
+        </span>
+        <span v-if="linkedDocTitle" class="mact-target-chip">
+          <t-icon name="file" size="11px" />
+          {{ linkedDocTitle }}
+        </span>
+      </div>
       <p v-if="linkedDocTitle" class="mact-target-note">
         {{ t('workbench.meeting.detail.actions.targetLinkedDocNote') }}
       </p>
@@ -194,27 +198,33 @@ async function confirmSync() {
 </script>
 
 <style lang="less" scoped>
+/* 原型 .group-head：等宽小字分组标题 + 计数 */
 .mact-head {
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
   margin-bottom: var(--app-space-3);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.14em;
+  color: var(--sop-muted);
 }
 
 .mact-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
+  font-weight: 500;
+  color: var(--sop-ink-2);
 }
 
 .mact-hint {
   flex: 1;
   min-width: 0;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  font-family: var(--app-font-family);
+  letter-spacing: 0;
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
 }
 
 .mact-empty {
@@ -224,7 +234,7 @@ async function confirmSync() {
   gap: var(--app-space-2);
   padding: 40px 0;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .mact-list {
@@ -233,34 +243,48 @@ async function confirmSync() {
 }
 
 .mact-target {
-  margin-top: 18px;
+  margin-top: var(--app-space-4);
 }
 
 .mact-target h4 {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 8px;
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-  color: var(--td-text-color-secondary);
+  margin: 0 0 var(--app-space-2);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.14em;
+  font-weight: 400;
+  color: var(--sop-muted);
 }
 
-.mact-row {
+/* 写入目标：虚线胶囊，已选中的事项库用苔绿实线 */
+.mact-targets {
   display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mact-target-chip {
+  display: inline-flex;
   align-items: center;
-  gap: var(--app-space-2);
-  padding: 8px 11px;
-  margin-bottom: 6px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
-  cursor: pointer;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--sop-line-2);
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
 
   &.is-on {
-    border-color: var(--td-brand-color-3);
-    background: var(--td-brand-color-1);
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--sop-moss) 30%, transparent);
+    color: var(--sop-moss);
+  }
+
+  b {
+    font-family: var(--sop-mono);
+    font-weight: 600;
   }
 }
 
@@ -268,21 +292,21 @@ async function confirmSync() {
   margin: 0;
   font-size: var(--app-text-sm);
   line-height: 1.8;
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
 }
 
 /* 「同时写入关联文档」不可勾选时的说明：与原型不同，这里明确告知生效路径 */
 .mact-target-note {
-  margin: 0;
+  margin: var(--app-space-2) 0 0;
   font-size: var(--app-text-2xs);
   line-height: 1.7;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .mact-confirm {
   margin: 12px 0 0;
   padding: 0;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-md);
   list-style: none;
 }
@@ -293,10 +317,10 @@ async function confirmSync() {
   gap: 9px;
   padding: 9px 11px;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 
   & + & {
-    border-top: 1px solid var(--td-component-stroke);
+    border-top: 1px solid var(--sop-line);
   }
 }
 
@@ -312,14 +336,14 @@ async function confirmSync() {
   flex: none;
   padding: 0 6px;
   border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
   font-size: var(--app-text-2xs);
   line-height: 18px;
 
   &.is-amber {
-    background: var(--td-warning-color-1);
-    color: var(--td-warning-color-7);
+    background: var(--sop-amber-bg);
+    color: var(--sop-amber);
   }
 }
 </style>

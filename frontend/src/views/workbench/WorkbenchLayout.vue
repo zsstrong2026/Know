@@ -3,6 +3,18 @@
   <div class="workbench-shell" :style="editorStyle" :data-canvas-scheme="editorPrefs.canvasScheme">
     <WorkbenchNav :active-folder-id="activeFolderId" @created="onCreated" />
     <main class="workbench-main">
+      <!-- 页面顶栏：与设计稿一致的 52px 面包屑栏，给每个模块一个固定定位 -->
+      <header class="wb-topbar">
+        <div class="wb-crumb">
+          <span>{{ t('workbench.nav.title') }}</span>
+          <span class="sep">/</span>
+          <b>{{ crumbLabel }}</b>
+        </div>
+        <!-- 页面级动作挂载点：模块用 Teleport 把操作收进顶栏（设计稿 .top-acts） -->
+        <div class="wb-topbar-acts" data-workbench-topbar-acts />
+        <span class="wb-today">{{ todayLabel }}</span>
+        <span class="wb-avatar" aria-hidden="true">墨</span>
+      </header>
       <!-- 语义检索提示（§5.4）：工作库还没有向量索引，但空间里有可用 Embedding 模型 -->
       <div v-if="showSemanticHint" class="semantic-hint" role="status">
         <t-icon name="info-circle" size="14px" />
@@ -47,6 +59,8 @@ import { requestSemanticIndex } from '@/api/workbench'
 import { WORKBENCH_ERROR, workbenchErrorCode } from '@/workbench/error-code'
 // 原生 button 兜底外观：组件内 scoped 写不出 0 优先级规则，见文件头注释
 import './workbench-buttons.css'
+// 墨匣纸感样式层：六个重设计页面共用，统一收口在 .wb-paper 作用域内
+import './workbench-paper.less'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -54,6 +68,35 @@ const store = useWorkbenchStore()
 const { editorPrefs, editorStyle } = useWorkbenchPrefs()
 
 const activeFolderId = computed(() => String(route.params.folderId ?? ''))
+
+/** 顶栏面包屑：路由名 → 页面文案，未命中的路由不显示末级 */
+const BREADCRUMB_KEYS: Record<string, string> = {
+  workbenchRecent: 'workbench.nav.recent',
+  workbenchJournals: 'workbench.nav.journals',
+  workbenchJournalDay: 'workbench.nav.journals',
+  workbenchDatabases: 'workbench.nav.databases',
+  workbenchInsights: 'workbench.nav.insights',
+  workbenchSummaries: 'workbench.nav.summaries',
+  workbenchMeetings: 'workbench.nav.meetings',
+  workbenchMeetingDetail: 'workbench.nav.meetings',
+  workbenchFavorites: 'workbench.nav.favorites',
+  workbenchTemplates: 'workbench.nav.templates',
+  workbenchTrash: 'workbench.nav.trash',
+  workbenchFolder: 'workbench.nav.folders',
+  workbenchItem: 'workbench.item.document',
+  workbenchSettings: 'workbench.settings.title',
+}
+const crumbLabel = computed(() => {
+  const key = BREADCRUMB_KEYS[String(route.name ?? '')]
+  return key ? t(key) : ''
+})
+
+/** 顶栏右侧日期：等宽小字，与页面里的简报日期同口径 */
+const todayLabel = computed(() => {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()} / ${pad(now.getMonth() + 1)} / ${pad(now.getDate())}`
+})
 
 /** 语义检索提示：bootstrap 判定为需要且用户没有主动关掉（§5.4）。 */
 const semanticDismissed = ref(false)
@@ -127,7 +170,8 @@ function onNoticeReadAll() {
   min-width: 0;
   min-height: 0;
   display: flex;
-  background: var(--td-bg-color-page);
+  /* 纸感底色：设计稿整页是白纸，导航卡靠发丝线浮在上面，不再用灰色页面底 */
+  background: var(--sop-paper);
 }
 
 /* 画布配色（§9.14.2）：只改 Edgeless 的背景与网格变量，不重着色已有元素。
@@ -154,6 +198,76 @@ function onNoticeReadAll() {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* 顶栏：与设计稿 .topbar 同规格（52px、发丝底边、半透明纸面） */
+.wb-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  flex: none;
+  height: 52px;
+  padding: 0 var(--app-space-6);
+  border-bottom: 1px solid var(--sop-line);
+  background: color-mix(in srgb, var(--sop-card) 90%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.wb-crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.1em;
+  color: var(--sop-muted);
+}
+
+.wb-crumb b {
+  color: var(--sop-ink-2);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+.wb-crumb .sep {
+  color: var(--sop-line-2);
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* 顶栏动作区：紧跟面包屑，左侧一条细分隔线；没有页面动作时只占用剩余空间 */
+.wb-topbar-acts {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: var(--app-space-1);
+  padding-left: var(--app-space-3);
+  border-left: 1px solid var(--sop-line);
+}
+
+.wb-today {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.06em;
+  color: var(--sop-muted);
+}
+
+.wb-avatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--sop-moss) 20%, transparent);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-xs);
 }
 
 /* 语义检索提示条：与通知条同一视觉层级，但不抢内容区高度 */

@@ -149,27 +149,30 @@ const leadText = computed(() => {
 </script>
 
 <style lang="less" scoped>
-/* 原型 .sum-head：浅绿渐变底 + 绿色描边 */
+/* 原型 .sumcard：纸白渐变卡 + 细描边 */
 .msum-head {
-  padding: 12px 14px;
-  border: 1px solid var(--td-brand-color-2);
-  border-radius: var(--app-radius-xl);
-  background: linear-gradient(135deg, var(--td-brand-color-1), var(--td-bg-color-container));
+  padding: 13px 15px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: linear-gradient(180deg, #fbfdfb, var(--sop-card));
 }
 
 .msum-title {
-  font-size: var(--app-text-lg);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-md);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  letter-spacing: 0.02em;
+  color: var(--sop-ink);
 }
 
 .msum-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 12px;
   margin-top: 6px;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
 }
 
 .msum-ai {
@@ -177,14 +180,14 @@ const leadText = computed(() => {
   align-items: center;
   gap: 4px;
   margin-left: auto;
-  color: var(--td-brand-color-7);
+  color: var(--sop-moss);
 }
 
 .msum-lead {
-  margin: 10px 0 0;
+  margin: 9px 0 0;
   font-size: var(--app-text-sm);
   line-height: 1.85;
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
 }
 
 .msum-empty {
@@ -194,60 +197,66 @@ const leadText = computed(() => {
   gap: var(--app-space-2);
   padding: 40px 0;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
-/* 原型 .sum-sec */
+/* 原型 .gsec：分区标题 + 编号方块 */
 .msum-sec {
-  margin-top: 14px;
+  margin-top: var(--app-space-4);
 }
 
 .msum-sec h4 {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 8px;
-  font-size: var(--app-text-sm);
+  gap: 7px;
+  margin: 0 0 6px;
+  font-size: var(--app-text-xs);
   font-weight: 600;
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
 }
 
 .msum-n {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   display: grid;
   place-items: center;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-xs);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-soft);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .msum-count {
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
   font-weight: 400;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 /* 事项分区的固定文字标签：与数字序号同尺寸，让两行标题的基线对齐 */
 .msum-tag {
+  height: 16px;
   padding: 0 5px;
-  height: 18px;
   display: inline-flex;
   align-items: center;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-xs);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-soft);
+  color: var(--sop-muted);
   font-size: var(--app-text-2xs);
   font-weight: 600;
 }
 
 .msum-more {
   margin-left: auto;
-  font-size: var(--app-text-xs);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.04em;
   font-weight: 400;
-  color: var(--td-brand-color-7);
+  color: var(--sop-moss);
 
   &:hover {
     text-decoration: underline;
@@ -255,57 +264,58 @@ const leadText = computed(() => {
   }
 }
 
+/* 原型 .mi：一行一条，悬停浅底，不做卡片 */
 .msum-item {
   display: flex;
-  gap: 9px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--app-radius-md);
-  font-size: var(--app-text-sm);
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-xs);
   line-height: 1.75;
   cursor: pointer;
 
   &:hover,
   &:focus-visible {
-    background: var(--td-bg-color-container-hover);
-    border-color: var(--td-component-stroke);
+    background: var(--sop-surface-soft);
     outline: none;
   }
 }
 
+/* 时间戳胶囊：默认苔绿，分区再按语义换色 */
 .msum-ts {
   flex: none;
-  height: 19px;
-  padding: 0 6px;
+  height: 17px;
+  padding: 0 5px;
   margin-top: 1px;
   display: inline-flex;
   align-items: center;
   border-radius: var(--app-radius-xs);
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color-7);
-  font-family: var(--app-font-mono, monospace);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
 }
 
-/* 由分区决定时间点配色，与原型 .decision / .question / .blocker 一致 */
 .msum-sec.is-decisions .msum-ts {
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color-7);
+  background: var(--sop-blue-bg);
+  color: var(--sop-blue);
 }
 
-.msum-sec.is-questions .msum-ts {
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
-}
-
+.msum-sec.is-questions .msum-ts,
 .msum-sec.is-blockers .msum-ts {
-  background: var(--td-warning-color-1);
-  color: var(--td-warning-color-7);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
+}
+
+/* 待办预览沿用原型的紫色时间戳，和纪要四段区分开 */
+.msum-sec.is-actions .msum-ts {
+  background: #f2ecfd;
+  color: #5f3fb0;
 }
 
 .msum-text {
   min-width: 0;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink-2);
   word-break: break-word;
 }
 

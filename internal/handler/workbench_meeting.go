@@ -286,6 +286,20 @@ func (h *WorkbenchMeetingHandler) GetAudio(c *gin.Context) {
 	writeAudioResponse(c, reader, contentType, size)
 }
 
+// GetWaveform GET /api/v1/workbench/meeting-recordings/:id/waveform
+//
+// 返回 0..1 的声浪峰值数组（固定 600 桶），供播放器画波形。
+// 峰值由 ffmpeg 解码后按桶取最大值算得，进程内缓存；音频不可用时返回 404，
+// 前端据此回落成伪波形，不弹错误。
+func (h *WorkbenchMeetingHandler) GetWaveform(c *gin.Context) {
+	peaks, err := h.service.Waveform(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"peaks": peaks}})
+}
+
 // writeAudioResponse 把已打开、已鉴权的音频流写回响应（含 Range 支持）。
 //
 // 整段音频与单段试听共用这一份：Range/206、nosniff、缓存策略都是一样的口径，

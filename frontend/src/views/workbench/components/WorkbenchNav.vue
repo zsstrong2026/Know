@@ -2,9 +2,11 @@
   <!-- 工作台二级导航：与原型 tplNav 对齐；顺序固定，不随数据变化 -->
   <aside class="wb-nav" :aria-label="$t('workbench.nav.title')">
     <div class="wb-nav-head">
-      <div class="wb-nav-title">
-        {{ $t('workbench.nav.title') }}
-        <span>{{ $t('workbench.nav.beta') }}</span>
+      <!-- 品牌区：纸卡上的「墨」字圆环 + 墨匣 + BETA，与设计稿的 .brand 一致 -->
+      <div class="wb-brand">
+        <span class="wb-brand-mark" aria-hidden="true">墨</span>
+        <span class="wb-brand-word">{{ $t('workbench.nav.title') }}</span>
+        <span class="wb-brand-beta">{{ $t('workbench.nav.beta') }}</span>
       </div>
       <!-- 齿轮：工作台设置（二级菜单，不是全局设置，也不是左侧导航项） -->
       <t-dropdown
@@ -365,54 +367,72 @@ function openWorkKb() {
 
 <style lang="less" scoped>
 /**
- * 胶囊浮岛（方案 A，见 docs/design/workbench-nav-capsule.html）：
- * 把整块二级导航做成独立圆角卡片，菜单项独立胶囊；
- * 选中项填充品牌绿，与全局侧栏的浅灰行拉开层级。
+ * 纸感二级导航（对照 docs/design/workbench-*-redesign-v1.html 的 .nav）。
+ *
+ * 整块导航是一张独立纸卡：选中项用苔绿浅底 + 左侧 2px 细线，
+ * 不再整块填充品牌绿——绿色大面积填充会和页面里的苔绿点缀抢注意力。
  */
 .wb-nav {
-  width: 232px;
+  width: 236px;
   flex: none;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  margin: 10px 8px 10px 10px;
-  padding: 12px 10px 10px;
-  background: var(--td-bg-color-container);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: calc(var(--app-radius-xl) + 6px);
-  box-shadow: 0 12px 32px rgba(22, 32, 26, 0.10);
-  overflow: hidden;
   min-height: 0;
-}
-
-:root[theme-mode='dark'] .wb-nav {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  margin: 12px 0 12px 12px;
+  padding: 14px 12px 12px;
+  background: var(--sop-card);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  box-shadow: var(--sop-shadow-panel);
+  overflow: hidden;
 }
 
 .wb-nav-head {
-  padding: 2px 5px 10px;
+  padding: 2px 4px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.wb-nav-title {
+.wb-brand {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--app-text-base);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
+  align-items: baseline;
+  gap: 7px;
 }
 
-.wb-nav-title span {
-  padding: 2px 6px;
+.wb-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid var(--sop-ink);
   border-radius: var(--app-radius-pill);
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color-7);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-xs);
+  line-height: 1;
+  color: var(--sop-ink);
+  transform: translateY(1px);
+}
+
+.wb-brand-word {
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-lg);
+  letter-spacing: 0.05em;
+  color: var(--sop-ink);
+}
+
+.wb-brand-beta {
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--sop-moss) 24%, transparent);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  font-weight: 600;
-  line-height: 1.5;
+  letter-spacing: 0.14em;
+  transform: translateY(-1px);
 }
 
 .wb-nav-gear {
@@ -420,17 +440,18 @@ function openWorkKb() {
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: var(--app-radius-pill);
-  color: var(--td-text-color-placeholder);
+  border-radius: var(--app-radius-sm);
+  color: var(--sop-muted);
 
   &:hover {
-    background: var(--td-bg-color-secondarycontainer);
-    color: var(--td-text-color-primary);
+    border: 1px solid var(--sop-line);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 }
 
 .wb-new-wrap {
-  margin: 0 2px;
+  margin: 0 2px 12px;
 }
 
 .wb-new {
@@ -438,24 +459,23 @@ function openWorkKb() {
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
-  height: 36px;
+  height: 34px;
   padding: 0 var(--app-space-3);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-container);
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-md);
-  font-weight: 500;
+  border: 1px solid var(--sop-line-2);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  color: var(--sop-ink);
+  font-size: var(--app-text-sm);
   transition: border-color var(--app-motion-fast) ease, box-shadow var(--app-motion-fast) ease;
 
   &:hover {
-    border-color: var(--td-brand-color);
-    box-shadow: 0 0 0 3px var(--td-brand-color-1);
+    border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 6%, transparent);
   }
 }
 
 .wb-new :deep(.t-icon) {
-  color: var(--td-brand-color);
+  color: var(--sop-moss);
 }
 
 .wb-nav-scroll {
@@ -474,66 +494,90 @@ function openWorkKb() {
 }
 
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 38px;
-  padding: 0 var(--app-space-3);
-  margin-bottom: 2px;
-  border-radius: var(--app-radius-pill);
-  font-size: var(--app-text-md);
-  color: var(--td-text-color-secondary);
+  height: 34px;
+  padding: 0 10px;
+  margin-bottom: 1px;
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink-2);
   text-decoration: none;
   transition:
     background-color var(--app-motion-fast) ease,
-    color var(--app-motion-fast) ease,
-    box-shadow var(--app-motion-fast) ease;
+    color var(--app-motion-fast) ease;
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
-    color: var(--td-text-color-primary);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 
   &.is-active {
-    background-image: linear-gradient(135deg, var(--td-brand-color-4), var(--td-brand-color-6));
-    color: var(--td-text-color-anti);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
     font-weight: 500;
-    box-shadow:
-      0 10px 20px color-mix(in srgb, var(--td-brand-color) 28%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  /* 选中项左侧 2px 短线：与页面里的苔绿点缀同一套语言 */
+  &.is-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 2px;
+    border-radius: var(--app-radius-xs);
+    background: var(--sop-moss);
   }
 }
 
-/* 待确认候选角标：贴右对齐，使用警示色区别于普通未读计数 */
+.nav-item :deep(.t-icon) {
+  color: var(--sop-muted);
+  transition: color var(--app-motion-fast) ease;
+}
+
+.nav-item:hover :deep(.t-icon) {
+  color: var(--sop-ink-2);
+}
+
+.nav-item.is-active :deep(.t-icon) {
+  color: var(--sop-moss);
+}
+
+/* 待确认候选角标：小圆点数字，警示红；选中项里也保持红色，不随底色漂移 */
 .nav-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
   margin-left: auto;
-  border-radius: 9px;
-  background: var(--td-warning-color);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-red);
   color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 18px;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  line-height: 16px;
   text-align: center;
   cursor: pointer;
 }
 
 .nav-item.is-active .nav-badge {
-  background: rgba(255, 255, 255, 0.24);
-  color: var(--td-text-color-anti);
+  background: var(--sop-red);
+  color: #fff;
 }
 
 .nav-group-label {
   display: flex;
   align-items: center;
-  margin: 13px 0 5px;
-  padding: 11px 9px 0;
-  border-top: 1px solid var(--td-component-stroke);
+  gap: var(--app-space-2);
+  margin: 16px 0 6px;
+  padding: 12px 9px 0;
+  border-top: 1px solid var(--sop-line);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  letter-spacing: 0.05em;
-  color: var(--td-text-color-placeholder);
+  letter-spacing: 0.16em;
+  color: var(--sop-muted);
 }
 
 .nav-group-add {
@@ -543,32 +587,35 @@ function openWorkKb() {
   width: 18px;
   height: 18px;
   border-radius: var(--app-radius-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 
   &:hover {
-    background: var(--td-bg-color-secondarycontainer);
-    color: var(--td-text-color-primary);
+    color: var(--sop-moss);
   }
 }
 
 .wb-nav-foot {
-  padding: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--sop-line);
 }
 
 .wk-card {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: var(--app-space-2);
+  gap: 9px;
   padding: var(--app-space-2);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-xl);
-  background: var(--td-bg-color-secondarycontainer);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
   text-align: left;
-  transition: border-color var(--app-motion-fast) ease;
+  transition:
+    border-color var(--app-motion-fast) ease,
+    background var(--app-motion-fast) ease;
 
   &:hover {
-    border-color: var(--td-brand-color);
+    border-color: color-mix(in srgb, var(--sop-moss) 35%, transparent);
+    background: var(--sop-moss-tint);
   }
 }
 
@@ -578,9 +625,10 @@ function openWorkKb() {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--app-radius-md);
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-moss);
 }
 
 .wk-copy {
@@ -590,8 +638,8 @@ function openWorkKb() {
 }
 
 .wk-name {
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -601,7 +649,9 @@ function openWorkKb() {
   display: flex;
   align-items: center;
   gap: var(--app-space-1);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  letter-spacing: 0.02em;
+  color: var(--sop-muted);
 }
 </style>

@@ -36,6 +36,8 @@ export const WORKBENCH_DB_COLUMNS = {
    * 与来源两列一样是后加的列，老条目由 `ensureWorkbenchGoalColumn` 幂等补齐。
    */
   goal: 'wb-col-goal',
+  /** 备注：新建事项弹窗里的补充说明，只做展示，不参与筛选。后加列，幂等补齐。 */
+  note: 'wb-col-note',
 } as const
 
 /** 来源列的选项 id（稳定契约：写入行时按 id 反查真实 value）。 */
@@ -53,6 +55,9 @@ export const WORKBENCH_DB_SOURCE_COLUMNS = [
 
 /** 后加的「所属目标」列：与来源列同一批幂等补齐，同样不参与六列宽度归一。 */
 export const WORKBENCH_DB_GOAL_COLUMNS = [WORKBENCH_DB_COLUMNS.goal] as const
+
+/** 后加的「备注」列：新建事项弹窗写入，老条目打开时幂等补齐。 */
+export const WORKBENCH_DB_NOTE_COLUMNS = [WORKBENCH_DB_COLUMNS.note] as const
 
 /**
  * 「开始日」列：甘特图需要「起 → 止」区间，只有截止日画不出跨天条。

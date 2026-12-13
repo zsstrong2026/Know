@@ -103,15 +103,17 @@ const cells = computed(() => {
 </script>
 
 <style lang="less" scoped>
+/* 七日条：一张细边的纸卡，选中日只用苔绿浅底 + 底部短线，不做整块填充 */
 .date-strip {
-  height: 66px;
   flex: none;
   display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  padding: var(--app-space-2) var(--app-space-5);
-  background: var(--td-bg-color-container);
-  border-bottom: 1px solid var(--td-component-stroke);
+  align-items: stretch;
+  gap: var(--app-space-1);
+  padding: 6px;
+  margin-bottom: var(--app-space-4);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
 }
 
 .strip-days {
@@ -124,40 +126,70 @@ const cells = computed(() => {
 
 .strip-day {
   position: relative;
-  height: 48px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
+  gap: 2px;
+  padding: 7px 0;
+  border: 1px solid transparent;
   border-radius: var(--app-radius-sm);
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+  transition:
+    background var(--app-motion-fast) ease,
+    border-color var(--app-motion-fast) ease;
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
+    background: var(--sop-surface-soft);
   }
 
   &.is-today {
-    color: var(--td-brand-color);
+    color: var(--sop-moss);
+
+    .sd-num,
+    .sd-week {
+      color: var(--sop-moss);
+    }
   }
 
   &.is-selected {
-    background: var(--td-brand-color);
-    color: var(--td-text-color-anti);
+    background: var(--sop-moss-tint);
+    border-color: color-mix(in srgb, var(--sop-moss) 22%, transparent);
+    color: var(--sop-moss);
 
-    .sd-num {
-      color: var(--td-text-color-anti);
+    .sd-num,
+    .sd-week {
+      color: var(--sop-moss);
+    }
+
+    /* 选中日底部一段 12px 短线，作为不依赖底色的第二重提示 */
+    &::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 2px;
+      width: 12px;
+      height: 2px;
+      margin-left: -6px;
+      border-radius: var(--app-radius-xs);
+      background: var(--sop-moss);
     }
   }
 }
 
+.sd-week {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.1em;
+  color: var(--sop-muted);
+}
+
 .sd-num {
+  font-family: var(--sop-mono);
   font-size: var(--app-text-lg);
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink-2);
 }
 
 .sd-dots {
@@ -171,54 +203,49 @@ const cells = computed(() => {
   i {
     width: 3px;
     height: 3px;
-    border-radius: var(--td-radius-circle);
+    border-radius: var(--app-radius-pill);
   }
 }
 
-/* 选中态保留状态色，只加白色外环保证在深色底上的对比度 */
-.strip-day.is-selected .sd-dots i {
-  box-shadow: 0 0 0 1px var(--td-text-color-anti);
-}
-
-.sd-dots i.is-active { background: var(--td-success-color); }
-.sd-dots i.is-processing { background: var(--td-brand-color); }
-.sd-dots i.is-stale { background: var(--td-warning-color); }
-.sd-dots i.is-partial { background: var(--td-error-color); }
-.sd-dots i.is-none { background: var(--td-text-color-disabled); }
-.sd-dots i.is-deleted { background: var(--td-text-color-placeholder); opacity: 0.55; }
+.sd-dots i.is-active { background: var(--sop-moss); }
+.sd-dots i.is-processing { background: var(--sop-blue); }
+.sd-dots i.is-stale { background: var(--sop-amber); }
+.sd-dots i.is-partial { background: var(--sop-red); }
+.sd-dots i.is-none { background: var(--sop-line-2); }
+.sd-dots i.is-deleted { background: var(--sop-muted); opacity: 0.55; }
 
 .strip-arrow {
-  width: 24px;
-  height: 38px;
+  width: 30px;
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--app-radius-xs);
-  color: var(--td-text-color-placeholder);
+  border-radius: var(--app-radius-sm);
+  color: var(--sop-muted);
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
-    color: var(--td-text-color-primary);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 }
 
 .strip-divider {
   width: 1px;
-  height: 26px;
-  background: var(--td-component-stroke);
+  margin: 6px 4px;
+  background: var(--sop-line);
 }
 
 .strip-today {
   flex: none;
-  padding: var(--app-space-1) var(--app-space-2);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-xs);
+  padding: 0 var(--app-space-3);
+  border: 1px solid var(--sop-line-2);
+  border-radius: var(--app-radius-sm);
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
   white-space: nowrap;
 
   &:hover {
-    color: var(--td-text-color-primary);
+    border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+    color: var(--sop-moss);
   }
 }
 </style>

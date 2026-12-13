@@ -8,19 +8,19 @@
   -->
   <div class="mtl">
     <div class="mtl-tools">
-      <t-input
-        v-model="query"
-        class="mtl-search"
-        size="small"
-        clearable
-        :placeholder="t('workbench.meeting.detail.timeline.searchPlaceholder')"
-      >
-        <template #prefix-icon><t-icon name="search" size="14px" /></template>
-      </t-input>
-      <t-button size="small" variant="outline" :disabled="segmentRows.length === 0" @click="copyAll">
-        <template #icon><t-icon name="file-copy" size="14px" /></template>
+      <label class="mtl-search">
+        <t-icon name="search" size="13px" />
+        <input
+          v-model="query"
+          type="search"
+          :placeholder="t('workbench.meeting.detail.timeline.searchPlaceholder')"
+          :aria-label="t('workbench.meeting.detail.timeline.searchPlaceholder')"
+        />
+      </label>
+      <button class="mtl-copy" type="button" :disabled="segmentRows.length === 0" @click="copyAll">
+        <t-icon name="file-copy" size="13px" />
         {{ t('workbench.meeting.detail.timeline.copyAll') }}
-      </t-button>
+      </button>
     </div>
 
     <div v-if="visibleRows.length === 0" class="mtl-empty">
@@ -48,7 +48,10 @@
           {{ t('workbench.meeting.detail.timeline.sliceGap', { index: row.index + 1, range: row.range }) }}
         </span>
         <template v-else>
-          <span class="mtl-who">{{ row.speaker }}</span>
+          <span class="mtl-who">
+            <i class="spk" :class="`spk-${speakerTone(row.speaker)}`" />
+            <b>{{ row.speaker }}</b>
+          </span>
           <span class="mtl-say">{{ row.text }}</span>
         </template>
       </div>
@@ -171,6 +174,13 @@ const activeKey = computed(() => {
   return hit?.key ?? ''
 })
 
+/** 说话人配色：按名字散列到 4 个色点，保证同一人整段颜色一致（原型 .spk-0..3）。 */
+function speakerTone(name: string): number {
+  let hash = 0
+  for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) % 4
+  return hash
+}
+
 function onRowClick(row: Row) {
   // 缺片行也发 seek：它只是把播放头挪到该片起点，用户能听到前面最后一句的
   // 尾巴并确认「这里确实没有转写」，比点不动更不让人困惑。
@@ -206,16 +216,65 @@ async function copyAll() {
   margin-bottom: var(--app-space-3);
 }
 
+/* 搜索：与纸感工具条同一档胶囊 */
 .mtl-search {
-  flex: 1;
-  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 220px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  color: var(--sop-muted);
+
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 6%, transparent);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: inherit;
+    font-size: var(--app-text-sm);
+    color: var(--sop-ink);
+  }
+}
+
+.mtl-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--sop-line-2);
+    color: var(--sop-ink);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
 }
 
 .mtl-empty {
   padding: 40px 0;
   text-align: center;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .mtl-list {
@@ -225,30 +284,41 @@ async function copyAll() {
 
 /* 原型 .utt：时间戳 / 说话人 / 正文三栏 */
 .mtl-row {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: 54px 62px minmax(0, 1fr);
   gap: 10px;
-  padding: 7px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--app-radius-md);
+  padding: 6px 8px;
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-xs);
+  line-height: 1.85;
   cursor: pointer;
-  transition: background-color var(--app-motion-fast) ease;
 
   &:hover,
   &:focus-visible {
-    background: var(--td-bg-color-container-hover);
+    background: var(--sop-surface-soft);
     outline: none;
   }
 
   &.is-playing {
-    background: var(--td-brand-color-1);
-    border-color: var(--td-brand-color-3);
+    background: var(--sop-moss-tint);
+
+    .mtl-ts {
+      color: var(--sop-moss);
+    }
   }
 
   &.is-gap {
-    background: var(--td-warning-color-1);
-    border-color: var(--td-warning-color-3);
+    background: color-mix(in srgb, var(--sop-amber-bg) 45%, transparent);
+
+    .mtl-ts {
+      color: var(--sop-amber);
+    }
   }
+}
+
+/* 缺片行没有说话人列，正文跨到末尾 */
+.mtl-row.is-gap .mtl-say {
+  grid-column: 2 / -1;
 }
 
 .mono {
@@ -256,36 +326,47 @@ async function copyAll() {
 }
 
 .mtl-ts {
-  flex: none;
-  width: 58px;
   padding-top: 2px;
-  font-family: var(--app-font-mono, monospace);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
-}
-
-.mtl-row.is-playing .mtl-ts {
-  color: var(--td-brand-color-7);
-  font-weight: 600;
+  color: var(--sop-muted);
 }
 
 .mtl-who {
-  flex: none;
-  width: 64px;
-  padding-top: 1px;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  padding-top: 2px;
+
+  b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--app-text-2xs);
+    font-weight: 500;
+    color: var(--sop-ink-2);
+  }
 }
 
+/* 说话人色点：4 色循环，同一人整段一致 */
+.spk {
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  flex: none;
+  border-radius: var(--app-radius-pill);
+}
+
+.spk-0 { background: var(--sop-moss-bright); }
+.spk-1 { background: var(--sop-blue); }
+.spk-2 { background: var(--sop-amber); }
+.spk-3 { background: #7b53d3; }
+
 .mtl-say {
-  flex: 1;
   min-width: 0;
-  font-size: var(--app-text-md);
-  line-height: 1.8;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
   word-break: break-word;
 }
 
@@ -293,7 +374,6 @@ async function copyAll() {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--app-text-xs);
-  color: var(--td-warning-color-7);
+  color: var(--sop-amber);
 }
 </style>

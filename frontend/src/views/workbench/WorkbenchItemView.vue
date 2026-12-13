@@ -159,7 +159,7 @@
     <!-- 数据库工具条（P3-1）：视图 / 筛选 / 排序 / 搜索 / CSV / 新建行。
          只在数据库条目出现，且所有动作都转调上游 data-view，不复制数据库状态。 -->
     <DatabaseToolbar
-      v-if="isDatabase && !loadError && ready"
+      v-if="isDatabase && !loadError && ready && !showTodoBoard"
       :controller="dbController"
       :state="dbState"
       :actions="dbMenuActions"
@@ -186,6 +186,29 @@
       @todo-updates="runTodoLane('todo-updates')"
       @todo-sync="runTodoLane('todo-sync')"
     />
+
+    <!--
+      To-do 页面动作：设计稿把它们放在顶栏右侧。
+      工作台顶栏在布局层，因此用 Teleport 挂到 [data-workbench-topbar-acts]。
+    -->
+    <Teleport v-if="todoActionsVisible" to="[data-workbench-topbar-acts]">
+      <div class="todo-acts">
+        <t-button
+          variant="text"
+          size="small"
+          class="todo-acts-goal"
+          :disabled="!canUseAI || dbState.readonly"
+          @click="goalAIOpen = true"
+        >
+          <t-icon name="star" size="13px" />
+          {{ $t('workbench.goalAI.entry') }}
+        </t-button>
+        <t-button theme="primary" size="small" @click="onNewRow">
+          <t-icon name="add" size="13px" />
+          {{ $t('workbench.database.toolbar.newRow') }}
+        </t-button>
+      </div>
+    </Teleport>
 
     <!-- 行详情抽屉：自研只读版，数据来自同一个 dataSource（原型 .db-drawer） -->
     <DatabaseRowDrawer
@@ -216,6 +239,8 @@
         'is-ai-open': aiPanelOpen,
         'is-db-focus': dbFocused || isDatabase,
         'is-typeset': formatActive,
+        'is-todo-board': showTodoBoard,
+        'is-db-page': isDatabase,
       }"
     >
       <!-- BlockSuite 挂载点：由 editor-session 注入宿主元素 -->
@@ -240,9 +265,26 @@
         @open="openRowDrawer"
         @resize-range="applyGanttRange"
       />
+      <!-- To-do 日期分组视图：按设计稿覆盖在上游表格/看板上，行内编辑交给行详情抽屉 -->
+      <TodoDateBoard
+        v-if="showTodoBoard"
+        class="todo-board-layer"
+        :style="{ top: `${ganttTop}px` }"
+        :rows="todoRows"
+        :view="todoView"
+        :readonly="dbState.readonly"
+        :candidates="todoRailCandidates"
+        @toggle="onToggleTodoDone"
+        @open="onOpenTodoRow"
+        @view="onTodoViewSelect"
+        @add-row="onNewRow"
+        @move-range="onTodoRange"
+        @confirm-candidate="onTodoRailConfirm"
+        @dismiss-candidate="onTodoRailDismiss"
+      />
       <!-- 事项表格分页：默认每页 20 条；非当前页的行在视图层隐藏 -->
       <div
-        v-if="isDatabase && ready && dbState.currentViewMode === 'table' && dbRowTotal > DB_PAGE_SIZE && !ganttOpen"
+        v-if="isDatabase && ready && dbState.currentViewMode === 'table' && dbRowTotal > DB_PAGE_SIZE && !ganttOpen && !showTodoBoard"
         class="db-pager"
       >
         <t-pagination
@@ -376,6 +418,14 @@
       @confirm="onCollectConfirm"
     />
 
+    <!-- 新建事项弹窗：按设计稿 .sheet-mask；勾选「继续新建下一个」可连续录入 -->
+    <TodoCreateModal
+      :open="todoCreateOpen"
+      :default-due="todoCreateDue"
+      :create="onTodoCreate"
+      @close="todoCreateOpen = false"
+    />
+
     <!-- 归档候选：识别结果先落后端候选池，这里按来源文档分组做人工确认 -->
     <CollectDialog
       v-model:visible="candidateOpen"
@@ -429,6 +479,8 @@ import ModeSwitch from './components/ModeSwitch.vue'
 import DatabaseToolbar from './components/DatabaseToolbar.vue'
 import DatabaseRowDrawer from './components/DatabaseRowDrawer.vue'
 import GanttView from './components/GanttView.vue'
+import TodoDateBoard from './components/TodoDateBoard.vue'
+import TodoCreateModal from './components/TodoCreateModal.vue'
 import NoteDetailDrawer from './components/NoteDetailDrawer.vue'
 import DatabaseAIDialog from './components/DatabaseAIDialog.vue'
 import { installTodoAssistant } from '@/workbench/todo/install'
@@ -480,6 +532,7 @@ import { attachRelationLinks, resolveWorkbenchDocId, workbenchDocIdFromHref } fr
 import { applyGoalPlan } from '@/workbench/ai/goal-apply'
 import type { DatabaseToolbarController } from '@/workbench/editor/database-session'
 import type { GanttRowInput } from '@/workbench/editor/database-gantt'
+import type { TodoRow } from '@/workbench/editor/database-session'
 import type { DatabaseRowDetail } from '@/workbench/editor/database-session'
 import type { DatabaseToolbarState } from '@/workbench/editor/database-state'
 import { EMPTY_DATABASE_STATE } from '@/workbench/editor/database-state'
@@ -523,6 +576,87 @@ const dbState = shallowRef<DatabaseToolbarState>(EMPTY_DATABASE_STATE)
 // 打开时覆盖数据视图区域；行数据从控制器按当前视图顺序取，不复制数据库状态。
 const ganttOpen = ref(false)
 const ganttRows = ref<GanttRowInput[]>([])
+
+// ---- To-do 日期分组视图（设计稿口径：今天 / 明天 / 本周内 / 以后 / 已完成） ----
+// 四种视图都由自绘板渲染，不再切换上游视图，避免样式与体验割裂。
+const todoRows = ref<TodoRow[]>([])
+/** 当前 To-do 视图：表格 / 看板 / 日历 / 甘特，由顶栏分段控件切换 */
+const todoView = ref<'table' | 'board' | 'calendar' | 'gantt'>('table')
+const showTodoBoard = computed(() => isDatabase.value && ready.value)
+
+/** 从控制器重取行：勾选或上游筛选变化后都要重算，避免视图停在旧快照。 */
+function refreshTodoRows() {
+  todoRows.value = dbController.value?.todoRows() ?? []
+}
+
+function onToggleTodoDone(row: TodoRow) {
+  dbController.value?.setTodoDone(row.rowId, !row.done)
+  refreshTodoRows()
+}
+
+function onOpenTodoRow(row: TodoRow) {
+  openRowDrawer(row.rowId)
+}
+
+/** 顶栏动作可见性：数据库就绪即显示；甘特打开时也保留，方便一键切回 */
+const todoActionsVisible = computed(() => isDatabase.value && ready.value)
+
+/** 右栏「待确认」卡片的数据：标题 + 截止日，确认/忽略都走同一个待办助手 */
+const todoRailCandidates = ref<{ id: string; title: string; due: string }[]>([])
+
+/** 新建事项弹窗：打开状态与从日历格带过来的默认截止日 */
+const todoCreateOpen = ref(false)
+const todoCreateDue = ref('')
+
+async function loadTodoRailCandidates() {
+  const helper = currentTodoAssistant()
+  if (!helper) return
+  try {
+    await helper.refresh()
+  } catch {
+    // 队列拉取失败时保持上一次快照，不阻塞页面
+  }
+  todoRailCandidates.value = helper.pending().candidates.map((candidate) => ({
+    id: candidate.id,
+    title: candidate.title,
+    due: todoCandidateDue(candidate.patch_json),
+  }))
+}
+
+/** 视图切换：只改自绘板的内部视图，不动上游数据库视图，避免页面跳变 */
+function onTodoViewSelect(mode: string) {
+  if (mode === 'table' || mode === 'board' || mode === 'calendar' || mode === 'gantt') {
+    todoView.value = mode
+    // 老甘特覆盖层若还开着，先收起，避免与新甘特视图叠加
+    if (ganttOpen.value) ganttOpen.value = false
+  }
+}
+
+async function onTodoRailConfirm(id: string) {
+  const helper = currentTodoAssistant()
+  if (!helper) return
+  try {
+    const outcome = await helper.applyCandidates([id])
+    if (outcome.applied > 0) {
+      MessagePlugin.success(t('workbench.candidates.appliedContent', { count: outcome.applied }))
+    }
+    refreshTodoRows()
+    await Promise.all([loadTodoRailCandidates(), refreshTodoCounts()])
+  } catch {
+    MessagePlugin.error(t('workbench.candidates.applyFailed'))
+  }
+}
+
+async function onTodoRailDismiss(id: string) {
+  const helper = currentTodoAssistant()
+  if (!helper) return
+  try {
+    await helper.dismissCandidate(id)
+    await Promise.all([loadTodoRailCandidates(), refreshTodoCounts()])
+  } catch {
+    MessagePlugin.error(t('workbench.candidates.dismissFailed'))
+  }
+}
 /**
  * 甘特图覆盖层的顶边（px）。
  *
@@ -582,8 +716,17 @@ watch(dbState, () => {
 watch(
   () => dbState.value.ready,
   (isReady) => {
-    if (isReady) void refreshTodoCounts()
+    if (isReady) {
+      void refreshTodoCounts()
+      void loadTodoRailCandidates()
+    }
   },
+)
+
+// 行数变化（新建、候选入库、删除）时同步自绘视图，避免停在旧快照
+watch(
+  () => dbState.value.rowCount,
+  () => refreshTodoRows(),
 )
 
 // 切到表格 / 看板 / 日历就退出甘特：否则视图 Tab 点了没反应（被覆盖层挡住）。
@@ -649,10 +792,37 @@ function onPageChange() {
     ?.scrollIntoView({ block: 'nearest' })
 }
 
-/** 新建行插在第一行：切回第 1 页，等行渲染后再套用分页。 */
-function onNewRow() {
-  dbPage.value = 1
-  requestAnimationFrame(() => applyRowPagination())
+/**
+ * 新建行：打开新建事项弹窗（设计稿口径），由弹窗一次写齐标题 / 备注 / 起止日 / 优先级。
+ * 日历格里新建会带上该格日期作为默认截止日。
+ */
+function onNewRow(dueIso?: string) {
+  if (!dbController.value || dbState.value.readonly) return
+  todoCreateDue.value = typeof dueIso === 'string' ? dueIso : ''
+  todoCreateOpen.value = true
+}
+
+/** 弹窗提交：写进同一个 dataSource，返回是否成功（决定弹窗关闭还是继续新建） */
+function onTodoCreate(input: {
+  title: string
+  note?: string
+  startIso?: string
+  dueIso?: string
+  priority?: string
+}): boolean {
+  const controller = dbController.value
+  if (!controller) return false
+  const rowId = controller.createTodo(input)
+  if (!rowId) return false
+  refreshTodoRows()
+  return true
+}
+
+/** 甘特拖拽松手：把新的起止日期写回数据源，再刷新自绘列表。 */
+function onTodoRange(payload: { rowId: string; startIso: string; dueIso: string }) {
+  const ok = dbController.value?.updateRowRange(payload.rowId, payload) ?? false
+  if (!ok) return
+  refreshTodoRows()
 }
 
 watch(dbState, () => scheduleApplyRowPagination(), { flush: 'post' })
@@ -821,7 +991,7 @@ const dbFocused = computed(() => route.query.focus === 'database')
  * 条目还在加载、拿不到 kind 时先按它把顶栏收起，避免「先闪一行标题再塌掉」。
  * 画布内数据库块的全屏也是这个 query，但它加载完是 kind='canvas'，顶栏会正常出现。
  */
-const showItemHead = computed(() => !isDatabase.value && !(dbFocused.value && !item.value))
+const showItemHead = computed(() => !!item.value && !isDatabase.value)
 
 function leaveDatabaseFocus() {
   const query = { ...route.query }
@@ -2452,6 +2622,8 @@ async function setupDatabaseTools(handle: NonNullable<typeof session.editor.valu
     controller.onUpdate(() => {
       // 每次重算都换一个新对象，shallowRef 才会触发 Vue 更新。
       dbState.value = { ...controller.state }
+      // 自绘的日期分组视图跟着刷新，保持与上游筛选/排序同一批行。
+      todoRows.value = controller.todoRows()
       // 数据视图晚于控制器就绪：状态一变就尝试消费「收集事项」暂存。
       void applyPendingCollect(controller)
       // 首次就绪时判断是否需要自动弹出归档候选确认框。
@@ -3191,6 +3363,33 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/**
+ * To-do 数据库：从进入页面起就隐藏上游数据视图。
+ * 不能等自绘板出现再隐藏（ready 之前会露出一帧旧表格，用户看到的就是闪一下旧样式）。
+ */
+.editor-host.is-db-page :deep(affine-data-view-renderer) {
+  visibility: hidden;
+}
+
+.todo-board-layer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 7;
+  overflow-y: auto;
+  padding: var(--app-space-5) var(--app-space-6) var(--app-space-8);
+  background: var(--sop-paper);
+}
+
+/* To-do 顶栏动作（Teleport 进工作台顶栏）：AI 新建目标 + 新建 to-do */
+.todo-acts {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-left: auto;
 }
 
 /**

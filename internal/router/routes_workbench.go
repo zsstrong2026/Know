@@ -242,6 +242,8 @@ func RegisterWorkbenchRoutes(
 		// 音频流（支持 Range）：静态尾段 /audio 不会被 /:id 吞掉（gin 优先匹配
 		// 更长的静态路径），但这里仍排在 /:id 之前，读起来与上面的顺序规则一致。
 		group.GET("/meeting-recordings/:id/audio", g.Viewer(), meetingHandler.GetAudio)
+		// 声浪峰值：按需解码 + 进程内缓存；静态尾段同样要排在 /:id 之前。
+		group.GET("/meeting-recordings/:id/waveform", g.Viewer(), meetingHandler.GetWaveform)
 		group.POST("/meeting-recordings/:id/finalize", g.Viewer(), meetingHandler.Finalize)
 		group.POST("/meeting-recordings/:id/cancel", g.Viewer(), meetingHandler.Cancel)
 		group.GET("/meeting-recordings/:id", g.Viewer(), meetingHandler.Get)

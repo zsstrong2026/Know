@@ -1,92 +1,105 @@
 <template>
-  <!-- 右侧 Journals 面板：月历 + 计数 + 当天列表 + 新建（§9.13.1） -->
+  <!-- 右侧 Journals 面板：月历卡 + 当天卡 + 说明卡（设计稿 .j-side 的三段式） -->
   <aside class="jp" :aria-label="$t('workbench.journals.panelTitle')">
-    <div class="jp-head">
-      <span class="jp-title">{{ monthLabel }}</span>
-      <span class="spacer" />
-      <div class="jp-nav">
-        <button type="button" :aria-label="$t('workbench.journals.prevMonth')" @click="emit('month-step', -1)">
-          <t-icon name="chevron-left" size="14px" />
-        </button>
-        <button class="jp-today" type="button" @click="emit('select', today)">{{ $t('workbench.journals.today') }}</button>
-        <button type="button" :aria-label="$t('workbench.journals.nextMonth')" @click="emit('month-step', 1)">
-          <t-icon name="chevron-right" size="14px" />
-        </button>
+    <!-- 月历卡：月份导航 + 月历 + 图例 + 计数 -->
+    <section class="jp-cal">
+      <div class="jp-head">
+        <span class="jp-title">{{ monthLabel }}</span>
+        <span class="spacer" />
+        <div class="jp-nav">
+          <button type="button" :aria-label="$t('workbench.journals.prevMonth')" @click="emit('month-step', -1)">
+            <t-icon name="chevron-left" size="13px" />
+          </button>
+          <button class="jp-today" type="button" @click="emit('select', today)">{{ $t('workbench.journals.today') }}</button>
+          <button type="button" :aria-label="$t('workbench.journals.nextMonth')" @click="emit('month-step', 1)">
+            <t-icon name="chevron-right" size="13px" />
+          </button>
+        </div>
       </div>
-    </div>
 
-    <JournalMonthGrid
-      :month="month"
-      :selected-date="selectedDate"
-      :entries="entries"
-      :dragging-id="draggingId"
-      @select="(date) => emit('select', date)"
-      @move="(payload) => emit('move', payload)"
-    />
-    <JournalArchiveLegend />
+      <JournalMonthGrid
+        :month="month"
+        :selected-date="selectedDate"
+        :entries="entries"
+        :dragging-id="draggingId"
+        @select="(date) => emit('select', date)"
+        @move="(payload) => emit('move', payload)"
+      />
+      <JournalArchiveLegend />
 
-    <div class="jp-counts">
-      <span>{{ $t('workbench.journals.monthCount', { count: summary.total }) }}</span>
-      <span>{{ $t('workbench.journals.dayCount', { count: dayEntries.length }) }}</span>
-    </div>
-    <div class="jp-sub" aria-live="polite">
-      {{ subtitle }}
-      <template v-if="truncated"> · {{ $t('workbench.journals.truncated', { count: entries.length }) }}</template>
-    </div>
+      <div class="jp-counts">
+        <span>{{ $t('workbench.journals.monthCount', { count: summary.total }) }}</span>
+        <span>{{ $t('workbench.journals.dayCount', { count: dayEntries.length }) }}</span>
+      </div>
+    </section>
 
-    <!-- 滚动时才显示滚动条，静止时完全隐去，避免右侧多出一条常驻灰条 -->
-    <div class="jp-list" :class="{ 'is-scrolling': scrolling }" @scroll.passive="onScroll">
-      <div
-        v-for="entry in dayEntries"
-        :key="entry.id"
-        class="jp-row"
-        :class="{ 'is-active': entry.id === selectedItemId, 'is-dragging': entry.id === draggingId }"
-        role="button"
-        tabindex="0"
-        draggable="true"
-        :aria-pressed="entry.id === selectedItemId"
-        @click="emit('open', entry.id)"
-        @keydown.enter.prevent="emit('open', entry.id)"
-        @keydown.space.prevent="emit('open', entry.id)"
-        @dragstart="onDragStart(entry.id, $event)"
-        @dragend="onDragEnd"
-      >
-        <span class="jr-date">{{ entry.journal_date.slice(5) }}</span>
-        <span class="jr-body">
-          <span class="jr-title">{{ entry.title }}</span>
-          <span class="jr-meta">
-            <i class="jr-dot" :class="`is-${entry.archive_status}`" aria-hidden="true" />
-            {{ $t(`workbench.archive.status.${entry.archive_status}`) }}
-            <span class="jr-mode">{{ $t(`workbench.journals.mode.${entry.current_mode}`) }}</span>
-          </span>
-        </span>
-        <!-- 悬停显示的删除入口：只移入回收站，二次确认由宿主页负责 -->
-        <button
-          class="jr-delete"
-          type="button"
-          draggable="false"
-          :aria-label="$t('workbench.journals.deleteEntry')"
-          :title="$t('workbench.journals.deleteEntry')"
-          @pointerdown.stop
-          @click.stop="emit('delete', entry.id)"
-          @dragstart.stop.prevent
+    <!-- 当天卡：当日手记列表（可拖到其他日期）+ 新建入口 -->
+    <section class="jp-day">
+      <div class="jp-day-head">
+        <span class="jp-day-title">{{ dayLabel }}</span>
+        <span class="jp-day-count">{{ $t('workbench.journals.dayCount', { count: dayEntries.length }) }}</span>
+      </div>
+
+      <!-- 滚动时才显示滚动条，静止时完全隐去，避免右侧多出一条常驻灰条 -->
+      <div class="jp-list" :class="{ 'is-scrolling': scrolling }" @scroll.passive="onScroll">
+        <div
+          v-for="entry in dayEntries"
+          :key="entry.id"
+          class="jp-row"
+          :class="{ 'is-active': entry.id === selectedItemId, 'is-dragging': entry.id === draggingId }"
+          role="button"
+          tabindex="0"
+          draggable="true"
+          :aria-pressed="entry.id === selectedItemId"
+          @click="emit('open', entry.id)"
+          @keydown.enter.prevent="emit('open', entry.id)"
+          @keydown.space.prevent="emit('open', entry.id)"
+          @dragstart="onDragStart(entry.id, $event)"
+          @dragend="onDragEnd"
         >
-          <t-icon name="delete" size="13px" />
-        </button>
+          <span class="jr-date">{{ entry.journal_date.slice(5) }}</span>
+          <span class="jr-body">
+            <span class="jr-title">{{ entry.title }}</span>
+            <span class="jr-meta">
+              <i class="jr-dot" :class="`is-${entry.archive_status}`" aria-hidden="true" />
+              {{ $t(`workbench.archive.status.${entry.archive_status}`) }}
+              <span class="jr-mode">{{ $t(`workbench.journals.mode.${entry.current_mode}`) }}</span>
+            </span>
+          </span>
+          <!-- 悬停显示的删除入口：只移入回收站，二次确认由宿主页负责 -->
+          <button
+            class="jr-delete"
+            type="button"
+            draggable="false"
+            :aria-label="$t('workbench.journals.deleteEntry')"
+            :title="$t('workbench.journals.deleteEntry')"
+            @pointerdown.stop
+            @click.stop="emit('delete', entry.id)"
+            @dragstart.stop.prevent
+          >
+            <t-icon name="delete" size="13px" />
+          </button>
+        </div>
+
+        <div v-if="dayEntries.length === 0" class="jp-empty">
+          {{ $t('workbench.journals.emptyDay') }}
+        </div>
+        <div v-else-if="truncated" class="jp-truncated">
+          {{ $t('workbench.journals.truncated', { count: entries.length }) }}
+        </div>
       </div>
 
-      <div v-if="dayEntries.length === 0" class="jp-empty">
-        {{ $t('workbench.journals.emptyDay') }}
-      </div>
-    </div>
-
-    <div class="jp-foot">
-      <t-button theme="primary" block @click="emit('create')">
-        <template #icon><t-icon name="add" /></template>
+      <button class="jp-new" type="button" @click="emit('create')">
+        <t-icon name="add" size="12px" />
         {{ $t('workbench.journals.new') }}
-      </t-button>
-      <p class="jp-note">{{ $t('workbench.journals.newHint') }}</p>
-    </div>
+      </button>
+    </section>
+
+    <!-- 说明卡：只解释 Journals 的定位，不放操作 -->
+    <section class="jp-note">
+      <div class="jp-note-head">NOTE</div>
+      <p>{{ $t('workbench.journals.newHint') }}</p>
+    </section>
   </aside>
 </template>
 
@@ -140,14 +153,12 @@ const grouped = computed(() => groupByDate(props.entries))
 const dayEntries = computed(() => grouped.value.get(props.selectedDate) ?? [])
 const summary = computed(() => monthSummary(props.entries, props.month))
 
-const subtitle = computed(() => {
+/** 当天卡标题：只写「12 月 13 日」，条数单独放右侧 */
+const dayLabel = computed(() => {
   void locale.value
-  return t('workbench.journals.selectedDay', {
-    date: t('workbench.journals.dateLabel', {
-      month: Number(props.selectedDate.slice(5, 7)),
-      day: Number(props.selectedDate.slice(8, 10)),
-    }),
-    count: dayEntries.value.length,
+  return t('workbench.journals.dateLabel', {
+    month: Number(props.selectedDate.slice(5, 7)),
+    day: Number(props.selectedDate.slice(8, 10)),
   })
 })
 
@@ -171,27 +182,47 @@ function onDragEnd() {
 <style lang="less" scoped>
 @import '@/components/css/auto-hide-scrollbar.less';
 
+/* 右侧栏本身不画卡片：月历 / 当天 / 说明是三张独立纸卡 */
 .jp {
-  /* 宽度由外层右侧栏控制（日历 / AI 共用同一栏宽） */
-  width: 100%;
+  width: auto;
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: var(--app-space-3);
   min-height: 0;
-  background: var(--td-bg-color-container);
+}
+
+.jp-cal,
+.jp-day {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
+  overflow: hidden;
+}
+
+/* 当天卡吃掉剩余高度，列表在卡内滚动 */
+.jp-day {
+  flex: 1;
+  min-height: 0;
 }
 
 .jp-head {
   display: flex;
   align-items: center;
   gap: var(--app-space-1);
-  padding: var(--app-space-4) var(--app-space-4) var(--app-space-3);
+  padding: var(--app-space-3) var(--app-space-3) var(--app-space-2);
+  border-bottom: 1px solid var(--sop-line);
+  margin-bottom: var(--app-space-1);
 }
 
 .jp-title {
+  font-family: var(--sop-serif);
   font-size: var(--app-text-md);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 }
 
 .spacer {
@@ -209,10 +240,11 @@ function onDragEnd() {
     display: grid;
     place-items: center;
     border-radius: var(--app-radius-xs);
-    color: var(--td-text-color-secondary);
+    color: var(--sop-muted);
 
     &:hover {
-      background: var(--td-bg-color-container-hover);
+      background: var(--sop-surface-soft);
+      color: var(--sop-ink);
     }
   }
 
@@ -223,28 +255,44 @@ function onDragEnd() {
   }
 }
 
+/* 计数是纯文字行，不用底色块，避免和月历卡打架 */
 .jp-counts {
   display: flex;
   justify-content: space-between;
-  margin: var(--app-space-3) var(--app-space-3) var(--app-space-1);
-  padding: var(--app-space-2);
-  border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
+  padding: var(--app-space-2) var(--app-space-3) var(--app-space-3);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
-.jp-sub {
-  padding: var(--app-space-1) var(--app-space-4);
+.jp-day-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-3) var(--app-space-3) var(--app-space-2);
+  border-bottom: 1px solid var(--sop-line);
+}
+
+.jp-day-title {
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--sop-ink);
+}
+
+.jp-day-count {
+  margin-left: auto;
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .jp-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--app-space-1) var(--app-space-2) var(--app-space-2);
+  padding: var(--app-space-1) var(--app-space-2);
   /* 滚动条静止时完全透明，滚动中才显形（见 auto-hide-scrollbar.less） */
   .auto-hide-scrollbar();
 }
@@ -263,17 +311,17 @@ function onDragEnd() {
   cursor: grab;
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
+    background: var(--sop-surface-soft);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--td-brand-color-3);
+    outline: 2px solid color-mix(in srgb, var(--sop-moss) 35%, transparent);
     outline-offset: -2px;
   }
 
   &.is-active {
-    border-color: var(--td-brand-color-3);
-    background: var(--td-brand-color-1);
+    border-color: color-mix(in srgb, var(--sop-moss) 22%, transparent);
+    background: var(--sop-moss-tint);
   }
 
   &.is-dragging {
@@ -289,16 +337,18 @@ function onDragEnd() {
   display: grid;
   place-items: center;
   border-radius: var(--app-radius-xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  transition: opacity var(--app-motion-fast) ease, color var(--app-motion-fast) ease,
+  transition:
+    opacity var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease,
     background-color var(--app-motion-fast) ease;
 
   &:hover {
-    background: var(--td-error-color-1);
-    color: var(--td-error-color);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
   }
 }
 
@@ -311,8 +361,9 @@ function onDragEnd() {
 .jr-date {
   flex: none;
   width: 32px;
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -327,7 +378,7 @@ function onDragEnd() {
 .jr-title {
   overflow: hidden;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -336,44 +387,87 @@ function onDragEnd() {
   display: flex;
   align-items: center;
   gap: var(--app-space-1);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .jr-dot {
   width: 4px;
   height: 4px;
   flex: none;
-  border-radius: var(--td-radius-circle);
+  border-radius: var(--app-radius-pill);
 }
 
 .jr-mode {
   margin-left: auto;
 }
 
-.is-active.jr-dot { background: var(--td-success-color); }
-.is-processing.jr-dot { background: var(--td-brand-color); }
-.is-stale.jr-dot { background: var(--td-warning-color); }
-.is-partial.jr-dot { background: var(--td-error-color); }
-.is-none.jr-dot { background: var(--td-text-color-disabled); }
-.is-deleted.jr-dot { background: var(--td-text-color-placeholder); opacity: 0.55; }
+.is-active.jr-dot { background: var(--sop-moss); }
+.is-processing.jr-dot { background: var(--sop-blue); }
+.is-stale.jr-dot { background: var(--sop-amber); }
+.is-partial.jr-dot { background: var(--sop-red); }
+.is-none.jr-dot { background: var(--sop-line-2); }
+.is-deleted.jr-dot { background: var(--sop-muted); opacity: 0.55; }
 
 .jp-empty {
   padding: var(--app-space-3);
   font-size: var(--app-text-xs);
   line-height: 1.9;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
-.jp-foot {
-  padding: var(--app-space-2) var(--app-space-3) var(--app-space-3);
-  border-top: 1px solid var(--td-component-stroke);
-}
-
-.jp-note {
-  margin: var(--app-space-2) 0 0;
+.jp-truncated {
+  padding: 0 var(--app-space-3) var(--app-space-2);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
-  text-align: center;
+  color: var(--sop-muted);
+}
+
+/* 新建入口：卡内一条描边按钮，与设计稿一致 */
+.jp-new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  margin: 0 var(--app-space-3) var(--app-space-3);
+  border: 1px solid var(--sop-line-2);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
+  cursor: pointer;
+  transition:
+    border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+    color: var(--sop-moss);
+  }
+}
+
+/* 说明卡：虚线描边，纯说明不带操作 */
+.jp-note {
+  flex: none;
+  padding: var(--app-space-3);
+  border: 1px dashed var(--sop-line-2);
+  border-radius: var(--app-radius-lg);
+}
+
+.jp-note-head {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.16em;
+  color: var(--sop-muted);
+}
+
+.jp-note p {
+  margin: var(--app-space-1) 0 0;
+  font-size: var(--app-text-2xs);
+  line-height: 1.75;
+  color: var(--sop-muted);
 }
 </style>

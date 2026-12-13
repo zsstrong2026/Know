@@ -17,8 +17,10 @@ import { projectMarkdown } from './projection'
 import { noteStyleSeedFromPrefs } from './prefs'
 import {
   ensureWorkbenchGoalColumn,
+  ensureWorkbenchNoteColumn,
   ensureWorkbenchSourceColumns,
   ensureWorkbenchStartColumn,
+  mergeDoingStatusIntoPending,
   migrateLegacyTextColumns,
   removeLegacyTodoStatusOption,
   removeObsoleteWorkbenchColumns,
@@ -182,6 +184,7 @@ export function editorSeedLabels(): DatabaseSeedLabels {
     sourceColumn: i18n.global.t('workbench.database.columns.source'),
     sourceDocColumn: i18n.global.t('workbench.database.columns.sourceDoc'),
     goalColumn: i18n.global.t('workbench.database.columns.goal'),
+    noteColumn: i18n.global.t('workbench.database.columns.note'),
     sourceOptions: [
       i18n.global.t('workbench.database.source.manual'),
       i18n.global.t('workbench.database.source.ai'),
@@ -190,7 +193,6 @@ export function editorSeedLabels(): DatabaseSeedLabels {
     databaseTitle: i18n.global.t('workbench.item.untitled'),
     statusOptions: [
       i18n.global.t('workbench.database.status.todo'),
-      i18n.global.t('workbench.database.status.doing'),
       i18n.global.t('workbench.database.status.done'),
     ],
     viewNames: {
@@ -359,8 +361,12 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
       ensureWorkbenchGoalColumn(editor.value.store, seedLabels)
       // 「开始日」是甘特图用的后加列：补齐后老条目也能画出跨天条。
       ensureWorkbenchStartColumn(editor.value.store, seedLabels)
+      // 「备注」是新建事项弹窗用的后加列：老条目补齐后才能写入备注。
+      ensureWorkbenchNoteColumn(editor.value.store, seedLabels)
       // 识别事项早期写入自动建出的「待办」状态选项：迁回「待开始」并删掉。
       removeLegacyTodoStatusOption(editor.value.store)
+      // 状态收敛两态：历史「进行中」并入「待开始」，选项一并移除。
+      mergeDoingStatusIntoPending(editor.value.store)
     }
 
     // 模板路径：快照来自内存 override，服务端仍是 version 0，而 BlockSuite 用快照

@@ -1,31 +1,44 @@
 <template>
   <!-- 模板管理：列出「我的模板」，支持编辑正文/重命名/删除（§9.16） -->
-  <section class="tpl-page">
-    <header class="page-head">
+  <section class="tpl-page wb-paper">
+    <!-- 开篇简报：模板口径一句话 + 四格统计（全部 / 人工 / AI / 配额） -->
+    <section class="brief">
       <div>
-        <div class="page-title">{{ t('workbench.templates.manage.title') }}</div>
-        <div class="page-sub">{{ t('workbench.templates.manage.subtitle') }}</div>
+        <div class="eyebrow">
+          <span class="pulse" />
+          <span>TEMPLATES · {{ t('workbench.templates.paper.eyebrow') }}</span>
+          <span class="eyebrow-date">{{ todayText }}</span>
+        </div>
+        <h1><em>{{ rows.length }}</em> {{ t('workbench.templates.paper.headline') }}</h1>
+        <p class="brief-sub">{{ t('workbench.templates.paper.hint') }}</p>
+        <div class="chips">
+          <span class="chip"><i />copy-on-use</span>
+          <span class="chip"><i />{{ t('workbench.templates.paper.chipTypes') }}</span>
+          <span class="chip chip--ghost">{{ t('workbench.templates.paper.chipScope') }}</span>
+        </div>
       </div>
-      <span class="spacer" />
-      <div class="head-actions">
-        <span v-if="manualEnabled" class="toolbar-meta">{{ t('workbench.templates.manage.quota', { left: manualRows.length, total: TEMPLATE_QUOTA }) }}</span>
-        <t-button v-if="aiEnabled" size="small" variant="outline" @click="recordsOpen = true">
-          <template #icon><t-icon name="history" /></template>
-          {{ t('workbench.templates.ai.recordsTitle') }}
-        </t-button>
-        <t-button
-          size="small"
-          theme="primary"
-          :disabled="quotaLeft === 0"
-          @click="openCreate"
-        >
-          <template #icon><t-icon name="add" /></template>
-          {{ t('workbench.templates.manage.create') }}
-        </t-button>
+      <div class="stats">
+        <div class="stat stat--all is-on">
+          <span class="stat-k"><i />{{ t('workbench.templates.paper.all') }}</span>
+          <span class="stat-v">{{ rows.length }}</span>
+        </div>
+        <div class="stat s-own">
+          <span class="stat-k"><i />{{ t('workbench.templates.manage.typeManual') }}</span>
+          <span class="stat-v">{{ manualRows.length }}</span>
+        </div>
+        <div class="stat s-builtin">
+          <span class="stat-k"><i />{{ t('workbench.templates.manage.typeAi') }}</span>
+          <span class="stat-v">{{ aiCount }}</span>
+        </div>
+        <div class="stat stat--quota">
+          <span class="stat-k"><i />{{ t('workbench.templates.paper.quota') }}</span>
+          <span class="stat-v">{{ manualRows.length }}<small>/ {{ TEMPLATE_QUOTA }}</small></span>
+        </div>
       </div>
-    </header>
+    </section>
 
-    <div class="list-toolbar">
+    <!-- 工具条：搜索 / 类型 / 排序 / 视图 / 新建 -->
+    <div class="paper-toolbar">
       <t-input
         v-model="keyword"
         class="list-search"
@@ -34,31 +47,69 @@
       >
         <template #prefix-icon><t-icon name="search" /></template>
       </t-input>
-      <!-- 类型筛选：AI / 人工；来源暂只区分「自建」（v1 无内置 AI 模板） -->
-      <t-radio-group v-model="typeFilter" variant="default-filled" size="small">
-        <t-radio-button value="all">{{ t('workbench.templates.manage.typeAll') }}</t-radio-button>
-        <t-radio-button v-if="manualEnabled" value="manual">{{ t('workbench.templates.manage.typeManual') }}</t-radio-button>
-        <t-radio-button v-if="aiEnabled" value="ai">{{ t('workbench.templates.manage.typeAi') }}</t-radio-button>
-      </t-radio-group>
-      <span class="spacer" />
-      <span class="toolbar-meta">{{ t('workbench.templates.manage.total', { count: filteredRows.length }) }}</span>
+      <t-select
+        v-model="typeFilter"
+        class="list-tag-filter"
+        :aria-label="t('workbench.templates.manage.columns.type')"
+        :options="typeOptions"
+      />
+      <t-select
+        v-model="sortKey"
+        class="list-sort"
+        :aria-label="t('workbench.templates.manage.columns.updatedAt')"
+        :options="sortOptions"
+      />
+      <span class="tool-sep" />
       <t-button variant="text" size="small" :loading="loading" @click="load">
         {{ t('workbench.templates.manage.refresh') }}
       </t-button>
+      <span class="spacer" />
+      <span class="meta">{{ t('workbench.templates.manage.total', { count: sortedRows.length }) }}</span>
+      <div class="seg" role="group" :aria-label="t('workbench.list.list')">
+        <button
+          type="button"
+          :class="{ 'is-on': viewMode === 'list' }"
+          :aria-label="t('workbench.list.list')"
+          @click="viewMode = 'list'"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          :class="{ 'is-on': viewMode === 'cards' }"
+          :aria-label="t('workbench.list.cards')"
+          @click="viewMode = 'cards'"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" />
+            <rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" />
+          </svg>
+        </button>
+      </div>
+      <t-button v-if="aiEnabled" size="small" variant="outline" @click="recordsOpen = true">
+        <template #icon><t-icon name="history" /></template>
+        {{ t('workbench.templates.ai.recordsTitle') }}
+      </t-button>
+      <t-button size="small" theme="primary" :disabled="quotaLeft === 0" @click="openCreate">
+        <template #icon><t-icon name="add" /></template>
+        {{ t('workbench.templates.manage.create') }}
+      </t-button>
     </div>
 
-    <div v-if="loading && rows.length === 0" class="tpl-loading">
+    <div v-if="loading && rows.length === 0" class="wb-loading tpl-loading">
       <t-loading :loading="true" size="small" />
     </div>
 
-    <div v-else-if="loadError" class="tpl-empty">
+    <div v-else-if="loadError" class="paper-empty">
       <div class="empty-title">{{ t('workbench.templates.manage.loadFailed') }}</div>
       <t-button size="small" variant="outline" @click="load">
         {{ t('workbench.templates.retry') }}
       </t-button>
     </div>
 
-    <div v-else-if="rows.length === 0" class="tpl-empty">
+    <div v-else-if="rows.length === 0" class="paper-empty">
       <div class="empty-title">{{ t('workbench.templates.mineEmpty') }}</div>
       <div class="empty-sub">{{ t('workbench.templates.mineEmptyHint') }}</div>
       <t-button size="small" theme="primary" :disabled="manualEnabled && quotaLeft === 0" @click="openCreate">
@@ -67,56 +118,119 @@
       </t-button>
     </div>
 
-    <div v-else-if="filteredRows.length === 0" class="tpl-empty">
+    <div v-else-if="sortedRows.length === 0" class="paper-empty">
       <div class="empty-title">{{ t('workbench.templates.noResult') }}</div>
       <t-button size="small" variant="text" @click="keyword = ''">
         {{ t('workbench.templates.clearSearch') }}
       </t-button>
     </div>
 
-    <t-table
-      v-else
-      row-key="id"
-      :data="filteredRows"
-      :columns="columns"
-      :hover="true"
-      size="small"
-      class="tpl-table"
-    >
-      <template #name="{ row }">
-        <span class="cell-name" :title="row.name">{{ row.name }}</span>
-      </template>
-      <template #type="{ row }">
-        <t-tag size="small" :theme="row.type === 'ai' ? 'primary' : 'default'" variant="light">
-          {{ row.type === 'ai' ? t('workbench.templates.manage.typeAi') : t('workbench.templates.manage.typeManual') }}
-        </t-tag>
-      </template>
-      <template #source="{ row }">
-        <span class="cell-desc">
-          {{ row.source === 'builtin' ? t('workbench.templates.manage.sourceBuiltin') : t('workbench.templates.manage.sourceUser') }}
-        </span>
-      </template>
-      <template #description="{ row }">
-        <span class="cell-desc">{{ row.description || t('workbench.templates.manage.noDescription') }}</span>
-      </template>
-      <template #size="{ row }">
-        {{ row.type === 'manual' ? (formatFileSize(row.size_bytes ?? 0) || '—') : '—' }}
-      </template>
-      <template #updatedAt="{ row }">{{ formatTime(row.updated_at) }}</template>
-      <template #op="{ row }">
-        <div class="row-actions">
-          <t-button v-if="row.type === 'manual'" variant="text" size="small" @click="openContent(row)">
-            {{ t('workbench.templates.manage.editContent') }}
-          </t-button>
-          <t-button variant="text" size="small" @click="openEdit(row)">
-            {{ t('workbench.templates.manage.edit') }}
-          </t-button>
-          <t-button variant="text" size="small" theme="danger" @click="confirmDelete(row)">
-            {{ t('workbench.templates.manage.delete') }}
-          </t-button>
+    <div v-else class="columns">
+      <div>
+        <div class="paper-group-head">
+          <b>{{ groupLabel }}</b>
+          <span class="n">{{ sortedRows.length }}</span>
         </div>
-      </template>
-    </t-table>
+
+        <!-- 列表视图：名称 + 类型/来源标签 + 描述，右侧大小/更新时间，悬停出操作 -->
+        <div v-if="viewMode === 'list'" class="paper-rows tpl-rows">
+          <div v-for="row in sortedRows" :key="row.id" class="tpl-row">
+            <span class="tpl-row__glyph">
+              <t-icon :name="row.type === 'ai' ? 'chat-bubble' : 'file'" size="15px" />
+            </span>
+            <div class="tpl-row__main">
+              <div class="tpl-row__title">
+                <span class="t" :title="row.name">{{ row.name }}</span>
+                <span class="tag" :class="row.type === 'ai' ? 'is-blue' : 'is-moss'">
+                  {{ row.type === 'ai' ? t('workbench.templates.manage.typeAi') : t('workbench.templates.manage.typeManual') }}
+                </span>
+                <span class="tag">{{ sourceLabel(row) }}</span>
+              </div>
+              <div class="tpl-row__desc">
+                {{ row.description || t('workbench.templates.manage.noDescription') }}
+              </div>
+            </div>
+            <span class="tpl-row__size">{{ sizeText(row) }}</span>
+            <span class="tpl-row__upd">{{ formatTime(row.updated_at) }}</span>
+            <div class="tpl-row__acts">
+              <button v-if="row.type === 'manual'" type="button" class="act" @click="openContent(row)">
+                {{ t('workbench.templates.manage.editContent') }}
+              </button>
+              <button type="button" class="act" @click="openEdit(row)">
+                {{ t('workbench.templates.manage.edit') }}
+              </button>
+              <button type="button" class="act act--danger" @click="confirmDelete(row)">
+                {{ t('workbench.templates.manage.delete') }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 卡片视图：一张纸的封面骨架，操作压到底部 -->
+        <div v-else class="paper-cards tpl-cards">
+          <article v-for="row in sortedRows" :key="row.id" class="tpl-card">
+            <div class="tpl-card__cover">
+              <span class="tpl-card__kind">{{ row.type === 'ai' ? 'AI' : 'DOC' }}</span>
+              <span class="tpl-card__paper">
+                <span class="ln ln--title" />
+                <span class="ln" /><span class="ln" /><span class="ln ln--short" />
+              </span>
+            </div>
+            <div class="tpl-card__body">
+              <div class="tpl-card__title" :title="row.name">{{ row.name }}</div>
+              <div class="tpl-card__desc">
+                {{ row.description || t('workbench.templates.manage.noDescription') }}
+              </div>
+              <div class="tpl-card__foot">
+                <span class="tag" :class="row.type === 'ai' ? 'is-blue' : 'is-moss'">
+                  {{ row.type === 'ai' ? t('workbench.templates.manage.typeAi') : t('workbench.templates.manage.typeManual') }}
+                </span>
+                <span class="tpl-card__time">{{ formatTime(row.updated_at) }}</span>
+              </div>
+              <div class="tpl-card__acts">
+                <button v-if="row.type === 'manual'" type="button" class="act" @click="openContent(row)">
+                  {{ t('workbench.templates.manage.editContent') }}
+                </button>
+                <button type="button" class="act" @click="openEdit(row)">
+                  {{ t('workbench.templates.manage.edit') }}
+                </button>
+                <button type="button" class="act act--danger" @click="confirmDelete(row)">
+                  {{ t('workbench.templates.manage.delete') }}
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <!-- 侧记：配额进度 + 边界说明 -->
+      <aside class="rail">
+        <div class="panel">
+          <div class="panel-head">
+            <span>{{ t('workbench.templates.paper.quota') }}</span>
+            <span class="more">{{ manualRows.length }} / {{ TEMPLATE_QUOTA }}</span>
+          </div>
+          <div class="quota">
+            <div class="quota-nums">
+              <span class="quota-v">{{ manualRows.length }}</span>
+              <span class="quota-of">/ {{ TEMPLATE_QUOTA }}</span>
+            </div>
+            <div class="quota-bar"><div class="quota-fill" :style="{ width: `${quotaPct}%` }" /></div>
+            <div class="quota-note">{{ t('workbench.templates.paper.quotaNote') }}</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><span>{{ t('workbench.templates.paper.boundary') }}</span></div>
+          <div class="rules">
+            <div v-for="(rule, index) in boundaryRules" :key="index" class="rule">
+              <i /><span>{{ rule }}</span>
+            </div>
+          </div>
+          <p class="rail-note">{{ t('workbench.templates.paper.railNote') }}</p>
+        </div>
+      </aside>
+    </div>
 
     <!-- 编辑元数据：只改名称与描述；正文在独立的模板编辑器里改 -->
     <t-dialog
@@ -269,7 +383,11 @@ const rows = ref<WorkbenchTemplateItem[]>([])
 const loading = ref(false)
 const loadError = ref(false)
 const keyword = ref('')
-const typeFilter = ref<'all' | 'manual' | 'ai'>('all')
+/** 类型筛选：all / manual / ai；取值放宽为 string，方便直接绑到 t-select */
+const typeFilter = ref('all')
+/** 纸感布局的视图与排序（默认列表 + 更新时间倒序） */
+const viewMode = ref<'list' | 'cards'>('list')
+const sortKey = ref<'updated' | 'name' | 'size'>('updated')
 
 const recordsOpen = ref(false)
 const aiDialogOpen = ref(false)
@@ -294,15 +412,56 @@ const createTarget = ref<{ name: string; description: string } | null>(null)
 const manualRows = computed(() => rows.value.filter((row) => row.type === 'manual'))
 const quotaLeft = computed(() => templateQuotaLeft(manualRows.value.length))
 
-const columns = computed(() => [
-  { colKey: 'name', title: t('workbench.templates.manage.columns.name'), ellipsis: true },
-  { colKey: 'type', title: t('workbench.templates.manage.columns.type'), width: 100 },
-  { colKey: 'source', title: t('workbench.templates.manage.columns.source'), width: 100 },
-  { colKey: 'description', title: t('workbench.templates.manage.columns.description'), ellipsis: true },
-  { colKey: 'size', title: t('workbench.templates.manage.columns.size'), width: 100 },
-  { colKey: 'updatedAt', title: t('workbench.templates.manage.columns.updatedAt'), width: 160 },
-  { colKey: 'op', title: t('workbench.templates.manage.columns.op'), width: 220, align: 'right' as const },
+const aiCount = computed(() => rows.value.filter((row) => row.type === 'ai').length)
+const quotaPct = computed(() =>
+  Math.min(100, Math.round((manualRows.value.length / TEMPLATE_QUOTA) * 100)),
+)
+
+const todayText = computed(() => {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`
+})
+
+/** 类型筛选下拉：按能力门禁裁剪，关掉人工模板时连选项都不出现。 */
+const typeOptions = computed(() => {
+  const options = [{ label: t('workbench.templates.manage.typeAll'), value: 'all' }]
+  if (manualEnabled.value) {
+    options.push({ label: t('workbench.templates.manage.typeManual'), value: 'manual' })
+  }
+  if (aiEnabled.value) {
+    options.push({ label: t('workbench.templates.manage.typeAi'), value: 'ai' })
+  }
+  return options
+})
+
+const sortOptions = computed(() => [
+  { label: t('workbench.templates.paper.sortUpdated'), value: 'updated' },
+  { label: t('workbench.templates.paper.sortName'), value: 'name' },
+  { label: t('workbench.templates.paper.sortSize'), value: 'size' },
 ])
+
+/** 列表标题：跟着筛选条件变，与设计稿的分组头同口径。 */
+const groupLabel = computed(() => {
+  if (typeFilter.value === 'manual') return t('workbench.templates.manage.typeManual')
+  if (typeFilter.value === 'ai') return t('workbench.templates.manage.typeAi')
+  return t('workbench.templates.paper.all')
+})
+
+const boundaryRules = computed(() => [
+  t('workbench.templates.paper.boundary1'),
+  t('workbench.templates.paper.boundary2'),
+  t('workbench.templates.paper.boundary3'),
+])
+
+const sourceLabel = (row: WorkbenchTemplateItem) =>
+  row.source === 'builtin'
+    ? t('workbench.templates.manage.sourceBuiltin')
+    : t('workbench.templates.manage.sourceUser')
+
+/** AI 模板不存快照体积，大小列留占位符，避免被误读成 0 字节。 */
+const sizeText = (row: WorkbenchTemplateItem) =>
+  row.type === 'manual' ? formatFileSize(row.size_bytes ?? 0) || '—' : '—'
 
 /** 搜索按名称与描述，类型筛选按 type 两维过滤（不分页）。 */
 const filteredRows = computed(() => {
@@ -314,6 +473,14 @@ const filteredRows = computed(() => {
     if (!q) return true
     return `${row.name} ${row.description ?? ''}`.toLowerCase().includes(q)
   })
+})
+
+/** 排序：更新时间倒序为默认；名称按本地化比较；大小只对人工模板有值。 */
+const sortedRows = computed(() => {
+  const list = [...filteredRows.value]
+  if (sortKey.value === 'name') return list.sort((a, b) => a.name.localeCompare(b.name))
+  if (sortKey.value === 'size') return list.sort((a, b) => (b.size_bytes ?? 0) - (a.size_bytes ?? 0))
+  return list.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
 })
 
 function formatTime(value: string): string {
@@ -461,91 +628,42 @@ onMounted(() => {
 </script>
 
 <style lang="less" scoped>
+/* 纸感布局：整页滚动，简报与工具条随内容滚走（与最近页一致） */
 .tpl-page {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: var(--app-space-5) var(--app-space-6);
-  overflow: auto;
-  background: var(--td-bg-color-container);
-}
-
-.page-head {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  padding-bottom: var(--app-space-4);
-  border-bottom: 1px solid var(--td-component-stroke);
-}
-
-.page-title {
-  font-size: var(--app-text-xl);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
-}
-
-.page-sub {
-  margin-top: var(--app-space-1);
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  overflow-y: auto;
+  padding: var(--app-space-5) var(--app-space-6) var(--app-space-8);
+  background: var(--sop-paper);
 }
 
 .spacer {
   flex: 1;
 }
 
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-}
-
-.list-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-  margin: var(--app-space-4) 0;
-}
-
 .list-search {
   width: 260px;
+  flex: none;
 }
 
-.toolbar-meta {
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
-  white-space: nowrap;
+/* 类型 / 排序下拉：与搜索框同高，宽度按最长文案留余量 */
+.list-tag-filter {
+  width: 168px;
+  flex: none;
 }
 
-.tpl-table {
-  margin-top: var(--app-space-1);
+.list-sort {
+  width: 132px;
+  flex: none;
 }
 
-.cell-name {
-  font-weight: 500;
-  color: var(--td-text-color-primary);
-}
-
-.cell-desc {
-  color: var(--td-text-color-secondary);
-}
-
-.row-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--app-space-1);
-}
-
-.tpl-loading,
-.tpl-empty {
-  flex: 1;
+.tpl-loading {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--app-space-2);
-  padding: var(--app-space-8);
+  min-height: 240px;
   text-align: center;
 }
 

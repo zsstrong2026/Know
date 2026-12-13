@@ -15,6 +15,7 @@ import type { EditorSeedContext } from './blocksuite'
 import {
   WORKBENCH_DB_COLUMNS,
   WORKBENCH_DB_GOAL_COLUMNS,
+  WORKBENCH_DB_NOTE_COLUMNS,
   WORKBENCH_DB_SOURCE_COLUMNS,
   WORKBENCH_DB_START_COLUMNS,
   WORKBENCH_SOURCE_OPTIONS,
@@ -49,12 +50,14 @@ export interface DatabaseSeedLabels {
   sourceDocColumn: string
   /** 所属目标列：AI 新建目标时子事项记录的目标事项标题 */
   goalColumn: string
+  /** 备注列：新建事项弹窗里的补充说明 */
+  noteColumn: string
   /** 来源列的三个选项；顺序固定为 手动 → AI 识别 → 文档归档 */
   sourceOptions: [string, string, string]
   /** 数据库块标题：上游默认渲染英文 “Untitled”，这里跟条目名保持一致 */
   databaseTitle: string
-  /** 状态列的三个选项；顺序固定为 待开始 → 进行中 → 已完成。 */
-  statusOptions: [string, string, string]
+  /** 状态列的两个选项；顺序固定为 待开始 → 已完成（设计稿只保留两态）。 */
+  statusOptions: [string, string]
   /**
    * 三个视图的名字。上游默认名是英文（Table View / Kanban View / Calendar View），
    * 落到 Y.Doc 后不会随语言切换，因此建视图时就写成本地化名称。
@@ -96,7 +99,7 @@ function buildWorkbenchColumns(labels: DatabaseSeedLabels) {
       id: WORKBENCH_DB_COLUMNS.status,
       type: 'select',
       name: labels.statusColumn,
-      data: { options: selectOptions(['wb-opt-todo', 'wb-opt-doing', 'wb-opt-done'], labels.statusOptions, ['var(--affine-tag-gray)', 'var(--affine-tag-blue)', 'var(--affine-tag-green)']) },
+      data: { options: selectOptions(['wb-opt-todo', 'wb-opt-done'], labels.statusOptions, ['var(--affine-tag-gray)', 'var(--affine-tag-green)']) },
     },
     { id: WORKBENCH_DB_COLUMNS.owner, type: 'rich-text', name: labels.ownerColumn, data: {} },
     { id: WORKBENCH_DB_COLUMNS.date, type: 'date', name: labels.dateColumn, data: {} },
@@ -123,6 +126,8 @@ function buildWorkbenchColumns(labels: DatabaseSeedLabels) {
     { id: WORKBENCH_DB_COLUMNS.sourceDoc, type: 'rich-text', name: labels.sourceDocColumn, data: {} },
     // 所属目标：后加的第九列，放在来源之后；与来源列一样只做展示与筛选。
     { id: WORKBENCH_DB_COLUMNS.goal, type: 'rich-text', name: labels.goalColumn, data: {} },
+    // 备注：新建事项弹窗写入的补充说明，排在最末，不影响原型六列的观感。
+    { id: WORKBENCH_DB_COLUMNS.note, type: 'rich-text', name: labels.noteColumn, data: {} },
   ]
 }
 
@@ -164,6 +169,14 @@ export function ensureWorkbenchStartColumn(
   labels: DatabaseSeedLabels,
 ): boolean {
   return appendWorkbenchColumns(store, labels, WORKBENCH_DB_START_COLUMNS)
+}
+
+/** 老条目补齐「备注」列（幂等）：新建事项弹窗需要写入备注。 */
+export function ensureWorkbenchNoteColumn(
+  store: BsStore,
+  labels: DatabaseSeedLabels,
+): boolean {
+  return appendWorkbenchColumns(store, labels, WORKBENCH_DB_NOTE_COLUMNS)
 }
 
 /**
@@ -361,6 +374,41 @@ export function removeLegacyTodoStatusOption(store: BsStore): boolean {
     dataSource.propertyDataSet(WORKBENCH_DB_COLUMNS.status, {
       ...data,
       options: options.filter((option) => !legacyIds.has(option.id)),
+    })
+  })
+  return true
+}
+
+/**
+ * 把历史「进行中」并入「待开始」，并删掉该选项（幂等）。
+ *
+ * 设计变更：To-do 状态收敛为两态（待开始 / 已完成），完成与否由行首勾选表达，
+ * 不再有中间态；老库里的「进行中」行迁回「待开始」，否则看板会多出一列无法再选的组。
+ */
+export function mergeDoingStatusIntoPending(store: BsStore): boolean {
+  const databaseId = findDatabaseId(store)
+  const model = databaseId ? store.getModelById(databaseId) : null
+  if (!model) return false
+  const dataSource = new DatabaseBlockDataSource(model)
+  const data = dataSource.propertyDataGet(WORKBENCH_DB_COLUMNS.status) as
+    | { options?: Array<{ id: string; value: string }> }
+    | undefined
+  const options = Array.isArray(data?.options) ? data.options : []
+  // 只处理内置选项还在的库：用户删过内置项就不凭空造状态。
+  if (!options.some((option) => option.id === 'wb-opt-todo')) return false
+  if (!options.some((option) => option.id === 'wb-opt-doing')) return false
+
+  const rowIds: string[] = dataSource.rows$.value ?? []
+  store.transact(() => {
+    for (const rowId of rowIds) {
+      const current = dataSource.cellValueGet(rowId, WORKBENCH_DB_COLUMNS.status)
+      if (current === 'wb-opt-doing') {
+        dataSource.cellValueChange(rowId, WORKBENCH_DB_COLUMNS.status, 'wb-opt-todo')
+      }
+    }
+    dataSource.propertyDataSet(WORKBENCH_DB_COLUMNS.status, {
+      ...data,
+      options: options.filter((option) => option.id !== 'wb-opt-doing'),
     })
   })
   return true

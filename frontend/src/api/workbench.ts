@@ -838,6 +838,18 @@ export function getMeetingRecording(id: string): Promise<MeetingRecording> {
     .then((r) => r.data)
 }
 
+/**
+ * 声浪峰值：0..1 的数组（后端固定 600 桶）。
+ *
+ * 后端用 ffmpeg 解码后按桶取峰值并进程内缓存；音频已被清理时返回 404，
+ * 调用方据此回落到伪波形，不要把这里当成必须成功的请求。
+ */
+export function fetchMeetingWaveform(id: string): Promise<number[]> {
+  return get<{ success: boolean; data: { peaks: number[] } }>(
+    `${meetingRecordingPath(id)}/waveform`,
+  ).then((r) => r.data?.peaks ?? [])
+}
+
 /** 一键安装的阶段标识，与后端 asrsupervisor.Stage 保持一致。 */
 export type MeetingASRInstallStage =
   | 'check'

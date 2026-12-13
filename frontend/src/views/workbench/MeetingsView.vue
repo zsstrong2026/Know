@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <!--
     会议记录：列表与详情共用同一个视图组件（路由 props 分流）。
 
@@ -10,37 +10,75 @@
     <MeetingDetail :recording-id="recordingId" @back="backToList" />
   </section>
 
-  <section v-else class="wb-page">
-    <header class="page-head">
+  <section v-else class="wb-page wb-paper">
+    <!-- 开篇简报：回声做什么 + 四格状态统计（点击即筛选） -->
+    <section class="brief">
       <div>
-        <div class="page-title">{{ $t('workbench.meeting.title') }}</div>
-        <div class="page-sub">{{ $t('workbench.meeting.subtitle') }}</div>
+        <div class="eyebrow">
+          <span class="pulse" />
+          <span>ECHO · RECORDINGS</span>
+          <span class="eyebrow-date">{{ todayText }}</span>
+        </div>
+        <h1>{{ $t('workbench.meeting.title') }} · <em>{{ records.length }}</em> {{ $t('workbench.paper.unit') }}</h1>
+        <p class="brief-sub">{{ $t('workbench.meeting.subtitle') }}</p>
+        <div class="chips">
+          <span class="chip"><i />{{ $t('workbench.paper.echoPipe') }}</span>
+          <span class="chip chip--ghost">{{ asrLabel }}</span>
+        </div>
       </div>
-      <span class="spacer" />
-      <!-- 语音转写状态：默认不启动 ASR sidecar，未就绪时点这里看启动指引 -->
-      <button
-        type="button"
-        class="asr-chip"
-        :class="asrChipClass"
-        :title="asrLabel"
-        @click="openAsrHelp"
-      >
-        <i class="asr-dot" />
-        <span>{{ asrLabel }}</span>
-      </button>
-      <t-button theme="primary" @click="openCreate">
-        <template #icon><t-icon name="add" /></template>
-        {{ $t('workbench.meeting.new') }}
-      </t-button>
-    </header>
+      <div class="stats">
+        <button
+          type="button"
+          class="stat stat--all"
+          :class="{ 'is-on': filter === 'all' }"
+          @click="filter = 'all'"
+        >
+          <span class="stat-k s-today"><i />{{ $t('workbench.paper.echoAll') }}</span>
+          <span class="stat-v">{{ records.length }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+        </button>
+        <button
+          type="button"
+          class="stat"
+          :class="{ 'is-on': filter === 'ready' }"
+          @click="filter = 'ready'"
+        >
+          <span class="stat-k s-week"><i />{{ $t('workbench.paper.echoReady') }}</span>
+          <span class="stat-v">{{ echoCounts.ready }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+        </button>
+        <button
+          type="button"
+          class="stat"
+          :class="{ 'is-on': filter === 'busy' }"
+          @click="filter = 'busy'"
+        >
+          <span class="stat-k s-pending"><i />{{ $t('workbench.paper.echoBusy') }}</span>
+          <span class="stat-v">{{ echoCounts.busy }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+        </button>
+        <button
+          type="button"
+          class="stat"
+          :class="{ 'is-on': filter === 'issue' }"
+          @click="filter = 'issue'"
+        >
+          <span class="stat-k s-star"><i />{{ $t('workbench.paper.echoIssue') }}</span>
+          <span class="stat-v">{{ echoCounts.issue }}<small>{{ $t('workbench.paper.unit') }}</small></span>
+        </button>
+      </div>
+    </section>
 
-    <div class="list-toolbar">
-      <!-- 前端过滤，不做服务端分页与检索：列表一次最多 200 条 -->
-      <t-radio-group v-model="filter" variant="default-filled" size="small">
-        <t-radio-button value="all">{{ $t('workbench.meeting.filter.all') }}</t-radio-button>
-        <t-radio-button value="active">{{ $t('workbench.meeting.filter.active') }}</t-radio-button>
-        <t-radio-button value="ready">{{ $t('workbench.meeting.filter.ready') }}</t-radio-button>
-      </t-radio-group>
+    <div class="paper-toolbar">
+      <!-- 状态筛选：胶囊带计数，与简报的四格同口径 -->
+      <button
+        v-for="option in filterOptions"
+        :key="option.value"
+        type="button"
+        class="pill"
+        :class="{ 'is-on': filter === option.value }"
+        @click="filter = option.value"
+      >
+        {{ option.label }} <span class="caret">{{ option.count }}</span>
+      </button>
+      <span class="tool-sep" />
       <!-- 名称关键词：与状态筛选叠加生效，输入即过滤（数据已在前端） -->
       <t-input
         v-model="keyword"
@@ -62,7 +100,22 @@
         ]"
       />
       <span class="spacer" />
-      <span class="toolbar-meta">{{ $t('workbench.meeting.total', { count: visible.length }) }}</span>
+      <span class="meta">{{ $t('workbench.meeting.total', { count: visible.length }) }}</span>
+      <!-- 语音转写状态：默认不启动 ASR sidecar，未就绪时点这里看启动指引 -->
+      <button
+        type="button"
+        class="asr-chip"
+        :class="asrChipClass"
+        :title="asrLabel"
+        @click="openAsrHelp"
+      >
+        <i class="asr-dot" />
+        <span>{{ asrLabel }}</span>
+      </button>
+      <t-button theme="primary" @click="openCreate">
+        <template #icon><t-icon name="add" /></template>
+        {{ $t('workbench.meeting.new') }}
+      </t-button>
     </div>
 
     <div v-if="loading && records.length === 0" class="wb-loading">
@@ -86,7 +139,12 @@
       </t-button>
     </div>
 
-    <div v-else class="list-scroll">
+    <div v-else class="columns">
+      <div class="list-scroll">
+      <div class="paper-group-head">
+        <b>{{ $t('workbench.paper.echoAll') }}</b>
+        <span class="n">{{ visible.length }}</span>
+      </div>
       <article
         v-for="row in visible"
         :key="row.id"
@@ -144,6 +202,34 @@
           </button>
         </div>
       </article>
+      </div>
+
+      <!-- 侧记：本页统计全部来自当前列表，不额外请求 -->
+      <aside class="rail">
+        <div class="panel">
+          <div class="panel-head">
+            <span>{{ $t('workbench.paper.echoSnapshot') }}</span>
+            <span class="more">SNAPSHOT</span>
+          </div>
+          <div class="mini-row">
+            <span class="t">{{ $t('workbench.paper.echoWeekRecs') }}</span>
+            <span class="n">{{ echoStats.week }}</span>
+          </div>
+          <div class="mini-row">
+            <span class="t">{{ $t('workbench.paper.echoTotalDuration') }}</span>
+            <span class="n">{{ echoStats.duration }}</span>
+          </div>
+          <div class="mini-row">
+            <span class="t">{{ $t('workbench.paper.echoSynced') }}</span>
+            <span class="n">{{ echoStats.synced }}</span>
+          </div>
+          <div class="mini-row">
+            <span class="t">{{ $t('workbench.paper.echoBusy') }}</span>
+            <span class="n">{{ echoCounts.busy }}</span>
+          </div>
+        </div>
+        <p class="rail-note">{{ $t('workbench.paper.echoRailNote') }}</p>
+      </aside>
     </div>
 
     <MeetingNewDrawer v-model:visible="drawerOpen" :draft="draftForDrawer" @created="onCreated" />
@@ -312,7 +398,8 @@ const itemFilter = computed(() => String(route.query.item ?? ''))
 
 const records = ref<MeetingRecording[]>([])
 const loading = ref(false)
-const filter = ref<'all' | 'active' | 'ready'>('all')
+/** 状态筛选：全部 / 已就绪 / 转写中 / 需处理，与简报四格、工具条胶囊同口径。 */
+const filter = ref<'all' | 'ready' | 'busy' | 'issue'>('all')
 /** 名称关键词：匹配标题（大小写不敏感），与状态、日期筛选同时生效。 */
 const keyword = ref('')
 /** 创建日期区间 [起, 止]，YYYY-MM-DD；空数组表示不限。 */
@@ -629,10 +716,12 @@ const visible = computed(() => {
   let rows = itemFilter.value
     ? records.value.filter((row) => row.item_id === itemFilter.value)
     : records.value
-  // 「进行中」按状态过滤（含上传中断的那条，它确实还没就绪）；
-  // 只有「是否还该轮询」才需要排除它，见 hasRunning。
-  if (filter.value === 'active') rows = rows.filter((row) => !TERMINAL.has(row.status))
-  else if (filter.value === 'ready') rows = rows.filter((row) => row.status === 'ready')
+  // 四档状态：已就绪 / 转写中（含上传）/ 需处理（部分完成或失败）
+  if (filter.value === 'ready') rows = rows.filter((row) => row.status === 'ready')
+  else if (filter.value === 'busy') rows = rows.filter(isBusyRow)
+  else if (filter.value === 'issue') {
+    rows = rows.filter((row) => row.status === 'partial' || row.status === 'failed')
+  }
 
   // 名称关键词：标题里包含即可（忽略大小写与首尾空白）
   const needle = keyword.value.trim().toLowerCase()
@@ -652,6 +741,51 @@ const visible = computed(() => {
     })
   }
   return rows
+})
+
+/** 转写中：服务端还在推进，且不是草稿、也不是中途断掉的上传。 */
+function isBusyRow(row: MeetingRecording): boolean {
+  return !TERMINAL.has(row.status) && row.status !== 'draft' && !isAbandonedUploading(row)
+}
+
+/** 简报四格与工具条胶囊的计数口径，和 visible 的筛选保持一致。 */
+const echoCounts = computed(() => ({
+  ready: records.value.filter((row) => row.status === 'ready').length,
+  busy: records.value.filter(isBusyRow).length,
+  issue: records.value.filter((row) => row.status === 'partial' || row.status === 'failed').length,
+}))
+
+const filterOptions = computed(() => [
+  { value: 'all' as const, label: t('workbench.paper.echoAll'), count: records.value.length },
+  { value: 'ready' as const, label: t('workbench.paper.echoReady'), count: echoCounts.value.ready },
+  { value: 'busy' as const, label: t('workbench.paper.echoBusy'), count: echoCounts.value.busy },
+  { value: 'issue' as const, label: t('workbench.paper.echoIssue'), count: echoCounts.value.issue },
+])
+
+/** 侧记统计：本周录音数、累计时长、已同步事项数，口径与列表一致。 */
+const echoStats = computed(() => {
+  const weekStart = new Date()
+  weekStart.setHours(0, 0, 0, 0)
+  weekStart.setDate(weekStart.getDate() - 6)
+  const weekMs = weekStart.getTime()
+  let week = 0
+  let totalMs = 0
+  for (const row of records.value) {
+    if (new Date(row.created_at).getTime() >= weekMs) week += 1
+    totalMs += row.duration_ms ?? 0
+  }
+  return {
+    week,
+    duration: formatDuration(totalMs),
+    synced: records.value.filter((row) => row.item_id).length,
+  }
+})
+
+/** 简报右上角日期：与最近 / 模板 / 总结页同一格式。 */
+const todayText = computed(() => {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()} / ${pad(now.getMonth() + 1)} / ${pad(now.getDate())}`
 })
 
 const hasRunning = computed(() => records.value.some(isAlive))
@@ -950,10 +1084,10 @@ function localDate(raw: string): string {
   display: flex;
   flex-direction: column;
   margin: var(--app-space-2) var(--app-space-2) var(--app-space-3);
-  background: var(--td-bg-color-container);
-  border: 1px solid var(--td-component-stroke);
+  background: var(--sop-card);
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-xl);
-  box-shadow: 0 12px 32px rgba(22, 32, 26, 0.1);
+  box-shadow: var(--sop-shadow-panel);
   overflow: hidden;
 }
 
@@ -977,13 +1111,13 @@ function localDate(raw: string): string {
   font-size: var(--app-text-3xl);
   font-weight: 600;
   line-height: 1.3;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 }
 
 .page-sub {
   margin-top: 3px;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .spacer {
@@ -997,10 +1131,10 @@ function localDate(raw: string): string {
   gap: 6px;
   height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-container);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
   font-size: var(--app-text-xs);
   cursor: pointer;
 
@@ -1008,16 +1142,16 @@ function localDate(raw: string): string {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--td-text-color-placeholder);
+    background: var(--sop-muted);
   }
 
   &.is-ready .asr-dot {
-    background: var(--td-success-color);
+    background: var(--sop-moss);
   }
 
   &.is-stopped .asr-dot,
   &.is-disabled .asr-dot {
-    background: var(--td-warning-color);
+    background: var(--sop-amber);
   }
 }
 
@@ -1030,7 +1164,7 @@ function localDate(raw: string): string {
   align-items: center;
   gap: var(--app-space-2);
   padding: 10px 12px;
-  background: var(--td-bg-color-secondarycontainer);
+  background: var(--sop-surface-soft);
   border-radius: var(--app-radius-md);
 
   code {
@@ -1044,7 +1178,7 @@ function localDate(raw: string): string {
   margin: var(--app-space-3) 0 0;
   font-size: var(--app-text-xs);
   line-height: 1.6;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 /* 分阶段安装进度 */
@@ -1062,7 +1196,7 @@ function localDate(raw: string): string {
   align-items: center;
   gap: var(--app-space-2);
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 
   .asr-step-dot {
     display: inline-flex;
@@ -1071,36 +1205,36 @@ function localDate(raw: string): string {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    border: 1px solid var(--td-component-stroke);
+    border: 1px solid var(--sop-line);
     color: #fff;
   }
 
   &.is-active {
-    color: var(--td-text-color-primary);
+    color: var(--sop-ink);
     font-weight: 500;
 
     .asr-step-dot {
-      border-color: var(--td-brand-color);
+      border-color: var(--sop-moss);
       border-top-color: transparent;
       animation: asr-step-spin 0.8s linear infinite;
     }
   }
 
   &.is-done {
-    color: var(--td-text-color-secondary);
+    color: var(--sop-ink-2);
 
     .asr-step-dot {
-      background: var(--td-success-color);
-      border-color: var(--td-success-color);
+      background: var(--sop-moss);
+      border-color: var(--sop-moss);
     }
   }
 
   &.is-failed {
-    color: var(--td-error-color);
+    color: var(--sop-red);
 
     .asr-step-dot {
-      background: var(--td-error-color);
-      border-color: var(--td-error-color);
+      background: var(--sop-red);
+      border-color: var(--sop-red);
     }
   }
 }
@@ -1115,7 +1249,7 @@ function localDate(raw: string): string {
   margin: var(--app-space-2) 0 0;
   font-size: var(--app-text-xs);
   line-height: 1.6;
-  color: var(--td-error-color);
+  color: var(--sop-red);
 }
 
 .asr-dialog-actions {
@@ -1130,7 +1264,7 @@ function localDate(raw: string): string {
 .asr-admin-hint {
   margin-right: auto;
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .list-toolbar {
@@ -1147,13 +1281,15 @@ function localDate(raw: string): string {
 }
 
 .list-date {
-  width: 240px;
-  flex: 0 0 240px;
+  width: 220px;
+  flex: 0 0 220px;
+  /* 自带描边由内层 .t-range-input 负责，外层只做宽度约束 */
+  background: transparent;
 }
 
 .toolbar-meta {
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   white-space: nowrap;
 }
 
@@ -1164,47 +1300,48 @@ function localDate(raw: string): string {
   padding: 0 var(--app-space-1) var(--app-space-6);
 }
 
-/* 原型 .mcard：图标 / 主信息 / 进度 / 日期四列 */
+/* 原型 .rec：图标 / 主信息 / 进度 / 时长四列，卡片形态 */
 .mcard {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 168px 92px;
+  grid-template-columns: 38px minmax(0, 1fr) 148px 80px;
   align-items: center;
   gap: var(--app-space-3);
-  padding: var(--app-space-3);
-  margin-top: 10px;
-  border: 1px solid var(--td-component-stroke);
+  padding: 12px 14px;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-container);
+  background: var(--sop-card);
   cursor: pointer;
   transition:
-    border-color var(--app-motion-fast) ease,
-    box-shadow var(--app-motion-fast) ease;
+    border-color var(--app-motion-base) ease,
+    box-shadow var(--app-motion-base) ease,
+    transform var(--app-motion-base) ease;
 
   &:hover,
   &:focus-visible {
-    border-color: var(--td-brand-color-4);
-    box-shadow: 0 8px 20px rgba(22, 32, 26, 0.06);
+    border-color: var(--sop-line-2);
+    box-shadow: 0 12px 26px -24px rgba(22, 29, 24, 0.65);
+    transform: translateY(-1px);
     outline: none;
   }
 }
 
 .mcard-glyph {
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   display: grid;
   place-items: center;
-  border-radius: var(--app-radius-lg);
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color-7);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
 
   &.is-warn {
-    background: var(--td-warning-color-1);
-    color: var(--td-warning-color-7);
+    background: var(--sop-amber-bg);
+    color: var(--sop-amber);
   }
 
   &.is-err {
-    background: var(--td-error-color-1);
-    color: var(--td-error-color-7);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
   }
 }
 
@@ -1215,7 +1352,7 @@ function localDate(raw: string): string {
 .mcard-title {
   font-size: var(--app-text-md);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1228,7 +1365,7 @@ function localDate(raw: string): string {
   gap: 10px;
   flex-wrap: wrap;
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .mcard-src {
@@ -1240,11 +1377,11 @@ function localDate(raw: string): string {
 .mcard-meta .sep {
   width: 1px;
   height: 10px;
-  background: var(--td-component-stroke);
+  background: var(--sop-line);
 }
 
 .mcard-note {
-  color: var(--td-warning-color-7);
+  color: var(--sop-amber);
 }
 
 .mcard-dur {
@@ -1259,18 +1396,22 @@ function localDate(raw: string): string {
 }
 
 .bar {
-  width: 128px;
-  height: 5px;
+  width: 132px;
+  height: 4px;
   border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-secondarycontainer);
+  background: var(--sop-track);
   overflow: hidden;
 
   i {
     display: block;
     height: 100%;
     border-radius: var(--app-radius-pill);
-    background: var(--td-brand-color);
+    background: var(--sop-moss-bright);
     transition: width 0.4s ease;
+
+    &.is-part {
+      background: var(--sop-amber);
+    }
   }
 }
 
@@ -1283,27 +1424,32 @@ function localDate(raw: string): string {
   font-weight: 500;
   line-height: 1.6;
   white-space: nowrap;
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
 
   &.is-green {
-    background: var(--td-success-color-1);
-    color: var(--td-success-color-7);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
   }
 
   &.is-blue {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color-7);
+    background: var(--sop-blue-bg);
+    color: var(--sop-blue);
   }
 
   &.is-amber {
-    background: var(--td-warning-color-1);
-    color: var(--td-warning-color-7);
+    background: var(--sop-amber-bg);
+    color: var(--sop-amber);
   }
 
   &.is-red {
-    background: var(--td-error-color-1);
-    color: var(--td-error-color-7);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
+  }
+
+  &.is-gray {
+    background: var(--sop-surface-soft);
+    color: var(--sop-muted);
   }
 }
 
@@ -1311,9 +1457,11 @@ function localDate(raw: string): string {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  gap: 3px;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--sop-muted);
 }
 
 /* 删除按钮默认不可见：卡片整体是可点区域，常驻一个图标会让误删风险变高。
@@ -1327,7 +1475,7 @@ function localDate(raw: string): string {
   border: none;
   border-radius: var(--app-radius-sm);
   background: transparent;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   cursor: pointer;
   opacity: 0;
   transition: opacity var(--app-motion-fast), background-color var(--app-motion-fast),
@@ -1341,8 +1489,8 @@ function localDate(raw: string): string {
 }
 
 .mcard-del:hover {
-  background: var(--td-error-color-1);
-  color: var(--td-error-color);
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
 }
 
 .wb-loading {
@@ -1368,19 +1516,170 @@ function localDate(raw: string): string {
   place-items: center;
   margin-bottom: var(--app-space-1);
   border-radius: var(--app-radius-xl);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-placeholder);
+  background: var(--sop-surface-soft);
+  color: var(--sop-muted);
 }
 
 .empty-title {
   font-size: var(--app-text-xl);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 }
 
 .empty-sub {
   max-width: 420px;
   font-size: var(--app-text-md);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
+}
+
+/* ============ 纸感皮肤：列表页（简报 + 工具条 + 行列表） ============ */
+.wb-page.wb-paper {
+  display: block;
+  padding: var(--app-space-5) var(--app-space-6) var(--app-space-8);
+  overflow-y: auto;
+  background: var(--sop-paper);
+}
+
+/* 工具条里的 TDesign 控件收到与自绘胶囊同一档圆角 */
+.wb-page.wb-paper .paper-toolbar :deep(.t-input) {
+  border-radius: var(--app-radius-md);
+}
+
+/*
+ * 日期区间：TDesign 默认是灰框 + 蓝聚焦环，与纸感工具条不是一套语言。
+ * 这里统一成 32px 胶囊：细描边、白底、苔绿聚焦环，内层两个输入去掉自带底色。
+ */
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input) {
+  height: 32px;
+  padding: 0 var(--app-space-2) 0 var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  box-shadow: none;
+  transition:
+    border-color var(--app-motion-fast) ease,
+    box-shadow var(--app-motion-fast) ease;
+
+  &:hover {
+    border-color: var(--sop-line-2);
+  }
+}
+
+/* 展开面板时的高亮：TDesign 会给外层加 --visible，改写成苔绿而不是品牌蓝 */
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input-popup--visible .t-range-input) {
+  border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 6%, transparent);
+}
+
+/* 内层输入：去掉 hover 灰底与独立描边，只保留文字本身 */
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input__inner .t-input) {
+  padding: 0 var(--app-space-1);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+
+  &:hover,
+  &.t-is-focused {
+    background: transparent;
+  }
+}
+
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input__inner .t-input__inner) {
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink);
+
+  &::placeholder {
+    color: var(--sop-muted);
+  }
+}
+
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input__inner) {
+  gap: 2px;
+}
+
+/* 分隔符、日历图标、清除按钮：统一成 muted 色，不再有整块灰底 */
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input__inner-separator) {
+  color: var(--sop-line-2);
+}
+
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input__prefix .t-icon),
+.wb-page.wb-paper .paper-toolbar :deep(.t-range-input__suffix .t-icon) {
+  flex-shrink: 0;
+  font-size: var(--app-text-lg);
+  color: var(--sop-muted);
+}
+
+.wb-page.wb-paper .asr-chip {
+  height: 32px;
+  border-radius: var(--app-radius-md);
+  border-color: var(--sop-line);
+  background: var(--sop-card);
+}
+
+.wb-page.wb-paper .list-scroll {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
+/* 录音卡副信息：等宽小字，与设计稿 .rec__meta 同口径 */
+.wb-page.wb-paper .mcard-glyph {
+  border: 1px solid color-mix(in srgb, var(--sop-moss) 16%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+
+  &.is-warn {
+    border-color: color-mix(in srgb, var(--sop-amber) 22%, transparent);
+    background: var(--sop-amber-bg);
+    color: var(--sop-amber);
+  }
+
+  &.is-err {
+    border-color: color-mix(in srgb, var(--sop-red) 22%, transparent);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
+  }
+}
+
+.wb-page.wb-paper .mcard-title {
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  color: var(--sop-ink);
+}
+
+.wb-page.wb-paper .mcard-meta {
+  margin-top: 4px;
+  gap: var(--app-space-2);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--sop-muted);
+}
+
+.wb-page.wb-paper .mcard-meta .sep {
+  background: var(--sop-line);
+}
+
+.wb-page.wb-paper .mcard-note {
+  color: var(--sop-amber);
+}
+
+/* 空态：虚线纸卡，和最近 / 模板页一致 */
+.wb-page.wb-paper .wb-empty {
+  border: 1px dashed var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: color-mix(in srgb, var(--sop-card) 70%, transparent);
+}
+
+.wb-page.wb-paper .empty-title {
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-lg);
+  letter-spacing: 0.04em;
+  color: var(--sop-ink);
+}
+
+.wb-page.wb-paper .empty-sub {
+  color: var(--sop-muted);
 }
 </style>

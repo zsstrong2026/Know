@@ -2,96 +2,137 @@
   <!-- Journals：主区编辑器 + 右侧月历面板（§9.13） -->
   <section class="journals">
     <div class="journals-main">
-      <header class="j-head">
-        <t-button variant="text" shape="square" :aria-label="$t('workbench.journals.back')" @click="goBack">
-          <t-icon name="chevron-left" size="16px" />
-        </t-button>
-        <!-- 顶栏不再重复标题：当前标题只出现在面包屑末级，避免一屏两个标题 -->
-        <div class="j-crumb">
-          <span>{{ $t('workbench.nav.title') }}</span>
-          <span class="sep">/</span>
-          <span>{{ $t('workbench.nav.journals') }}</span>
-          <span class="sep">/</span>
-          <span class="j-crumb-title">{{ currentEntry?.title ?? dateLabel(selectedDate) }}</span>
-        </div>
-        <span v-if="currentEntry" class="j-save-state" :class="`is-${saveState}`">{{ saveLabel }}</span>
-        <span class="spacer" />
-        <!-- 智能关联：与条目页画布同一套入口，发现结果只显示角标，绝不自动改画布 -->
-        <t-button
-          v-if="canShowRelations"
-          variant="text"
-          size="small"
-          class="relation-entry"
-          @click="relationsOpen = true"
-        >
-          <t-icon name="link" size="14px" />
-          <span>{{ $t('workbench.relation.entry') }}</span>
-          <span v-if="relationBadge > 0" class="relation-badge">{{ relationBadge }}</span>
-        </t-button>
-        <!-- 识别事项：抽取正文待办，预览确认后同步到「事项」库（AI 非必需） -->
-        <t-button v-if="currentEntry && ready" variant="text" size="small" @click="openCollect">
-          {{ $t('workbench.collect.entry') }}
-        </t-button>
-        <!-- 一键排版：AI 按语义分段 + 标题层级 / 首行缩进 / 行距；排版前的快照写在文档里，可一键回退 -->
-        <t-button
-          v-if="currentEntry && ready"
-          variant="text"
-          size="small"
-          :disabled="formatting"
-          @click="onFormatDoc"
-        >
-          {{ formatting ? $t('workbench.editor.formatDoc.running') : $t('workbench.editor.formatDoc.apply') }}
-        </t-button>
-        <t-button
-          v-if="currentEntry && ready && formatActive"
-          variant="text"
-          size="small"
-          :disabled="formatting"
-          @click="onRevertFormat"
-        >
-          {{ $t('workbench.editor.formatDoc.revert') }}
-        </t-button>
-        <!-- 日历 / AI 开关：默认开启右侧面板，取消选中即收起并恢复整宽编辑区 -->
-        <t-button
-          variant="text"
-          size="small"
-          class="side-drawer-entry"
-          :class="{ 'is-open': sideOpen }"
-          :aria-pressed="sideOpen"
-          :aria-label="$t('workbench.journals.panelSwitch')"
-          @click="toggleSideDrawer"
-        >
-          <template #icon><t-icon name="calendar" size="14px" /></template>
-          {{ $t('workbench.journals.panelEntry') }}
-        </t-button>
-        <div class="mode-switch" role="group" :aria-label="$t('workbench.journals.modeSwitch')">
-          <button
-            v-for="option in modeOptions"
-            :key="option.value"
-            type="button"
-            :class="{ 'is-active': mode === option.value }"
-            :aria-pressed="mode === option.value"
-            :disabled="!currentEntry"
-            @click="switchMode(option.value)"
-          >
-            <t-icon :name="option.icon" size="13px" />
-            {{ $t(option.labelKey) }}
-          </button>
-        </div>
-        <ArchiveBadge
-          v-if="currentEntry"
-          :status="currentEntry.archive_status"
-          :archived-version="currentEntry.archived_version"
-          @action="onArchiveAction"
-        />
-      </header>
-
+      <!-- 七日条在上、标题在下：与设计稿的阅读顺序一致（先选日期，再看当天手记） -->
       <JournalDateStrip
         :selected-date="selectedDate"
         :entries="store.journals"
         @select="selectDate"
         @step="stepWeek"
       />
+
+      <!--
+        手记动作统一收进工作台顶栏（设计稿 .top-acts）：
+        顶栏在各模块之间复用，正文区因此不需要再压一条操作条。
+      -->
+      <Teleport to="[data-workbench-topbar-acts]">
+        <div class="j-acts">
+          <!-- 智能关联：与条目页画布同一套入口，发现结果只显示角标，绝不自动改画布 -->
+          <t-button
+            v-if="canShowRelations"
+            variant="text"
+            size="small"
+            class="relation-entry"
+            @click="relationsOpen = true"
+          >
+            <t-icon name="link" size="13px" />
+            <span>{{ $t('workbench.relation.entry') }}</span>
+            <span v-if="relationBadge > 0" class="j-act-n">{{ relationBadge }}</span>
+          </t-button>
+          <!-- 识别事项：抽取正文待办，预览确认后同步到「事项」库（AI 非必需） -->
+          <t-button v-if="currentEntry && ready" variant="text" size="small" @click="openCollect">
+            {{ $t('workbench.collect.entry') }}
+          </t-button>
+          <!-- 一键排版：AI 按语义分段 + 标题层级 / 首行缩进 / 行距；排版前的快照写在文档里，可一键回退 -->
+          <t-button
+            v-if="currentEntry && ready"
+            variant="text"
+            size="small"
+            :disabled="formatting"
+            @click="onFormatDoc"
+          >
+            {{ formatting ? $t('workbench.editor.formatDoc.running') : $t('workbench.editor.formatDoc.apply') }}
+          </t-button>
+          <t-button
+            v-if="currentEntry && ready && formatActive"
+            variant="text"
+            size="small"
+            :disabled="formatting"
+            @click="onRevertFormat"
+          >
+            {{ $t('workbench.editor.formatDoc.revert') }}
+          </t-button>
+          <span class="j-acts-spacer" />
+          <!-- 日历 / AI 开关：默认开启右侧面板，取消选中即收起并恢复整宽编辑区 -->
+          <t-button
+            variant="text"
+            size="small"
+            class="side-drawer-entry"
+            :class="{ 'is-open': sideOpen }"
+            :aria-pressed="sideOpen"
+            :aria-label="$t('workbench.journals.panelSwitch')"
+            @click="toggleSideDrawer"
+          >
+            <template #icon><t-icon name="calendar" size="13px" /></template>
+            {{ $t('workbench.journals.panelEntry') }}
+          </t-button>
+          <div class="mode-switch" role="group" :aria-label="$t('workbench.journals.modeSwitch')">
+            <button
+              v-for="option in modeOptions"
+              :key="option.value"
+              type="button"
+              :class="{ 'is-active': mode === option.value }"
+              :aria-pressed="mode === option.value"
+              :disabled="!currentEntry"
+              @click="switchMode(option.value)"
+            >
+              <t-icon :name="option.icon" size="12px" />
+              {{ $t(option.labelKey) }}
+            </button>
+          </div>
+          <ArchiveBadge
+            v-if="currentEntry"
+            :status="currentEntry.archive_status"
+            :archived-version="currentEntry.archived_version"
+            @action="onArchiveAction"
+          />
+        </div>
+      </Teleport>
+
+      <!-- 标题区：标题可直接改，下面一行只放状态与标签，与设计稿 .j-head 一致 -->
+      <header v-if="currentEntry" class="j-head">
+        <div class="j-title">
+          <input
+            v-if="mode === 'page'"
+            class="j-title-input"
+            :value="titleDraft"
+            :placeholder="defaultTitle"
+            :aria-label="t('workbench.journals.doc.titleLabel')"
+            spellcheck="false"
+            @input="onTitleInput"
+            @blur="commitTitle"
+            @keydown.enter.prevent="onTitleEnter"
+            @keydown.esc="onTitleEscape"
+          />
+          <span v-if="mode === 'page'" class="j-title-hint">
+            {{ t('workbench.journals.doc.titleHint') }}
+          </span>
+        </div>
+        <div class="j-chips">
+          <span class="j-chip j-chip-state">
+            <i />
+            {{ saveLabel }}<template v-if="updatedLabel"> · {{ updatedLabel }}</template>
+          </span>
+          <span class="j-chip">{{ t('workbench.journals.doc.words', { count: wordCount }) }}</span>
+          <span class="j-chip">
+            <t-icon name="lock-on" size="10px" />
+            {{ visibilityLabel }}
+          </span>
+          <!-- 系统标签：点击即切换当前手记的标签，选中态用苔绿点提示 -->
+          <button
+            v-for="tag in systemTags"
+            :key="tag.id"
+            class="j-chip j-chip-toggle"
+            :class="{ 'is-on': hasItemTag(tag) }"
+            type="button"
+            :aria-pressed="hasItemTag(tag)"
+            @click="toggleSystemTag(tag)"
+          >
+            <i v-if="hasItemTag(tag)" />
+            {{ tag.name }}
+          </button>
+          <span v-for="tag in extraTags" :key="tag.id" class="j-chip j-chip-tag">{{ tag.name }}</span>
+        </div>
+      </header>
 
       <div v-if="loadError" class="j-error">
         <t-icon name="error-circle" size="18px" />
@@ -122,119 +163,16 @@
       </div>
 
       <div v-else class="j-doc">
-        <!--
-          文档标题与信息栏只在文档形态显示。
-          无限画布是可自由摆放的画布，顶部再压一条标题/信息栏会挤占画布空间，
-          且画布本身已有卡片标题；切到画布即整块隐藏。
-        -->
-        <template v-if="mode === 'page'">
-          <!-- 文档标题：默认当天日期，可直接改名；同一天多篇靠它区分 -->
-          <div class="j-doc-head">
-            <div class="j-doc-title-row">
-              <input
-                class="j-doc-title"
-                :value="titleDraft"
-                :placeholder="defaultTitle"
-                :aria-label="t('workbench.journals.doc.titleLabel')"
-                spellcheck="false"
-                @input="onTitleInput"
-                @blur="commitTitle"
-                @keydown.enter.prevent="onTitleEnter"
-                @keydown.esc="onTitleEscape"
-              />
-              <span class="j-doc-title-hint">{{ t('workbench.journals.doc.titleHint') }}</span>
-              <!-- 系统标签开关：固定两个、默认不选中，点击即切换当前 Journal 的标签 -->
-              <div
-                v-if="systemTags.length > 0"
-                class="j-sys-tags"
-                role="group"
-                :aria-label="t('workbench.journals.doc.tags')"
-              >
-                <button
-                  v-for="tag in systemTags"
-                  :key="tag.id"
-                  class="j-sys-tag"
-                  :class="{ 'is-on': hasItemTag(tag) }"
-                  type="button"
-                  :aria-pressed="hasItemTag(tag)"
-                  @click="toggleSystemTag(tag)"
-                >
-                  <t-icon :name="hasItemTag(tag) ? 'check' : 'add'" size="11px" />
-                  <span>{{ tag.name }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 信息栏：默认收起，收起态只留一行标签；展开后是详情网格 -->
-          <section class="j-info-bar">
-            <div class="j-info-inner">
-              <div class="j-info-row">
-                <button
-                  class="j-info-trigger"
-                  type="button"
-                  :aria-expanded="infoOpen"
-                  @click="toggleInfo"
-                >
-                  {{ t('workbench.journals.doc.info') }}
-                  <t-icon :name="infoOpen ? 'chevron-up' : 'chevron-down'" size="12px" />
-                </button>
-                <div class="j-info-chips">
-                  <span v-if="updatedLabel" class="j-chip">
-                    {{ t('workbench.journals.doc.updated', { time: updatedLabel }) }}
-                  </span>
-                  <span class="j-chip">{{ t('workbench.journals.doc.words', { count: wordCount }) }}</span>
-                  <span class="j-chip">
-                    <t-icon name="lock-on" size="10px" />
-                    {{ visibilityLabel }}
-                  </span>
-                  <span
-                    v-for="tag in visibleTags"
-                    :key="tag.id"
-                    class="j-chip j-chip-tag"
-                  >{{ tag.name }}</span>
-                  <span v-if="hiddenTagCount > 0" class="j-chip j-chip-more">+{{ hiddenTagCount }}</span>
-                </div>
-              </div>
-              <div v-if="infoOpen" class="j-info-grid">
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.updatedLabel') }}</span>
-                  <span class="v">{{ updatedLabel || '—' }}</span>
-                </div>
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.wordsLabel') }}</span>
-                  <span class="v">{{ t('workbench.journals.doc.words', { count: wordCount }) }}</span>
-                </div>
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.visibility') }}</span>
-                  <span class="v">{{ visibilityLabel }}</span>
-                </div>
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.archive') }}</span>
-                  <span class="v">{{ archiveLabel }}</span>
-                </div>
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.date') }}</span>
-                  <span class="v">{{ currentEntry?.journal_date || selectedDate }}</span>
-                </div>
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.mode') }}</span>
-                  <span class="v">{{ t(`workbench.journals.mode.${mode}`) }}</span>
-                </div>
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.tags') }}</span>
-                  <span class="v">{{ itemTags.length ? itemTags.map((tag) => tag.name).join(' · ') : t('workbench.journals.doc.noTags') }}</span>
-                </div>
-                <div class="j-info-cell">
-                  <span class="k">{{ t('workbench.journals.doc.backlinks') }}</span>
-                  <button class="j-info-link" type="button" @click="backlinksOpen = true">
-                    {{ t('workbench.journals.doc.backlinksView') }}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
-        </template>
+        <!-- 纸面顶栏：保存态 + 更新时间/字数，与设计稿 .sheet__bar 同规格 -->
+        <div class="j-sheet-bar">
+          <span class="j-sheet-state">
+            <t-icon name="check" size="11px" />
+            {{ saveLabel }}
+          </span>
+          <span v-if="updatedLabel" class="j-sheet-meta">
+            {{ t('workbench.journals.doc.updated', { time: updatedLabel }) }}
+          </span>
+        </div>
         <div class="j-editor" :class="{ 'is-typeset': formatActive }">
           <div
             ref="hostRef"
@@ -312,6 +250,14 @@
             @blank="closeTemplatePicker"
             @cancel="closeTemplatePicker"
           />
+        </div>
+
+        <!-- 纸面底栏：字数与阅读时长，和设计稿 .sheet__foot 对齐 -->
+        <div class="j-sheet-foot">
+          <span>
+            {{ t('workbench.journals.doc.words', { count: wordCount }) }} ·
+            {{ t('workbench.journals.doc.reading', { minutes: readingMinutes }) }}
+          </span>
         </div>
       </div>
     </div>
@@ -459,7 +405,7 @@ import { useEditorSession } from '@/workbench/editor/use-editor-session'
 import { useAutoHideScroll } from '@/composables/useAutoHideScroll'
 import { WB_NOTE_DETAIL_EVENT, noteCardTitle } from '@/workbench/editor/note-events'
 import { createPageAIAdapter, type PageAIAdapterOptions } from '@/workbench/ai/editor-adapter'
-import { useWorkbenchPrefs, workbenchPrefsScope } from '@/workbench/use-workbench-prefs'
+import { useWorkbenchPrefs } from '@/workbench/use-workbench-prefs'
 import { useArchiveItemSync } from '@/workbench/use-archive-item-sync'
 import { type ArchiveBadgeAction } from '@/workbench/archive-status'
 import { groupByDate } from '@/workbench/journals/month-cells'
@@ -661,49 +607,21 @@ async function commitTitle() {
   }
 }
 
-/** 信息栏开合：记在本地偏好里，下次进入沿用 */
-const INFO_OPEN_KEY = 'know.workbench.journals.info-open.v1'
-function infoOpenStorageKey(): string {
-  const { tenantId, userId } = workbenchPrefsScope()
-  return tenantId && userId ? `${INFO_OPEN_KEY}:${tenantId}:${userId}` : ''
-}
-function loadInfoOpen(): boolean {
-  try {
-    const key = infoOpenStorageKey()
-    return key ? localStorage.getItem(key) === '1' : false
-  } catch {
-    return false
-  }
-}
-const infoOpen = ref(loadInfoOpen())
-function toggleInfo() {
-  infoOpen.value = !infoOpen.value
-  try {
-    const key = infoOpenStorageKey()
-    if (key) localStorage.setItem(key, infoOpen.value ? '1' : '0')
-  } catch {
-    // 隐私模式写不进去只影响下次默认态
-  }
-}
-
 /** 条目标签：详情接口不带 tags，切条目后单独拉一次 */
 const itemTags = ref<WorkbenchTag[]>([])
-/** 系统标签（工作 / 生活）：标题右侧固定渲染，默认不选中。 */
+/** 系统标签（工作 / 生活）：标题下方以胶囊呈现，点击即切换。 */
 const systemTags = ref<WorkbenchTag[]>([])
-const MAX_VISIBLE_TAGS = 2
-const visibleTags = computed(() => itemTags.value.slice(0, MAX_VISIBLE_TAGS))
-const hiddenTagCount = computed(() => Math.max(0, itemTags.value.length - MAX_VISIBLE_TAGS))
+/** 非系统标签：只做展示，不参与切换 */
+const extraTags = computed(() => {
+  const systemIds = new Set(systemTags.value.map((tag) => tag.id))
+  return itemTags.value.filter((tag) => !systemIds.has(tag.id))
+})
 
 /** 可见性徽标：条目当前只有 private / workspace 两种 */
 const visibilityLabel = computed(() =>
   currentEntry.value?.visibility === 'workspace'
     ? t('workbench.journals.doc.workspaceVisible')
     : t('workbench.journals.doc.private'),
-)
-
-/** 归档态徽标文案复用全局状态表，未归档时也给出明确文字 */
-const archiveLabel = computed(() =>
-  t(`workbench.archive.status.${currentEntry.value?.archive_status ?? 'none'}`),
 )
 
 // ---- 画布文档卡片详情（右侧抽屉） ----
@@ -998,6 +916,9 @@ const wordCount = computed(() => {
   void ready.value
   return session.markdownCount()
 })
+
+/** 阅读时长：按每分钟 300 字估算，最少 1 分钟。 */
+const readingMinutes = computed(() => Math.max(1, Math.round(wordCount.value / 300)))
 
 const aiAdapterOptions: PageAIAdapterOptions = {
   handle: () => session.editor.value,
@@ -1492,10 +1413,6 @@ async function syncQuery() {
   })
 }
 
-function goBack() {
-  void router.push({ name: 'workbenchRecent' })
-}
-
 watch(
   () => props.date,
   (next) => {
@@ -1593,8 +1510,11 @@ void (async () => {
   flex: 1;
   min-height: 0;
   display: flex;
+  gap: var(--app-space-4);
+  /* 页面级留白：七日条 / 标题 / 纸面 / 右侧栏共用同一圈内边距（设计稿 .page） */
+  padding: var(--app-space-3) var(--app-space-5) var(--app-space-4);
   position: relative;
-  background: var(--td-bg-color-page);
+  background: var(--sop-paper);
 }
 
 .journals-main {
@@ -1602,52 +1522,126 @@ void (async () => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--td-bg-color-container);
+  background: var(--sop-paper);
 }
 
+/* 标题区：衬线大标题 + 一行状态胶囊（设计稿 .j-head） */
 .j-head {
+  flex: none;
+  padding: 2px 0 6px;
+  margin-bottom: var(--app-space-3);
+}
+
+.j-title {
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
-  padding: var(--app-space-1) var(--app-space-4);
-  border-bottom: 1px solid var(--td-component-stroke);
 }
 
-.j-crumb {
-  /* 窗口很窄时优先让面包屑收缩，避免挤压右侧操作按钮 */
+/* 标题可直接改：悬停出现虚线下划线，聚焦时换成苔绿细线 */
+.j-title-input {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
+  width: 14em;
+  min-width: 8em;
+  padding-bottom: 2px;
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  background: transparent;
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-4xl);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--sop-ink);
+  outline: 0;
+  transition: border-color var(--app-motion-fast) ease;
+
+  &:hover { border-bottom-color: var(--sop-line-2); }
+  &:focus { border-bottom-color: color-mix(in srgb, var(--sop-moss) 45%, transparent); }
+}
+
+.j-title-hint {
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--sop-line-2);
+}
+
+/* 状态与标签胶囊：与设计稿 .chip 同规格 */
+.j-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-top: var(--app-space-3);
+}
+
+.j-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-card);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-ink-2);
   white-space: nowrap;
+}
+
+.j-chip i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss);
+}
+
+.j-chip-state { color: var(--sop-moss); }
+
+/* 系统标签：未选中只有描边，选中后苔绿浅底 + 圆点 */
+.j-chip-toggle {
+  cursor: pointer;
+  color: var(--sop-muted);
+  transition:
+    border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
+
+  &:hover {
+    border-color: var(--sop-line-2);
+    color: var(--sop-ink-2);
+  }
+
+  &.is-on {
+    border-color: color-mix(in srgb, var(--sop-moss) 25%, transparent);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+  }
+}
+
+.j-chip-tag { background: var(--sop-surface-soft); }
+
+/* 手记动作：Teleport 到工作台顶栏，左组动作 + 右侧视图/归档 */
+.j-acts {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--app-space-1);
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
-
-  .sep {
-    opacity: 0.6;
-  }
+  gap: 2px;
 }
 
-/* 面包屑末级：当前文档标题，超长省略；不再单独占一行标题 */
-.j-crumb-title {
-  min-width: 0;
-  max-width: 260px;
-  overflow: hidden;
-  color: var(--td-text-color-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.j-acts-spacer { flex: 1; }
 
-.j-save-state {
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
-
-  &.is-error,
-  &.is-conflict {
-    color: var(--td-error-color);
-  }
+.j-act-n {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  line-height: 15px;
+  text-align: center;
 }
 
 .spacer {
@@ -1659,21 +1653,23 @@ void (async () => {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-xs);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
 
   button {
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 2px var(--app-space-2);
+    height: 23px;
+    padding: 0 var(--app-space-2);
     border-radius: var(--app-radius-xs);
     font-size: var(--app-text-2xs);
-    color: var(--td-text-color-secondary);
+    color: var(--sop-muted);
 
     &.is-active {
-      background: var(--td-brand-color-1);
-      color: var(--td-brand-color);
+      background: var(--sop-moss-tint);
+      color: var(--sop-moss);
     }
 
     &:disabled {
@@ -1693,227 +1689,55 @@ void (async () => {
    * 这里仍把条目页沿用的占位变量归零，避免 AI 条、关联卡片层等按 52px 偏移。
    */
   --workbench-format-bar-height: 0px;
+  /* 纸面：独立的会话卡片，与设计稿 .sheet 一致（不做 overflow 裁切，避免浮层被切） */
+  margin: 0;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
+  box-shadow: var(--sop-shadow-panel);
 }
 
-/* 标题区：与正文列同宽，仅底部一条极淡的悬停分隔线 */
-.j-doc-head {
+/* 纸面顶栏：保存态在左，更新时间与字数在右 */
+.j-sheet-bar {
   flex: none;
-  padding: var(--app-space-5) 0 0;
-}
-
-.j-doc-title-row {
-  /* 与上游 page-root-block-container 同宽同留白：标题左缘与正文首字对齐 */
-  box-sizing: border-box;
-  width: min(var(--affine-editor-width, 720px), 100%);
-  margin: 0 auto;
-  padding: 0 24px;
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-}
-
-.j-doc-title {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  outline: 0;
-  background: transparent;
-  font-family: inherit;
-  font-size: var(--app-text-4xl);
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
-  color: var(--td-text-color-primary);
-  transition: border-color var(--app-motion-fast) ease;
-
-  &::placeholder {
-    color: var(--td-text-color-placeholder);
-  }
-
-  &:hover {
-    border-bottom-color: var(--td-component-stroke);
-  }
-
-  &:focus {
-    border-bottom-color: var(--td-brand-color);
-  }
-}
-
-/* 提示常隐，悬停或聚焦时才出现，避免抢标题的注意力；窄窗口下不占位 */
-.j-doc-title-hint {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity var(--app-motion-fast) ease;
-
-  .j-doc-title-row:hover &,
-  .j-doc-title:focus ~ & {
-    opacity: 1;
-  }
-}
-
-/* 系统标签开关：标题行右端两枚固定小胶囊，默认未选中 */
-.j-sys-tags {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.j-sys-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: 999px;
-  background: transparent;
-  font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
-  cursor: pointer;
-  transition:
-    color var(--app-motion-fast) ease,
-    border-color var(--app-motion-fast) ease,
-    background var(--app-motion-fast) ease;
-
-  &:hover {
-    color: var(--td-text-color-secondary);
-    border-color: var(--td-brand-color-light);
-  }
-
-  &.is-on {
-    border-color: transparent;
-    background: var(--td-brand-color);
-    color: #fff;
-  }
-}
-
-/* 信息栏：默认收起一行，展开后在标题下方长出一片详情网格 */
-.j-info-bar {
-  flex: none;
-  border-bottom: 1px solid var(--td-component-stroke);
-}
-
-.j-info-inner {
-  /* 与标题行一致：同一列宽与 24px 内边距 */
-  box-sizing: border-box;
-  width: min(var(--affine-editor-width, 720px), 100%);
-  margin: 0 auto;
-  padding: 0 24px;
-}
-
-.j-info-row {
-  min-height: 38px;
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--sop-line);
 }
 
-.j-info-trigger {
-  flex: none;
+.j-sheet-state {
   display: inline-flex;
   align-items: center;
-  gap: var(--app-space-1);
-  padding: var(--app-space-1) 0;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
-  cursor: pointer;
-
-  &:hover {
-    color: var(--td-brand-color);
-  }
-}
-
-/* 标签行：单行不换行，超出部分被裁掉（用 +N 提示还有多少） */
-.j-info-chips {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-1);
-  overflow: hidden;
-}
-
-.j-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 21px;
-  padding: 0 var(--app-space-2);
-  border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-secondarycontainer);
+  gap: 4px;
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-secondary);
-  white-space: nowrap;
+  letter-spacing: 0.06em;
+  color: var(--sop-moss);
 }
 
-.j-chip-tag {
-  border: 1px solid var(--td-component-stroke);
-  background: var(--td-bg-color-container);
+.j-sheet-meta {
+  margin-left: auto;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.04em;
+  color: var(--sop-muted);
 }
 
-.j-chip-more {
-  border: 1px dashed var(--td-component-stroke);
-  background: transparent;
-  color: var(--td-text-color-placeholder);
-}
-
-/* 展开态详情：四列网格，与标题列为同一宽度 */
-.j-info-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--app-space-2) var(--app-space-4);
-  padding: var(--app-space-2) 0 var(--app-space-3);
-  border-top: 1px dashed var(--td-component-stroke);
-}
-
-.j-info-cell {
+/* 纸面底栏：字数与阅读时长 */
+.j-sheet-foot {
+  flex: none;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-
-  .k {
-    font-size: var(--app-text-2xs);
-    color: var(--td-text-color-placeholder);
-  }
-
-  .v {
-    font-size: var(--app-text-sm);
-    color: var(--td-text-color-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.j-info-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  font-size: var(--app-text-sm);
-  color: var(--td-brand-color);
-  text-align: left;
-  cursor: pointer;
-
-  &:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 1px solid var(--sop-line);
+  background: var(--sop-card);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.04em;
+  color: var(--sop-muted);
 }
 
 .j-editor {
@@ -1957,47 +1781,50 @@ void (async () => {
   border-radius: var(--app-radius-xs);
 
   &.is-open {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
   }
 }
 
 /* ===== 右侧栏：顶部切换标签 + 关闭按钮 + 日历 / AI 面板 ===== */
 .j-side {
   flex: none;
-  width: 340px;
+  width: 296px;
   max-width: 92vw;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: var(--app-space-3);
   overflow: hidden;
-  border-left: 1px solid var(--td-component-stroke);
-  background: var(--td-bg-color-container);
+  background: transparent;
   transition: width var(--app-motion-base) ease;
 
   /* 收起：宽度归零并移出布局，编辑区 / 顶栏 / 星期条重新铺满（保留 DOM 以免丢 AI 挂载点） */
   &:not(.is-open) {
     width: 0;
-    border-left-width: 0;
     visibility: hidden;
     transition: width var(--app-motion-base) ease, visibility 0s linear var(--app-motion-base);
   }
 }
 
+/* 日历 / AI 切换：独立小纸卡，与下方月历卡之间留 12px（设计稿 .rail-tabs） */
 .j-side-head {
   flex: none;
-  min-width: 340px;
+  box-sizing: border-box;
+  min-width: 296px;
   display: flex;
   align-items: center;
-  border-bottom: 1px solid var(--td-component-stroke);
+  padding: 3px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
 }
 
 .j-side-tabs {
   flex: 1;
   min-width: 0;
   display: flex;
-  gap: 4px;
-  padding: var(--app-space-2);
+  gap: 2px;
 }
 
 .j-side-close {
@@ -2008,34 +1835,34 @@ void (async () => {
   display: grid;
   place-items: center;
   border-radius: var(--app-radius-sm);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-muted);
 
   &:hover {
-    background: var(--td-bg-color-secondarycontainer);
-    color: var(--td-text-color-primary);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 }
 
 .j-side-tab {
   flex: 1;
-  height: 30px;
+  height: 27px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   border-radius: var(--app-radius-sm);
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-muted);
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    background: var(--td-bg-color-container-hover);
-    color: var(--td-text-color-primary);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 
   &.is-active {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
   }
 
   &:disabled {
@@ -2046,9 +1873,11 @@ void (async () => {
 
 .j-side-body {
   flex: 1;
-  min-width: 340px;
+  min-width: 296px;
   min-height: 0;
   display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
 }
 
 /* AI 面板由 PageAILayer Teleport 进来，铺满右侧栏剩余高度 */
@@ -2090,13 +1919,13 @@ void (async () => {
   align-items: center;
   gap: 8px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--td-component-stroke);
+  border-bottom: 1px solid var(--sop-line);
 }
 
 .jb-start-label {
   margin-right: 4px;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 }
 
 .jb-chip {
@@ -2105,19 +1934,19 @@ void (async () => {
   gap: 4px;
   height: 26px;
   padding: 0 10px;
-  border-radius: var(--td-radius-pill, 999px);
-  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--app-radius-pill, 999px);
+  background: var(--sop-surface-soft);
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
   cursor: pointer;
   pointer-events: auto;
 
   :deep(.t-icon) {
-    color: var(--td-brand-color);
+    color: var(--sop-moss);
   }
 
   &:hover {
-    background: var(--td-bg-color-secondarycontainer-hover);
+    background: var(--sop-surface-soft-hover);
   }
 }
 
@@ -2126,24 +1955,24 @@ void (async () => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 0;
-  border-bottom: 1px solid var(--td-component-stroke);
+  border-bottom: 1px solid var(--sop-line);
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 }
 
 .jb-show {
   height: 24px;
   padding: 0 10px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--td-radius-pill, 999px);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill, 999px);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
   cursor: pointer;
   pointer-events: auto;
 
   &:hover {
-    border-color: var(--td-brand-color);
-    color: var(--td-brand-color);
+    border-color: var(--sop-moss);
+    color: var(--sop-moss);
   }
 }
 
@@ -2153,7 +1982,7 @@ void (async () => {
   display: grid;
   place-items: center;
   font-size: var(--app-text-md);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .j-empty {
@@ -2173,27 +2002,27 @@ void (async () => {
   display: grid;
   place-items: center;
   border-radius: var(--app-radius-lg);
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
 }
 
 .je-date {
   margin: 0;
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .j-empty h2 {
   margin: 0;
   font-size: var(--app-text-xl);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 }
 
 .je-hint {
   margin: 0 0 var(--app-space-2);
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
 }
 
 .je-choice {
@@ -2208,7 +2037,7 @@ void (async () => {
   justify-content: center;
   gap: var(--app-space-3);
   font-size: var(--app-text-md);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 /* 关联入口：有角标时带一个圆点数字，没有则只是一枚普通文字按钮 */
@@ -2244,7 +2073,7 @@ void (async () => {
  */
 .j-editor :deep(affine-edgeless-note.wb-doc-note:not(:has(.edgeless-note-container[data-editing='true'])) edgeless-note-background) {
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--td-text-color-primary) 11%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--sop-ink) 11%, transparent),
     0 1px 2px rgba(16, 24, 40, 0.05),
     0 16px 36px -20px rgba(16, 24, 40, 0.3) !important;
   transition: box-shadow 0.18s ease;
@@ -2252,7 +2081,7 @@ void (async () => {
 
 .j-editor :deep(affine-edgeless-note.wb-doc-note:hover:not(:has(.edgeless-note-container[data-editing='true'])) edgeless-note-background) {
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--td-text-color-primary) 22%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--sop-ink) 22%, transparent),
     0 2px 4px rgba(16, 24, 40, 0.07),
     0 22px 44px -22px rgba(16, 24, 40, 0.38) !important;
 }
@@ -2264,7 +2093,7 @@ void (async () => {
   display: block;
   margin: 0 0 12px;
   padding: 0 0 10px;
-  border-bottom: 1px solid var(--td-component-stroke);
+  border-bottom: 1px solid var(--sop-line);
 }
 
 .j-editor :deep(affine-edgeless-note.wb-doc-note .wb-note-head) {
@@ -2272,7 +2101,7 @@ void (async () => {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
   cursor: pointer;
   user-select: none;
 }
@@ -2280,7 +2109,7 @@ void (async () => {
 .j-editor :deep(affine-edgeless-note.wb-doc-note .wb-note-head-icon) {
   display: inline-flex;
   flex: none;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .j-editor :deep(affine-edgeless-note.wb-doc-note .wb-note-head-title) {
@@ -2289,7 +2118,7 @@ void (async () => {
   overflow: hidden;
   font-size: var(--app-text-sm);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2302,12 +2131,12 @@ void (async () => {
   width: 22px;
   height: 22px;
   border-radius: var(--app-radius-xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   cursor: pointer;
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
-    color: var(--td-brand-color);
+    background: var(--sop-surface-soft);
+    color: var(--sop-moss);
   }
 }
 </style>

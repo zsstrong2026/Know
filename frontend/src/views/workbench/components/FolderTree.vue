@@ -466,43 +466,43 @@ defineExpose({ startCreate })
   gap: 1px;
 }
 
-/* 胶囊行：与 WorkbenchNav 的一级菜单保持同一套圆角与悬停语言 */
+/* 文件夹行：与一级菜单同一档高度与圆角（设计稿 .folder） */
 .ft-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 29px;
+  height: 30px;
   /* 拖拽中的三种落点提示：上下是排序线，整行底色是「放进去」 */
   &.is-dragging {
     opacity: 0.45;
   }
 
   &.drop-before {
-    box-shadow: inset 0 2px 0 var(--td-brand-color);
+    box-shadow: inset 0 2px 0 var(--sop-moss);
   }
 
   &.drop-after {
-    box-shadow: inset 0 -2px 0 var(--td-brand-color);
+    box-shadow: inset 0 -2px 0 var(--sop-moss);
   }
 
   &.drop-inside {
-    background: var(--td-brand-color-light);
+    background: var(--sop-moss-tint);
   }
   padding-right: var(--app-space-2);
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-radius-sm);
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
   text-align: left;
   transition: background-color var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
-    color: var(--td-text-color-primary);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 
   &.is-active {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color-7);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
     font-weight: 500;
   }
 }
@@ -522,22 +522,22 @@ defineExpose({ startCreate })
   border: 0;
   border-radius: var(--app-radius-xs);
   background: transparent;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   cursor: pointer;
 
   &:hover {
-    background: var(--td-bg-color-secondarycontainer);
-    color: var(--td-text-color-primary);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 }
 
 .ft-icon {
   flex: none;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-line-2);
 }
 
 .ft-row.is-active .ft-icon {
-  color: var(--td-brand-color-7);
+  color: var(--sop-moss);
 }
 
 .ft-name {
@@ -554,13 +554,14 @@ defineExpose({ startCreate })
   min-width: 14px;
   margin-left: 2px;
   text-align: right;
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
   font-variant-numeric: tabular-nums;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .ft-row.is-active .ft-count {
-  color: var(--td-brand-color-7);
+  color: var(--sop-moss);
 }
 
 .ft-input {
@@ -568,10 +569,10 @@ defineExpose({ startCreate })
   min-width: 0;
   height: 22px;
   padding: 0 6px;
-  border: 1px solid var(--td-brand-color);
+  border: 1px solid color-mix(in srgb, var(--sop-moss) 45%, transparent);
   border-radius: var(--app-radius-xs);
-  background: var(--td-bg-color-container);
-  color: var(--td-text-color-primary);
+  background: var(--sop-card);
+  color: var(--sop-ink);
   font-family: var(--app-font-family);
   font-size: var(--app-text-sm);
   outline: none;
@@ -587,33 +588,33 @@ defineExpose({ startCreate })
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-radius-sm);
   background: transparent;
-  color: var(--td-text-color-secondary);
+  color: var(--sop-muted);
   /* 常驻可见但弱化，保证文件夹操作可发现；悬停/选中时提亮 */
   opacity: 0.55;
   cursor: pointer;
   transition: opacity var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
 
   &:hover {
-    background: var(--td-bg-color-secondarycontainer);
-    color: var(--td-brand-color);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 }
 
 .ft-row.is-active .ft-more {
   opacity: 0.8;
-  color: var(--td-brand-color-7);
+  color: var(--sop-moss);
 }
 
 .ft-row:hover .ft-more,
 .ft-row:focus-within .ft-more {
   opacity: 1;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
 }
 
 .ft-row:hover .ft-more:hover {
-  color: var(--td-brand-color);
+  color: var(--sop-moss);
 }
 
 .ft-row--create {
@@ -629,12 +630,12 @@ defineExpose({ startCreate })
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 29px;
+  height: 30px;
   padding: 0 9px;
   border: 0;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--app-radius-sm);
   background: transparent;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   font-family: var(--app-font-family);
   font-size: var(--app-text-sm);
   text-align: left;
@@ -642,8 +643,8 @@ defineExpose({ startCreate })
   transition: background-color var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
-    color: var(--td-text-color-primary);
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
   }
 }
 </style>

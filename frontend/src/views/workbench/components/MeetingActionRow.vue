@@ -18,17 +18,15 @@
     <div class="mar-body">
       <div class="mar-desc">{{ item.description }}</div>
       <div class="mar-refs">
-        <span v-if="item.owner?.trim()" class="mar-chip">
-          <t-icon name="user" size="11px" />{{ item.owner.trim() }}
-        </span>
-        <span v-else class="mar-chip is-amber">{{ t('workbench.meeting.detail.actions.ownerMissing') }}</span>
-        <span v-if="item.due?.trim()" class="mar-chip">
-          {{ t('workbench.meeting.detail.actions.due', { date: item.due.trim() }) }}
-        </span>
         <button type="button" class="mar-ts mono" @click.stop="emit('seek')">
           {{ formatMeetingTimestamp(item.atMs) }}
         </button>
-        <span v-if="item.evidence" class="mar-evidence">“{{ item.evidence }}”</span>
+        <span v-if="item.owner?.trim()" class="mar-ref">{{ item.owner.trim() }}</span>
+        <span v-else class="mar-ref is-amber">{{ t('workbench.meeting.detail.actions.ownerMissing') }}</span>
+        <span v-if="item.due?.trim()" class="mar-ref">
+          {{ t('workbench.meeting.detail.actions.due', { date: item.due.trim() }) }}
+        </span>
+        <span v-if="item.evidence" class="mar-evidence">原话：{{ item.evidence }}</span>
       </div>
     </div>
   </div>
@@ -62,31 +60,31 @@ const { t } = useI18n()
 </script>
 
 <style lang="less" scoped>
-/* 原型 .ai-row */
+/* 原型 .todo：一行的纸卡，勾选 + 描述 + 引用信息 */
 .mar {
   display: flex;
-  gap: 10px;
-  padding: 10px 11px;
-  margin-bottom: 8px;
-  border: 1px solid var(--td-component-stroke);
+  gap: 9px;
+  padding: 9px 10px;
+  margin-bottom: 7px;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
+  background: var(--sop-card);
 }
 
 .mar-chk {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   margin-top: 2px;
   display: grid;
   place-items: center;
-  border: 1.5px solid var(--td-component-stroke);
+  border: 1.5px solid var(--sop-line-2);
   border-radius: var(--app-radius-xs);
   color: #fff;
 
   .mar.is-on & {
-    background: var(--td-brand-color);
-    border-color: var(--td-brand-color);
+    background: var(--sop-moss);
+    border-color: var(--sop-moss);
   }
 }
 
@@ -96,47 +94,46 @@ const { t } = useI18n()
 }
 
 .mar-desc {
-  font-size: var(--app-text-sm);
+  font-size: var(--app-text-xs);
   line-height: 1.7;
-  color: var(--td-text-color-primary);
+  color: var(--sop-ink);
+
+  .mar.is-on & {
+    color: var(--sop-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--sop-line-2);
+  }
 }
 
 .mar-refs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 7px;
+  margin-top: 4px;
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
-.mar-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 6px;
-  border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
-  line-height: 18px;
-
+/* 负责人 / 截止：纯文字，不再做胶囊，避免和状态标签抢注意力 */
+.mar-ref {
   &.is-amber {
-    background: var(--td-warning-color-1);
-    color: var(--td-warning-color-7);
+    color: var(--sop-amber);
   }
 }
 
 .mar-ts {
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: var(--app-radius-xs);
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color-7);
-  font-family: var(--app-font-mono, monospace);
-  line-height: 18px;
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+  font-family: var(--sop-mono);
+  line-height: 17px;
+  cursor: pointer;
 
   &:hover {
-    background: var(--td-brand-color-2);
+    background: color-mix(in srgb, var(--sop-moss) 14%, transparent);
   }
 }
 
@@ -144,11 +141,15 @@ const { t } = useI18n()
   font-variant-numeric: tabular-nums;
 }
 
+/* 原话证据：弱化成一行省略，避免长句把引用行撑开 */
 .mar-evidence {
   min-width: 0;
+  max-width: 30em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--td-text-color-placeholder);
+  font-family: var(--app-font-family);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-line-2);
 }
 </style>

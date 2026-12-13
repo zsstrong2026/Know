@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <!--
     会议详情页（对齐原型 .detail-head / .player / .statebar / .tabs）。
   -->
@@ -185,6 +185,15 @@
           <t-icon :name="playing ? 'pause' : 'play'" size="16px" />
         </button>
         <div class="mdt-track">
+          <!-- 声浪：96 根柱，播放头之前的柱子加深（原型 .pwave） -->
+          <div class="mdt-wave" aria-hidden="true">
+            <i
+              v-for="(height, index) in waveBars"
+              :key="index"
+              :class="{ 'is-past': isWavePast(index) }"
+              :style="{ height: `${height}%` }"
+            />
+          </div>
           <div
             ref="barRef"
             class="mdt-bar"
@@ -226,33 +235,49 @@
       <!-- 主区（Tab）与右栏（说话人 / 来源）两列；窄屏时右栏落到下方 -->
       <div class="mdt-grid">
         <div class="mdt-main">
-          <t-tabs v-model="activeTab" class="mdt-tabs">
-            <t-tab-panel value="summary" :label="summaryTabLabel">
-              <MeetingSummary :record="record" :summary="record.summary ?? null" @seek="seekTo" @show-actions="activeTab = 'actions'" />
-            </t-tab-panel>
-            <t-tab-panel value="timeline" :label="timelineTabLabel">
-              <MeetingTimeline
-                :segments="record.segments"
-                :speaker-map="record.speaker_map"
-                :slice-state="record.slice_state"
-                :duration-ms="record.duration_ms"
-                :current-ms="currentMs"
-                @seek="seekTo"
-              />
-            </t-tab-panel>
-            <t-tab-panel value="actions" :label="actionsTabLabel">
-              <MeetingActions
-                ref="actionsRef"
-                :record="record"
-                :linked-doc-title="linkedDocTitle"
-                @seek="seekTo"
-                @synced="onActionsSynced"
-              />
-            </t-tab-panel>
-            <t-tab-panel value="echo" :label="echoTabLabel">
-              <MeetingEchoWall :record="record" />
-            </t-tab-panel>
-          </t-tabs>
+          <!-- 详情页签：下划线式，转写 / 事项带计数（原型 .dtabs） -->
+          <div class="mdt-tabs" role="tablist">
+            <button
+              v-for="tab in detailTabs"
+              :key="tab.value"
+              type="button"
+              class="mdt-tab"
+              :class="{ 'is-on': activeTab === tab.value }"
+              role="tab"
+              :aria-selected="activeTab === tab.value"
+              @click="activeTab = tab.value"
+            >
+              {{ tab.label }}
+              <span v-if="tab.count" class="mdt-tab-n">{{ tab.count }}</span>
+            </button>
+          </div>
+          <div class="mdt-tabbody">
+            <MeetingSummary
+              v-show="activeTab === 'summary'"
+              :record="record"
+              :summary="record.summary ?? null"
+              @seek="seekTo"
+              @show-actions="activeTab = 'actions'"
+            />
+            <MeetingTimeline
+              v-show="activeTab === 'timeline'"
+              :segments="record.segments"
+              :speaker-map="record.speaker_map"
+              :slice-state="record.slice_state"
+              :duration-ms="record.duration_ms"
+              :current-ms="currentMs"
+              @seek="seekTo"
+            />
+            <MeetingActions
+              v-show="activeTab === 'actions'"
+              ref="actionsRef"
+              :record="record"
+              :linked-doc-title="linkedDocTitle"
+              @seek="seekTo"
+              @synced="onActionsSynced"
+            />
+            <MeetingEchoWall v-show="activeTab === 'echo'" :record="record" />
+          </div>
         </div>
 
         <div class="mdt-side">
@@ -300,9 +325,9 @@
  * 用 axios 拉成 Blob 再 createObjectURL。代价是整段音频进内存、丢掉 Range，
  * 但 blob URL 在本地可 seek，拖动进度与点击跳播都不受影响。
  */
-import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Icon, MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
 import MeetingTimeline from './MeetingTimeline.vue'
 import MeetingSummary from './MeetingSummary.vue'
 import MeetingActions from './MeetingActions.vue'
@@ -311,6 +336,7 @@ import MeetingSidePanel from './MeetingSidePanel.vue'
 import MeetingExportDialog from './MeetingExportDialog.vue'
 import {
   fetchMeetingAudio,
+  fetchMeetingWaveform,
   getMeetingRecording,
   getWorkbenchItem,
   meetingStatusLabel,
@@ -590,6 +616,73 @@ const progressPercent = computed(() => {
   return Math.min(100, Math.max(0, (currentMs.value / displayTotalMs.value) * 100))
 })
 
+// ---- 声浪：优先用后端算出的真实峰值，拿不到时回落到确定性伪波形 ----
+/** 柱子数量：与原型 .pwave 一致 96 根 */
+const WAVE_BARS = 96
+
+/** 后端返回的 0..1 峰值（600 桶）；空数组表示当前没有可用峰值 */
+const wavePeaks = ref<number[]>([])
+
+const waveBars = computed(() => {
+  const real = wavePeaks.value
+  if (real.length > 0) {
+    // 真实峰值：按柱子数重采样，每根取所在区间的最大值
+    return Array.from({ length: WAVE_BARS }, (_, index) => {
+      const start = Math.floor((index / WAVE_BARS) * real.length)
+      const end = Math.max(start + 1, Math.floor(((index + 1) / WAVE_BARS) * real.length))
+      let peak = 0
+      for (let i = start; i < end && i < real.length; i += 1) {
+        peak = Math.max(peak, real[i])
+      }
+      return Math.round(10 + peak * 86)
+    })
+  }
+
+  // 回落：由记录 id 派生的伪波形，同一段录音每次进来形状一致
+  const rec = record.value
+  const seed = `${rec?.id ?? ''}:${rec?.duration_ms ?? 0}`
+  let hash = 2166136261
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  const rand = (index: number) => {
+    let h = hash ^ Math.imul(index + 1, 2654435761)
+    h = Math.imul(h ^ (h >>> 13), 1274126177)
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295
+  }
+  return Array.from({ length: WAVE_BARS }, (_, index) => {
+    // 正弦包络让中段高、首尾低，看起来像一段真实录音
+    const envelope = 0.55 + 0.45 * Math.sin(((index + 1) / WAVE_BARS) * Math.PI)
+    return Math.round(14 + (0.35 + rand(index) * 0.65) * envelope * 80)
+  })
+})
+
+/** 拉一次真实峰值；失败（音频已清理 / 后端未升级）就静默回落 */
+async function loadWaveform(id: string) {
+  try {
+    wavePeaks.value = await fetchMeetingWaveform(id)
+  } catch {
+    wavePeaks.value = []
+  }
+}
+
+watch(
+  () => record.value?.id ?? '',
+  (id) => {
+    wavePeaks.value = []
+    if (id) void loadWaveform(id)
+  },
+  { immediate: true },
+)
+
+/** 播放头是否已经越过某根柱子：与进度条同一口径 */
+function isWavePast(index: number): boolean {
+  const total = displayTotalMs.value
+  if (!total) return false
+  return ((index + 1) / WAVE_BARS) * total <= currentMs.value
+}
+
 /** 有转写与纪要才有可导出的正文；failed / 转写中只给重试入口。 */
 const canExport = computed(() => {
   const rec = record.value
@@ -602,30 +695,28 @@ const canExport = computed(() => {
 const hasActionItems = computed(() => (record.value?.summary?.actionItems?.length ?? 0) > 0)
 
 /**
- * Tab 标题（对齐原型 .tab 的「图标 + 文字」）。
+ * 详情页签：纪要 / 转写 / 事项 / 回音壁。
  *
- * t-tab-panel 的 label 支持传渲染函数，这里统一拼成「图标 + 文案」，
- * 图标与原型一致：纪要=spark（ai）、时间轴=wave（activity）、事项=todo（task）。
+ * 原型里转写与事项后面带计数徽标，这里用同一份数据算：
+ * 转写 = 片段数，事项 = 纪要抽出的待办数。
  */
-function tabLabel(icon: string, text: string) {
-  return () => h('span', { class: 'mdt-tab-label' }, [
-    h(Icon, { name: icon, size: '14px' }),
-    h('span', text),
-  ])
-}
-
-const summaryTabLabel = computed(() =>
-  tabLabel('ai', t('workbench.meeting.detail.tabs.summary')),
-)
-const timelineTabLabel = computed(() =>
-  tabLabel('activity', t('workbench.meeting.detail.tabs.timeline')),
-)
-const actionsTabLabel = computed(() =>
-  tabLabel('task', t('workbench.meeting.detail.tabs.actions')),
-)
-const echoTabLabel = computed(() =>
-  tabLabel('chat', t('workbench.meeting.detail.tabs.echo')),
-)
+const detailTabs = computed(() => {
+  const rec = record.value
+  return [
+    { value: 'summary' as const, label: t('workbench.meeting.detail.tabs.summary'), count: 0 },
+    {
+      value: 'timeline' as const,
+      label: t('workbench.meeting.detail.tabs.timeline'),
+      count: rec?.segments?.length ?? 0,
+    },
+    {
+      value: 'actions' as const,
+      label: t('workbench.meeting.detail.tabs.actions'),
+      count: rec?.summary?.actionItems?.length ?? 0,
+    },
+    { value: 'echo' as const, label: t('workbench.meeting.detail.tabs.echo'), count: 0 },
+  ]
+})
 
 /**
  * 头部「同步事项」：先切到事项 Tab 再拉起确认弹窗。
@@ -1138,7 +1229,7 @@ defineExpose({
   gap: var(--app-space-3);
   flex: none;
   padding: var(--app-space-4) var(--app-space-5) var(--app-space-3);
-  border-bottom: 1px solid var(--td-component-stroke);
+  border-bottom: 1px solid var(--sop-line);
 }
 
 /* 原型 .detail-head .back：描边方形返回键 */
@@ -1148,11 +1239,11 @@ defineExpose({
   flex: none;
   margin-top: 2px;
   border-radius: var(--app-radius-md);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
 
   &:hover {
-    border-color: var(--td-brand-color);
-    color: var(--td-brand-color-7);
+    border-color: var(--sop-moss);
+    color: var(--sop-moss);
   }
 }
 
@@ -1162,10 +1253,12 @@ defineExpose({
 
   h2 {
     margin: 0;
+    font-family: var(--sop-serif);
     font-size: var(--app-text-xl);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--td-text-color-primary);
+    letter-spacing: 0.02em;
+    color: var(--sop-ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1190,11 +1283,11 @@ defineExpose({
   cursor: text;
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
+    background: var(--sop-surface-soft);
   }
 
   &.is-placeholder {
-    color: var(--td-text-color-placeholder);
+    color: var(--sop-muted);
   }
 }
 
@@ -1203,10 +1296,10 @@ defineExpose({
   width: 100%;
   padding: 1px 6px;
   margin: -1px -6px;
-  border: 1px solid var(--td-brand-color);
+  border: 1px solid var(--sop-moss);
   border-radius: var(--app-radius-xs);
-  background: var(--td-bg-color-container);
-  color: var(--td-text-color-primary);
+  background: var(--sop-card);
+  color: var(--sop-ink);
   font-size: var(--app-text-xl);
   font-weight: 600;
   line-height: 1.3;
@@ -1214,7 +1307,7 @@ defineExpose({
   outline: none;
 
   &::placeholder {
-    color: var(--td-text-color-placeholder);
+    color: var(--sop-muted);
   }
 }
 
@@ -1225,7 +1318,7 @@ defineExpose({
   gap: 10px;
   flex-wrap: wrap;
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .mdt-meta-item {
@@ -1245,27 +1338,27 @@ defineExpose({
   border-radius: var(--app-radius-pill);
   font-size: var(--app-text-2xs);
   font-weight: 500;
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
 
   &.is-green {
-    background: var(--td-success-color-1);
-    color: var(--td-success-color-7);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
   }
 
   &.is-blue {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color-7);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
   }
 
   &.is-amber {
-    background: var(--td-warning-color-1);
-    color: var(--td-warning-color-7);
+    background: var(--sop-amber-bg);
+    color: var(--sop-amber);
   }
 
   &.is-red {
-    background: var(--td-error-color-1);
-    color: var(--td-error-color-7);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
   }
 }
 
@@ -1277,7 +1370,7 @@ defineExpose({
   justify-content: center;
   gap: var(--app-space-2);
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .mdt-body {
@@ -1303,21 +1396,21 @@ defineExpose({
   border: 1px solid transparent;
 
   &.is-inflight {
-    background: var(--td-brand-color-1);
-    border-color: var(--td-brand-color-3);
-    color: var(--td-brand-color-7);
+    background: var(--sop-moss-tint);
+    border-color: var(--sop-moss-bright);
+    color: var(--sop-moss);
   }
 
   &.is-warn {
-    background: var(--td-warning-color-1);
-    border-color: var(--td-warning-color-3);
-    color: var(--td-warning-color-7);
+    background: var(--sop-amber-bg);
+    border-color: var(--sop-amber-3);
+    color: var(--sop-amber);
   }
 
   &.is-err {
-    background: var(--td-error-color-1);
-    border-color: var(--td-error-color-3);
-    color: var(--td-error-color-7);
+    background: var(--sop-red-bg);
+    border-color: var(--sop-red-3);
+    color: var(--sop-red);
   }
 }
 
@@ -1358,14 +1451,14 @@ defineExpose({
   align-items: center;
   gap: 5px;
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 
   &.is-done {
-    color: var(--td-brand-color-7);
+    color: var(--sop-moss);
   }
 
   &.is-now {
-    color: var(--td-text-color-primary);
+    color: var(--sop-ink);
     font-weight: 500;
   }
 }
@@ -1376,19 +1469,19 @@ defineExpose({
   display: grid;
   place-items: center;
   border-radius: 50%;
-  border: 1.5px solid var(--td-component-stroke);
+  border: 1.5px solid var(--sop-line);
   font-size: 9px;
 }
 
 .mdt-step.is-done .mdt-step-n {
-  background: var(--td-brand-color);
-  border-color: var(--td-brand-color);
+  background: var(--sop-moss);
+  border-color: var(--sop-moss);
   color: #fff;
 }
 
 .mdt-step.is-now .mdt-step-n {
-  border-color: var(--td-brand-color);
-  color: var(--td-brand-color-7);
+  border-color: var(--sop-moss);
+  color: var(--sop-moss);
 }
 
 /* 原型 .player */
@@ -1399,9 +1492,9 @@ defineExpose({
   flex: none;
   margin: var(--app-space-3) var(--app-space-5) 0;
   padding: 12px 14px;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-xl);
-  background: var(--td-bg-color-sidebar);
+  background: var(--sop-surface-soft);
 }
 
 .mdt-play {
@@ -1411,9 +1504,9 @@ defineExpose({
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--td-brand-color);
+  background: var(--sop-moss);
   color: #fff;
-  box-shadow: 0 6px 14px color-mix(in srgb, var(--td-brand-color) 30%, transparent);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--sop-moss) 30%, transparent);
 
   &:hover:not(:disabled) {
     filter: brightness(1.05);
@@ -1430,15 +1523,36 @@ defineExpose({
   min-width: 0;
 }
 
+/* 声浪：柱子底部对齐，过去的加深；高度由伪波形给出 */
+.mdt-wave {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 26px;
+  margin-bottom: 7px;
+
+  i {
+    flex: 1;
+    min-height: 3px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--sop-moss) 20%, transparent);
+    transition: background-color var(--app-motion-fast) ease;
+
+    &.is-past {
+      background: color-mix(in srgb, var(--sop-moss) 55%, transparent);
+    }
+  }
+}
+
 .mdt-bar {
   position: relative;
-  height: 6px;
+  height: 4px;
   border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-container);
+  background: var(--sop-track);
   cursor: pointer;
 
   &:focus-visible {
-    outline: 2px solid var(--td-brand-color-4);
+    outline: 2px solid var(--sop-moss-bright);
     outline-offset: 3px;
   }
 }
@@ -1449,7 +1563,7 @@ defineExpose({
   top: 0;
   bottom: 0;
   border-radius: var(--app-radius-pill);
-  background: var(--td-brand-color);
+  background: var(--sop-moss);
 }
 
 .mdt-bar-knob {
@@ -1458,8 +1572,8 @@ defineExpose({
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: var(--td-bg-color-container);
-  border: 2px solid var(--td-brand-color-7);
+  background: var(--sop-card);
+  border: 2px solid var(--sop-moss);
   transform: translate(-50%, -50%);
 }
 
@@ -1468,13 +1582,13 @@ defineExpose({
   justify-content: space-between;
   margin-top: 3px;
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .mdt-player-note {
   margin-top: 3px;
   font-size: var(--app-text-2xs);
-  color: var(--td-warning-color-7);
+  color: var(--sop-amber);
 }
 
 .mdt-rates {
@@ -1487,16 +1601,16 @@ defineExpose({
   min-width: 32px;
   height: 24px;
   padding: 0 6px;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-container);
+  background: var(--sop-card);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
 
   &.is-on {
-    border-color: var(--td-brand-color);
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color-7);
+    border-color: var(--sop-moss);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
     font-weight: 600;
   }
 
@@ -1506,26 +1620,58 @@ defineExpose({
   }
 }
 
+/* 详情页签：下划线式，选中项苔绿文字 + 2px 底线（原型 .dtabs） */
 .mdt-tabs {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: var(--app-space-4);
+  border-bottom: 1px solid var(--sop-line);
 }
 
-/* 原型 .tabs（margin-bottom:12px）：tab 栏与纪要卡片之间留出间距 */
-.mdt-tabs :deep(.t-tabs__nav) {
-  margin-bottom: var(--app-space-3);
-}
-
-.mdt-tabs :deep(.t-tabs__content) {
-  padding-top: 0;
-}
-
-/* 原型 .tab：图标与文字横排，间距 6px；图标继承 tab 的选中色 */
-.mdt-tabs :deep(.mdt-tab-label) {
+.mdt-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 8px 11px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
+  cursor: pointer;
+  transition: color var(--app-motion-fast) ease;
+
+  &:hover {
+    color: var(--sop-ink);
+  }
+
+  &.is-on {
+    color: var(--sop-moss);
+    border-bottom-color: var(--sop-moss);
+    font-weight: 500;
+  }
+}
+
+/* 计数徽标：未选中是纸灰胶囊，选中转苔绿 */
+.mdt-tab-n {
+  padding: 0 4px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xs);
+  background: var(--sop-surface-soft);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+
+  .mdt-tab.is-on & {
+    border-color: color-mix(in srgb, var(--sop-moss) 20%, transparent);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+  }
+}
+
+.mdt-tabbody {
+  padding-top: var(--app-space-3);
 }
 
 /*
@@ -1560,8 +1706,8 @@ defineExpose({
   min-height: 0;
   overflow-y: auto;
   padding: var(--app-space-3) var(--app-space-4) var(--app-space-6);
-  border-left: 1px solid var(--td-component-stroke);
-  background: var(--td-bg-color-sidebar);
+  border-left: 1px solid var(--sop-line);
+  background: var(--sop-surface-soft);
 }
 
 @media (max-width: 1100px) {
@@ -1578,7 +1724,7 @@ defineExpose({
 
   .mdt-side {
     border-left: none;
-    border-top: 1px solid var(--td-component-stroke);
+    border-top: 1px solid var(--sop-line);
   }
 }
 

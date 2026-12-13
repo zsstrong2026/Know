@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <!-- 6×7 月格：纯布局组件，数据由父级投影好传进来（§9.13.2） -->
   <div class="month-grid" role="grid" :aria-label="$t('workbench.journals.monthGrid')">
     <div class="mg-week" role="row">
@@ -120,59 +120,62 @@ function onDrop(date: string) {
 
 <style lang="less" scoped>
 .month-grid {
-  padding: 0 var(--app-space-3);
+  padding: 0 var(--app-space-2);
 }
 
 .mg-week {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  padding-bottom: var(--app-space-1);
+  gap: 2px;
+  margin-bottom: 3px;
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   text-align: center;
 }
 
 .mg-body {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 3px;
+  gap: 2px;
 }
 
 .mg-cell {
   position: relative;
-  height: 34px;
+  height: 30px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border-radius: var(--app-radius-sm);
+  border-radius: var(--app-radius-xs);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
+  color: var(--sop-ink-2);
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
+    background: var(--sop-surface-soft);
   }
 
   &.is-dim {
-    color: var(--td-text-color-disabled);
+    color: var(--sop-line-2);
   }
 
   &.is-today .mg-num {
-    color: var(--td-brand-color);
+    color: var(--sop-moss);
     font-weight: 700;
   }
 
   &.is-selected {
-    background: var(--td-brand-color);
-    color: var(--td-text-color-anti);
+    background: var(--sop-moss);
+    color: var(#fff);
 
     .mg-num {
-      color: var(--td-text-color-anti);
+      color: var(#fff);
     }
   }
 
   &.is-drop {
-    box-shadow: inset 0 0 0 2px var(--td-brand-color);
+    box-shadow: inset 0 0 0 2px var(--sop-moss);
   }
 }
 
@@ -191,29 +194,29 @@ function onDrop(date: string) {
   transform: translateX(-50%);
 
   i {
-    width: 4px;
-    height: 4px;
+    width: 3px;
+    height: 3px;
     flex: none;
-    border-radius: var(--td-radius-circle);
+    border-radius: var(--app-radius-pill);
   }
 }
 
 /* 深色选中态：保留状态色，仅加白色外环保证对比度——颜色仍是唯一可辨信号之外的辅助 */
 .mg-cell.is-selected .mg-dots i {
-  box-shadow: 0 0 0 1px var(--td-text-color-anti);
+  box-shadow: 0 0 0 1px var(#fff);
 }
 
 .mg-more {
   font-size: var(--app-text-2xs);
   font-style: normal;
   line-height: 1;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
-.is-active { background: var(--td-success-color); }
-.is-processing { background: var(--td-brand-color); }
-.is-stale { background: var(--td-warning-color); }
-.is-partial { background: var(--td-error-color); }
-.is-none { background: var(--td-text-color-disabled); }
-.is-deleted { background: var(--td-text-color-placeholder); opacity: 0.55; }
+.is-active { background: var(--sop-moss); }
+.is-processing { background: var(--sop-moss); }
+.is-stale { background: var(--sop-amber); }
+.is-partial { background: var(--sop-red); }
+.is-none { background: var(--sop-line-2); }
+.is-deleted { background: var(--sop-muted); opacity: 0.55; }
 </style>

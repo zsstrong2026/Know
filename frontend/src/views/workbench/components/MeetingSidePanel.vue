@@ -251,12 +251,15 @@ onBeforeUnmount(() => {
 .msp {
   display: flex;
   flex-direction: column;
+  gap: var(--app-space-3);
 }
 
-.msp-sec + .msp-sec {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--td-component-stroke);
+/* 原型 .panel：三段独立纸卡（说话人 / 来源 / 关联） */
+.msp-sec {
+  padding: 12px 13px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
 }
 
 .msp-sec h3 {
@@ -264,47 +267,53 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   margin: 0 0 10px;
-  font-size: var(--app-text-xs);
-  font-weight: 600;
-  color: var(--td-text-color-secondary);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.16em;
+  font-weight: 400;
+  color: var(--sop-muted);
 }
 
 .msp-right {
   margin-left: auto;
+  font-family: var(--app-font-family);
+  letter-spacing: 0;
   font-size: var(--app-text-2xs);
   font-weight: 400;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
-/* 原型 .spk-row */
+/* 原型 .spkrow：发丝线分隔的行，不做卡片 */
 .msp-spk {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 8px 9px;
-  margin-bottom: 7px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
+  padding: 7px 2px;
+  border-bottom: 1px dashed var(--sop-line);
+
+  &:last-of-type {
+    border-bottom: 0;
+  }
 }
 
+/* 说话人色点：与时间轴同一套 4 色 */
 .msp-dot {
-  width: 9px;
-  height: 9px;
+  width: 6px;
+  height: 6px;
   flex: none;
-  border-radius: 50%;
-  background: var(--td-brand-color);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-bright);
 
   &.is-1 {
-    background: var(--td-warning-color);
+    background: var(--sop-blue);
   }
 
   &.is-2 {
-    background: var(--td-error-color);
+    background: var(--sop-amber);
   }
 
   &.is-3 {
-    background: var(--td-text-color-secondary);
+    background: #7b53d3;
   }
 }
 
@@ -314,24 +323,25 @@ onBeforeUnmount(() => {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-sm);
-  font-weight: 500;
+  color: var(--sop-ink);
   font-family: inherit;
+  font-size: var(--app-text-2xs);
+  font-weight: 500;
 
   &:focus {
     padding: 2px 5px;
     margin: -2px -5px;
     border-radius: var(--app-radius-xs);
-    background: var(--td-bg-color-container-hover);
+    background: var(--sop-surface-soft);
     outline: none;
   }
 }
 
 .msp-cnt {
   flex: none;
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   white-space: nowrap;
 }
 
@@ -339,13 +349,13 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 0 4px;
   border-radius: var(--app-radius-xs);
-  color: var(--td-text-color-placeholder);
-  font-family: var(--app-font-mono, monospace);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
 
   &:hover {
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color-7);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
   }
 }
 
@@ -355,8 +365,8 @@ onBeforeUnmount(() => {
   padding: 9px 10px;
   margin-top: 8px;
   border-radius: var(--app-radius-md);
-  background: var(--td-warning-color-1);
-  color: var(--td-warning-color-7);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
   font-size: var(--app-text-2xs);
   line-height: 1.65;
 }
@@ -366,17 +376,19 @@ onBeforeUnmount(() => {
   margin-top: 10px;
 }
 
+/* 原型 .kv：左标签右值，值为等宽 */
 .msp-kv {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 0;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
+  padding: 5px 0;
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
 
   b {
+    font-family: var(--sop-mono);
     font-weight: 500;
-    color: var(--td-text-color-primary);
+    color: var(--sop-ink-2);
     text-align: right;
     word-break: break-all;
   }
