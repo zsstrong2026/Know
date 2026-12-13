@@ -68,3 +68,17 @@
 .t-select-option.t-is-selected:not(.t-is-disabled):not(:has(.t-checkbox)) {
   gap: 8px;
 }
+
+/* ===== 日期面板：与纸感弹窗同一套描边/圆角，选中色改成苔绿 ===== */
+.t-date-picker__panel {
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--sop-shadow-pop);
+}
+
+.t-date-picker__cell--active .t-date-picker__cell-inner,
+.t-date-picker__cell--active-start .t-date-picker__cell-inner,
+.t-date-picker__cell--active-end .t-date-picker__cell-inner {
+  background-color: var(--sop-moss);
+  color: #fff;
+}

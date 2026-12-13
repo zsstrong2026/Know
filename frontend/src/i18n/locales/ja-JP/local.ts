@@ -1,4 +1,4 @@
-// 本地分支新增的文案（相对上游模块的 delta），由 ./ja-JP.ts 递归合并。
+﻿// 本地分支新增的文案（相对上游模块的 delta），由 ./ja-JP.ts 递归合并。
 export default {
   "artifactLibrary": {
     "selectMode": "一括操作",
@@ -25,6 +25,7 @@ export default {
   },
   "sop": {
     "shell": {
+      "title": "SOP ワークベンチ",
       "more": "その他",
       "noProject": "SOPプロジェクトがありません",
       "noProjectHint": "まずプロジェクトを作成してください。項目番号はプロジェクトの接頭辞から自動生成されます",
@@ -1682,6 +1683,85 @@ export default {
       "loadMore": "さらに読み込む",
       "loadFailed": "インクウェルの読み込みに失敗しました。再読み込みしてください"
     },
+    "todo": {
+      "group": {
+        "today": "今日",
+        "tomorrow": "明日",
+        "week": "今週中",
+        "later": "あとで",
+        "done": "完了"
+      },
+      "filterAll": "すべて",
+      "noDue": "期限なし",
+      "dueToday": "今日締切",
+      "dueTomorrow": "明日締切",
+      "paperEyebrow": "TO-DO · タスク",
+      "addGroup": "タスクを追加",
+      "ganttDate": "日付",
+      "ganttDay": "日",
+      "ganttWeek": "週",
+      "ganttMonth": "月",
+      "railPending": "確認待ち",
+      "railPendingEmpty": "確認待ちはありません",
+      "railRhythm": "今週のペース",
+      "railDone": "今週の完了",
+      "railOverdue": "期限切れ未処理",
+      "confirm": "確認",
+      "viewGantt": "ガント",
+      "paperHeadline": "今日はあと {today} 件",
+      "paperHeadlineOverdue": "今日はあと {today} 件、うち {overdue} 件が期限切れ",
+      "paperHint": "タスクは手記や会議から抽出され、確認後にここへ入ります。完了すると元の文書にも反映されます。",
+      "searchPlaceholder": "タスク・出典・タグを検索…",
+      "countTotal": "全 {count} 件",
+      "deadline": "期限 {time}",
+      "unitTask": "件",
+      "overdue": "期限超過",
+      "emptyGroup": "このグループはまだ空です",
+      "markDone": "完了にする",
+      "markUndone": "未完了に戻す",
+      "manual": "手動入力"
+    },
+    "paper": {
+      "unit": "件",
+      "countItems": "{count} 件",
+      "todayUpdated": "本日更新",
+      "weekAdded": "今週の追加",
+      "pendingArchive": "アーカイブ待ち",
+      "favorites": "お気に入り",
+      "groupedHint": "更新日時でグループ化",
+      "recentHint": "更新日時順にすべての項目を並べ、日付ごとにまとめています。いつでも続きから書けます。",
+      "favoritesHint": "お気に入りの項目をここにまとめました。すぐに取り出せます。",
+      "trashHint": "削除した項目は 30 日間ここに保管され、復元または完全削除できます。",
+      "weekTrend": "今週の動き",
+      "weekRange": "直近 7 日",
+      "recentUpdated": "最近の更新",
+      "emptyMini": "まだありません",
+      "railNote": "一覧は更新日時でグループ化されています。数値は読み込み済みの項目のみを集計します。",
+      "unitPlan": "セット",
+      "unitTimes": "回",
+      "unitDoc": "件",
+      "runs": "生成履歴",
+      "coveredDocs": "{n} 件をカバー",
+      "coveredDocsShort": "対象ドキュメント",
+      "failedRuns": "失敗 / キャンセル",
+      "twoStage": "二段階生成 · 1 件あたり先頭 8000 文字",
+      "planMeta": "全 {plans} セット · {runs} 件の履歴",
+      "echoPipe": "音声を文字化 · 自動で議事録 · 聞き返せる",
+      "echoAll": "すべての録音",
+      "echoReady": "準備完了",
+      "echoBusy": "文字起こし中",
+      "echoIssue": "要対応",
+      "echoSnapshot": "エコー概要",
+      "echoWeekRecs": "今週の録音",
+      "echoTotalDuration": "合計時間",
+      "echoSynced": "同期済み To-do",
+      "echoRailNote": "数値は読み込み済みの録音のみを集計し、文字起こし中の記録も総数に含みます。",
+      "byFolder": "フォルダ別",
+      "byStatus": "ステータス別",
+      "unfiled": "未分類",
+      "otherStatus": "その他",
+      "favoriteScope": "スターはドキュメントのみに作用します。データベースと Journals に收藏入口はなく、エコー録音も対象外です。スターは真偽値ひとつだけで、内容の複製も移動も行わず、アーカイブ判定にも関与しません。"
+    },
     "item": {
       "untitled": "無題",
       "untitledDocument": "無題のドキュメント",
@@ -2171,6 +2251,7 @@ export default {
         "source": "ソース",
         "sourceDoc": "ソース文書",
         "goal": "所属目標",
+        "note": "メモ",
         "description": "説明",
         "valueAchieved": "価値達成",
         "version": "対象バージョン"
@@ -2289,7 +2370,6 @@ export default {
       },
       "status": {
         "todo": "未着手",
-        "doing": "進行中",
         "done": "完了"
       },
       "kanban": {
@@ -2703,7 +2783,8 @@ export default {
         "tags": "タグ",
         "noTags": "タグなし",
         "backlinks": "双方向リンク",
-        "backlinksView": "参照を見る"
+        "backlinksView": "参照を見る",
+        "reading": "約 {minutes} 分で読めます"
       },
       "flushFailed": "下書きが未保存のため、元の日付に留まりました",
       "createFailed": "Journal の作成に失敗しました",
@@ -3003,6 +3084,41 @@ export default {
       "mineEmpty": "自分のテンプレートはまだありません",
       "mineEmptyHint": "「テンプレート管理」で「テンプレートを新規作成」から直接作成するか、ドキュメントを開いて ⋯ から「テンプレートとして保存」を選びます",
       "mineLoadFailed": "自分のテンプレートの読み込みに失敗しました",
+      "todo": {
+      "group": {
+        "today": "今日",
+        "tomorrow": "明日",
+        "week": "今週中",
+        "later": "あとで",
+        "done": "完了"
+      },
+      "noDue": "期限なし",
+      "dueToday": "今日締切",
+      "dueTomorrow": "明日締切",
+      "overdue": "期限超過",
+      "emptyGroup": "このグループはまだ空です",
+      "markDone": "完了にする",
+      "markUndone": "未完了に戻す",
+      "manual": "手動入力"
+    },
+    "paper": {
+        "eyebrow": "ページテンプレート",
+        "headline": "件のテンプレート：手動スナップショットと AI 構成",
+        "hint": "手動テンプレートは Page の内容スナップショットを、AI テンプレートは章構成と生成パラメータを保存します。適用時は新しいドキュメントを生成するだけで、テンプレート自体は書き換わりません。",
+        "chipTypes": "手動 · AI の 2 種類",
+        "chipScope": "自分のみ閲覧可能",
+        "all": "すべてのテンプレート",
+        "quota": "クォータ使用量",
+        "quotaNote": "クォータは手動テンプレートのみに適用されます。超過すると保存が拒否されるため、不要なテンプレートを先に削除してください。",
+        "boundary": "BOUNDARY",
+        "boundary1": "アーカイブ対象外で、アーカイブ状態も持たない",
+        "boundary2": "サイト内検索と AI 検索の対象外、バージョン履歴も作らない",
+        "boundary3": "テンプレートマーケット、変数、更新の配布は行わない",
+        "railNote": "適用の入口はここではありません。ドキュメント作成時に「テンプレートを選択」で選ぶか、ドキュメントの ⋯ から「テンプレートとして保存」を使います。",
+        "sortUpdated": "更新日時",
+        "sortName": "名前",
+        "sortSize": "サイズ"
+      },
       "manage": {
         "title": "テンプレート管理",
         "subtitle": "保存したテンプレートを管理します。名前の変更や削除が可能で、テンプレートから作成済みのドキュメントには影響しません",

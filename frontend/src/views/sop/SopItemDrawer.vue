@@ -2,23 +2,33 @@
   <t-drawer
     class="sop-item-drawer"
     :visible="!!itemId"
-    size="min(640px, 94vw)"
+    size="min(680px, 100vw)"
     placement="right"
     :on-close="close"
     @close="close"
   >
     <template #header>
       <div v-if="item" class="sop-dh">
-        <div class="sop-dh-no">{{ item.no }}</div>
-        <h2 class="sop-dh-title">{{ item.title }}</h2>
-        <div class="sop-dh-meta">
+        <div class="sop-dh-row">
+          <span class="sop-dh-no">{{ item.no }}</span>
           <!-- 状态悬停说明下一站，避免把「运行完成」和「事项状态」混为一谈 -->
           <t-tooltip :content="ITEM_STATUS_HINTS[item.status] || ''">
             <span class="sop-pill" :class="statusPillClass">{{ ITEM_STATUS_LABELS[item.status] || item.status }}</span>
           </t-tooltip>
           <span class="sop-pill sop-pill--gray">{{ item.priority }}</span>
-          <span>{{ SOURCE_LABELS[item.source] || item.source }}</span>
-          <span class="sop-dh-dot">·</span>
+          <span class="sop-pill sop-pill--plain">{{ SOURCE_LABELS[item.source] || item.source }}</span>
+        </div>
+        <h2 class="sop-dh-title">{{ item.title }}</h2>
+        <!-- 副行：负责人 / 模板 / 更新时间；缺哪项就整段省略，不留空占位 -->
+        <div class="sop-dh-sub">
+          <template v-if="item.proposer">
+            <span>{{ $t('sop.drawer.proposer') }} <b>{{ item.proposer }}</b></span>
+            <i v-if="boundTemplateName" class="sop-dh-dot" />
+          </template>
+          <template v-if="boundTemplateName">
+            <span>{{ $t('sop.items.colTemplate') }} <b>{{ boundTemplateName }}</b></span>
+            <i class="sop-dh-dot" />
+          </template>
           <span>{{ formatTime(item.updated_at) }}</span>
         </div>
       </div>
@@ -317,7 +327,7 @@
         <div v-if="!artifacts.length" class="sop-empty">{{ $t('sop.drawer.noArtifacts') }}</div>
         <ul v-else class="sop-arts">
           <li v-for="art in artifacts" :key="art.id" class="sop-art-row" @click="previewArtifact(art)">
-            <span class="sop-art-ic">▤</span>
+            <span class="sop-art-ic">{{ artifactExt(art.path) }}</span>
             <div class="sop-art-bd">
               <div class="sop-art-name">
                 {{ art.name }}
@@ -449,7 +459,7 @@
           <div v-if="!artifacts.length" class="sop-empty">{{ $t('sop.drawer.noArtifacts') }}</div>
           <ul v-else class="sop-arts">
             <li v-for="art in artifacts" :key="art.id" class="sop-art-row" @click="previewArtifact(art)">
-              <span class="sop-art-ic">▤</span>
+              <span class="sop-art-ic">{{ artifactExt(art.path) }}</span>
               <div class="sop-art-bd">
                 <div class="sop-art-name">
                   {{ art.name }}
@@ -471,10 +481,10 @@
           <div class="sop-sec-h"><h4>{{ $t('sop.drawer.acceptance') }}</h4></div>
           <div class="sop-fld">
             <span class="k">{{ $t('sop.drawer.valueAchieved') }}</span>
-            <t-radio-group class="sop-choice" v-model="outcomeForm.value_achieved">
-              <t-radio value="achieved">{{ $t('sop.drawer.achieved') }}</t-radio>
-              <t-radio value="partial">{{ $t('sop.drawer.partial') }}</t-radio>
-              <t-radio value="not_achieved">{{ $t('sop.drawer.notAchieved') }}</t-radio>
+            <t-radio-group class="sop-choice" variant="outline" v-model="outcomeForm.value_achieved">
+              <t-radio-button value="achieved">{{ $t('sop.drawer.achieved') }}</t-radio-button>
+              <t-radio-button value="partial">{{ $t('sop.drawer.partial') }}</t-radio-button>
+              <t-radio-button value="not_achieved">{{ $t('sop.drawer.notAchieved') }}</t-radio-button>
             </t-radio-group>
           </div>
           <label class="sop-fld">
@@ -795,6 +805,13 @@ const templateOptions = computed(() => {
     .map((tpl) => ({ value: tpl.id, label: tpl.name }));
 });
 
+/** 头部副行展示的模板名：仅当模板存在于当前可选列表时才渲染，避免露出裸 id。 */
+const boundTemplateName = computed(() => {
+  const current = item.value?.template_id || '';
+  if (!current) return '';
+  return templateOptions.value.find((opt) => opt.value === current)?.label || '';
+});
+
 /** 改绑/解绑事项关联的 SOP 模板（拆分子项继承的就是这个值）。 */
 async function changeTemplate(value: any) {
   if (!item.value) return;
@@ -897,6 +914,12 @@ function durationText(node: SopNodeRun): string {
   const ms = new Date(node.finished_at).getTime() - new Date(node.started_at).getTime();
   if (!Number.isFinite(ms) || ms < 0) return '';
   return `${Math.round(ms / 1000)}s`;
+}
+
+/** 产物图标上的扩展名文字：取路径后缀大写，没有后缀就退回通用符号。 */
+function artifactExt(path: string): string {
+  const match = /\.([a-z0-9]{1,4})$/i.exec(path || '');
+  return match ? match[1].toUpperCase() : '▤';
 }
 
 function formatTime(value?: string | null): string {
@@ -1353,28 +1376,42 @@ async function closeItem() {
 <style lang="less" scoped src="./sopItemDrawer.less"></style>
 
 <style lang="less">
-/* 抽屉外壳由 TDesign 渲染（Teleport 到 body），scoped 样式够不到，这里统一收窄内边距 */
+/* 抽屉外壳由 TDesign 渲染（Teleport 到 body），scoped 样式够不到，外壳尺寸与内外边距在这里统一 */
 .sop-item-drawer {
+  border-left: 1px solid var(--sop-line-2);
+
   .t-drawer__header {
     align-items: flex-start;
     min-height: auto;
     /* 右侧留出关闭按钮的位置，避免长标题被图标压住 */
-    padding: 14px 46px 10px 18px;
+    padding: 16px 46px 13px 24px;
     margin-bottom: 0;
+    border-bottom: 1px solid var(--sop-line);
   }
 
+  /* 抽屉内容自己排版（标签条 + 分页面板），body 不再加内边距 */
   .t-drawer__body {
     padding: 0;
   }
 
-  /* 头部改成三段式后变高，关闭按钮跟随顶部对齐而不是按固定头高居中 */
+  /* 头部是三段式，关闭按钮跟顶部对齐而不是按固定头高居中 */
   .t-drawer__close-btn {
-    top: 12px;
-    right: 12px;
+    top: 15px;
+    right: 18px;
+    width: var(--app-space-6);
+    height: var(--app-space-6);
+    border-radius: var(--app-radius-sm);
+    color: var(--sop-muted);
+
+    &:hover {
+      background: var(--sop-surface-mute);
+      color: var(--sop-ink);
+    }
   }
 
   .t-drawer__footer {
-    padding: 10px 18px;
+    padding: 11px 24px;
+    border-top: 1px solid var(--sop-line);
 
     .t-button {
       margin-left: 0;

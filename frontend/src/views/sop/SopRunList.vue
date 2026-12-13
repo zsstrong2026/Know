@@ -1,198 +1,255 @@
 <template>
   <div class="sop-runs">
-    <header class="sop-runs-head">
-      <div>
-        <h2 class="sop-runs-title">
-          {{ $t('sop.runs.title') }}
-          <span class="sop-live" :class="{ on: activeCount > 0 }">
-            <i /> {{ activeCount > 0 ? $t('sop.runsList.active', { n: activeCount }) : $t('sop.runsList.idle') }}
-          </span>
-        </h2>
-        <p class="sop-runs-desc">{{ $t('sop.runs.desc', { days: DEFAULT_DAYS, size: PAGE_SIZE }) }}</p>
-      </div>
-      <div class="sop-runs-stats">
-        <div><div class="n">{{ successRate(stats) }}</div><div class="l">{{ $t('sop.runsList.successRate') }}</div></div>
-        <div><div class="n">{{ stats.finished_count || 0 }}</div><div class="l">{{ $t('sop.runsList.finished') }}</div></div>
-        <div><div class="n">{{ tokenText }}</div><div class="l">{{ $t('sop.runsList.tokens') }}</div></div>
-        <div><div class="n">{{ stats.total_count || 0 }}</div><div class="l">{{ $t('sop.runsList.total') }}</div></div>
-        <t-button size="small" variant="outline" :loading="refreshing" @click="refreshAll">⟳</t-button>
-      </div>
-    </header>
+    <div class="sop-runs-page">
+      <!-- 开篇：运行态势。数字只读，筛选交给下面一行状态 chips -->
+      <section class="sop-brief sop-rise">
+        <div class="sop-brief-main">
+          <div class="sop-eyebrow">
+            <i class="sop-pulse" />SOP · {{ $t('sop.runs.title') }}
+          </div>
+          <h1 class="sop-brief-title">
+            {{ activeCount > 0 ? $t('sop.runsList.active', { n: activeCount }) : $t('sop.runsList.idle') }}
+          </h1>
+          <p class="sop-brief-sub">{{ $t('sop.runs.desc', { days: DEFAULT_DAYS, size: PAGE_SIZE }) }}</p>
+          <div class="sop-chips">
+            <span class="sop-chip">{{ displayFrom }} → {{ displayTo }}</span>
+            <span class="sop-chip sop-chip--ghost">{{ $t('sop.runs.perPage', { n: PAGE_SIZE }) }}</span>
+          </div>
+        </div>
 
-    <!-- 跳过提示条：跳过不落运行记录，所以单独给入口列出原因；无记录时整条不渲染 -->
-    <div v-if="skips.length" class="sop-skip-bar">
-      <span class="sop-skip-text">{{ $t('sop.runs.skipBar', { n: skips.length, reason: skipTopReason }) }}</span>
-      <t-button class="sop-skip-btn" size="small" variant="outline" @click="skipVisible = true">
-        {{ $t('sop.runs.skipView') }}
-      </t-button>
-    </div>
+        <div class="sop-stats" :aria-label="$t('sop.runsList.title')">
+          <div class="sop-stat sop-stat--key">
+            <span class="sop-stat-k"><i class="k-total" />{{ $t('sop.runsList.total') }}</span>
+            <span class="sop-stat-v">{{ stats.total_count || 0 }}</span>
+          </div>
+          <div class="sop-stat">
+            <span class="sop-stat-k"><i class="k-rate" />{{ $t('sop.runsList.successRate') }}</span>
+            <span class="sop-stat-v">{{ successRate(stats) }}</span>
+          </div>
+          <div class="sop-stat">
+            <span class="sop-stat-k"><i class="k-done" />{{ $t('sop.runsList.finished') }}</span>
+            <span class="sop-stat-v">{{ stats.finished_count || 0 }}</span>
+          </div>
+          <div class="sop-stat">
+            <span class="sop-stat-k"><i class="k-run" />{{ $t('sop.runs.statusRunning') }}</span>
+            <span class="sop-stat-v">{{ stats.status_counts?.running || 0 }}</span>
+          </div>
+          <div class="sop-stat">
+            <span class="sop-stat-k"><i class="k-wait" />{{ $t('sop.runs.statusWaiting') }}</span>
+            <span class="sop-stat-v">{{ stats.status_counts?.waiting || 0 }}</span>
+          </div>
+          <div class="sop-stat">
+            <span class="sop-stat-k"><i class="k-token" />{{ $t('sop.runsList.tokens') }}</span>
+            <span class="sop-stat-v">{{ tokenText }}</span>
+          </div>
+        </div>
+      </section>
 
-    <div class="sop-run-chips">
-      <button
-        v-for="chip in statusChips"
-        :key="chip.value"
-        type="button"
-        class="sop-run-chip"
-        :class="{ on: status === chip.value }"
-        @click="pickStatus(chip.value)"
-      >
-        {{ chip.label }}
-      </button>
-    </div>
-
-    <!-- 检索条件收成一行：关键词 + 触发来源 + 时间范围 + 重置 -->
-    <div class="sop-run-filter">
-      <t-input
-        v-model="keywordInput"
-        class="sop-filter-search"
-        clearable
-        :title="$t('sop.runs.searchHint')"
-        :placeholder="$t('sop.runs.searchPlaceholder')"
-        @enter="applyKeyword"
-        @clear="clearKeyword"
-      >
-        <template #prefix-icon><t-icon name="search" size="16px" /></template>
-      </t-input>
-      <t-select
-        :model-value="triggerKind"
-        class="sop-flt"
-        :class="{ 'is-active': !!triggerKind }"
-        :options="triggerOptions"
-        :placeholder="$t('sop.runs.triggerAll')"
-        @update:model-value="onTriggerChange"
-      />
-      <div class="sop-daterange">
-        <t-select
-          :model-value="preset"
-          class="sop-range-preset"
-          :options="rangeOptions"
-          @update:model-value="onPresetChange"
-        />
-        <input
-          class="sop-date"
-          type="date"
-          :value="displayFrom"
-          :disabled="preset !== 'custom'"
-          @change="onDateChange('from', $event)"
-        />
-        <span class="sop-range-sep">{{ $t('sop.runs.rangeSep') }}</span>
-        <input
-          class="sop-date"
-          type="date"
-          :value="displayTo"
-          :disabled="preset !== 'custom'"
-          @change="onDateChange('to', $event)"
-        />
-      </div>
-      <t-button class="sop-filter-reset" size="small" variant="text" @click="resetFilters">
-        {{ $t('sop.runs.reset') }}
-      </t-button>
-    </div>
-
-    <div class="sop-table-wrap">
-      <table class="sop-table">
-        <thead>
-          <tr>
-            <th class="col-id">{{ $t('sop.runs.colRun') }}</th>
-            <th class="col-item">{{ $t('sop.runs.colItem') }}</th>
-            <th class="col-tpl">{{ $t('sop.runs.colTemplate') }}</th>
-            <th class="col-src">{{ $t('sop.runs.colTrigger') }}</th>
-            <th class="col-status">{{ $t('sop.runs.colStatus') }}</th>
-            <th class="col-time">{{ $t('sop.runs.colStarted') }}</th>
-            <th class="col-usage">{{ $t('sop.runs.colUsage') }}</th>
-            <th class="col-actions">{{ $t('sop.runs.colActions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="run in rows" :key="run.id" class="sop-run-row" @click="openRun(run)">
-            <td class="col-id mono">{{ shortId(run.id) }}</td>
-            <td class="col-item">
-              <template v-if="itemOf(run.item_id)">
-                <span class="sop-run-item-title">{{ itemOf(run.item_id)?.title }}</span>
-                <span class="sop-run-item-no">{{ itemOf(run.item_id)?.no }}</span>
-              </template>
-              <span v-else class="sop-muted">—</span>
-            </td>
-            <td class="col-tpl">
-              {{ templateLabel(run.template_id) }}
-              <span v-if="templateVersion(run.template_id)" class="sop-muted">
-                · v{{ templateVersion(run.template_id) }}
-              </span>
-            </td>
-            <td class="col-src">
-              <span class="sop-pill" :class="run.trigger_kind === 'item_schedule' ? 'sop-pill--blue' : 'sop-pill--gray'">
-                <i />{{ triggerSourceLabel(run.trigger_kind) }}
-              </span>
-            </td>
-            <td class="col-status">
-              <span class="sop-run-status" :class="`is-${run.status}`">
-                <i />{{ runStatusLabel(run.status) }}
-              </span>
-            </td>
-            <td class="col-time">{{ formatTime(run.started_at || run.created_at) }}</td>
-            <td class="col-usage">{{ usageText(run) }}</td>
-            <td class="col-actions" @click.stop>
-              <t-button v-if="run.status === 'waiting'" size="small" variant="outline" @click="goApprovals">
-                {{ $t('sop.runs.goApprove') }}
-              </t-button>
-              <t-button
-                v-if="run.status === 'failed' || run.status === 'cancelled'"
-                size="small"
-                theme="danger"
-                variant="outline"
-                :loading="retrying === run.id"
-                @click="retry(run)"
-              >
-                {{ $t('sop.runsList.retry') }}
-              </t-button>
-              <t-button size="small" variant="outline" @click="openRun(run)">
-                {{ $t('sop.runsList.detail') }}
-              </t-button>
-            </td>
-          </tr>
-          <tr v-if="!rows.length">
-            <td colspan="8" class="sop-empty-row">{{ loading ? '…' : $t('sop.runs.emptyRow') }}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div class="sop-pager">
-        <span class="sop-pager-total">{{ totalText }}</span>
-        <button type="button" class="sop-pg" :disabled="page <= 1" @click="goPage(page - 1)">
-          {{ $t('sop.runs.prev') }}
-        </button>
-        <button
-          v-for="cell in pageWindow"
-          :key="cell.key"
-          type="button"
-          class="sop-pg"
-          :class="{ on: cell.value === page, gap: cell.value === null }"
-          :disabled="cell.value === null"
-          @click="cell.value !== null && goPage(cell.value)"
-        >
-          {{ cell.label }}
-        </button>
-        <button type="button" class="sop-pg" :disabled="page >= lastPage" @click="goPage(page + 1)">
-          {{ $t('sop.runs.next') }}
-        </button>
-        <span class="sop-pager-per">{{ $t('sop.runs.perPage', { n: PAGE_SIZE }) }}</span>
-      </div>
-    </div>
-
-    <t-dialog v-model:visible="skipVisible" :header="$t('sop.runs.skipDialogTitle')" :footer="false" width="560px">
-      <ul class="sop-skip-list">
-        <li v-for="(skip, index) in skips" :key="`${skip.item_id}-${skip.at}-${index}`">
-          <span class="sop-skip-no">{{ skip.no || shortId(skip.item_id) }}</span>
-          <span class="sop-skip-at">{{ formatTime(skip.at) }}</span>
-          <span class="sop-skip-why">{{ skipReasonLabel(skip.reason) }}</span>
-        </li>
-      </ul>
-      <div class="sop-skip-foot">
-        <t-button size="small" variant="outline" @click="skipVisible = false">
-          {{ $t('sop.runs.skipClose') }}
+      <!-- 跳过提示条：跳过不落运行记录，所以单独给入口列出原因；无记录时整条不渲染 -->
+      <div v-if="skips.length" class="sop-skip-bar sop-rise">
+        <span class="sop-skip-text">{{ $t('sop.runs.skipBar', { n: skips.length, reason: skipTopReason }) }}</span>
+        <t-button class="sop-skip-btn" size="small" variant="outline" @click="skipVisible = true">
+          {{ $t('sop.runs.skipView') }}
         </t-button>
       </div>
-    </t-dialog>
+
+      <!-- 状态筛选：胶囊分组，当前项白底浮起 -->
+      <div class="sop-chips-row sop-rise">
+        <div class="sop-schips" role="group" :aria-label="$t('sop.runs.colStatus')">
+          <button
+            v-for="chip in statusChips"
+            :key="chip.value"
+            type="button"
+            class="sop-schip"
+            :class="{ on: status === chip.value }"
+            :data-status="chip.value"
+            :aria-pressed="status === chip.value"
+            @click="pickStatus(chip.value)"
+          >
+            <i v-if="chip.value" />
+            {{ chip.label }}
+            <span class="n">{{ chip.value ? (stats.status_counts?.[chip.value] || 0) : (stats.total_count || 0) }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 检索条件收成一行：关键词 + 触发来源 + 时间范围 + 重置 + 刷新 -->
+      <div class="sop-run-filter sop-rise">
+        <t-input
+          v-model="keywordInput"
+          class="sop-filter-search"
+          clearable
+          :title="$t('sop.runs.searchHint')"
+          :placeholder="$t('sop.runs.searchPlaceholder')"
+          @enter="applyKeyword"
+          @clear="clearKeyword"
+        >
+          <template #prefix-icon><t-icon name="search" size="16px" /></template>
+        </t-input>
+        <t-select
+          :model-value="triggerKind"
+          class="sop-flt"
+          :class="{ 'is-active': !!triggerKind }"
+          :options="triggerOptions"
+          :placeholder="$t('sop.runs.triggerAll')"
+          @update:model-value="onTriggerChange"
+        />
+        <div class="sop-daterange">
+          <t-select
+            :model-value="preset"
+            class="sop-range-preset"
+            :options="rangeOptions"
+            @update:model-value="onPresetChange"
+          />
+          <input
+            class="sop-date"
+            type="date"
+            :value="displayFrom"
+            :disabled="preset !== 'custom'"
+            @change="onDateChange('from', $event)"
+          />
+          <span class="sop-range-sep">{{ $t('sop.runs.rangeSep') }}</span>
+          <input
+            class="sop-date"
+            type="date"
+            :value="displayTo"
+            :disabled="preset !== 'custom'"
+            @change="onDateChange('to', $event)"
+          />
+        </div>
+        <t-button class="sop-filter-reset" size="small" variant="text" @click="resetFilters">
+          {{ $t('sop.runs.reset') }}
+        </t-button>
+        <span class="sop-filter-spacer" />
+        <t-button class="sop-refresh" size="small" variant="outline" :loading="refreshing" @click="refreshAll">
+          <t-icon name="refresh" size="14px" />
+        </t-button>
+      </div>
+
+      <!-- 运行台账：状态在首列并带左侧色轨，扫视时不必读文字 -->
+      <div class="sop-table-wrap sop-rise">
+        <table class="sop-table">
+          <thead>
+            <tr>
+              <th class="col-status">{{ $t('sop.runs.colStatus') }}</th>
+              <th class="col-id">{{ $t('sop.runs.colRun') }}</th>
+              <th class="col-item">{{ $t('sop.runs.colItem') }}</th>
+              <th class="col-tpl">{{ $t('sop.runs.colTemplate') }}</th>
+              <th class="col-src">{{ $t('sop.runs.colTrigger') }}</th>
+              <th class="col-time">{{ $t('sop.runs.colStarted') }}</th>
+              <th class="col-usage">{{ $t('sop.runs.colUsage') }}</th>
+              <th class="col-actions">{{ $t('sop.runs.colActions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="run in rows"
+              :key="run.id"
+              class="sop-run-row"
+              :class="`is-${run.status}`"
+              @click="openRun(run)"
+            >
+              <td class="col-status">
+                <span class="sop-run-status" :class="`is-${run.status}`">
+                  <i />{{ runStatusLabel(run.status) }}
+                </span>
+              </td>
+              <td class="col-id">{{ shortId(run.id) }}</td>
+              <td class="col-item">
+                <template v-if="itemOf(run.item_id)">
+                  <span class="sop-run-item-title">{{ itemOf(run.item_id)?.title }}</span>
+                  <span class="sop-run-item-no">{{ itemOf(run.item_id)?.no }}</span>
+                </template>
+                <span v-else class="sop-muted">—</span>
+              </td>
+              <td class="col-tpl">
+                {{ templateLabel(run.template_id) }}
+                <span v-if="templateVersion(run.template_id)" class="sop-tpl-ver">
+                  v{{ templateVersion(run.template_id) }}
+                </span>
+              </td>
+              <td class="col-src">
+                <span class="sop-pill" :class="run.trigger_kind === 'item_schedule' ? 'sop-pill--blue' : 'sop-pill--gray'">
+                  {{ triggerSourceLabel(run.trigger_kind) }}
+                </span>
+              </td>
+              <td class="col-time">
+                <span class="t">{{ formatTime(run.started_at || run.created_at) }}</span>
+                <span v-if="durationText(run)" class="d">{{ durationText(run) }}</span>
+              </td>
+              <td class="col-usage">{{ usageText(run) }}</td>
+              <td class="col-actions" @click.stop>
+                <div class="sop-acts">
+                  <t-button
+                    v-if="run.status === 'waiting'"
+                    class="sop-act sop-act--approve"
+                    size="small"
+                    variant="outline"
+                    @click="goApprovals"
+                  >
+                    {{ $t('sop.runs.goApprove') }}
+                  </t-button>
+                  <t-button
+                    v-if="run.status === 'failed' || run.status === 'cancelled'"
+                    class="sop-act sop-act--retry"
+                    size="small"
+                    theme="danger"
+                    variant="outline"
+                    :loading="retrying === run.id"
+                    @click="retry(run)"
+                  >
+                    {{ $t('sop.runsList.retry') }}
+                  </t-button>
+                  <t-button class="sop-act sop-act--detail" size="small" variant="outline" @click="openRun(run)">
+                    {{ $t('sop.runsList.detail') }}
+                  </t-button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!rows.length">
+              <td colspan="8" class="sop-empty-row">{{ loading ? '…' : $t('sop.runs.emptyRow') }}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="sop-pager">
+          <span class="sop-pager-total">{{ totalText }}</span>
+          <button type="button" class="sop-pg" :disabled="page <= 1" @click="goPage(page - 1)">
+            {{ $t('sop.runs.prev') }}
+          </button>
+          <button
+            v-for="cell in pageWindow"
+            :key="cell.key"
+            type="button"
+            class="sop-pg"
+            :class="{ on: cell.value === page, gap: cell.value === null }"
+            :disabled="cell.value === null"
+            @click="cell.value !== null && goPage(cell.value)"
+          >
+            {{ cell.label }}
+          </button>
+          <button type="button" class="sop-pg" :disabled="page >= lastPage" @click="goPage(page + 1)">
+            {{ $t('sop.runs.next') }}
+          </button>
+          <span class="sop-pager-per">{{ $t('sop.runs.perPage', { n: PAGE_SIZE }) }}</span>
+        </div>
+      </div>
+
+      <t-dialog v-model:visible="skipVisible" :header="$t('sop.runs.skipDialogTitle')" :footer="false" width="560px">
+        <ul class="sop-skip-list">
+          <li v-for="(skip, index) in skips" :key="`${skip.item_id}-${skip.at}-${index}`">
+            <span class="sop-skip-no">{{ skip.no || shortId(skip.item_id) }}</span>
+            <span class="sop-skip-at">{{ formatTime(skip.at) }}</span>
+            <span class="sop-skip-why">{{ skipReasonLabel(skip.reason) }}</span>
+          </li>
+        </ul>
+        <div class="sop-skip-foot">
+          <t-button size="small" variant="outline" @click="skipVisible = false">
+            {{ $t('sop.runs.skipClose') }}
+          </t-button>
+        </div>
+      </t-dialog>
+    </div>
   </div>
 </template>
 
@@ -421,6 +478,16 @@ function formatTime(value: string | null): string {
   if (Number.isNaN(date.getTime())) return value;
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 表格「耗时」小字：只展示后端回传的执行时长，进行中不臆造已跑时间 */
+function durationText(run: SopRun): string {
+  const ms = run.execution_duration_ms || 0;
+  if (ms <= 0) return '';
+  const totalSeconds = Math.round(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes ? `${minutes}m${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
 }
 
 function itemOf(itemId: string): SopItem | undefined {

@@ -1,4 +1,4 @@
-// 本地分支新增的文案（相对上游模块的 delta），由 ./ko-KR.ts 递归合并。
+﻿// 本地分支新增的文案（相对上游模块的 delta），由 ./ko-KR.ts 递归合并。
 export default {
   "datasource": {
     "resumeFailed": "실행 재개에 실패했습니다. 다시 시도하세요.",
@@ -325,6 +325,7 @@ export default {
   },
   "sop": {
     "shell": {
+      "title": "SOP 워크벤치",
       "more": "더 보기",
       "noProject": "아직 SOP 프로젝트가 없습니다",
       "noProjectHint": "먼저 프로젝트를 만드세요. 항목 번호는 프로젝트 접두사에서 자동 생성됩니다",
@@ -1982,6 +1983,85 @@ export default {
       "loadMore": "더 불러오기",
       "loadFailed": "인크웰을 불러오지 못했습니다. 새로고침해 주세요"
     },
+    "todo": {
+      "group": {
+        "today": "오늘",
+        "tomorrow": "내일",
+        "week": "이번 주",
+        "later": "나중에",
+        "done": "완료"
+      },
+      "filterAll": "전체",
+      "noDue": "마감 없음",
+      "dueToday": "오늘 마감",
+      "dueTomorrow": "내일 마감",
+      "paperEyebrow": "TO-DO · 할 일",
+      "addGroup": "할 일 추가",
+      "ganttDate": "날짜",
+      "ganttDay": "일",
+      "ganttWeek": "주",
+      "ganttMonth": "월",
+      "railPending": "확인 대기",
+      "railPendingEmpty": "확인 대기 항목이 없습니다",
+      "railRhythm": "이번 주 리듬",
+      "railDone": "이번 주 완료",
+      "railOverdue": "지연 미처리",
+      "confirm": "확인",
+      "viewGantt": "간트",
+      "paperHeadline": "오늘 남은 일 {today}건",
+      "paperHeadlineOverdue": "오늘 남은 일 {today}건, 그중 {overdue}건 지연",
+      "paperHint": "할 일은 기록과 회의에서 추출되어 확인 후 여기에 들어옵니다. 완료하면 원본 문서에 반영됩니다.",
+      "searchPlaceholder": "할 일, 출처 또는 태그 검색…",
+      "countTotal": "총 {count}건",
+      "deadline": "마감 {time}",
+      "unitTask": "건",
+      "overdue": "기한 초과",
+      "emptyGroup": "이 그룹에는 아직 항목이 없습니다",
+      "markDone": "완료로 표시",
+      "markUndone": "미완료로 표시",
+      "manual": "직접 입력"
+    },
+    "paper": {
+      "unit": "건",
+      "countItems": "{count}건",
+      "todayUpdated": "오늘 업데이트",
+      "weekAdded": "이번 주 추가",
+      "pendingArchive": "보관 대기",
+      "favorites": "즐겨찾기",
+      "groupedHint": "업데이트 시간순 그룹",
+      "recentHint": "모든 항목을 업데이트 시간순으로 펼치고 날짜별로 묶었습니다. 언제든 이어서 쓸 수 있습니다.",
+      "favoritesHint": "즐겨찾기한 항목을 한곳에 모았습니다. 바로 꺼내 쓰세요.",
+      "trashHint": "삭제한 항목은 여기에서 30일간 보관되며 복원하거나 완전히 삭제할 수 있습니다.",
+      "weekTrend": "이번 주 동향",
+      "weekRange": "최근 7일",
+      "recentUpdated": "최근 업데이트",
+      "emptyMini": "아직 없음",
+      "railNote": "목록은 업데이트 시간순으로 묶이며, 수치는 현재 불러온 항목만 집계합니다.",
+      "unitPlan": "세트",
+      "unitTimes": "회",
+      "unitDoc": "건",
+      "runs": "생성 기록",
+      "coveredDocs": "{n}건 포함",
+      "coveredDocsShort": "포함 문서",
+      "failedRuns": "실패 / 취소",
+      "twoStage": "2단계 생성 · 문서당 앞 8000자",
+      "planMeta": "총 {plans}세트 · {runs}건 기록",
+      "echoPipe": "음성 → 텍스트 · 자동 회의록 · 다시 듣기",
+      "echoAll": "전체 녹음",
+      "echoReady": "준비됨",
+      "echoBusy": "전사 중",
+      "echoIssue": "확인 필요",
+      "echoSnapshot": "에코 개요",
+      "echoWeekRecs": "이번 주 녹음",
+      "echoTotalDuration": "누적 시간",
+      "echoSynced": "동기화된 할 일",
+      "echoRailNote": "수치는 현재 불러온 녹음만 집계하며, 전사 중인 기록도 총계에 포함됩니다.",
+      "byFolder": "폴더별",
+      "byStatus": "상태별",
+      "unfiled": "미분류",
+      "otherStatus": "기타",
+      "favoriteScope": "별표는 문서에만 적용됩니다. 데이터베이스와 Journals에는 즐겨찾기 진입점이 없고, 에코 녹음도 포함되지 않습니다. 별표는 불리언 상태 하나만 기록하며 내용 복사나 위치 이동, 보관 판정에는 관여하지 않습니다."
+    },
     "item": {
       "untitled": "제목 없음",
       "untitledDocument": "제목 없는 문서",
@@ -2471,6 +2551,7 @@ export default {
         "source": "출처",
         "sourceDoc": "출처 문서",
         "goal": "소속 목표",
+        "note": "메모",
         "description": "설명",
         "valueAchieved": "가치 달성",
         "version": "대상 버전"
@@ -2589,7 +2670,6 @@ export default {
       },
       "status": {
         "todo": "시작 전",
-        "doing": "진행 중",
         "done": "완료"
       },
       "kanban": {
@@ -3003,7 +3083,8 @@ export default {
         "tags": "태그",
         "noTags": "태그 없음",
         "backlinks": "양방향 링크",
-        "backlinksView": "참조 보기"
+        "backlinksView": "참조 보기",
+        "reading": "약 {minutes}분 소요"
       },
       "flushFailed": "초안이 임시 저장되지 않아 원래 날짜에 머뭅니다",
       "createFailed": "Journal 생성에 실패했습니다",
@@ -3303,6 +3384,41 @@ export default {
       "mineEmpty": "아직 내 템플릿이 없습니다",
       "mineEmptyHint": "“템플릿 관리”에서 “새 템플릿”으로 바로 만들거나, 문서를 열고 ⋯ 에서 “템플릿으로 저장”을 선택하세요",
       "mineLoadFailed": "내 템플릿을 불러오지 못했습니다",
+      "todo": {
+      "group": {
+        "today": "오늘",
+        "tomorrow": "내일",
+        "week": "이번 주",
+        "later": "나중에",
+        "done": "완료"
+      },
+      "noDue": "마감 없음",
+      "dueToday": "오늘 마감",
+      "dueTomorrow": "내일 마감",
+      "overdue": "기한 초과",
+      "emptyGroup": "이 그룹에는 아직 항목이 없습니다",
+      "markDone": "완료로 표시",
+      "markUndone": "미완료로 표시",
+      "manual": "직접 입력"
+    },
+    "paper": {
+        "eyebrow": "페이지 템플릿",
+        "headline": "개 템플릿: 수동 스냅샷과 AI 구성",
+        "hint": "수동 템플릿은 Page 내용 스냅샷을, AI 템플릿은 장 구성과 생성 파라미터를 저장합니다. 적용할 때는 새 문서만 만들고 템플릿 자체는 바뀌지 않습니다.",
+        "chipTypes": "수동 · AI 두 종류",
+        "chipScope": "나만 볼 수 있음",
+        "all": "전체 템플릿",
+        "quota": "할당량 사용",
+        "quotaNote": "할당량은 수동 템플릿에만 적용됩니다. 초과하면 저장이 거부되므로 쓰지 않는 템플릿을 먼저 삭제하세요.",
+        "boundary": "BOUNDARY",
+        "boundary1": "보관 대상이 아니며 보관 상태도 없음",
+        "boundary2": "사이트 검색과 AI 검색 대상이 아니며 버전 기록도 만들지 않음",
+        "boundary3": "템플릿 마켓, 변수, 업데이트 배포는 지원하지 않음",
+        "railNote": "적용 입구는 여기가 아닙니다. 문서를 새로 만들 때 '템플릿 선택'에서 고르거나, 문서 ⋯ 에서 '템플릿으로 저장'을 사용하세요.",
+        "sortUpdated": "업데이트",
+        "sortName": "이름",
+        "sortSize": "크기"
+      },
       "manage": {
         "title": "템플릿 관리",
         "subtitle": "저장한 템플릿을 관리합니다. 이름 변경과 삭제가 가능하며, 템플릿으로 만든 문서에는 영향을 주지 않습니다",

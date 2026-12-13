@@ -1,0 +1,70 @@
+/* ============================================================
+ * SOP 工作台专用设计令牌（纸感编辑风）
+ * 与全局 TDesign 皮肤并存：其它模块继续用 --td-*，只有 .sop-shell 内的页面
+ * 引用 --sop-*。样式守卫要求字号/圆角/间距/动效取自 --app-*，色值与字体族
+ * 统一收敛在这里，页面 less 里不再写死颜色。
+ * ============================================================ */
+:root {
+    /* 底色与墨色 */
+    --sop-paper: #ffffff;
+    --sop-card: #ffffff;
+    --sop-surface-soft: #f8f9f8;
+    --sop-surface-mute: #f1f3f1;
+    --sop-track: #ecefec;
+    --sop-ink: #161d18;
+    --sop-ink-2: #3b453d;
+    --sop-muted: #8b9088;
+
+    /* 发丝线：暖米色，纸感的主要来源 */
+    --sop-line: #e6e1d5;
+    --sop-line-2: #d5cfc1;
+
+    /* 语义色 */
+    --sop-moss: #0b6b44;
+    --sop-moss-bright: #17b86f;
+    --sop-moss-tint: #eef5ef;
+    --sop-amber: #a56a1c;
+    --sop-amber-bg: #f7edda;
+    --sop-red: #b0452f;
+    --sop-red-bg: #f8e8e2;
+    --sop-blue: #2b5d8a;
+    --sop-blue-bg: #eaf1f7;
+    --sop-slate: #6f7a86;
+
+    /* 字体族：标题走衬线，数字与编号走等宽 */
+    --sop-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, SimSun, Georgia, serif;
+    --sop-mono: "JetBrains Mono", "SF Mono", Consolas, "Courier New", monospace;
+
+    /* 卡片投影：只有一层极淡的顶边 + 远投影，不抢发丝线 */
+    --sop-shadow-panel: 0 1px 0 rgba(22, 29, 24, 0.02), 0 18px 40px -36px rgba(22, 29, 24, 0.35);
+    --sop-shadow-pop: 0 18px 36px -20px rgba(22, 29, 24, 0.45);
+}
+
+/* 深色模式：纸感换成深墨底，发丝线与语义色同步提亮，避免白天配色在暗色下糊成一片 */
+:root[theme-mode="dark"] {
+    --sop-paper: #141715;
+    --sop-card: #181c19;
+    --sop-surface-soft: #1d2220;
+    --sop-surface-mute: #202521;
+    --sop-track: #2a302c;
+    --sop-ink: #e8ece9;
+    --sop-ink-2: #c3cac5;
+    --sop-muted: #8f978f;
+
+    --sop-line: #2b312d;
+    --sop-line-2: #3a423c;
+
+    --sop-moss: #4ecf92;
+    --sop-moss-bright: #45d78f;
+    --sop-moss-tint: rgba(78, 207, 146, 0.12);
+    --sop-amber: #dca85c;
+    --sop-amber-bg: rgba(220, 168, 92, 0.14);
+    --sop-red: #e0795f;
+    --sop-red-bg: rgba(224, 121, 95, 0.14);
+    --sop-blue: #7aabda;
+    --sop-blue-bg: rgba(122, 171, 218, 0.14);
+    --sop-slate: #9aa5b1;
+
+    --sop-shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.2), 0 18px 40px -36px rgba(0, 0, 0, 0.8);
+    --sop-shadow-pop: 0 18px 36px -20px rgba(0, 0, 0, 0.7);
+}

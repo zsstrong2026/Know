@@ -6,6 +6,7 @@ import TDesign from "tdesign-vue-next";
 // 引入组件库的少量全局样式变量
 import "tdesign-vue-next/dist/tdesign.css";
 import "@/assets/theme/theme.css";
+import "@/assets/theme/sop-tokens.css";
 import "@/assets/theme/tdesign-overrides.less";
 import "@/assets/theme/avatar-tones.less";
 import "@/assets/dropdown-menu.less";

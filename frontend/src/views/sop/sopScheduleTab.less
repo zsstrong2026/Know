@@ -1,580 +1,1073 @@
-// 定时事项页样式（页头 / 统计带 / 筛选 / 表格 / 配置抽屉 / 日志抽屉）
+// SOP 定时清单：纸感编辑风（视觉标准见 docs/sop-schedules-redesign-v1.html）
+// 颜色/字体族/阴影只取 --sop-*，字号/圆角/动效只取 --app-*
+
 .sop-sched {
   flex: 1;
   min-height: 0;
+  overflow: auto;
+  background: var(--sop-paper);
+}
+
+.sop-sched-page {
   display: flex;
   flex-direction: column;
-  padding: var(--app-space-5);
-  overflow: auto;
-}
-
-/* ---------- 页头 ---------- */
-.sop-sched-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: var(--app-space-4);
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: var(--app-space-5) var(--app-space-8) 48px;
 }
 
-.sop-sched-head-main {
+// 入场上浮：自上而下逐块就位，时长/延迟全部走动效令牌
+.sop-rise {
+  opacity: 0;
+  transform: translateY(9px);
+  animation: sop-rise var(--app-motion-slow) cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+.sop-sched-page > .sop-rise:nth-child(2) {
+  animation-delay: calc(var(--app-motion-instant) * 0.5);
+}
+
+.sop-sched-page > .sop-rise:nth-child(3) {
+  animation-delay: var(--app-motion-instant);
+}
+
+@keyframes sop-rise {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+// ---- 开篇：清单身份 + 状态统计 ----
+
+.sop-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 468px;
+  gap: 28px;
+  align-items: start;
+  padding: 22px 26px 20px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  box-shadow: var(--sop-shadow-panel);
+}
+
+// 左栏允许收缩：长标题不撑破 1fr 栅格
+.sop-brief-main {
   min-width: 0;
 }
 
-.sop-sched-title {
-  margin: 0;
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-xl);
-  font-weight: 700;
-  line-height: 1.4;
+.sop-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sop-muted);
 }
 
-.sop-sched-desc {
-  margin: 4px 0 0;
-  color: var(--td-text-color-secondary);
+.sop-pulse {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-bright);
+  animation: sop-pulse calc(var(--app-motion-slow) * 8) infinite;
+}
+
+.sop-eyebrow-date {
+  margin-left: auto;
+  letter-spacing: 0.08em;
+  color: var(--sop-line-2);
+}
+
+@keyframes sop-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sop-moss-bright) 40%, transparent);
+  }
+
+  70% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--sop-moss-bright) 0%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sop-moss-bright) 0%, transparent);
+  }
+}
+
+.sop-brief-title {
+  margin: 8px 0 0;
+  font-size: var(--app-text-3xl);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  color: var(--sop-ink);
+}
+
+.sop-brief-sub {
+  margin: 7px 0 0;
   font-size: var(--app-text-sm);
-  line-height: 1.6;
+  line-height: 1.65;
+  color: var(--sop-muted);
 }
 
-.sop-sched-head-actions {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  padding-top: 2px;
-}
-
-/* ---------- 统计带 ---------- */
-.sop-sched-band {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--app-space-3);
-  margin-top: var(--app-space-4);
-  padding: var(--app-space-2) var(--app-space-3);
-  border: 1px solid var(--td-component-stroke);
+// 状态统计：一格一数，点格即筛；末格与其它各项交叉计数
+.sop-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-secondarycontainer);
+  background: var(--sop-line);
+  overflow: hidden;
 }
 
-.sop-pstat {
-  flex: 0 0 auto;
+.sop-stat {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  min-width: 76px;
-  padding: 5px 9px;
-  border: 1px solid transparent;
-  border-radius: var(--app-radius-sm);
-  background: transparent;
-  color: inherit;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 62px;
+  padding: 10px 12px 9px;
+  border: 0;
+  background: var(--sop-card);
+  text-align: left;
   cursor: pointer;
-  transition:
-    background var(--app-motion-fast),
-    border-color var(--app-motion-fast);
-
-  &:hover {
-    background: var(--td-bg-color-container);
-  }
-
-  /* 选中态：白底 + 品牌色描边浮起 */
-  &.sop-pstat--on {
-    border-color: var(--td-brand-color);
-    background: var(--td-bg-color-container);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  }
+  transition: background-color var(--app-motion-fast) ease;
 }
 
-.sop-pstat-n {
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-xl);
-  font-weight: 700;
-  line-height: 1.15;
+.sop-stat:hover {
+  background: var(--sop-surface-soft);
 }
 
-.sop-pstat-l {
-  display: inline-flex;
+.sop-stat.is-on {
+  background: var(--sop-moss-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sop-moss) 16%, transparent);
+}
+
+.sop-stat-k {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
+  gap: 6px;
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
   white-space: nowrap;
 }
 
-.sop-pstat--on .sop-pstat-l {
-  color: var(--td-text-color-secondary);
-}
-
-// 状态色点：与数字同色
-.sop-pstat-dot {
+.sop-stat-k > i {
   width: 5px;
   height: 5px;
+  flex: none;
   border-radius: var(--app-radius-pill);
-  background: var(--td-text-color-placeholder);
+  background: var(--sop-line-2);
 }
 
-.sop-pstat--run {
-  .sop-pstat-n {
-    color: var(--td-brand-color);
-  }
-
-  .sop-pstat-dot {
-    background: var(--td-brand-color);
-  }
+.sop-stat-v {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xl);
+  line-height: 1;
+  color: var(--sop-ink);
+  font-variant-numeric: tabular-nums;
 }
 
-.sop-pstat--draft {
-  .sop-pstat-n {
-    color: var(--td-text-color-secondary);
-  }
-
-  .sop-pstat-dot {
-    background: var(--td-text-color-placeholder);
-  }
+.sop-stat.s-all .sop-stat-k > i {
+  background: var(--sop-moss);
 }
 
-.sop-pstat--paused {
-  .sop-pstat-n {
-    color: var(--td-warning-color);
-  }
-
-  .sop-pstat-dot {
-    background: var(--td-warning-color);
-  }
+.sop-stat.s-enabled .sop-stat-k > i {
+  background: var(--sop-moss-bright);
 }
 
-.sop-pstat--fail {
-  .sop-pstat-n {
-    color: var(--td-error-color);
-  }
-
-  .sop-pstat-dot {
-    background: var(--td-error-color);
-  }
+.sop-stat.s-paused .sop-stat-k > i {
+  background: var(--sop-amber);
 }
 
-.sop-sched-band-note {
-  margin-left: auto;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
-  line-height: 1.5;
+.sop-stat.s-fail .sop-stat-k > i {
+  background: var(--sop-red);
 }
 
-/* ---------- 筛选行 ---------- */
-.sop-sched-filters {
+.sop-stat.s-fail .sop-stat-v {
+  color: var(--sop-red);
+}
+
+// 「需处理」的口径说明：与其它各项交叉计数，鼠标移入才展开
+.sop-stat-info {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid color-mix(in srgb, var(--sop-red) 34%, transparent);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-red-bg);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-2xs);
+  font-style: italic;
+  line-height: 1;
+  color: var(--sop-red);
+  cursor: help;
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
+}
+
+.sop-stat-info:hover {
+  border-color: transparent;
+  background: var(--sop-red);
+  color: var(--sop-card);
+}
+
+// ---- 检索与筛选：客户端过滤，上面的统计计的是全量 ----
+
+.sop-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--app-space-2);
-  margin: var(--app-space-3) 0;
 }
 
-.sop-sched-search {
-  flex: 1 1 240px;
+.sop-search {
+  flex: 0 1 270px;
   min-width: 200px;
-  max-width: 320px;
-
-  :deep(.t-input) {
-    height: var(--td-comp-size-m);
-    border-radius: var(--app-radius-sm);
-    background: var(--td-bg-color-container);
-  }
 }
 
-.sop-sched-flt {
-  width: 148px;
-
-  :deep(.t-input) {
-    height: var(--td-comp-size-m);
-    border-radius: var(--app-radius-sm);
-    background: var(--td-bg-color-container);
-  }
+.sop-flt {
+  width: 160px;
 }
 
-.sop-sched-filter-note {
-  margin-left: auto;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
-  line-height: 1.5;
+.sop-toolbar :deep(.t-input) {
+  height: 30px;
+  border-color: var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  transition: border-color var(--app-motion-fast) ease, box-shadow var(--app-motion-fast) ease;
 }
 
-/* ---------- 表格 ---------- */
-.sop-sched-table-wrap {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-container);
+.sop-toolbar :deep(.t-input:hover) {
+  border-color: var(--sop-line-2);
 }
 
-.sop-sched-table {
-  width: 100%;
-  border-collapse: collapse;
+.sop-toolbar :deep(.t-input.t-is-focused) {
+  border-color: var(--sop-moss);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 8%, transparent);
+}
+
+.sop-toolbar :deep(.t-input__inner) {
   font-size: var(--app-text-sm);
-
-  th,
-  td {
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--td-component-stroke);
-    text-align: left;
-    vertical-align: middle;
-    white-space: nowrap;
-  }
-
-  th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: var(--td-bg-color-secondarycontainer);
-    color: var(--td-text-color-secondary);
-    font-weight: 600;
-  }
+  color: var(--sop-ink);
 }
 
-.sop-sched-row:hover td {
-  background: var(--td-bg-color-container-hover);
+.sop-toolbar :deep(.t-input__inner::placeholder) {
+  color: var(--sop-muted);
 }
 
-.sop-sched-table .col-no {
-  width: 96px;
-  color: var(--td-text-color-placeholder);
-  font-family: var(--app-font-family-mono);
+// 有空值的筛选项加一点重量，提示「这一列正在生效」
+.sop-flt.is-active :deep(.t-input__inner) {
+  color: var(--sop-ink);
+  font-weight: 500;
+}
+
+.sop-toolbar-note {
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+}
+
+.sop-toolbar-spacer {
+  flex: 1;
+}
+
+.sop-btn.t-button {
+  height: 30px;
+  padding: 0 12px;
+  border-color: var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
+}
+
+.sop-btn :deep(.t-button__text) {
   font-size: var(--app-text-xs);
 }
 
-.sop-sched-table .col-freq {
-  width: 148px;
+.sop-btn.t-button:hover {
+  border-color: var(--sop-line-2);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink);
 }
 
-.sop-sched-table .col-next {
-  width: 140px;
+.sop-btn--pri.t-button,
+.sop-btn--pri.t-button:hover {
+  border-color: var(--sop-moss);
+  background: var(--sop-moss);
+  color: var(--sop-card);
+  font-weight: 500;
 }
 
-.sop-sched-table .col-last {
-  width: 132px;
+.sop-btn--pri.t-button:hover {
+  border-color: color-mix(in srgb, var(--sop-moss) 82%, var(--sop-ink));
+  background: color-mix(in srgb, var(--sop-moss) 82%, var(--sop-ink));
 }
 
-.sop-sched-table .col-num {
-  width: 96px;
-  text-align: center;
+.sop-btn--del.t-button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sop-muted);
 }
 
-.sop-sched-table .col-owner {
-  width: 96px;
+.sop-btn--del.t-button:hover {
+  border-color: transparent;
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
 }
 
-.sop-sched-table .col-actions {
-  width: 220px;
+// ---- 台账：一行一条定时事项 ----
 
-  button + button {
-    margin-left: 2px;
-  }
+.sop-ledger {
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  box-shadow: var(--sop-shadow-panel);
+  overflow: hidden;
 }
 
-// 名称列：主行可点开配置抽屉，副行放模板/产物等元信息
-.sop-sched-name {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--td-text-color-primary);
-  font-family: inherit;
-  font-size: inherit;
-  font-weight: 600;
+.sop-table-wrap {
+  overflow: auto;
+}
+
+.sop-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.sop-table th,
+.sop-table td {
+  padding: 0 7px;
   text-align: left;
-  cursor: pointer;
+  vertical-align: middle;
+  white-space: nowrap;
+}
 
-  &:hover {
-    color: var(--td-brand-color);
-  }
+.sop-table th {
+  height: 38px;
+  border-bottom: 1px solid var(--sop-line);
+  background: var(--sop-card);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sop-muted);
+}
+
+.sop-table td {
+  height: 62px;
+  border-bottom: 1px solid var(--sop-line);
+}
+
+.sop-table th:first-child,
+.sop-table td:first-child {
+  padding-left: 18px;
+}
+
+.sop-table th:last-child,
+.sop-table td:last-child {
+  padding-right: 18px;
+}
+
+.sop-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sop-table .col-no {
+  width: 96px;
+}
+
+.sop-table .col-freq {
+  width: 118px;
+}
+
+.sop-table .col-next,
+.sop-table .col-last {
+  width: 126px;
+}
+
+.sop-table .col-num {
+  width: 62px;
+}
+
+.sop-table .col-fails {
+  width: 72px;
+}
+
+.sop-table .col-owner {
+  width: 78px;
+}
+
+.sop-table .col-actions {
+  width: 232px;
+}
+
+.sop-table .col-name {
+  width: auto;
+}
+
+td.col-name {
+  overflow: hidden;
+}
+
+// 行首状态轨：一眼看出这条在跑、待配置还是被暂停
+.sop-row td:first-child {
+  position: relative;
+}
+
+.sop-row td:first-child::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+}
+
+.sop-row.is-enabled td:first-child::before {
+  background: var(--sop-moss-bright);
+}
+
+.sop-row.is-unconfigured td:first-child::before {
+  background: repeating-linear-gradient(180deg, var(--sop-line-2) 0 4px, transparent 4px 8px);
+}
+
+.sop-row.is-paused td:first-child::before {
+  background: var(--sop-amber);
+}
+
+// 连续失败到上限后被自动暂停：状态轨转红，与手动暂停区分
+.sop-row.is-paused.is-bad-fails td:first-child::before {
+  background: var(--sop-red);
+}
+
+.sop-row:hover td {
+  background: var(--sop-surface-soft);
+}
+
+td.col-no {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--sop-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sop-sched-name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--sop-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--app-motion-fast) ease;
+}
+
+.sop-sched-name:hover {
+  color: var(--sop-moss);
 }
 
 .sop-sched-sub {
   display: block;
-  color: var(--td-text-color-placeholder);
+  max-width: 100%;
+  margin-top: 2px;
   font-size: var(--app-text-2xs);
   line-height: 1.5;
-  white-space: normal;
+  color: var(--sop-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sop-sched-link {
   padding: 0;
-  border: none;
+  border: 0;
+  border-bottom: 1px solid var(--sop-line-2);
   background: none;
-  color: var(--td-brand-color);
   font-family: inherit;
   font-size: inherit;
+  color: var(--sop-ink-2);
   cursor: pointer;
+  transition: color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease;
+}
 
-  &:hover {
-    text-decoration: underline;
-  }
+.sop-sched-link:hover {
+  border-bottom-color: var(--sop-moss);
+  color: var(--sop-moss);
+}
+
+// 两行制单元格：主值 + 口径副行
+.sop-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sop-cell-t {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  color: var(--sop-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sop-cell-t.is-amber {
+  font-family: inherit;
+  color: var(--sop-amber);
+}
+
+.sop-cell-t.is-muted {
+  font-family: inherit;
+  color: var(--sop-muted);
 }
 
 .sop-sched-freq {
-  color: var(--td-text-color-primary);
+  display: block;
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.sop-sched-fail {
-  color: var(--td-error-color);
-  font-weight: 600;
+.sop-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+  color: var(--sop-ink-2);
+}
+
+.sop-run > i {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-line-2);
+}
+
+.sop-run.is-ok > i {
+  background: var(--sop-moss-bright);
+}
+
+.sop-run.is-run > i {
+  background: var(--sop-blue);
+}
+
+.sop-run.is-wait {
+  color: var(--sop-amber);
+}
+
+.sop-run.is-wait > i {
+  background: var(--sop-amber);
+}
+
+.sop-run.is-fail {
+  color: var(--sop-red);
+}
+
+.sop-run.is-fail > i {
+  background: var(--sop-red);
+}
+
+.sop-run.is-mute {
+  color: var(--sop-muted);
+}
+
+td.col-num {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .sop-muted {
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
-// 最近一轮：色点 + 文案，与运行记录页保持同一套语义
-.sop-run-status {
+.sop-fails {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+.sop-fails.is-bad {
+  font-weight: 600;
+  color: var(--sop-red);
+}
+
+.sop-owner {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
+}
 
-  i {
-    width: 7px;
-    height: 7px;
-    border-radius: var(--app-radius-pill);
-  }
+.sop-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-tint);
+  font-size: var(--app-text-2xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--sop-moss);
+}
+
+.sop-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.sop-act.t-button {
+  height: 25px;
+  padding: 0 9px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  font-weight: 400;
+  color: var(--sop-ink-2);
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
+}
+
+.sop-act :deep(.t-button__text) {
+  font-size: var(--app-text-xs);
+}
+
+.sop-act.t-button:hover {
+  border-color: var(--sop-line-2);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink);
+}
+
+// 主操作：立即运行 / 恢复 / 配置时间
+.sop-act--pri.t-button {
+  border-color: var(--sop-moss);
+  background: var(--sop-moss);
+  font-weight: 500;
+  color: var(--sop-card);
+}
+
+.sop-act--pri.t-button:hover {
+  border-color: color-mix(in srgb, var(--sop-moss) 82%, var(--sop-ink));
+  background: color-mix(in srgb, var(--sop-moss) 82%, var(--sop-ink));
+  color: var(--sop-card);
+}
+
+// 次级操作：暂停 / 查看失败
+.sop-act--ghost.t-button {
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sop-muted);
+}
+
+.sop-act--ghost.t-button:hover {
+  border-color: transparent;
+  background: var(--sop-surface-mute);
+  color: var(--sop-ink);
+}
+
+.sop-act--del.t-button {
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sop-muted);
+}
+
+.sop-act--del.t-button:hover {
+  border-color: transparent;
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
+}
+
+// 上一轮在途时置灰：后端会直接拒绝，不该让用户点了才看到报错
+.sop-act--pri.t-button.t-is-disabled,
+.sop-act--pri.t-button.t-is-disabled:hover {
+  border-color: var(--sop-moss);
+  background: var(--sop-moss);
+  opacity: 0.45;
+  color: var(--sop-card);
+  cursor: not-allowed;
 }
 
 .sop-sched-empty {
-  padding: var(--app-space-8) var(--app-space-4);
-  color: var(--td-text-color-placeholder);
+  padding: 52px 20px;
   text-align: center;
   white-space: normal;
 }
 
 .sop-sched-empty-title {
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-base);
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--sop-ink);
 }
 
 .sop-sched-empty-hint {
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: var(--app-text-xs);
+  color: var(--sop-muted);
 }
 
 .sop-sched-count {
-  padding: var(--app-space-2) 4px;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
+  padding: 11px 18px;
+  border-top: 1px solid var(--sop-line);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
 }
 
-/* ---------- 状态标签 ---------- */
+// ---- 状态胶囊：待配置 / 启用中 / 已暂停 ----
+
 .sop-pill {
   display: inline-flex;
   align-items: center;
+  height: 20px;
   padding: 0 8px;
-  border-radius: var(--app-radius-pill);
-  font-size: var(--app-text-xs);
-  line-height: 18px;
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-2xs);
   white-space: nowrap;
 }
 
 .sop-pill--gray {
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-mute);
+  box-shadow: inset 0 0 0 1px var(--sop-line);
+  color: var(--sop-muted);
 }
 
 .sop-pill--green {
-  background: var(--td-success-color-1);
-  color: var(--td-success-color-6);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
 }
 
 .sop-pill--amber {
-  background: var(--td-warning-color-1);
-  color: var(--td-warning-color-6);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
 }
 
-/* ---------- 抽屉通用 ---------- */
+// ---- 定时配置抽屉 ----
+
 .sop-sched-drawer {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-4);
-  height: 100%;
-  padding: var(--app-space-4) var(--app-space-5);
-  overflow: auto;
-  // 内容比视口略高时不显示滚动条（滚轮/触控板仍可滚动），保持抽屉视觉干净
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
+  min-height: 100%;
+  padding: 0 0 var(--app-space-2);
 }
 
 .sop-sched-dh {
-  padding-bottom: var(--app-space-3);
-  border-bottom: 1px solid var(--td-component-stroke);
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--sop-line);
 }
 
 .sop-sched-dh-title {
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-lg);
-  font-weight: 700;
-  line-height: 1.4;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sop-muted);
 }
 
 .sop-sched-dh-item {
-  margin-top: 4px;
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-base);
+  margin-top: 7px;
+  font-size: var(--app-text-xl);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sop-ink);
 }
 
 .sop-sched-dh-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--app-space-2);
-  margin-top: 4px;
-  color: var(--td-text-color-placeholder);
+  gap: 8px;
+  margin-top: 7px;
   font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+// 每节一条虚线，收束成一页清单
+.sop-sched-sec {
+  padding: 15px 0;
+  border-bottom: 1px dashed var(--sop-line);
+}
+
+.sop-sched-sec:last-of-type {
+  border-bottom: 0;
 }
 
 .sop-sched-sec-label {
-  margin-bottom: 6px;
-  color: var(--td-text-color-secondary);
+  margin-bottom: 9px;
   font-size: var(--app-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--sop-ink-2);
 }
 
-/* 频率 chips */
 .sop-sched-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--app-space-2);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .sop-sched-chip {
-  padding: 4px 10px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-container);
-  color: var(--td-text-color-secondary);
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
   font-family: inherit;
   font-size: var(--app-text-xs);
+  white-space: nowrap;
+  color: var(--sop-ink-2);
   cursor: pointer;
-
-  &:hover {
-    border-color: var(--td-brand-color);
-    color: var(--td-brand-color);
-  }
-
-  &.sop-sched-chip--on {
-    border-color: var(--td-brand-color);
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color);
-    font-weight: 600;
-  }
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
 }
 
-/* 执行时间控件行 */
+.sop-sched-chip:hover {
+  border-color: var(--sop-line-2);
+  color: var(--sop-ink);
+}
+
+.sop-sched-chip--on {
+  border-color: var(--sop-ink);
+  background: var(--sop-ink);
+  font-weight: 500;
+  color: var(--sop-card);
+}
+
+// 只放出当前频率需要的控件，用不着的一律不摆
 .sop-sched-ctl {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--app-space-2);
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-sm);
-
-  :deep(.t-input-number) {
-    width: 76px;
-  }
+  gap: 8px;
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
 }
 
-.sop-sched-ctl-hint {
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
+.sop-sched-ctl :deep(.t-input) {
+  height: 30px;
+  border-color: var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  transition: border-color var(--app-motion-fast) ease, box-shadow var(--app-motion-fast) ease;
+}
+
+.sop-sched-ctl :deep(.t-input:hover) {
+  border-color: var(--sop-line-2);
+}
+
+.sop-sched-ctl :deep(.t-input.t-is-focused) {
+  border-color: var(--sop-moss);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 8%, transparent);
+}
+
+.sop-sched-ctl :deep(.t-input__inner) {
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink);
+}
+
+.sop-sched-ctl :deep(.t-input-number) {
+  width: 84px;
+}
+
+.sop-sched-ctl :deep(.t-time-picker),
+.sop-sched-ctl :deep(.t-date-picker) {
+  width: 132px;
 }
 
 .sop-sched-cron {
-  flex: 1 1 200px;
-  font-family: var(--app-font-family-mono);
+  flex: 1;
+  min-width: 180px;
 }
 
-/* 每周：星期选择 */
+.sop-sched-ctl-hint {
+  width: 100%;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+}
+
 .sop-sched-dow {
-  display: inline-flex;
+  display: flex;
   gap: 4px;
 }
 
 .sop-sched-dow-btn {
-  min-width: 36px;
-  padding: 3px 6px;
-  border: 1px solid var(--td-component-stroke);
+  width: 30px;
+  height: 28px;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-container);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-card);
   font-family: inherit;
   font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
   cursor: pointer;
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease;
+}
 
-  &:hover {
-    border-color: var(--td-brand-color);
-    color: var(--td-brand-color);
-  }
+.sop-sched-dow-btn:hover {
+  border-color: var(--sop-line-2);
+  color: var(--sop-ink);
+}
 
-  &.sop-sched-dow-btn--on {
-    border-color: var(--td-brand-color);
-    background: var(--td-brand-color-1);
-    color: var(--td-brand-color);
-    font-weight: 600;
-  }
+.sop-sched-dow-btn--on {
+  border-color: color-mix(in srgb, var(--sop-moss) 40%, transparent);
+  background: var(--sop-moss-tint);
+  font-weight: 600;
+  color: var(--sop-moss);
 }
 
 .sop-sched-rule {
-  padding: var(--app-space-2) var(--app-space-3);
-  border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  padding: 9px 11px;
+  border: 1px solid var(--sop-line);
+  border-left: 2px solid var(--sop-moss);
+  border-radius: 0 var(--app-radius-sm) var(--app-radius-sm) 0;
+  background: var(--sop-card);
   font-size: var(--app-text-xs);
   line-height: 1.6;
+  color: var(--sop-ink-2);
 }
 
 .sop-sched-kv {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 6px;
-  color: var(--td-text-color-placeholder);
+  gap: 10px;
+  margin-top: 8px;
   font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+.sop-sched-kv > span:last-child {
+  font-family: var(--sop-mono);
+  color: var(--sop-ink-2);
 }
 
 .sop-sched-drawer-foot {
   position: sticky;
   bottom: 0;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
-  gap: var(--app-space-2);
+  gap: 8px;
   margin-top: auto;
-  padding-top: var(--app-space-3);
-  border-top: 1px solid var(--td-component-stroke);
-  background: var(--td-bg-color-container);
+  padding-top: 13px;
+  border-top: 1px solid var(--sop-line);
+  background: var(--sop-card);
 }
 
 .sop-sched-spacer {
   flex: 1;
 }
 
-/* ---------- 移除确认 ---------- */
+// ---- 移除确认 ----
+
 .sop-sched-confirm {
-  color: var(--td-text-color-primary);
   font-size: var(--app-text-sm);
   line-height: 1.7;
+  color: var(--sop-ink-2);
+}
 
-  p {
-    margin: 0;
+.sop-sched-confirm-keep {
+  margin-top: 6px;
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+// ---- 断点：先收列，再收留白 ----
+
+@media (max-width: 1340px) {
+  .sop-table .col-owner {
+    display: none;
   }
 }
 
-.sop-sched-confirm .sop-sched-confirm-keep {
-  margin-top: var(--app-space-2);
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
+@media (max-width: 1220px) {
+  .sop-table .col-fails {
+    display: none;
+  }
+
+  .sop-toolbar-note {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .sop-table .col-num {
+    display: none;
+  }
+
+  .sop-brief {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  // 5 格在 3 列里收尾：「需处理」跨两列补满一行
+  .sop-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sop-stat.s-fail {
+    grid-column: span 2;
+  }
 }
 
 @media (max-width: 1080px) {
-  .sop-sched-band-note,
-  .sop-sched-filter-note {
+  .sop-search {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 900px) {
+  .sop-table .col-no {
     display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .sop-table .col-last {
+    display: none;
+  }
+
+  .sop-sched-page {
+    padding: var(--app-space-4) var(--app-space-4) var(--app-space-10);
+  }
+
+  .sop-brief {
+    padding: 16px 14px;
   }
 }

@@ -1,14 +1,19 @@
 <template>
   <!-- 审批中心：顶部三维汇总（执行 / 产出 / 进度）+ 方案 A 列表式待办 -->
   <div class="sop-approvals">
-    <!-- 页头 -->
-    <header class="sop-approvals-head">
-      <div class="head-main">
-        <h2 class="sop-approvals-title">
+    <!-- 页头：眉标 + 主句（待办条数 / 最久等待）+ 说明，排序与刷新收在右上 -->
+    <header class="ap-brief">
+      <div class="brief-main">
+        <div class="eyebrow">
+          <i class="pulse" />
           {{ $t('sop.appr.title') }}
-          <span v-if="entries.length" class="sop-badge">{{ entries.length }}</span>
+        </div>
+        <h2 class="brief-title">
+          <span class="count">{{ stat.pending_total }}</span>
+          <span class="unit">{{ $t('sop.appr.sumPendingUnit') }}</span>
+          <span v-if="oldestWait" class="wait" :class="oldestWait.tone">{{ oldestWait.text }}</span>
         </h2>
-        <p class="sop-approvals-desc">{{ $t('sop.appr.desc') }}</p>
+        <p class="brief-sub">{{ $t('sop.appr.desc') }}</p>
       </div>
       <div class="head-tools">
         <t-select
@@ -43,13 +48,15 @@
           <i
             v-for="seg in kindSegments"
             :key="seg.key"
-            :style="{ width: seg.width, background: seg.color }"
+            class="seg"
+            :class="`is-${seg.key}`"
+            :style="{ width: seg.width }"
             :title="`${seg.label} ${seg.count}`"
           />
         </div>
         <div class="sc-legend">
           <span v-for="seg in kindSegments" :key="seg.key">
-            <em :style="{ background: seg.color }" />{{ seg.label }} {{ seg.count }}
+            <em :class="`is-${seg.key}`" />{{ seg.label }} <b>{{ seg.count }}</b>
           </span>
         </div>
         <div class="sc-foot">
@@ -81,7 +88,7 @@
           <span v-if="stat.missing_artifact" class="is-warn">
             {{ $t('sop.appr.sumMissing', { n: stat.missing_artifact }) }}
           </span>
-          <span v-else>{{ $t('sop.appr.sumNoMissing') }}</span>
+          <span v-else class="is-ok">{{ $t('sop.appr.sumNoMissing') }}</span>
         </div>
       </article>
 
@@ -221,6 +228,7 @@
                   <t-select
                     v-model="rejectTargets[entry.ref_id]"
                     class="sop-reject"
+                    :class="{ 'is-set': !!rejectTargets[entry.ref_id] }"
                     size="small"
                     :options="rejectOptions(entry)"
                     :placeholder="$t('sop.appr.rejectTo')"
@@ -236,6 +244,8 @@
                     {{ $t('sop.appr.reject') }}
                   </t-button>
                 </div>
+                <!-- 主操作固定最右：中间留白把破坏性动作和主操作分开 -->
+                <span class="push" />
                 <t-button
                   size="small"
                   theme="primary"

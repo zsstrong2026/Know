@@ -1,205 +1,209 @@
 <template>
-  <div class="sop-board">
-    <!-- 统计带：项目身份 + 五态统计胶囊（可点击筛选，再点取消）+ 操作区 -->
-    <div class="sop-band">
-      <div class="sop-band-id">
-        <div class="sop-band-ico">{{ (store.currentProject?.code || '··').slice(0, 2) }}</div>
-        <div class="sop-band-meta">
-          <div class="sop-band-label">{{ $t('sop.items.currentProject') }}</div>
-          <div class="sop-band-name" :title="store.currentProject?.description || $t('sop.settings.noDesc')">
-            {{ store.currentProject?.name || $t('sop.project.none') }}
+  <div class="sop-items">
+    <div class="sop-items-page">
+      <!-- 开篇：事项态势。KPI 数字只读，点击即按该档执行进展筛选（再点一次取消） -->
+      <section class="sop-brief sop-rise">
+        <div class="sop-brief-main">
+          <div class="sop-eyebrow">
+            <i class="sop-pulse" />SOP · {{ $t('sop.shell.tabItems') }}
           </div>
-          <!-- 知识库、默认 SOP 从统计格剥离，作为项目身份的附属信息 -->
-          <div class="sop-band-chips">
+          <h1 class="sop-brief-title"><em>{{ stats.total }}</em> {{ $t('sop.items.statTotal') }}</h1>
+          <!-- 副句只报当前批量派发口径，内容取项目配置，不写死 -->
+          <p class="sop-brief-sub">{{ bulkFreqText }} · {{ bulkRecentText }}</p>
+          <div class="sop-chips">
+            <span class="sop-chip" :title="store.currentProject?.description || $t('sop.settings.noDesc')">
+              {{ store.currentProject?.code || '··' }} · {{ store.currentProject?.name || $t('sop.project.none') }}
+            </span>
             <span class="sop-chip" :title="$t('sop.settings.statKb')">
               {{ $t('sop.settings.statKb') }} · {{ kbName }}
             </span>
-            <span class="sop-chip" :title="$t('sop.items.defaultSop', { name: defaultTemplateName })">
+            <span
+              class="sop-chip sop-chip--ghost"
+              :title="$t('sop.items.defaultSop', { name: defaultTemplateName })"
+            >
               {{ $t('sop.items.defaultSop', { name: defaultTemplateName }) }}
             </span>
           </div>
         </div>
-      </div>
 
-      <div class="sop-band-stats">
-        <button
-          type="button"
-          class="sop-pstat"
-          :class="{ on: !filter.exec }"
-          :title="$t('sop.items.statAllHint')"
-          @click="pickExec('')"
-        >
-          <span class="n">{{ stats.total }}</span>
-          <span class="l">{{ $t('sop.items.statTotal') }}</span>
-        </button>
-        <button
-          v-for="state in EXEC_STATES"
-          :key="state"
-          type="button"
-          class="sop-pstat"
-          :class="[`is-${state}`, { on: filter.exec === state }]"
-          :title="$t('sop.items.statCellHint', { label: EXEC_STATE_LABELS[state] })"
-          @click="pickExec(state)"
-        >
-          <span class="n">{{ stats[state] }}</span>
-          <span class="l">
-            <i class="sop-pstat-dot" />
-            {{ EXEC_STATE_LABELS[state] }}
-          </span>
-        </button>
-      </div>
+        <!-- 六格马赛克：总量 + 五档执行进展，与统计同一份 stats -->
+        <div class="sop-stats">
+          <button
+            type="button"
+            class="sop-stat"
+            :class="{ on: !filter.exec }"
+            :title="$t('sop.items.statAllHint')"
+            @click="pickExec('')"
+          >
+            <span class="sop-stat-k"><i class="k-total" />{{ $t('sop.items.statTotal') }}</span>
+            <span class="sop-stat-v">{{ stats.total }}</span>
+          </button>
+          <button
+            v-for="state in EXEC_STATES"
+            :key="state"
+            type="button"
+            class="sop-stat"
+            :class="[`is-${state}`, { on: filter.exec === state }]"
+            :title="$t('sop.items.statCellHint', { label: EXEC_STATE_LABELS[state] })"
+            @click="pickExec(state)"
+          >
+            <span class="sop-stat-k"><i :class="`k-${state}`" />{{ EXEC_STATE_LABELS[state] }}</span>
+            <span class="sop-stat-v">{{ stats[state] }}</span>
+          </button>
+        </div>
+      </section>
 
-      <div class="sop-band-actions">
-        <t-tooltip :content="$t('sop.split.panel')">
-          <t-button size="small" variant="outline" shape="square" @click="briefPanelVisible = true">
-            <template #icon><t-icon name="book" /></template>
-          </t-button>
-        </t-tooltip>
-        <t-button size="small" theme="primary" @click="createVisible = true">
-          <template #icon><t-icon name="add" /></template>
-          {{ $t('sop.items.newItem') }}
+      <!-- 批量触发策略条：批量派发规则从「定时事项」页迁回事项页，这里常显摘要 + 唯一配置入口 -->
+      <div class="sop-policy sop-rise">
+        <b class="sop-policy-title">{{ $t('sop.items.bulk.title') }}</b>
+        <span class="sop-policy-sep" />
+        <span class="sop-policy-freq">{{ bulkFreqText }}</span>
+        <span class="sop-policy-sep" />
+        <span>{{ $t('sop.items.bulk.onceOnly') }}</span>
+        <span class="sop-policy-sep" />
+        <span>
+          {{ $t('sop.items.bulk.eligiblePre') }}
+          <b class="sop-policy-num">{{ bulkEligible }}</b>
+          {{ $t('sop.items.bulk.eligiblePost') }}
+        </span>
+        <span class="sop-policy-sep" />
+        <span class="sop-policy-last">{{ bulkRecentText }}</span>
+        <t-button size="small" variant="outline" class="sop-policy-btn" @click="bulkDrawerVisible = true">
+          {{ $t('sop.items.bulk.configure') }}
         </t-button>
       </div>
-    </div>
 
-    <!-- 批量触发策略条：批量派发规则从「定时事项」页迁回事项页，这里常显摘要 + 唯一配置入口 -->
-    <div class="sop-policy">
-      <b class="sop-policy-title">{{ $t('sop.items.bulk.title') }}</b>
-      <span class="sop-policy-sep" />
-      <span class="sop-policy-freq">{{ bulkFreqText }}</span>
-      <span class="sop-policy-sep" />
-      <span>{{ $t('sop.items.bulk.onceOnly') }}</span>
-      <span class="sop-policy-sep" />
-      <span>
-        {{ $t('sop.items.bulk.eligiblePre') }}
-        <b class="sop-policy-num">{{ bulkEligible }}</b>
-        {{ $t('sop.items.bulk.eligiblePost') }}
-      </span>
-      <span class="sop-policy-sep" />
-      <span class="sop-policy-last">{{ bulkRecentText }}</span>
-      <t-button size="small" variant="outline" class="sop-policy-btn" @click="bulkDrawerVisible = true">
-        {{ $t('sop.items.bulk.configure') }}
-      </t-button>
-    </div>
-
-    <!-- 检索区：条件写入 store.itemFilter，轮询刷新不会重挂载这些控件 -->
-    <div class="sop-filter-row">
-      <t-input
-        :model-value="search"
-        class="sop-filter-search"
-        clearable
-        :placeholder="$t('sop.items.searchPlaceholder')"
-        @update:model-value="onSearchInput"
-        @clear="onSearchClear"
-      >
-        <template #prefix-icon><t-icon name="search" size="16px" /></template>
-      </t-input>
-      <t-select
-        :model-value="filter.status || ''"
-        class="sop-flt"
-        :class="{ 'is-active': !!filter.status }"
-        :options="statusOptions"
-        @update:model-value="(v: any) => setFilter('status', v)"
-      />
-      <t-select
-        :model-value="filter.owner || ''"
-        class="sop-flt"
-        :class="{ 'is-active': !!filter.owner }"
-        :options="ownerOptions"
-        @update:model-value="(v: any) => setFilter('owner', v)"
-      />
-      <SopExecFilter
-        :model-value="(filter.exec as ExecState) || ''"
-        :counts="stats"
-        :total="stats.total"
-        @update:model-value="pickExec"
-      />
-      <t-select
-        :model-value="filter.source || ''"
-        class="sop-flt"
-        :class="{ 'is-active': !!filter.source }"
-        :options="sourceOptions"
-        @update:model-value="(v: any) => setFilter('source', v)"
-      />
-      <t-select
-        :model-value="filter.kind || ''"
-        class="sop-flt"
-        :class="{ 'is-active': !!filter.kind }"
-        :options="kindOptions"
-        @update:model-value="(v: any) => setFilter('kind', v)"
-      />
-      <div class="sop-seg">
-        <button type="button" :class="{ on: viewMode === 'list' }" @click="viewMode = 'list'">
-          {{ $t('sop.items.viewList') }}
-        </button>
-        <button type="button" :class="{ on: viewMode === 'kanban' }" @click="viewMode = 'kanban'">
-          {{ $t('sop.items.viewKanban') }}
-        </button>
-      </div>
-    </div>
-
-    <div v-if="selected.size" class="sop-bulk">
-      <b>{{ $t('sop.items.selected', { n: selected.size }) }}</b>
-      <t-button size="small" theme="primary" :loading="bulkBusy" @click="bulkLaunch">
-        {{ $t('sop.items.bulkLaunch') }}
-      </t-button>
-      <t-button size="small" :loading="bulkBusy" @click="bulkCloseItems">
-        {{ $t('sop.items.bulkClose') }}
-      </t-button>
-      <t-button size="small" variant="text" @click="clearSelection">
-        {{ $t('sop.items.bulkCancel') }}
-      </t-button>
-    </div>
-
-    <!-- 看板视图：与列表共享 store.items（同一筛选项），拖拽改状态 -->
-    <div v-if="viewMode === 'kanban'" class="sop-board-cols">
-      <div
-        v-for="column in KANBAN_COLUMNS"
-        :key="column"
-        class="sop-bcol"
-        :class="{ 'is-over': dragOver === column }"
-        @dragover.prevent="onDragOver(column)"
-        @dragleave="onDragLeave(column)"
-        @drop.prevent="onDrop(column)"
-      >
-        <div class="sop-bcol-head">
-          <i :style="{ background: ITEM_STATUS_COLORS[column] }" />
-          {{ ITEM_STATUS_LABELS[column] }}
-          <span class="cnt">{{ columnItems(column).length }}</span>
+      <!-- 检索区：条件写入 store.itemFilter，轮询刷新不会重挂载这些控件 -->
+      <div class="sop-toolbar sop-rise">
+        <t-input
+          :model-value="search"
+          class="sop-search"
+          clearable
+          :placeholder="$t('sop.items.searchPlaceholder')"
+          @update:model-value="onSearchInput"
+          @clear="onSearchClear"
+        >
+          <template #prefix-icon><t-icon name="search" size="16px" /></template>
+        </t-input>
+        <t-select
+          :model-value="filter.status || ''"
+          class="sop-flt"
+          :class="{ 'is-active': !!filter.status }"
+          :options="statusOptions"
+          @update:model-value="(v: any) => setFilter('status', v)"
+        />
+        <t-select
+          :model-value="filter.owner || ''"
+          class="sop-flt"
+          :class="{ 'is-active': !!filter.owner }"
+          :options="ownerOptions"
+          @update:model-value="(v: any) => setFilter('owner', v)"
+        />
+        <SopExecFilter
+          :model-value="(filter.exec as ExecState) || ''"
+          :counts="stats"
+          :total="stats.total"
+          @update:model-value="pickExec"
+        />
+        <t-select
+          :model-value="filter.source || ''"
+          class="sop-flt"
+          :class="{ 'is-active': !!filter.source }"
+          :options="sourceOptions"
+          @update:model-value="(v: any) => setFilter('source', v)"
+        />
+        <t-select
+          :model-value="filter.kind || ''"
+          class="sop-flt"
+          :class="{ 'is-active': !!filter.kind }"
+          :options="kindOptions"
+          @update:model-value="(v: any) => setFilter('kind', v)"
+        />
+        <div class="sop-seg">
+          <button type="button" :class="{ on: viewMode === 'list' }" @click="viewMode = 'list'">
+            {{ $t('sop.items.viewList') }}
+          </button>
+          <button type="button" :class="{ on: viewMode === 'kanban' }" @click="viewMode = 'kanban'">
+            {{ $t('sop.items.viewKanban') }}
+          </button>
         </div>
-        <div class="sop-bcol-body">
-          <div
-            v-for="item in columnItems(column)"
-            :key="item.id"
-            class="sop-icard"
-            :class="{ dragging: draggingId === item.id }"
-            draggable="true"
-            @dragstart="onDragStart(item)"
-            @dragend="onDragEnd"
-            @click="openItem(item)"
-          >
-            <div class="sop-icard-title">{{ item.title }}</div>
-            <div class="sop-icard-meta">
-              <span class="mono">{{ item.no || '' }}</span>
-              <span class="sop-prio" :class="`is-${item.priority || 'P2'}`">{{ item.priority || 'P2' }}</span>
-              <span class="sop-kind">{{ KIND_LABELS[item.kind] || item.kind }}</span>
-              <span class="sop-src">{{ SOURCE_LABELS[item.source] || item.source }}</span>
-            </div>
-            <div class="sop-icard-foot">
-              <span>{{ item.is_big ? EXEC_STATE_LABELS[item.child_exec || 'none'] : item.current_node || '—' }}</span>
-              <span class="mono">
-                {{ item.is_big ? childProgressText(item.child_done || 0, item.child_total || 0) : progressText(item.progress_done, item.progress_total) }}
-              </span>
-            </div>
+        <!-- 右端：项目简报 + 新建，与设计稿 toolbar 的两个按钮同位 -->
+        <div class="sop-toolbar-right">
+          <t-tooltip :content="$t('sop.split.panel')">
+            <t-button class="sop-icon-btn" size="small" variant="outline" shape="square" @click="briefPanelVisible = true">
+              <template #icon><t-icon name="book" /></template>
+            </t-button>
+          </t-tooltip>
+          <t-button class="sop-new" size="small" theme="primary" @click="createVisible = true">
+            <template #icon><t-icon name="add" /></template>
+            {{ $t('sop.items.newItem') }}
+          </t-button>
+        </div>
+      </div>
+
+      <!-- 批量操作浮条：固定在视口底部居中，不挤压列表高度 -->
+      <div v-if="selected.size" class="sop-bulkbar sop-rise">
+        <b class="sop-bulkbar-n">{{ $t('sop.items.selected', { n: selected.size }) }}</b>
+        <t-button class="sop-bulkbar-go" size="small" theme="primary" :loading="bulkBusy" @click="bulkLaunch">
+          {{ $t('sop.items.bulkLaunch') }}
+        </t-button>
+        <t-button class="sop-bulkbar-btn" size="small" :loading="bulkBusy" @click="bulkCloseItems">
+          {{ $t('sop.items.bulkClose') }}
+        </t-button>
+        <t-button class="sop-bulkbar-cancel" size="small" variant="text" @click="clearSelection">
+          {{ $t('sop.items.bulkCancel') }}
+        </t-button>
+      </div>
+
+      <!-- 看板视图：与列表共享 store.items（同一筛选项），拖拽改状态 -->
+      <div v-if="viewMode === 'kanban'" class="sop-kanban sop-rise">
+        <div
+          v-for="column in KANBAN_COLUMNS"
+          :key="column"
+          class="sop-kcol"
+          :class="{ 'is-over': dragOver === column }"
+          @dragover.prevent="onDragOver(column)"
+          @dragleave="onDragLeave(column)"
+          @drop.prevent="onDrop(column)"
+        >
+          <div class="sop-kcol-head">
+            <i :class="`is-${column}`" />
+            {{ ITEM_STATUS_LABELS[column] }}
+            <span class="n">{{ columnItems(column).length }}</span>
           </div>
-          <div v-if="!columnItems(column).length" class="sop-bcol-empty">
-            {{ $t('sop.items.kanbanDropHere') }}
+          <div class="sop-kcol-body">
+            <div
+              v-for="item in columnItems(column)"
+              :key="item.id"
+              class="sop-kcard"
+              :class="{ dragging: draggingId === item.id }"
+              draggable="true"
+              @dragstart="onDragStart(item)"
+              @dragend="onDragEnd"
+              @click="openItem(item)"
+            >
+              <div class="sop-kcard-title">{{ item.title }}</div>
+              <div class="sop-kcard-meta">
+                <span class="sop-mono">{{ item.no || '' }}</span>
+                <span class="sop-prio" :class="`is-${item.priority || 'P2'}`">{{ item.priority || 'P2' }}</span>
+                <span class="sop-kind">{{ KIND_LABELS[item.kind] || item.kind }}</span>
+                <span class="sop-src">{{ SOURCE_LABELS[item.source] || item.source }}</span>
+              </div>
+              <div class="sop-kcard-foot">
+                <span>{{ item.is_big ? EXEC_STATE_LABELS[item.child_exec || 'none'] : item.current_node || '—' }}</span>
+                <span class="sop-mono">
+                  {{ item.is_big ? childProgressText(item.child_done || 0, item.child_total || 0) : progressText(item.progress_done, item.progress_total) }}
+                </span>
+              </div>
+            </div>
+            <div v-if="!columnItems(column).length" class="sop-kcol-empty">
+              {{ $t('sop.items.kanbanDropHere') }}
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <div v-else class="sop-table-wrap">
+      <div v-else class="sop-ledger sop-rise">
       <table class="sop-table">
         <thead>
           <tr>
@@ -207,7 +211,7 @@
               <input type="checkbox" :checked="allSelected" @change="toggleAll" />
             </th>
             <th class="col-no">{{ $t('sop.items.colNo') }}</th>
-            <th>{{ $t('sop.items.colTitle') }}</th>
+            <th class="col-item">{{ $t('sop.items.colTitle') }}</th>
             <th class="col-status">{{ $t('sop.items.colStatus') }}</th>
             <th class="col-exec">
               <!-- 与「状态」并列展示，悬停说明这是另一套口径，避免把运行结果读成事项状态 -->
@@ -215,12 +219,9 @@
                 <span>{{ $t('sop.items.colExec') }}</span>
               </t-tooltip>
             </th>
-            <th class="col-source">{{ $t('sop.items.colSource') }}</th>
-            <th class="col-owner">{{ $t('sop.items.colOwner') }}</th>
-            <th class="col-prio">{{ $t('sop.items.colPriority') }}</th>
-            <th class="col-tpl">{{ $t('sop.items.colTemplate') }}</th>
             <th class="col-stage">{{ $t('sop.items.colStage') }}</th>
             <th class="col-progress">{{ $t('sop.items.colProgress') }}</th>
+            <th class="col-prio">{{ $t('sop.items.colPriority') }}</th>
             <th class="col-actions">{{ $t('sop.items.colActions') }}</th>
           </tr>
         </thead>
@@ -239,7 +240,7 @@
               />
             </td>
             <td class="col-no">{{ row.item.no || '—' }}</td>
-            <td>
+            <td class="col-item">
               <button
                 v-if="row.item.is_big && !row.child"
                 type="button"
@@ -250,8 +251,18 @@
                 {{ expandedParents.has(row.item.id) ? '▾' : '▸' }}
               </button>
               <span class="sop-title">{{ row.item.title }}</span>
-              <span v-if="row.child" class="sop-tag sop-tag--sm">{{ $t('sop.split.childBadge') }}</span>
+              <span v-if="row.child" class="sop-badge">{{ $t('sop.split.childBadge') }}</span>
               <span class="sop-kind">{{ KIND_LABELS[row.item.kind] || row.item.kind }}</span>
+              <!-- 来源 / 关联模板 / 负责人收进标题下的副行，主行只保留判断依据 -->
+              <div class="sop-item-meta">
+                <span class="sop-src">{{ SOURCE_LABELS[row.item.source] || row.item.source }}</span>
+                <span class="sop-meta-sep">·</span>
+                <span v-if="row.item.is_big" class="sop-muted">—</span>
+                <span v-else-if="templateName(row.item.template_id)">{{ templateName(row.item.template_id) }}</span>
+                <span v-else class="sop-muted">{{ $t('sop.items.templateUnbound') }}</span>
+                <span class="sop-meta-sep">·</span>
+                <span>{{ row.item.owner || '—' }}</span>
+              </div>
               <!-- 原模板被删：事项里只剩 template_id 残值，副行说明「模板列为什么是空的」 -->
               <span v-if="isTemplateGone(row.item)" class="sop-row-note">
                 {{
@@ -266,21 +277,14 @@
               <!-- 悬停说明「当前状态下一站能去哪」，把两套状态的口径讲清楚 -->
               <t-tooltip :content="ITEM_STATUS_HINTS[row.item.status] || ''">
                 <span class="sop-status">
-                  <i :style="{ background: ITEM_STATUS_COLORS[row.item.status] || '#c3c8cf' }" />
+                  <i :class="`is-${row.item.status}`" />
                   {{ ITEM_STATUS_LABELS[row.item.status] || row.item.status }}
                 </span>
               </t-tooltip>
             </td>
             <td class="col-exec">
-              <span class="sop-child-exec">
-                <i
-                  :style="{
-                    background:
-                      EXEC_STATE_COLORS[
-                        (row.item.is_big ? row.item.child_exec : row.item.exec_state) || 'none'
-                      ],
-                  }"
-                />
+              <span class="sop-exec">
+                <i :class="`is-${(row.item.is_big ? row.item.child_exec : row.item.exec_state) || 'none'}`" />
                 {{
                   row.item.is_big
                     ? row.item.child_total
@@ -290,29 +294,33 @@
                 }}
               </span>
             </td>
-            <td class="col-source">
-              <span class="sop-src">{{ SOURCE_LABELS[row.item.source] || row.item.source }}</span>
-            </td>
-            <td class="col-owner">{{ row.item.owner || '—' }}</td>
-            <td class="col-prio">
-              <span class="sop-prio" :class="`is-${row.item.priority || 'P2'}`">{{ row.item.priority || 'P2' }}</span>
-            </td>
-            <td class="col-tpl">
-              <span v-if="row.item.is_big">—</span>
-              <span v-else-if="templateName(row.item.template_id)">{{ templateName(row.item.template_id) }}</span>
-              <span v-else class="sop-muted">{{ $t('sop.items.templateUnbound') }}</span>
-            </td>
             <td class="col-stage">
               <span v-if="row.item.is_big" class="sop-muted">—</span>
               <span v-else>{{ row.item.current_node || '—' }}</span>
             </td>
             <td class="col-progress">
-              <span v-if="row.item.is_big">{{ childProgressText(row.item.child_done || 0, row.item.child_total || 0) }}</span>
-              <span v-else>{{ progressText(row.item.progress_done, row.item.progress_total) }}</span>
+              <!-- 进度做「数字 + 微条」，微条宽度只是视觉比例，数值口径仍来自 progressText -->
+              <span class="sop-prog" :class="{ 'is-warn': row.item.exec_state === 'intervene' }">
+                <b v-if="row.item.is_big">{{ childProgressText(row.item.child_done || 0, row.item.child_total || 0) }}</b>
+                <b v-else>{{ progressText(row.item.progress_done, row.item.progress_total) }}</b>
+                <span class="sop-prog-bar">
+                  <span
+                    class="sop-prog-fill"
+                    :style="{
+                      width: row.item.is_big
+                        ? progressPct(row.item.child_done || 0, row.item.child_total || 0)
+                        : progressPct(row.item.progress_done, row.item.progress_total),
+                    }"
+                  />
+                </span>
+              </span>
+            </td>
+            <td class="col-prio">
+              <span class="sop-prio" :class="`is-${row.item.priority || 'P2'}`">{{ row.item.priority || 'P2' }}</span>
             </td>
             <td class="col-actions" @click.stop>
               <t-tooltip v-if="row.item.is_big" :content="$t('sop.split.bigParentCannotLaunch')">
-                <t-button size="small" variant="outline" @click="openItem(row.item)">
+                <t-button size="small" variant="outline" class="sop-act" @click="openItem(row.item)">
                   {{ $t('sop.split.addChild') }}
                 </t-button>
               </t-tooltip>
@@ -321,6 +329,7 @@
                 v-else-if="isTerminal(row.item)"
                 size="small"
                 variant="outline"
+                class="sop-act"
                 :loading="reopeningId === row.item.id"
                 @click="reopenItem(row.item)"
               >
@@ -329,8 +338,8 @@
               <t-button
                 v-else-if="row.item.exec_state === 'intervene'"
                 size="small"
-                theme="danger"
                 variant="outline"
+                class="sop-act sop-act--danger"
                 @click="openLatestRun(row.item)"
               >
                 {{ $t('sop.items.actionHandleFailure') }}
@@ -339,6 +348,7 @@
                 v-else-if="row.item.exec_state === 'running' || row.item.exec_state === 'pr'"
                 size="small"
                 variant="outline"
+                class="sop-act"
                 @click="openLatestRun(row.item)"
               >
                 {{ $t('sop.items.actionViewRun') }}
@@ -346,7 +356,7 @@
               <t-button
                 v-else
                 size="small"
-                theme="primary"
+                class="sop-act sop-act--go"
                 :loading="launchingId === row.item.id"
                 @click="launchItem(row.item)"
               >
@@ -359,7 +369,7 @@
                   size="small"
                   variant="outline"
                   shape="square"
-                  class="sop-sched-btn"
+                  class="sop-act sop-act--icon sop-sched-btn"
                   :class="schedIconClass(row.item)"
                   :disabled="!!schedBlockKey(row.item)"
                   @click="openSchedule(row.item)"
@@ -371,15 +381,20 @@
           </tr>
           </template>
           <tr v-if="!store.items.length">
-            <td colspan="12" class="sop-empty-row">
+            <td colspan="9" class="sop-empty-row">
               <div>{{ $t('sop.items.emptyRow') }}</div>
             </td>
           </tr>
         </tbody>
-      </table>
-    </div>
+        </table>
+      </div>
 
-    <div class="sop-count">{{ $t('sop.items.count', { n: store.items.length }) }}</div>
+      <!-- 页脚注记：与设计稿 foot 同位，只报当前条数 -->
+      <div class="sop-foot">
+        <span>{{ $t('sop.shell.title') }} · {{ $t('sop.shell.tabItems') }}</span>
+        <span class="sop-foot-count">{{ $t('sop.items.count', { n: store.items.length }) }}</span>
+      </div>
+    </div>
 
     <SopItemDrawer
       :item-id="drawerItemId"
@@ -454,7 +469,6 @@ import {
 import {
   EXEC_STATES,
   EXEC_STATE_LABELS,
-  ITEM_STATUS_COLORS,
   ITEM_STATUS_HINTS,
   ITEM_STATUS_LABELS,
   KANBAN_COLUMNS,
@@ -568,15 +582,6 @@ const defaultTemplateName = computed(() => {
 const allSelected = computed(
   () => store.items.length > 0 && store.items.every((item) => selected.value.has(item.id)),
 );
-
-/** 大项执行情况色点（与统计带同一套颜色）。 */
-const EXEC_STATE_COLORS: Record<string, string> = {
-  none: '#c3c8cf',
-  running: '#0052d9',
-  intervene: '#d54941',
-  pr: '#ed7b2f',
-  closed: '#2ba471',
-};
 
 type BoardRow = { item: SopItemWithDerived; child: boolean };
 
@@ -1034,6 +1039,12 @@ function shortDate(iso: string): string {
   const d = new Date(iso);
   if (!iso || Number.isNaN(d.getTime())) return '—';
   return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** 进度微条宽度：纯视觉比例，缺 total 时按 0 处理。 */
+function progressPct(done: number, total: number): string {
+  if (!total) return '0%';
+  return `${Math.min(100, Math.round((done / total) * 100))}%`;
 }
 
 /** 批量触发的「从未跑过」口径：last_run_id 为空即候选，跑过一轮（无论成败）就永久退出漏斗 */

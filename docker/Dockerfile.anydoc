@@ -115,6 +115,11 @@ RUN set -eux; \
     npm cache clean --force || true; \
     rm -rf /root/.npm
 
+# 一键安装的落盘目录：compose 把命名卷挂到这两个路径，必须先建好并交给 appuser，
+# 否则 Docker 自动创建的挂载点归 root，appuser 写不进去（一键安装会失败）。
+RUN mkdir -p /home/appuser/.npm-global /home/appuser/.node && \
+    chown -R appuser:appuser /home/appuser/.npm-global /home/appuser/.node
+
 # 只替换后端二进制本身
 COPY WeKnora /app/WeKnora
 

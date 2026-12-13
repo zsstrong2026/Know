@@ -157,18 +157,24 @@ func prependUserRuntimePaths() {
 	}
 }
 
-// prependPath 幂等插入 PATH；目录不存在时不加，避免污染 PATH。
+// prependPath 幂等置顶 PATH；目录不存在时不加，避免污染 PATH。
+// 已存在但不在首位时也移到首位，保证调用顺序即优先级（如 ~/.node/bin 优先于 npm 全局 bin）。
 func prependPath(dir string) {
 	if _, err := os.Stat(dir); err != nil {
 		return
 	}
-	path := os.Getenv("PATH")
-	for _, p := range filepath.SplitList(path) {
-		if p == dir {
-			return
+	sep := string(os.PathListSeparator)
+	kept := make([]string, 0, 8)
+	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
+		if p != dir {
+			kept = append(kept, p)
 		}
 	}
-	_ = os.Setenv("PATH", dir+string(os.PathListSeparator)+path)
+	next := dir
+	if len(kept) > 0 {
+		next += sep + strings.Join(kept, sep)
+	}
+	_ = os.Setenv("PATH", next)
 }
 
 // ensureNodeRuntime 保证 PATH 上有 >=nodeRuntimeMinMajor 的 node；返回需要回显给用户的说明。
@@ -506,6 +512,9 @@ func (s *CredentialService) Install(ctx context.Context, kind string) (string, e
 		// 官方源超时/不可达时回退到镜像再试一次；两次共用同一个总超时。
 		out, err = runNpmGlobalInstall(runCtx, pkg, prefix, cliNpmRegistryFallback)
 	}
+	// 安装产物落在用户级目录（~/.npm-global/bin）。若进程启动时这些目录还不存在，
+	// 启动期补过的 PATH 里就没有它们；这里重新补一次，避免「装成功但仍显示未安装」。
+	prependUserRuntimePaths()
 	// 无论成败都清缓存：失败后也允许用户重试后再刷新状态。
 	s.clearStatusCache()
 	logTail := tailText(out, cliInstallOutputLimit)

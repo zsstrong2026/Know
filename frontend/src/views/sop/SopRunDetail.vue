@@ -1,124 +1,173 @@
 <template>
   <div class="sop-run-detail">
-    <header class="sop-run-head">
-      <div class="sop-run-title">
-        <button type="button" class="sop-back" @click="backToList">← {{ $t('sop.runDetailPage.back') }}</button>
-        <b class="mono">{{ runDetail?.run.id ? shortId(runDetail.run.id) : '—' }}</b>
-        <span v-if="runDetail" class="sop-run-status" :class="`is-${runDetail.run.status}`">
-          {{ runStatusLabel(runDetail.run.status) }}
-        </span>
-        <span v-if="itemTitle !== '—'" class="sop-run-item">{{ itemTitle }}</span>
-        <span v-if="templateLabel" class="sop-run-meta-txt">{{ templateLabel }}</span>
-        <span v-if="runDetail" class="sop-run-meta-txt">{{ formatTime(runDetail.run.started_at || runDetail.run.created_at) }}</span>
+    <!-- 身份卡：左标题/编号/日期，右动作 + 5 项只读统计 -->
+    <section class="sop-head sop-rise">
+      <div class="sop-head__body">
+        <div class="sop-head__main">
+          <div class="sop-head__top">
+            <button type="button" class="sop-back" @click="backToList">← {{ $t('sop.runDetailPage.back') }}</button>
+            <span v-if="runDetail" class="sop-msep" />
+            <span v-if="runDetail" class="sop-head__date">{{ startedAtText }}</span>
+          </div>
+
+          <div class="sop-head__title">
+            <h1>{{ itemTitle }}</h1>
+            <span v-if="runDetail" class="sop-pill" :class="runPillClass"><s />{{ runStatusLabel(runDetail.run.status) }}</span>
+            <span v-if="gateNode" class="sop-pill is-gate"><s />{{ nodeStatusLabel(gateNode.status) }}</span>
+          </div>
+
+          <div v-if="runDetail" class="sop-head__meta">
+            <span class="sop-mk">{{ shortId(runDetail.run.id) }}</span>
+            <template v-if="templateLabel">
+              <span class="sop-msep" />
+              <span>{{ $t('sop.runs.colTemplate') }} <b>{{ templateLabel }}</b></span>
+            </template>
+            <span class="sop-msep" />
+            <span>{{ triggerSourceLabel(runDetail.run.trigger_kind) }}</span>
+            <span class="sop-msep" />
+            <span>{{ $t('sop.runDetailPage.duration') }} <b>{{ durationText }}</b></span>
+          </div>
+        </div>
+
+        <div class="sop-head__side">
+          <div class="sop-head__act">
+            <t-button v-if="canPause" size="small" variant="outline" :loading="busy" @click="doPause">
+              {{ $t('sop.runDetailPage.pause') }}
+            </t-button>
+            <t-button v-if="canResume" size="small" variant="outline" :loading="busy" @click="doResume">
+              {{ $t('sop.runDetailPage.resume') }}
+            </t-button>
+            <t-button v-if="canCancel" size="small" variant="outline" theme="danger" :loading="busy" @click="doCancel">
+              {{ $t('sop.runDetailPage.cancel') }}
+            </t-button>
+            <t-button v-if="canRetry" size="small" theme="primary" :loading="busy" @click="doRetry">
+              {{ $t('sop.runsList.retry') }}
+            </t-button>
+          </div>
+
+          <div v-if="runDetail" class="sop-stats">
+            <div class="sop-stat is-key">
+              <span class="sop-stat__k"><i />{{ $t('sop.runDetailPage.duration') }}</span>
+              <span class="sop-stat__v">{{ durationText }}</span>
+            </div>
+            <div class="sop-stat is-ok">
+              <span class="sop-stat__k"><i />{{ $t('sop.runDetailPage.tabEvents') }}</span>
+              <span class="sop-stat__v">{{ eventCount }}</span>
+            </div>
+            <div class="sop-stat">
+              <span class="sop-stat__k"><i />{{ $t('sop.runDetailPage.usage') }}</span>
+              <span class="sop-stat__v">{{ tokenTotalText }}</span>
+            </div>
+            <div class="sop-stat" :class="{ 'is-warn': retryCount > 0 }">
+              <span class="sop-stat__k"><i />{{ $t('sop.runsList.retry') }}</span>
+              <span class="sop-stat__v">{{ retryCount }}</span>
+            </div>
+            <div class="sop-stat is-ok">
+              <span class="sop-stat__k"><i />{{ $t('sop.runDetailPage.tabArtifacts') }}</span>
+              <span class="sop-stat__v">{{ artifactCount }}</span>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="sop-run-actions">
-        <t-button v-if="canPause" size="small" variant="outline" :loading="busy" @click="doPause">
-          {{ $t('sop.runDetailPage.pause') }}
-        </t-button>
-        <t-button v-if="canResume" size="small" variant="outline" :loading="busy" @click="doResume">
-          {{ $t('sop.runDetailPage.resume') }}
-        </t-button>
-        <t-button v-if="canCancel" size="small" variant="outline" theme="danger" :loading="busy" @click="doCancel">
-          {{ $t('sop.runDetailPage.cancel') }}
-        </t-button>
-        <t-button v-if="canRetry" size="small" theme="primary" :loading="busy" @click="doRetry">
-          {{ $t('sop.runsList.retry') }}
-        </t-button>
-      </div>
-    </header>
+    </section>
 
     <div v-if="!runDetail" class="sop-empty">{{ $t('sop.runDetailPage.notFound') }}</div>
 
     <template v-else>
       <div class="sop-run-body">
-        <!-- 流程进度：可折叠、可拖拽改高度（默认给下方留足空间） -->
-        <section class="sop-run-canvas" :class="{ collapsed: canvasCollapsed }" :style="{ height: canvasHeight }">
-          <header class="sop-canvas-head">
-            <b>{{ $t('sop.runDetailPage.flowProgress') }}</b>
-            <span class="sop-canvas-sub">{{ $t('sop.runDetailPage.flowHint') }}</span>
-            <div class="sop-canvas-progress">
-              <div class="bar"><i :style="{ width: progressPercent }" /></div>
-              <em>{{ progressText(nodeDone, nodeTotal) }}</em>
-            </div>
-            <div class="sop-canvas-tools">
-              <button
-                type="button"
-                class="fold"
-                :title="canvasCollapsed ? $t('sop.runDetailPage.expandCanvas') : $t('sop.runDetailPage.collapseCanvas')"
-                @click="canvasCollapsed = !canvasCollapsed"
-              >
-                {{ canvasCollapsed ? '⌄' : '⌃' }}
-              </button>
-            </div>
-          </header>
-
-          <div v-show="!canvasCollapsed" class="sop-canvas-wrap">
-            <VueFlow
-              :nodes="flowNodes"
-              :edges="flowEdges"
-              :min-zoom="0.2"
-              :max-zoom="1.6"
-              :zoom-on-scroll="true"
-              :pan-on-drag="[1, 2]"
-              :nodes-draggable="false"
-              :nodes-connectable="false"
-              :fit-view-on-init="false"
-              @node-click="onNodeClick"
-            >
-              <template #node-sop="{ id, data }">
-                <SopNodeCard
-                  :node="data.node"
-                  readonly
-                  :pending-source="null"
-                  :selected="id === selectedNodeId"
-                  :state="data.state"
-                  :agent-name="data.agentName"
-                  :reject-target-name="data.rejectTargetName"
-                />
-              </template>
-              <template #edge-sop-reject="edgeProps">
-                <SopRejectEdge v-bind="edgeProps" />
-              </template>
-            </VueFlow>
-
-            <!-- 与模板设计器同款悬浮工具条：只读态保留缩放与图例 -->
-            <SopCanvasToolbar
-              readonly
-              :can-undo="false"
-              :can-redo="false"
-              :zoom="zoom"
-              :minimap="false"
-              @zoom-in="zoomBy(1.2)"
-              @zoom-out="zoomBy(1 / 1.2)"
-              @fit="resetView"
-            />
-          </div>
-
-          <!-- 拖拽条：上移缩小画布，下移放大 -->
-          <div v-show="!canvasCollapsed" class="sop-hresize" @pointerdown="startCanvasResize" />
-        </section>
-
-        <!-- 工作区：实时输出 + 节点面板（占满剩余高度，左右可拖拽调宽） -->
         <div class="sop-run-work">
-          <SopStreamPanel
-            :lines="streamLines"
-            :node-names="nodeNames"
-            :streaming="streaming"
-            :backfilled="backfilledCount"
-            @reconnect="reconnect"
-          />
+          <div class="sop-col">
+            <!-- 流程进度：与模板设计器同一套画布（节点卡 + 连线），点击节点联动右栏任务书 -->
+            <section
+              class="sop-card sop-canvas sop-rise"
+              :style="pipeCollapsed ? undefined : { height: canvasHeight }"
+            >
+              <header class="sop-card__head">
+                <div class="sop-card__title">
+                  <b>{{ $t('sop.runDetailPage.flowProgress') }}</b>
+                  <span class="sop-hint">{{ $t('sop.runDetailPage.flowHint') }}</span>
+                </div>
+                <div class="sop-prog">
+                  <div class="sop-prog__bar"><i :style="{ width: progressPercent }" /></div>
+                  <em>{{ progressText(nodeDone, nodeTotal) }}</em>
+                </div>
+                <button
+                  type="button"
+                  class="sop-fold"
+                  :title="pipeCollapsed ? $t('sop.runDetailPage.expandCanvas') : $t('sop.runDetailPage.collapseCanvas')"
+                  @click="pipeCollapsed = !pipeCollapsed"
+                >
+                  {{ pipeCollapsed ? '⌄' : '⌃' }}
+                </button>
+              </header>
+
+              <div v-show="!pipeCollapsed" ref="canvasWrapRef" class="sop-canvas-wrap">
+                <VueFlow
+                  :nodes="flowNodes"
+                  :edges="flowEdges"
+                  :min-zoom="0.2"
+                  :max-zoom="1.6"
+                  :zoom-on-scroll="true"
+                  :pan-on-drag="[1, 2]"
+                  :nodes-draggable="false"
+                  :nodes-connectable="false"
+                  :fit-view-on-init="false"
+                  @node-click="onNodeClick"
+                >
+                  <template #node-sop="{ id, data }">
+                    <SopNodeCard
+                      :node="data.node"
+                      readonly
+                      :pending-source="null"
+                      :selected="id === selectedNodeId"
+                      :state="data.state"
+                      :agent-name="data.agentName"
+                      :reject-target-name="data.rejectTargetName"
+                    />
+                  </template>
+                  <template #edge-sop-reject="edgeProps">
+                    <SopRejectEdge v-bind="edgeProps" />
+                  </template>
+                </VueFlow>
+
+                <!-- 与模板设计器同款悬浮工具条：只读态保留缩放与图例 -->
+                <SopCanvasToolbar
+                  readonly
+                  :can-undo="false"
+                  :can-redo="false"
+                  :zoom="zoom"
+                  :minimap="false"
+                  @zoom-in="zoomBy(1.2)"
+                  @zoom-out="zoomBy(1 / 1.2)"
+                  @fit="resetView"
+                />
+              </div>
+
+              <!-- 拖拽条：上移缩小画布，下移放大 -->
+              <div v-show="!pipeCollapsed" class="sop-hresize" @pointerdown="startCanvasResize" />
+            </section>
+
+            <!-- 实时输出：事件流按类型过滤，接在流程进度下方 -->
+            <section class="sop-card sop-stream-card sop-rise">
+              <SopStreamPanel
+                :lines="streamLines"
+                :node-names="nodeNames"
+                :streaming="streaming"
+                :backfilled="backfilledCount"
+                @reconnect="reconnect"
+              />
+            </section>
+          </div>
 
           <div v-if="selected" class="sop-presize" @pointerdown="startPanelResize" />
 
-          <aside v-if="selected" class="sop-node-panel" :style="{ width: panelWidth }">
+          <aside v-if="selected" class="sop-node-panel sop-card" :style="{ '--sop-panel-w': panelWidth }">
             <header class="sop-node-head">
               <div class="sop-node-title">
                 <b>{{ selected.node.name || selected.node.id }}</b>
                 <small>{{ executorSummary(selected.node) }}</small>
               </div>
-              <span class="sop-run-status" :class="`is-${selected.nr?.status || 'pending'}`">
-                {{ nodeStatusLabel(selected.nr?.status || 'pending') }}
-              </span>
+              <span class="sop-pill" :class="nodeStateClass(selected.nr?.status || 'pending')"><s />{{ nodeStatusLabel(selected.nr?.status || 'pending') }}</span>
             </header>
 
             <div class="sop-node-tabs">
@@ -127,33 +176,33 @@
                 :key="tab.key"
                 type="button"
                 class="sop-node-tab"
-                :class="{ on: nodeTab === tab.key }"
+                :class="{ 'is-on': nodeTab === tab.key }"
                 @click="nodeTab = tab.key"
               >
-                {{ tab.label }}<span v-if="tab.count" class="c">{{ tab.count }}</span>
+                {{ tab.label }}<span v-if="tab.count" class="sop-c">{{ tab.count }}</span>
               </button>
             </div>
 
             <div v-if="nodeTab === 'taskbook'" class="sop-node-body">
               <div class="sop-fields">
-                <div class="sop-fld wide">
-                  <div class="k">{{ $t('sop.runDetailPage.tbRole') }}</div>
-                  <div class="v">{{ executorSummary(selected.node) }}</div>
+                <div class="sop-fld is-wide">
+                  <div class="sop-k">{{ $t('sop.runDetailPage.tbRole') }}</div>
+                  <div class="sop-v">{{ executorSummary(selected.node) }}</div>
                 </div>
                 <div class="sop-fld">
-                  <div class="k">{{ $t('sop.runDetailPage.tbItem') }}</div>
-                  <div class="v">{{ itemTitle }}</div>
+                  <div class="sop-k">{{ $t('sop.runDetailPage.tbItem') }}</div>
+                  <div class="sop-v">{{ itemTitle }}</div>
                 </div>
                 <div class="sop-fld">
-                  <div class="k">{{ $t('sop.runDetailPage.tbUpstream') }}</div>
-                  <div class="v">{{ upstreamTitles(selected.node) || '—' }}</div>
+                  <div class="sop-k">{{ $t('sop.runDetailPage.tbUpstream') }}</div>
+                  <div class="sop-v">{{ upstreamTitles(selected.node) || '—' }}</div>
                 </div>
               </div>
 
               <div class="sop-sec">
                 <div class="sop-sec-head">
                   <h4>{{ $t('sop.runDetailPage.tbProject') }}</h4>
-                  <button type="button" class="fold" @click="toggleSection('project')">
+                  <button type="button" class="sop-fold" @click="toggleSection('project')">
                     {{ folded.project ? $t('sop.runDetailPage.expand') : $t('sop.runDetailPage.collapse') }}
                   </button>
                 </div>
@@ -194,8 +243,8 @@
 
             <div v-else-if="nodeTab === 'events'" class="sop-node-body">
               <div v-for="line in selectedLines" :key="line.id" class="sop-ev-line" :class="`is-${line.kind}`">
-                <span v-if="line.at" class="tm">{{ shortTime(line.at) }}</span>
-                <div class="tx">
+                <span v-if="line.at" class="sop-tm">{{ shortTime(line.at) }}</span>
+                <div class="sop-tx">
                   <!-- 正文按 Markdown 渲染：合并后的完整段落，不再是逐 token 的碎片 -->
                   <SopMarkdown
                     v-if="line.kind === 'text' || line.kind === 'result'"
@@ -203,14 +252,14 @@
                     :content="line.text"
                   />
                   <template v-else-if="line.kind === 'tool'">
-                    <span class="op">→</span>
-                    <span class="tool">{{ line.toolName || '—' }}</span>
-                    <span v-if="(line.repeat || 1) > 1" class="repeat">×{{ line.repeat }}</span>
+                    <span class="sop-op">→</span>
+                    <span class="sop-tool">{{ line.toolName || '—' }}</span>
+                    <span v-if="(line.repeat || 1) > 1" class="sop-repeat">×{{ line.repeat }}</span>
                     <button
                       v-if="line.payload"
                       type="button"
-                      class="payload"
-                      :class="{ open: expandedEvents.has(line.id) }"
+                      class="sop-payload"
+                      :class="{ 'is-open': expandedEvents.has(line.id) }"
                       :title="line.payload"
                       @click="toggleEventExpand(line.id)"
                     >
@@ -218,13 +267,13 @@
                     </button>
                   </template>
                   <template v-else-if="line.kind === 'tool_result'">
-                    <span class="op">←</span>
-                    <span class="tool">{{ line.toolName || '—' }}</span>
+                    <span class="sop-op">←</span>
+                    <span class="sop-tool">{{ line.toolName || '—' }}</span>
                     <!-- 短结果直接跟在工具名后；长结果进折叠块，避免整栏被一条输出占满 -->
-                    <span v-if="!isLongEventText(line.text)" class="res-inline">{{ line.text }}</span>
+                    <span v-if="!isLongEventText(line.text)" class="sop-res-inline">{{ line.text }}</span>
                     <template v-else>
-                      <div class="res" :class="{ clamped: !expandedEvents.has(line.id) }">{{ line.text }}</div>
-                      <button type="button" class="more" @click="toggleEventExpand(line.id)">
+                      <div class="sop-res" :class="{ 'is-clamped': !expandedEvents.has(line.id) }">{{ line.text }}</div>
+                      <button type="button" class="sop-more" @click="toggleEventExpand(line.id)">
                         {{ expandedEvents.has(line.id) ? $t('sop.runDetailPage.collapse') : $t('sop.runDetailPage.expand') }}
                       </button>
                     </template>
@@ -241,12 +290,12 @@
 
             <div v-else-if="nodeTab === 'artifacts'" class="sop-node-body">
               <div v-for="art in selectedArtifacts" :key="art.id" class="sop-artifact-row">
-                <span class="ic">▤</span>
-                <div class="ai">
-                  <div class="an">{{ art.name }}</div>
-                  <div class="ap mono">{{ art.path }} · {{ formatBytes(art.size) }} · {{ shortSha(art.sha256) }}</div>
+                <span class="sop-art-ic">▤</span>
+                <div class="sop-art-main">
+                  <div class="sop-art-name">{{ art.name }}</div>
+                  <div class="sop-ap sop-mono">{{ art.path }} · {{ formatBytes(art.size) }} · {{ shortSha(art.sha256) }}</div>
                 </div>
-                <div class="aa">
+                <div class="sop-art-acts">
                   <span v-if="art.ingested_at || art.knowledge_id" class="sop-chip-mini is-ok">
                     {{ $t('sop.doc.ingested') }}
                   </span>
@@ -314,39 +363,39 @@
       </div>
 
       <!-- run 级信息：默认收成一行摘要，需要时再展开，避免长期挤占主区 -->
-      <footer class="sop-run-meta" :class="{ collapsed: metaCollapsed }">
+      <footer class="sop-card sop-meta" :class="{ 'is-collapsed': metaCollapsed }">
         <div class="sop-meta-head">
-          <span class="k">{{ $t('sop.runDetailPage.usage') }}</span>
-          <span class="v">{{ tokenText }} · ${{ usage.cost_usd.toFixed(4) }}</span>
-          <span class="sep" />
-          <span class="k">{{ $t('sop.runDetailPage.duration') }}</span>
-          <span class="v">{{ durationText }}</span>
-          <span class="sep" />
-          <span class="k">{{ $t('sop.runDetailPage.workspace') }}</span>
-          <span class="v">{{ runDetail.run.workspace_dir || '—' }}</span>
-          <span class="sep" />
-          <span class="k">{{ $t('sop.runDetailPage.humanTimeline') }}</span>
-          <span class="v">{{ (runDetail.run.human_context || []).length }}</span>
-          <button type="button" class="toggle" @click="metaCollapsed = !metaCollapsed">
+          <span class="sop-k">{{ $t('sop.runDetailPage.usage') }}</span>
+          <span class="sop-v">{{ tokenText }} · ${{ usage.cost_usd.toFixed(4) }}</span>
+          <span class="sop-sep" />
+          <span class="sop-k">{{ $t('sop.runDetailPage.duration') }}</span>
+          <span class="sop-v">{{ durationText }}</span>
+          <span class="sop-sep" />
+          <span class="sop-k">{{ $t('sop.runDetailPage.workspace') }}</span>
+          <span class="sop-v">{{ runDetail.run.workspace_dir || '—' }}</span>
+          <span class="sop-sep" />
+          <span class="sop-k">{{ $t('sop.runDetailPage.humanTimeline') }}</span>
+          <span class="sop-v">{{ (runDetail.run.human_context || []).length }}</span>
+          <button type="button" class="sop-toggle" @click="metaCollapsed = !metaCollapsed">
             {{ metaCollapsed ? $t('sop.runDetailPage.expandMeta') : $t('sop.runDetailPage.collapseMeta') }}
           </button>
         </div>
         <div v-show="!metaCollapsed" class="sop-meta-grid">
-          <div class="sop-card">
+          <div class="sop-meta-card">
             <h4>{{ $t('sop.runDetailPage.usage') }}</h4>
-            <div class="sop-kv"><span class="k">Input</span><span class="v">{{ usage.input_tokens }}</span></div>
-            <div class="sop-kv"><span class="k">Output</span><span class="v">{{ usage.output_tokens }}</span></div>
-            <div class="sop-kv"><span class="k">Cost</span><span class="v">${{ usage.cost_usd.toFixed(4) }}</span></div>
-            <div class="sop-kv sop-kv--last"><span class="k">{{ $t('sop.runDetailPage.duration') }}</span><span class="v">{{ durationText }}</span></div>
+            <div class="sop-kv"><span class="sop-k">Input</span><span class="sop-v">{{ usage.input_tokens }}</span></div>
+            <div class="sop-kv"><span class="sop-k">Output</span><span class="sop-v">{{ usage.output_tokens }}</span></div>
+            <div class="sop-kv"><span class="sop-k">Cost</span><span class="sop-v">${{ usage.cost_usd.toFixed(4) }}</span></div>
+            <div class="sop-kv sop-kv--last"><span class="sop-k">{{ $t('sop.runDetailPage.duration') }}</span><span class="sop-v">{{ durationText }}</span></div>
           </div>
-          <div class="sop-card">
+          <div class="sop-meta-card">
             <h4>{{ $t('sop.runDetailPage.context') }}</h4>
-            <div class="sop-kv"><span class="k">{{ $t('sop.runsList.colTrigger') }}</span><span class="v">{{ triggerSourceLabel(runDetail.run.trigger_kind) }}</span></div>
-            <div class="sop-kv"><span class="k">{{ $t('sop.runDetailPage.item') }}</span><span class="v">{{ itemTitle }}</span></div>
-            <div class="sop-kv"><span class="k">{{ $t('sop.runDetailPage.workspace') }}</span><span class="v mono">{{ runDetail.run.workspace_dir || '—' }}</span></div>
-            <div class="sop-kv sop-kv--last"><span class="k">{{ $t('sop.runDetailPage.branch') }}</span><span class="v mono">sop/{{ shortId(runDetail.run.id) }}</span></div>
+            <div class="sop-kv"><span class="sop-k">{{ $t('sop.runsList.colTrigger') }}</span><span class="sop-v">{{ triggerSourceLabel(runDetail.run.trigger_kind) }}</span></div>
+            <div class="sop-kv"><span class="sop-k">{{ $t('sop.runDetailPage.item') }}</span><span class="sop-v">{{ itemTitle }}</span></div>
+            <div class="sop-kv"><span class="sop-k">{{ $t('sop.runDetailPage.workspace') }}</span><span class="sop-v sop-mono">{{ runDetail.run.workspace_dir || '—' }}</span></div>
+            <div class="sop-kv sop-kv--last"><span class="sop-k">{{ $t('sop.runDetailPage.branch') }}</span><span class="sop-v sop-mono">sop/{{ shortId(runDetail.run.id) }}</span></div>
           </div>
-          <div class="sop-card">
+          <div class="sop-meta-card">
             <h4>{{ $t('sop.runDetailPage.humanTimeline') }}</h4>
             <ul class="sop-human-list">
               <li v-for="(entry, index) in runDetail.run.human_context || []" :key="index">
@@ -355,7 +404,7 @@
               <li v-if="!(runDetail.run.human_context || []).length" class="sop-muted">—</li>
             </ul>
           </div>
-          <div class="sop-card">
+          <div class="sop-meta-card">
             <h4>{{ $t('sop.runDetailPage.input') }}</h4>
             <pre class="sop-pre">{{ JSON.stringify(runDetail.run.input || {}, null, 2) }}</pre>
           </div>
@@ -374,7 +423,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
@@ -467,18 +516,10 @@ function isLongEventText(text: string): boolean {
   return (text || '').length > EVENT_TEXT_CLAMP;
 }
 
-/** 画布高度与折叠：默认 352px（含表头），与运行详情设计稿一致；用户仍可拖拽调整。 */
-const canvasCollapsed = ref(false);
+/** 流程画布折叠状态：默认展开，折叠后只留表头摘要。 */
+const pipeCollapsed = ref(false);
+/** 画布高度：默认 352px（含表头），与优化前一致；用户仍可拖拽调整。 */
 const canvasHeight = ref('352px');
-/** 右侧信息采集面板默认宽度：与设计稿一致（500px），可拖拽在 360–720px 间调整。 */
-const panelWidth = ref('500px');
-const metaCollapsed = ref(true);
-const folded = ref<Record<string, boolean>>({});
-
-function toggleSection(key: string) {
-  folded.value = { ...folded.value, [key]: !folded.value[key] };
-}
-
 /** 画布缩放：与模板设计器同一套工具条口径（0.2–1.6）。 */
 const zoom = ref(1);
 const { fitView, zoomTo, onViewportChange, onNodesInitialized } = useVueFlow();
@@ -486,13 +527,41 @@ onViewportChange((viewport) => {
   zoom.value = viewport.zoom;
 });
 
-/** 默认按 100% 居中展示：用 fitView 的缩放上下界锁死为 1，只计算居中平移。 */
+const canvasWrapRef = ref<HTMLElement | null>(null);
+
+/**
+ * 初始视角：按画布容器尺寸自适应缩放（最多 100%，最小 0.2），让整张流程图完整可见，
+ * 避免宽流程在 100% 下被裁切。
+ */
+function fitFlowToCanvas(): boolean {
+  const el = canvasWrapRef.value;
+  // 画布折叠或尚未完成布局时容器没有尺寸，此时 fitView 会算出错误的缩放值
+  if (!el || !el.clientWidth || !el.clientHeight) return false;
+  void fitView({ padding: 0.12, minZoom: 0.2, maxZoom: 1 });
+  return true;
+}
+
 let defaultViewportApplied = false;
 onNodesInitialized(() => {
   if (defaultViewportApplied) return;
   if (!flowNodes.value.length) return;
   defaultViewportApplied = true;
-  void fitView({ minZoom: 1, maxZoom: 1, padding: 0.12 });
+  // 等一帧，确保容器与节点尺寸都已完成测量
+  requestAnimationFrame(() => {
+    if (!defaultViewportApplied) return;
+    if (!fitFlowToCanvas()) defaultViewportApplied = false;
+  });
+});
+
+/** 折叠后展开时容器尺寸才可用，若初始视角尚未生效则在此补一次自适应。 */
+watch(pipeCollapsed, (collapsed) => {
+  if (collapsed || defaultViewportApplied) return;
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      if (defaultViewportApplied) return;
+      if (fitFlowToCanvas()) defaultViewportApplied = true;
+    });
+  });
 });
 
 /** 围绕画布中心缩放，避免视角跳回原点。 */
@@ -524,11 +593,20 @@ function startCanvasResize(event: PointerEvent) {
   target.addEventListener('pointerup', up);
 }
 
+/** 右侧信息采集面板默认宽度：与设计稿一致（404px），可拖拽在 360–720px 间调整。 */
+const panelWidth = ref('404px');
+const metaCollapsed = ref(true);
+const folded = ref<Record<string, boolean>>({});
+
+function toggleSection(key: string) {
+  folded.value = { ...folded.value, [key]: !folded.value[key] };
+}
+
 /** 拖拽改右侧面板宽度（360–720px）。 */
 function startPanelResize(event: PointerEvent) {
   const target = event.currentTarget as HTMLElement;
   const startX = event.clientX;
-  const startW = target.nextElementSibling?.getBoundingClientRect().width || 500;
+  const startW = target.nextElementSibling?.getBoundingClientRect().width || 404;
   const move = (ev: PointerEvent) => {
     const next = Math.min(720, Math.max(360, startW - (ev.clientX - startX)));
     panelWidth.value = `${Math.round(next)}px`;
@@ -646,7 +724,54 @@ async function loadAgents() {
   }
 }
 
-/** 画布节点：节点卡与模板设计器一致，状态通过徽标表达。 */
+/** 运行状态 → 身份卡状态标签配色。 */
+const runPillClass = computed(() => {
+  const status = runDetail.value?.run.status;
+  if (status === 'running') return 'is-run';
+  if (status === 'waiting') return 'is-gate';
+  if (status === 'succeeded') return 'is-ok';
+  if (status === 'failed' || status === 'cancelled') return 'is-fail';
+  return 'is-idle';
+});
+
+/** 停在人工关口上的节点：身份卡用它再挂一枚「待确认」标签。 */
+const gateNode = computed(
+  () =>
+    (runDetail.value?.node_runs || []).find(
+      (nr) => nr.status === 'waiting_approval' || nr.status === 'pending_input',
+    ) || null,
+);
+
+/** 节点状态 → 轨道节点配色类（只做视觉映射，不改变状态语义）。 */
+function nodeStateClass(status: string): string {
+  const map: Record<string, string> = {
+    succeeded: 'is-ok',
+    running: 'is-run',
+    waiting_approval: 'is-gate',
+    pending_input: 'is-gate',
+    failed: 'is-fail',
+  };
+  return map[status] || 'is-todo';
+}
+
+/** 身份卡日期：优先取实际开跑时间。 */
+const startedAtText = computed(() => {
+  const run = runDetail.value?.run;
+  if (!run) return '—';
+  return formatTime(run.started_at || run.created_at);
+});
+
+/** 顶部统计：全部来自已加载数据，不发新请求。 */
+const eventCount = computed(() => streamLines.value.length);
+const tokenTotalText = computed(() =>
+  (usage.value.input_tokens + usage.value.output_tokens).toLocaleString('en-US'),
+);
+const retryCount = computed(() =>
+  (runDetail.value?.node_runs || []).reduce((sum, nr) => sum + Math.max(0, (nr.attempt || 1) - 1), 0),
+);
+const artifactCount = computed(() => (runDetail.value?.artifacts || []).length);
+
+/** 画布节点：节点卡与模板设计器一致，运行状态通过卡片边框表达（运行中自带流光）。 */
 const flowNodes = computed<Node[]>(() => {
   const snapshot = runDetail.value?.run.workflow_snapshot;
   if (!snapshot) return [];
@@ -700,7 +825,7 @@ const flowEdges = computed<Edge[]>(() => {
       sourceHandle: 'reject',
       targetHandle: 'in',
       type: 'sop-reject',
-      style: { stroke: 'var(--td-error-color)', strokeDasharray: '4 4' },
+      style: { stroke: 'var(--sop-red)', strokeDasharray: '4 4' },
       animated: false,
       data: { laneIndex },
     }));
@@ -824,6 +949,7 @@ function humanContextFor(nodeId: string) {
   return (runDetail.value?.run.human_context || []).filter((entry) => !entry.node_id || entry.node_id === nodeId);
 }
 
+/** 点击画布节点：切到该节点的任务书。 */
 function onNodeClick(event: { node: Node }) {
   selectedNodeId.value = event.node.id;
   nodeTab.value = 'taskbook';
@@ -1144,7 +1270,7 @@ watch(
     backfilledCount.value = 0;
     // 行 id 重新从 1 开始，展开状态必须清空，否则会误展开同号的新行
     expandedEvents.value = new Set();
-    // 切换运行时重新按 100% 定位，避免沿用上一个运行的视角
+    // 切换运行时重新做一次自适应取景，避免沿用上一个运行的视角
     defaultViewportApplied = false;
     void load();
   },

@@ -62,6 +62,10 @@ services:
     volumes:
       - data-files:/data/files
       - docreader-tmp:/tmp/docreader:ro
+      # SOP 执行器的一键安装落在 appuser 的 HOME（~/.npm-global / ~/.node）。
+      # 用命名卷持久化，避免容器重建后已安装的 CLI 全部丢失。
+      - appuser-npm-global:/home/appuser/.npm-global
+      - appuser-node:/home/appuser/.node
       - ./config/config.yaml:/app/config/config.yaml
       # Docker 沙箱默认关闭（见 WEKNORA_SANDBOX_DOCKER_ENABLED）。需要本机 daemon 时
       # 同时设 true 并挂载实际 socket——这等同宿主机 root，仅私有化单机。
@@ -1277,6 +1281,8 @@ volumes:
   postgres-data:
   data-files:
   docreader-tmp:
+  appuser-npm-global:
+  appuser-node:
   # ASR 模型权重（paraformer-zh / fsmn-vad / ct-punc / cam++）。
   # 内网离线部署可改为 bind mount ./asr-models:/models:ro，见 scripts/asr-models-bundle.sh。
   asr-models:

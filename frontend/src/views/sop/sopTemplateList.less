@@ -1,118 +1,555 @@
-// 模板库：卡片网格 + 版本历史抽屉 + 发布校验弹窗
+// 模板库：开篇存量马赛克 + 工具条 + 卡片画廊 + 版本历史抽屉 + 发布校验弹窗
+// 纸感编辑风：颜色/字体只取 --sop-*，字号/圆角/动效只取 --app-*
+@keyframes sop-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+// 页面容器：对齐设计稿 .page（1440 居中 + 上 20 / 左右 32 / 下 48）
+// 滚动交给外层 .sop-main，这里只负责宽度、留白与节奏
 .sop-tpls {
   flex: 1;
-  min-height: 0;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: var(--app-space-5) var(--app-space-8) 48px;
+  // 项目未做全局 border-box 重置：width:100% 再叠左右内边距会横向溢出，撑出滚动条
+  box-sizing: border-box;
+  // 作为 .sop-main 的 flex 子项，min-width 默认 auto 会被内容顶宽，撑出横向滚动条
+  min-width: 0;
+  color: var(--sop-ink);
+
+  // 区块之间统一 16px 节奏，代替逐块 margin
+  > * + * {
+    margin-top: var(--app-space-4);
+  }
+}
+
+// 入场：三段上浮，时长与延迟都取自 --app-motion-*
+.sop-rise {
+  animation: sop-rise-in var(--app-motion-slow) cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+// 三个区块依次入场：延迟同样取自 --app-motion-*
+.sop-tpls > .sop-rise:nth-child(2) {
+  animation-delay: var(--app-motion-fast);
+}
+
+.sop-tpls > .sop-rise:nth-child(3) {
+  animation-delay: var(--app-motion-base);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sop-rise {
+    animation: none;
+  }
+}
+
+// ---- 开篇：左身份 / 右存量马赛克 ----
+.sop-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  gap: 28px;
+  align-items: start;
+  padding: var(--app-space-5) var(--app-space-6);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  box-shadow: var(--sop-shadow-panel);
+}
+
+.sop-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.16em;
+}
+
+.sop-eyebrow-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-bright);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss-bright) 18%, transparent);
+}
+
+.sop-eyebrow-word {
+  letter-spacing: 0.2em;
+}
+
+.sop-eyebrow-line {
+  flex: 1;
+  height: 1px;
+  background: var(--sop-line);
+}
+
+.sop-brief-title {
+  margin: var(--app-space-2) 0 0;
+  color: var(--sop-ink);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-3xl);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+.sop-brief-sub {
+  margin: var(--app-space-2) 0 0;
+  color: var(--sop-muted);
+  font-size: var(--app-text-sm);
+  line-height: 1.7;
+}
+
+.sop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-space-1);
+  margin-top: var(--app-space-3);
+}
+
+.sop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  height: 22px;
+  padding: 0 var(--app-space-2);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.sop-chip--ghost {
+  border-style: dashed;
+  background: transparent;
+  color: var(--sop-muted);
+}
+
+// 1px 间隙 + 底色透出发丝线，得到设计稿的表格状马赛克
+.sop-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-line);
+}
+
+.sop-stat {
   display: flex;
   flex-direction: column;
-  padding: var(--app-space-5);
-  overflow: auto;
+  gap: var(--app-space-1);
+  padding: var(--app-space-2) var(--app-space-3);
+  background: var(--sop-card);
 }
 
-.sop-tpls-head {
+.sop-stat-k {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--app-space-3);
-  margin-bottom: var(--app-space-4);
+  align-items: center;
+  gap: var(--app-space-1);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+
+  i {
+    flex: 0 0 auto;
+    width: 5px;
+    height: 5px;
+    border-radius: var(--app-radius-pill);
+    background: var(--sop-line-2);
+  }
 }
 
-.sop-tpls-title {
-  margin: 0;
-  font-size: var(--app-text-lg);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
+.sop-stat-v {
+  color: var(--sop-ink);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-3xl);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
 }
 
-.sop-tpls-desc {
-  margin: 6px 0 0;
-  color: var(--td-text-color-secondary);
+.sop-stat--all .sop-stat-k i {
+  background: var(--sop-moss);
+}
+
+.sop-stat--all .sop-stat-v {
+  color: var(--sop-moss);
+}
+
+.sop-stat--published .sop-stat-k i {
+  background: var(--sop-moss-bright);
+}
+
+.sop-stat--draft .sop-stat-k i {
+  background: var(--sop-amber);
+}
+
+.sop-stat--builtin .sop-stat-k i {
+  background: var(--sop-slate);
+}
+
+.sop-stat--project .sop-stat-k i {
+  background: var(--sop-blue);
+}
+
+// ---- 工具条 ----
+.sop-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
+}
+
+.sop-tpls .sop-tools :deep(.t-button.sop-new-tpl) {
+  height: 32px;
+  padding: 0 var(--app-space-3);
+  border: 1px solid var(--sop-moss);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-moss);
+  color: var(--sop-paper);
   font-size: var(--app-text-sm);
+  font-weight: 500;
+  box-shadow: none;
+  transition: background-color var(--app-motion-fast), border-color var(--app-motion-fast);
 }
 
+.sop-tpls .sop-tools :deep(.t-button.sop-new-tpl:hover) {
+  border-color: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  background: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  color: var(--sop-paper);
+}
+
+// ---- 卡片画廊 ----
 .sop-tpls-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--app-space-3);
 }
 
 .sop-tpl-card {
   display: flex;
   flex-direction: column;
-  padding: var(--app-space-4);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-container);
+  padding: var(--app-space-4) var(--app-space-4) var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  transition:
+    border-color var(--app-motion-base),
+    box-shadow var(--app-motion-base),
+    transform var(--app-motion-base);
 
-  h3 {
-    margin: 0;
-    font-size: var(--app-text-base);
-    font-weight: 600;
-    color: var(--td-text-color-primary);
+  &:hover {
+    border-color: var(--sop-line-2);
+    box-shadow: 0 18px 38px -30px color-mix(in srgb, var(--sop-ink) 45%, transparent);
+    transform: translateY(-1px);
+
+    .sop-tpl-card-name {
+      color: var(--sop-moss);
+    }
   }
 }
 
-.sop-tpl-card-head {
+.sop-tpl-card-top {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: var(--app-space-2);
+
+  // 名称吃掉剩余宽度，两枚胶囊靠右对齐
+  .sop-pill:first-of-type {
+    margin-left: auto;
+  }
+}
+
+.sop-tpl-card-name {
+  min-width: 0;
+  margin: 0;
+  color: var(--sop-ink);
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+  transition: color var(--app-motion-fast);
+}
+
+.sop-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--app-space-1);
+  height: 20px;
+  padding: 0 var(--app-space-2);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-xs);
+  white-space: nowrap;
+
+  i {
+    width: 5px;
+    height: 5px;
+    border-radius: var(--app-radius-pill);
+    background: var(--sop-line-2);
+  }
+}
+
+.sop-pill--run {
+  border-color: color-mix(in srgb, var(--sop-moss) 30%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+
+  i {
+    background: var(--sop-moss-bright);
+  }
+}
+
+.sop-pill--amber {
+  border-color: color-mix(in srgb, var(--sop-amber) 32%, transparent);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
+
+  i {
+    background: var(--sop-amber);
+  }
+}
+
+// 归属胶囊没有语义色，统一走中性底，避免和状态抢注意力
+.sop-pill--scope.sop-tag--brand,
+.sop-pill--scope.sop-tag--gray {
+  background: var(--sop-surface-mute);
+  color: var(--sop-muted);
 }
 
 .sop-tpl-card-desc {
-  flex: 1;
-  margin: var(--app-space-2) 0;
-  color: var(--td-text-color-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: 39px;
+  margin: var(--app-space-2) 0 0;
+  overflow: hidden;
+  color: var(--sop-muted);
   font-size: var(--app-text-sm);
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
+// ---- 节点构成：堆叠细条 + 类型图例 ----
+.sop-mix-block {
+  margin-top: var(--app-space-3);
+}
+
+.sop-mix {
+  display: flex;
+  height: 5px;
+  overflow: hidden;
+  border-radius: var(--app-radius-xs);
+  background: var(--sop-track);
+
+  i {
+    display: block;
+    min-width: 3px;
+    height: 100%;
+  }
+}
+
+.sop-mix-agent {
+  background: color-mix(in srgb, var(--sop-moss) 70%, var(--sop-moss-bright));
+}
+
+.sop-mix-script {
+  background: var(--sop-blue);
+}
+
+.sop-mix-approval {
+  background: var(--sop-amber);
+}
+
+.sop-mix-sop {
+  background: var(--sop-slate);
+}
+
+.sop-mix-preview {
+  background: var(--sop-line-2);
+}
+
+.sop-mixk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-space-1) var(--app-space-3);
+  margin-top: var(--app-space-1);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--app-space-1);
+    white-space: nowrap;
+  }
+
+  i {
+    width: 5px;
+    height: 5px;
+    border-radius: var(--app-radius-xs);
+  }
+}
+
+// ---- 元信息行 ----
 .sop-tpl-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--app-space-2);
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
+  margin-top: var(--app-space-3);
+  padding-top: var(--app-space-2);
+  border-top: 1px dashed var(--sop-line);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+
+  i {
+    width: 2px;
+    height: 2px;
+    border-radius: var(--app-radius-pill);
+    background: var(--sop-line-2);
+  }
 }
 
+.sop-mono {
+  color: var(--sop-ink-2);
+  font-family: var(--sop-mono);
+}
+
+// ---- 卡片操作：TDesign 按钮改成设计稿的纸感小按钮 ----
 .sop-tpl-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--app-space-2);
-  margin-top: var(--app-space-3);
+  align-items: center;
+  gap: var(--app-space-1);
+  margin-top: auto;
+  padding-top: var(--app-space-3);
 }
 
+.sop-tpl-card .sop-tpl-actions :deep(.t-button) {
+  height: 27px;
+  padding: 0 var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-sm);
+  font-weight: 400;
+  box-shadow: none;
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast),
+    color var(--app-motion-fast);
+}
+
+.sop-tpl-card .sop-tpl-actions :deep(.t-button__text) {
+  font-size: inherit;
+}
+
+.sop-tpl-card .sop-tpl-actions :deep(.t-button:hover) {
+  border-color: var(--sop-line-2);
+  color: var(--sop-ink);
+}
+
+// 主操作（设计 / 查看）：苔绿描边 + 极浅苔绿底
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-main) {
+  border-color: color-mix(in srgb, var(--sop-moss) 34%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-main:hover) {
+  border-color: color-mix(in srgb, var(--sop-moss) 55%, transparent);
+  background: color-mix(in srgb, var(--sop-moss-tint) 82%, var(--sop-moss) 10%);
+  color: var(--sop-moss);
+}
+
+// 实心主按钮（草稿的「发布」）
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-pri) {
+  border-color: var(--sop-moss);
+  background: var(--sop-moss);
+  color: var(--sop-paper);
+}
+
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-pri:hover) {
+  border-color: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  background: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  color: var(--sop-paper);
+}
+
+// 次要动作（创建副本 / 版本历史）：无边框，hover 才浮出浅底
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-ghost) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sop-muted);
+}
+
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-ghost:hover) {
+  border-color: transparent;
+  background: var(--sop-surface-mute);
+  color: var(--sop-ink);
+}
+
+// 删除：靠右、默认最弱，hover 才转警示色
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-del) {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sop-muted);
+}
+
+.sop-tpl-card .sop-tpl-actions :deep(.t-button.sop-act-del:hover) {
+  border-color: transparent;
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
+}
+
+// ---- 空态 ----
 .sop-tpls-empty {
-  padding: var(--app-space-8);
-  color: var(--td-text-color-placeholder);
+  padding: var(--app-space-10) var(--app-space-6);
+  border: 1px dashed var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-surface-soft);
+  color: var(--sop-muted);
   font-size: var(--app-text-sm);
   text-align: center;
-  border: 1px dashed var(--td-component-stroke);
-  border-radius: var(--app-radius-lg);
 }
 
-.sop-tag {
-  padding: 1px 8px;
-  border-radius: var(--app-radius-pill);
-  font-size: var(--app-text-2xs);
-}
-
-.sop-tag--brand {
-  background: var(--td-brand-color-1);
-  color: var(--td-brand-color);
-}
-
-.sop-tag--gray {
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
-}
-
+// ---- 版本历史抽屉 / 发布校验弹窗（沿用纸感配色，结构不动） ----
 .sop-muted {
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
 }
 
 .sop-hint {
-  color: var(--td-text-color-secondary);
+  color: var(--sop-muted);
   font-size: var(--app-text-sm);
 }
 
@@ -124,25 +561,59 @@
 
 .sop-rev-item {
   padding: var(--app-space-2) 0;
-  border-bottom: 1px solid var(--td-component-stroke);
+  border-bottom: 1px solid var(--sop-line);
 }
 
 .sop-rev-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+
+  b {
+    color: var(--sop-ink);
+    font-family: var(--sop-mono);
+    font-size: var(--app-text-sm);
+  }
 }
 
 .sop-rev-meta {
-  margin-top: 4px;
-  color: var(--td-text-color-placeholder);
+  margin-top: var(--app-space-1);
+  color: var(--sop-muted);
   font-size: var(--app-text-xs);
 }
 
 .sop-err-list {
   margin: var(--app-space-2) 0 0;
-  padding-left: 20px;
-  color: var(--td-error-color);
+  padding-left: var(--app-space-5);
+  color: var(--sop-red);
   font-size: var(--app-text-sm);
   line-height: 1.7;
+}
+
+// ---- 响应式：1440 / 1280 保持三列不溢出，窄屏逐级降列 ----
+@media (max-width: 1180px) {
+  .sop-brief {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: var(--app-space-5);
+  }
+
+  .sop-tpls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  .sop-brief {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .sop-tpls {
+    padding: var(--app-space-4) var(--app-space-4) var(--app-space-10);
+  }
+
+  .sop-tpls-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

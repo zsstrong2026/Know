@@ -1,4 +1,4 @@
-// 本地分支新增的文案（相对上游模块的 delta），由 ./en-US.ts 递归合并。
+﻿// 本地分支新增的文案（相对上游模块的 delta），由 ./en-US.ts 递归合并。
 export default {
   "artifactLibrary": {
     "selectMode": "Batch actions",
@@ -25,6 +25,7 @@ export default {
   },
   "sop": {
     "shell": {
+      "title": "SOP Workbench",
       "more": "More",
       "noProject": "No SOP project yet",
       "noProjectHint": "Create a project first — item numbers are generated from its code prefix",
@@ -1867,6 +1868,85 @@ export default {
       "loadMore": "Load more",
       "loadFailed": "Failed to load the Inkwell, please refresh"
     },
+    "todo": {
+      "group": {
+        "today": "Today",
+        "tomorrow": "Tomorrow",
+        "week": "This week",
+        "later": "Later",
+        "done": "Done"
+      },
+      "filterAll": "All",
+      "noDue": "No due date",
+      "dueToday": "Due today",
+      "dueTomorrow": "Due tomorrow",
+      "paperEyebrow": "TO-DO · TASKS",
+      "addGroup": "Add task",
+      "ganttDate": "Date",
+      "ganttDay": "Day",
+      "ganttWeek": "Week",
+      "ganttMonth": "Month",
+      "railPending": "Pending",
+      "railPendingEmpty": "Nothing to confirm",
+      "railRhythm": "This week",
+      "railDone": "Done this week",
+      "railOverdue": "Overdue",
+      "confirm": "Confirm",
+      "viewGantt": "Gantt",
+      "paperHeadline": "{today} tasks left today",
+      "paperHeadlineOverdue": "{today} tasks left today, {overdue} overdue",
+      "paperHint": "Tasks are extracted from journals and meetings and only land here after you confirm. Completing one writes back to its source doc.",
+      "searchPlaceholder": "Search tasks, sources or tags…",
+      "countTotal": "{count} items",
+      "deadline": "Due {time}",
+      "unitTask": "tasks",
+      "overdue": "Overdue",
+      "emptyGroup": "Nothing in this group yet",
+      "markDone": "Mark done",
+      "markUndone": "Mark not done",
+      "manual": "Manual"
+    },
+    "paper": {
+      "unit": "items",
+      "countItems": "{count} items",
+      "todayUpdated": "Updated today",
+      "weekAdded": "This week",
+      "pendingArchive": "Pending archive",
+      "favorites": "Favorites",
+      "groupedHint": "Grouped by update time",
+      "recentHint": "Every item in update order, grouped by day — pick up where you left off.",
+      "favoritesHint": "Your starred items, gathered here for quick access.",
+      "trashHint": "Deleted items stay here for 30 days; restore or purge them anytime.",
+      "weekTrend": "Week trend",
+      "weekRange": "Last 7 days",
+      "recentUpdated": "Recently updated",
+      "emptyMini": "Nothing here yet",
+      "railNote": "The list is grouped by update time; counts cover currently loaded items only.",
+      "unitPlan": "plans",
+      "unitTimes": "runs",
+      "unitDoc": "docs",
+      "runs": "Runs",
+      "coveredDocs": "{n} docs covered",
+      "coveredDocsShort": "Docs covered",
+      "failedRuns": "Failed / cancelled",
+      "twoStage": "Two-stage generation · 8,000 chars per doc",
+      "planMeta": "{plans} plans · {runs} runs",
+      "echoPipe": "Speech to text · auto minutes · replayable",
+      "echoAll": "All recordings",
+      "echoReady": "Ready",
+      "echoBusy": "Transcribing",
+      "echoIssue": "Needs attention",
+      "echoSnapshot": "Echo snapshot",
+      "echoWeekRecs": "This week",
+      "echoTotalDuration": "Total duration",
+      "echoSynced": "Synced to-dos",
+      "echoRailNote": "Counts cover loaded recordings only; in-progress ones are included in the total.",
+      "byFolder": "By folder",
+      "byStatus": "By status",
+      "unfiled": "Unfiled",
+      "otherStatus": "Other",
+      "favoriteScope": "Stars apply to documents only: databases and Journals have no favorite entry, and echo recordings stay out too. A star is a single boolean flag — it copies nothing, moves nothing, and is not part of archive decisions."
+    },
     "item": {
       "untitled": "Untitled",
       "untitledDocument": "Untitled document",
@@ -2356,6 +2436,7 @@ export default {
         "source": "Source",
         "sourceDoc": "Source doc",
         "goal": "Goal",
+        "note": "Note",
         "description": "Description",
         "valueAchieved": "Value achieved",
         "version": "Release"
@@ -2474,7 +2555,6 @@ export default {
       },
       "status": {
         "todo": "To do",
-        "doing": "In progress",
         "done": "Done"
       },
       "kanban": {
@@ -2888,7 +2968,8 @@ export default {
         "tags": "Tags",
         "noTags": "No tags",
         "backlinks": "Bi-directional links",
-        "backlinksView": "View references"
+        "backlinksView": "View references",
+        "reading": "About {minutes} min read"
       },
       "flushFailed": "Draft not saved yet, staying on the previous day",
       "createFailed": "Failed to create journal",
@@ -3192,6 +3273,41 @@ export default {
         "label": "Creation mode",
         "manual": "Manual",
         "ai": "AI"
+      },
+      "todo": {
+      "group": {
+        "today": "Today",
+        "tomorrow": "Tomorrow",
+        "week": "This week",
+        "later": "Later",
+        "done": "Done"
+      },
+      "noDue": "No due date",
+      "dueToday": "Due today",
+      "dueTomorrow": "Due tomorrow",
+      "overdue": "Overdue",
+      "emptyGroup": "Nothing in this group yet",
+      "markDone": "Mark done",
+      "markUndone": "Mark not done",
+      "manual": "Manual"
+    },
+    "paper": {
+        "eyebrow": "Page templates",
+        "headline": "templates: manual snapshots and AI outlines",
+        "hint": "Manual templates store a page snapshot; AI templates store an outline and generation settings. Applying either only produces a new document — the template itself is never rewritten.",
+        "chipTypes": "Manual · AI",
+        "chipScope": "Visible only to you",
+        "all": "All templates",
+        "quota": "Quota used",
+        "quotaNote": "The quota only applies to manual templates. Once exceeded, saves are rejected — delete unused templates first.",
+        "boundary": "BOUNDARY",
+        "boundary1": "Not archived, and has no archive state",
+        "boundary2": "Excluded from site search and AI recall; no version history",
+        "boundary3": "No template marketplace, variables, or update propagation",
+        "railNote": "Applying happens elsewhere: pick a template under “Choose template” when creating a document, or use “Save as template” from the document ⋯ menu.",
+        "sortUpdated": "Updated",
+        "sortName": "Name",
+        "sortSize": "Size"
       },
       "manage": {
         "title": "Templates",

@@ -1,4 +1,4 @@
-// 本地分支新增的文案（相对上游模块的 delta），由 ./zh-TW.ts 递归合并。
+﻿// 本地分支新增的文案（相对上游模块的 delta），由 ./zh-TW.ts 递归合并。
 export default {
   "datasource": {
     "resumeFailed": "恢復執行失敗，請重試",
@@ -325,6 +325,7 @@ export default {
   },
   "sop": {
     "shell": {
+      "title": "SOP 工作台",
       "more": "更多",
       "noProject": "還沒有 SOP 專案",
       "noProjectHint": "先建一個專案，事項編號會依專案的編號前綴自動產生",
@@ -1982,6 +1983,85 @@ export default {
       "loadMore": "載入更多",
       "loadFailed": "墨匣載入失敗，請重新整理"
     },
+    "todo": {
+      "group": {
+        "today": "今天",
+        "tomorrow": "明天",
+        "week": "本週內",
+        "later": "以後",
+        "done": "已完成"
+      },
+      "filterAll": "全部",
+      "noDue": "無明確截止",
+      "dueToday": "今天截止",
+      "dueTomorrow": "明天截止",
+      "paperEyebrow": "TO-DO · 事項",
+      "addGroup": "新增事項",
+      "ganttDate": "日期",
+      "ganttDay": "日",
+      "ganttWeek": "週",
+      "ganttMonth": "月",
+      "railPending": "待確認",
+      "railPendingEmpty": "沒有待確認的待辦",
+      "railRhythm": "本週節奏",
+      "railDone": "本週完成",
+      "railOverdue": "逾期未處理",
+      "confirm": "確認",
+      "viewGantt": "甘特",
+      "paperHeadline": "今天還有 {today} 件事",
+      "paperHeadlineOverdue": "今天還有 {today} 件事，其中 {overdue} 件已逾期",
+      "paperHint": "事項從手記與會議裡識別，確認後才進入這裡；完成後狀態回寫來源文件，不在兩處維護兩份進度。",
+      "searchPlaceholder": "搜尋事項、來源或標籤…",
+      "countTotal": "共 {count} 條",
+      "deadline": "截止 {time}",
+      "unitTask": "件",
+      "overdue": "逾期",
+      "emptyGroup": "這一組還沒有事項",
+      "markDone": "標記完成",
+      "markUndone": "標記未完成",
+      "manual": "手動錄入"
+    },
+    "paper": {
+      "unit": "條",
+      "countItems": "{count} 篇",
+      "todayUpdated": "今日更新",
+      "weekAdded": "本週新增",
+      "pendingArchive": "待歸檔",
+      "favorites": "收藏",
+      "groupedHint": "依更新時間分組",
+      "recentHint": "依更新時間鋪開所有條目，按日期分組，隨時可以接著寫。",
+      "favoritesHint": "收藏的條目集中在這裡，隨手可取。",
+      "trashHint": "刪除的條目會在這裡保留 30 天，可還原或徹底刪除。",
+      "weekTrend": "本週動向",
+      "weekRange": "近 7 天",
+      "recentUpdated": "最近更新",
+      "emptyMini": "暫無內容",
+      "railNote": "列表依更新時間分組；統計只算目前載入的條目。",
+      "unitPlan": "套",
+      "unitTimes": "次",
+      "unitDoc": "篇",
+      "runs": "生成記錄",
+      "coveredDocs": "覆蓋 {n} 篇",
+      "coveredDocsShort": "覆蓋文件",
+      "failedRuns": "失敗 / 取消",
+      "twoStage": "兩階段生成 · 單篇前 8000 字",
+      "planMeta": "共 {plans} 套方案 · {runs} 條記錄",
+      "echoPipe": "錄音轉文字 · 自動紀要 · 可回聽",
+      "echoAll": "全部錄音",
+      "echoReady": "已就緒",
+      "echoBusy": "轉寫中",
+      "echoIssue": "需處理",
+      "echoSnapshot": "回聲概覽",
+      "echoWeekRecs": "本週錄音",
+      "echoTotalDuration": "累計時長",
+      "echoSynced": "已同步事項",
+      "echoRailNote": "統計只算目前載入的錄音；轉寫中的記錄也計入總數。",
+      "byFolder": "依資料夾",
+      "byStatus": "依狀態",
+      "unfiled": "未歸入資料夾",
+      "otherStatus": "其他",
+      "favoriteScope": "星標只作用於文件：資料表與 Journals 沒有收藏入口，回聲錄音同樣不進收藏。星標只寫一條布林狀態，不複製內容、不移動位置，也不參與歸檔判定。"
+    },
     "item": {
       "untitled": "未命名",
       "untitledDocument": "未命名文件",
@@ -2471,6 +2551,7 @@ export default {
         "source": "來源",
         "sourceDoc": "來源文件",
         "goal": "所屬目標",
+        "note": "備註",
         "description": "描述",
         "valueAchieved": "價值達成",
         "version": "所屬版本"
@@ -2589,7 +2670,6 @@ export default {
       },
       "status": {
         "todo": "待開始",
-        "doing": "進行中",
         "done": "已完成"
       },
       "kanban": {
@@ -3003,7 +3083,8 @@ export default {
         "tags": "標籤",
         "noTags": "尚無標籤",
         "backlinks": "雙向連結",
-        "backlinksView": "查看引用"
+        "backlinksView": "查看引用",
+        "reading": "閱讀約 {minutes} 分鐘"
       },
       "flushFailed": "草稿尚未暫存，已留在原本日期",
       "createFailed": "新增 Journal 失敗",
@@ -3303,6 +3384,41 @@ export default {
       "mineEmpty": "還沒有自己的範本",
       "mineEmptyHint": "在「範本管理」點「新建範本」直接建立，或開啟文件後在 ⋯ 中選擇「另存為範本」",
       "mineLoadFailed": "我的範本載入失敗",
+      "todo": {
+      "group": {
+        "today": "今天",
+        "tomorrow": "明天",
+        "week": "本週內",
+        "later": "以後",
+        "done": "已完成"
+      },
+      "noDue": "無明確截止",
+      "dueToday": "今天截止",
+      "dueTomorrow": "明天截止",
+      "overdue": "逾期",
+      "emptyGroup": "這一組還沒有事項",
+      "markDone": "標記完成",
+      "markUndone": "標記未完成",
+      "manual": "手動錄入"
+    },
+    "paper": {
+        "eyebrow": "頁面範本",
+        "headline": "個範本：人工快照與 AI 章節",
+        "hint": "人工範本存 Page 內容快照，AI 範本存章節結構與生成參數。套用時都只產出新文件，範本本身不會被改寫。",
+        "chipTypes": "人工 · AI 兩類",
+        "chipScope": "僅自己可見",
+        "all": "全部範本",
+        "quota": "配額佔用",
+        "quotaNote": "配額只約束人工範本；超出後儲存會被拒絕，先刪掉不用的範本即可。",
+        "boundary": "BOUNDARY",
+        "boundary1": "不進歸檔，也沒有歸檔狀態",
+        "boundary2": "不被全站搜尋與 AI 召回，不產生版本歷史",
+        "boundary3": "不做範本市集、變數與更新傳播",
+        "railNote": "套用入口不在這裡：新建文件時在「選擇範本」裡挑一個，或在文件 ⋯ 中「另存為範本」。",
+        "sortUpdated": "更新時間",
+        "sortName": "名稱",
+        "sortSize": "大小"
+      },
       "manage": {
         "title": "範本管理",
         "subtitle": "管理已儲存的範本，可重新命名或刪除；範本不會影響用它建立的文件",

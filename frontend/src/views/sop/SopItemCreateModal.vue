@@ -2,38 +2,64 @@
   <t-dialog
     v-if="visible"
     :visible="true"
-    width="980px"
+    width="1280px"
     placement="center"
-    :header="$t('sop.create.title')"
     :confirm-btn="null"
     :cancel-btn="null"
     class="sop-create-dialog"
     @close="close"
   >
+    <!-- 头部：左侧标题，右侧填写口径（标题写清要做什么，初步想法写清背景与验收口径） -->
+    <template #header>
+      <div class="sop-create-head">
+        <h2 class="sop-create-title">{{ $t('sop.create.title') }}</h2>
+        <div class="sop-create-guide">
+          <p>
+            <span class="sop-create-gkey">{{ $t('sop.create.itemTitle') }}</span>
+            {{ $t('sop.create.titlePlaceholder') }}
+          </p>
+          <p>
+            <span class="sop-create-gkey">{{ $t('sop.create.idea') }}</span>
+            {{ $t('sop.create.ideaPlaceholder') }}
+          </p>
+        </div>
+      </div>
+    </template>
+
     <div class="sop-create">
       <!-- 左：表单（字段区可滚动，操作按钮固定在底部） -->
-      <div class="sop-create-form">
+      <section class="sop-create-form">
         <div class="sop-create-fields">
-          <label class="sop-field">
-            <span>{{ $t('sop.create.itemTitle') }} *</span>
+          <label class="sop-field sop-field--title">
+            <span class="sop-field-label">
+              <b>{{ $t('sop.create.itemTitle') }}</b>
+              <i class="sop-req">*</i>
+            </span>
             <t-input v-model="form.title" :maxlength="200" :placeholder="$t('sop.create.titlePlaceholder')" />
           </label>
 
           <div class="sop-field-row">
             <label class="sop-field">
-              <span>{{ $t('sop.items.colSource') }} *</span>
+              <span class="sop-field-label">
+                <b>{{ $t('sop.items.colSource') }}</b>
+                <i class="sop-req">*</i>
+              </span>
               <t-select v-model="form.source" :options="sourceOptions" />
             </label>
             <label class="sop-field">
-              <span>{{ $t('sop.drawer.proposer') }}</span>
+              <span class="sop-field-label">
+                <b>{{ $t('sop.drawer.proposer') }}</b>
+              </span>
               <t-input v-model="form.proposer" :maxlength="200" />
             </label>
           </div>
 
           <div class="sop-field-row">
             <label class="sop-field">
-              <span>{{ $t('sop.items.colPriority') }}</span>
-              <t-radio-group class="sop-choice" v-model="form.priority" variant="default-filled">
+              <span class="sop-field-label">
+                <b>{{ $t('sop.items.colPriority') }}</b>
+              </span>
+              <t-radio-group class="sop-choice sop-pips" v-model="form.priority" variant="default-filled">
                 <t-radio-button value="P0">P0</t-radio-button>
                 <t-radio-button value="P1">P1</t-radio-button>
                 <t-radio-button value="P2">P2</t-radio-button>
@@ -41,43 +67,59 @@
               </t-radio-group>
             </label>
             <label class="sop-field">
-              <span>{{ $t('sop.drawer.kind') }}</span>
+              <span class="sop-field-label">
+                <b>{{ $t('sop.drawer.kind') }}</b>
+              </span>
               <t-select v-model="form.kind" :options="kindOptions" />
             </label>
           </div>
 
           <!-- 初步想法：模板随上方「类型」切换，每个提示条件后留空行便于直接填写 -->
           <label class="sop-field sop-field--idea">
-            <span>{{ $t('sop.create.idea') }}</span>
-            <textarea
-              v-model="form.description"
-              class="sop-textarea"
-              rows="10"
-              maxlength="2000"
-              :placeholder="$t('sop.create.ideaPlaceholder')"
-            />
-            <small class="sop-counter">{{ form.description.length }}/2000</small>
+            <span class="sop-field-label">
+              <b>{{ $t('sop.create.idea') }}</b>
+            </span>
+            <span class="sop-idea">
+              <textarea
+                v-model="form.description"
+                class="sop-textarea"
+                rows="10"
+                maxlength="2000"
+                :placeholder="$t('sop.create.ideaPlaceholder')"
+              />
+              <span class="sop-idea-foot">
+                <small class="sop-counter">{{ form.description.length }}/2000</small>
+              </span>
+            </span>
           </label>
 
-          <label class="sop-field">
-            <span>{{ $t('sop.create.template') }}</span>
-            <t-select v-model="form.template_id" :options="templateOptions" clearable
-              :placeholder="$t('sop.items.templateUnbound')" />
-          </label>
+          <div class="sop-field-row">
+            <label class="sop-field">
+              <span class="sop-field-label">
+                <b>{{ $t('sop.create.template') }}</b>
+              </span>
+              <t-select v-model="form.template_id" :options="templateOptions" clearable
+                :placeholder="$t('sop.items.templateUnbound')" />
+            </label>
 
-          <label v-if="bigParentOptions.length" class="sop-field">
-            <span>{{ $t('sop.split.parentPicker') }}</span>
-            <t-select
-              v-model="form.parent_id"
-              :options="bigParentOptions"
-              clearable
-              :placeholder="$t('sop.split.parentNone')"
-            />
-            <small class="sop-hint">{{ $t('sop.split.parentHint') }}</small>
-          </label>
+            <label v-if="bigParentOptions.length" class="sop-field">
+              <span class="sop-field-label">
+                <b>{{ $t('sop.split.parentPicker') }}</b>
+              </span>
+              <t-select
+                v-model="form.parent_id"
+                :options="bigParentOptions"
+                clearable
+                :placeholder="$t('sop.split.parentNone')"
+              />
+              <small class="sop-hint">{{ $t('sop.split.parentHint') }}</small>
+            </label>
+          </div>
 
           <div class="sop-field">
-            <span>{{ $t('sop.create.attachments') }}</span>
+            <span class="sop-field-label">
+              <b>{{ $t('sop.create.attachments') }}</b>
+            </span>
             <!-- 原生 input 只做选择入口并隐藏：默认的「未选择任何文件」文案会和下方已选标签互相矛盾 -->
             <input ref="fileInputEl" type="file" multiple class="sop-file-native" @change="onFilesPicked" />
             <!-- 选择入口与「创建后自动上传」提示同一行：提示紧跟在按钮右侧 -->
@@ -108,10 +150,10 @@
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       <!-- 右：AI 拆解面板（与左栏等高，输入框固定在面板底部） -->
-      <div class="sop-create-ai">
+      <aside class="sop-create-ai">
         <div class="sop-ai-head">
           <t-select v-model="agentId" :options="agentOptions" size="small" filterable
             :loading="agentsLoading" :placeholder="$t('sop.create.agentPlaceholder')" />
@@ -161,7 +203,7 @@
                 }}
               </span>
             </div>
-            <ul v-if="splitEnabled">
+            <ul v-if="splitEnabled" class="sop-subs">
               <li v-for="(sub, index) in card.sub_items" :key="index" class="sop-sub-row">
                 <input
                   type="checkbox"
@@ -221,7 +263,7 @@
             </t-button>
           </div>
         </div>
-      </div>
+      </aside>
 
       <!-- 底部操作：横跨两栏，固定在弹窗右下角 -->
       <div class="sop-create-actions">
@@ -717,3 +759,85 @@ async function submit(status: ItemStatus) {
 </script>
 
 <style lang="less" scoped src="./sopItemCreateModal.less"></style>
+
+<!-- 弹窗壳必须用全局样式：TDesign 通过 Teleport 渲染 .t-dialog，scoped 的 data-v 打不到它，
+     写成 :deep() 也只是无效的死规则。这里用弹窗自己的 class 收口，不影响其他弹窗。 -->
+<style lang="less">
+.sop-create-dialog {
+  .t-dialog {
+    display: flex;
+    flex-direction: column;
+    max-width: calc(100vw - 96px);
+    // 与 TDesign .t-dialog__position 的上下 48px 留白对齐，避免外层出现第二层滚动条
+    max-height: calc(100vh - 96px);
+    // 切掉 TDesign 默认 32px 内边距，让两栏布局铺满整个弹窗
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--app-radius-xl);
+    background: var(--sop-card);
+    box-shadow: var(--sop-shadow-pop);
+  }
+
+  // 头部：标题与填写口径同排，发丝线收口
+  .t-dialog__header {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--app-space-4);
+    padding: var(--app-space-5) var(--app-space-6) var(--app-space-4);
+    border-bottom: 1px solid var(--sop-line);
+    background: var(--sop-card);
+  }
+
+  .t-dialog__header-content {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+
+  // 关闭按钮：从右上角绝对定位拉回标题行，悬停只描边不提亮
+  .t-dialog__close {
+    position: static;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--app-radius-md);
+    color: var(--sop-muted);
+    transition:
+      color var(--app-motion-fast),
+      border-color var(--app-motion-fast),
+      background-color var(--app-motion-fast);
+
+    &:hover {
+      border-color: var(--sop-line);
+      background: var(--sop-surface-soft);
+      color: var(--sop-ink);
+    }
+  }
+
+  // 内容区交给两栏网格自己管高度：弹窗是 flex 列，这里只负责撑满
+  .t-dialog__body {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--sop-card);
+  }
+
+  // confirm-btn/cancel-btn 已置空，TDesign 仍会渲染一个空 footer（自带 16px 上内距），
+  // 去掉它，底部操作行才能贴到弹窗下边缘
+  .t-dialog__footer {
+    display: none;
+  }
+
+  @media (max-width: 1080px) {
+    .t-dialog__body {
+      overflow-y: auto;
+    }
+  }
+}
+</style>

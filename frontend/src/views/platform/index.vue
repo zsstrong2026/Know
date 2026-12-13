@@ -185,6 +185,8 @@ const handleGlobalDrop = async (event: DragEvent) => {
 
 // 组件挂载时添加全局事件监听器
 onMounted(() => {
+    // 平台壳层内各内容区自行滚动：锁住文档级滚动，避免整页出现滚动条
+    document.documentElement.classList.add('platform-scroll-locked');
     document.addEventListener('dragenter', handleGlobalDragEnter, true);
     document.addEventListener('dragover', handleGlobalDragOver, true);
     document.addEventListener('dragleave', handleGlobalDragLeave, true);
@@ -213,6 +215,7 @@ function maybeOpenCmdkFromRoute() {
 
 // 组件卸载时移除全局事件监听器
 onUnmounted(() => {
+    document.documentElement.classList.remove('platform-scroll-locked');
     document.removeEventListener('dragenter', handleGlobalDragEnter, true);
     document.removeEventListener('dragover', handleGlobalDragOver, true);
     document.removeEventListener('dragleave', handleGlobalDragLeave, true);
@@ -228,8 +231,18 @@ onUnmounted(() => {
     height: 100%;
     min-width: 600px;
     min-height: 0;
+    /* 固定视口壳层：子元素（如 overflow 可见的侧栏、浮层占位）溢出时一律裁掉，
+       否则会撑高文档、在页面底部露出 --td-bg-color-page 灰条并出现页面级滚动条 */
+    overflow: hidden;
     /* 统一整页背景，让左侧菜单与右侧内容区视觉连贯 */
     background: var(--td-bg-color-container);
+}
+
+/* 平台页所有滚动都发生在各内容区内部，因此锁定文档级滚动，
+   兜住挂在 body 上的游离元素（弹层占位等）造成的整页溢出 */
+html.platform-scroll-locked,
+html.platform-scroll-locked body {
+    overflow: hidden;
 }
 
 /* 右侧路由区：占满剩余宽度与整列高度，并把 min-height:0 传给子页面以便内部 flex 滚动 */

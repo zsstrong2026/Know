@@ -154,7 +154,7 @@ RUN if [ -n "$APK_MIRROR_ARG" ]; then \
         ffmpeg qpdf && \
     python3 -m pip install --break-system-packages --upgrade -i https://mirrors.cloud.tencent.com/pypi/simple pip setuptools wheel && \
     python3 -m pip install --break-system-packages --no-cache-dir -i https://mirrors.cloud.tencent.com/pypi/simple uv && \
-    mkdir -p /home/appuser/.local/bin && \
+    mkdir -p /home/appuser/.local/bin /home/appuser/.npm-global /home/appuser/.node && \
     chown -R appuser:appuser /home/appuser && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*

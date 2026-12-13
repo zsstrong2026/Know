@@ -1,4 +1,4 @@
-// 本地分支新增的文案（相对上游模块的 delta），由 ./zh-CN.ts 递归合并。
+﻿// 本地分支新增的文案（相对上游模块的 delta），由 ./zh-CN.ts 递归合并。
 export default {
   "datasource": {
     "resumeFailed": "恢复执行失败，请重试",
@@ -325,6 +325,7 @@ export default {
   },
   "sop": {
     "shell": {
+      "title": "SOP 工作台",
       "more": "更多",
       "noProject": "还没有 SOP 项目",
       "noProjectHint": "先建一个项目，事项编号会按项目的编号前缀自动生成",
@@ -2159,6 +2160,85 @@ export default {
       "loadMore": "加载更多",
       "loadFailed": "墨匣加载失败，请刷新重试"
     },
+    "todo": {
+      "group": {
+        "today": "今天",
+        "tomorrow": "明天",
+        "week": "本周内",
+        "later": "以后",
+        "done": "已完成"
+      },
+      "filterAll": "全部",
+      "noDue": "无明确截止",
+      "dueToday": "今天截止",
+      "dueTomorrow": "明天截止",
+      "paperEyebrow": "TO-DO · 事项",
+      "addGroup": "添加事项",
+      "ganttDate": "日期",
+      "ganttDay": "日",
+      "ganttWeek": "周",
+      "ganttMonth": "月",
+      "railPending": "待确认",
+      "railPendingEmpty": "没有待确认的待办",
+      "railRhythm": "本周节奏",
+      "railDone": "本周完成",
+      "railOverdue": "逾期未处理",
+      "confirm": "确认",
+      "viewGantt": "甘特",
+      "paperHeadline": "今天还有 {today} 件事",
+      "paperHeadlineOverdue": "今天还有 {today} 件事，其中 {overdue} 件已逾期",
+      "paperHint": "事项从手记与会议里识别，确认后才进入这里；完成后状态回写来源文档，不在两处维护两份进度。",
+      "searchPlaceholder": "搜索事项、来源或标签…",
+      "countTotal": "共 {count} 条",
+      "deadline": "截止 {time}",
+      "unitTask": "件",
+      "overdue": "逾期",
+      "emptyGroup": "这一组还没有事项",
+      "markDone": "标记完成",
+      "markUndone": "标记未完成",
+      "manual": "手动录入"
+    },
+    "paper": {
+      "unit": "条",
+      "countItems": "{count} 篇",
+      "todayUpdated": "今日更新",
+      "weekAdded": "本周新增",
+      "pendingArchive": "待归档",
+      "favorites": "收藏",
+      "groupedHint": "按更新时间分组",
+      "recentHint": "按更新时间铺开所有条目，按日期分组，随时可以接着写。",
+      "favoritesHint": "收藏的条目集中在这里，随手可取。",
+      "trashHint": "删除的条目会在这里保留 30 天，可恢复或彻底删除。",
+      "weekTrend": "本周动向",
+      "weekRange": "近 7 天",
+      "recentUpdated": "最近更新",
+      "emptyMini": "暂无内容",
+      "railNote": "列表按更新时间分组；统计只算当前已加载的条目。",
+      "unitPlan": "套",
+      "unitTimes": "次",
+      "unitDoc": "篇",
+      "runs": "生成记录",
+      "coveredDocs": "覆盖 {n} 篇",
+      "coveredDocsShort": "覆盖文档",
+      "failedRuns": "失败 / 取消",
+      "twoStage": "两阶段生成 · 单篇前 8000 字",
+      "planMeta": "共 {plans} 套方案 · {runs} 条记录",
+      "echoPipe": "录音转文字 · 自动纪要 · 可回听",
+      "echoAll": "全部录音",
+      "echoReady": "已就绪",
+      "echoBusy": "转写中",
+      "echoIssue": "需处理",
+      "echoSnapshot": "回声概览",
+      "echoWeekRecs": "本周录音",
+      "echoTotalDuration": "累计时长",
+      "echoSynced": "已同步事项",
+      "echoRailNote": "统计只算当前已加载的录音；转写中的记录也计入总数。",
+      "byFolder": "按文件夹",
+      "byStatus": "按状态",
+      "unfiled": "未归入文件夹",
+      "otherStatus": "其它",
+      "favoriteScope": "星标只作用于文档：数据表与 Journals 没有收藏入口，回声录音同样不进收藏。星标只写一条布尔状态，不复制内容、不移动位置，也不参与归档判定。"
+    },
     "item": {
       "untitled": "未命名",
       "untitledDocument": "未命名文档",
@@ -2648,6 +2728,7 @@ export default {
         "source": "来源",
         "sourceDoc": "来源文档",
         "goal": "所属目标",
+        "note": "备注",
         "description": "描述",
         "valueAchieved": "价值达成",
         "version": "所属版本"
@@ -2766,7 +2847,6 @@ export default {
       },
       "status": {
         "todo": "待开始",
-        "doing": "进行中",
         "done": "已完成"
       },
       "kanban": {
@@ -3180,7 +3260,8 @@ export default {
         "tags": "标签",
         "noTags": "暂无标签",
         "backlinks": "双向链接",
-        "backlinksView": "查看引用"
+        "backlinksView": "查看引用",
+        "reading": "阅读约 {minutes} 分钟"
       },
       "flushFailed": "草稿尚未暂存，已留在原日期",
       "createFailed": "新建 Journal 失败",
@@ -3484,6 +3565,41 @@ export default {
         "label": "创作方式",
         "manual": "人工创作",
         "ai": "AI 创作"
+      },
+      "todo": {
+      "group": {
+        "today": "今天",
+        "tomorrow": "明天",
+        "week": "本周内",
+        "later": "以后",
+        "done": "已完成"
+      },
+      "noDue": "无明确截止",
+      "dueToday": "今天截止",
+      "dueTomorrow": "明天截止",
+      "overdue": "逾期",
+      "emptyGroup": "这一组还没有事项",
+      "markDone": "标记完成",
+      "markUndone": "标记未完成",
+      "manual": "手动录入"
+    },
+    "paper": {
+        "eyebrow": "页面模板",
+        "headline": "个模板：人工快照与 AI 章节",
+        "hint": "人工模板存 Page 内容快照，AI 模板存章节结构与生成参数。套用时都只产出新文档，模板本体不被改写。",
+        "chipTypes": "人工 · AI 两类",
+        "chipScope": "仅自己可见",
+        "all": "全部模板",
+        "quota": "配额占用",
+        "quotaNote": "配额只约束人工模板；超出后保存会被拒绝，先删掉不用的模板即可。",
+        "boundary": "BOUNDARY",
+        "boundary1": "不进归档，也没有归档态",
+        "boundary2": "不被全站搜索与 AI 召回，不产生版本历史",
+        "boundary3": "不做模板市场、变量与更新传播",
+        "railNote": "套用入口不在这里：新建文档时在「选择模板」里挑一个，或在文档 ⋯ 中「另存为模板」。",
+        "sortUpdated": "更新时间",
+        "sortName": "名称",
+        "sortSize": "大小"
       },
       "manage": {
         "title": "模板管理",

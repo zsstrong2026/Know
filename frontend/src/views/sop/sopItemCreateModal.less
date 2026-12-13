@@ -1,255 +1,376 @@
-// 新建事项模态：980px 双栏，右栏 AI 面板与左表单等高
+// 新建事项弹窗：纸感编辑风（白纸底 + 暖米发丝线 + 等宽编号）
+// 视觉口径见 docs/sop-create-item-redesign-v1.html；颜色/字体族/阴影一律取自 --sop-*，
+// 字号/圆角/动效取自 --app-*，页面里不写死。
+
 @import './sopChoice.less';
 
-.sop-create-dialog :deep(.t-dialog) {
-  max-height: 84vh;
+/* ================= 弹窗壳 ================= */
+// .t-dialog 由 TDesign 通过 Teleport 渲染，不在本组件的 scoped 作用域内（data-v 打不到它），
+// 所以弹窗壳（内边距、头部、内容区、空 footer）的覆盖写在 SopItemCreateModal.vue 的非 scoped 样式块里。
+
+/* ================= 头部：标题 + 填写口径 ================= */
+.sop-create-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--app-space-4);
 }
 
+.sop-create-title {
+  flex: none;
+  margin: 0;
+  color: var(--sop-ink);
+  font-size: var(--app-text-3xl);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+// 填写口径：右对齐两行，靠发丝线与标题分开（设计稿 .mhead__guide）
+.sop-create-guide {
+  flex: 0 1 540px;
+  margin-left: auto;
+  padding-left: var(--app-space-5);
+  border-left: 1px solid var(--sop-line);
+  text-align: right;
+
+  p {
+    margin: 0;
+    color: var(--sop-muted);
+    font-size: var(--app-text-xs);
+    line-height: 1.7;
+  }
+
+  p + p {
+    margin-top: 2px;
+  }
+}
+
+// 口径里的字段名小牌：等宽字 + 苔绿淡底，和右栏 AI 标签同一套语汇
+.sop-create-gkey {
+  display: inline-block;
+  margin-right: var(--app-space-1);
+  padding: 1px 5px 2px;
+  border: 1px solid color-mix(in srgb, var(--sop-moss) 20%, transparent);
+  border-radius: var(--app-radius-xs);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.1em;
+  vertical-align: 1px;
+}
+
+/* ================= 主体：左表单（可滚）+ 右 AI 栏 ================= */
 .sop-create {
-  /* 双栏 + 底部按钮行：第一行两栏等高，第二行按钮横跨整窗右对齐 */
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) 496px;
   grid-template-rows: minmax(0, 1fr) auto;
-  gap: var(--app-space-4);
-  row-gap: var(--app-space-3);
-  height: calc(84vh - 160px);
-  min-height: 480px;
+  height: 100%;
+  min-height: 0;
+  background: var(--sop-card);
 }
 
 .sop-create-form {
-  min-width: 0;
-  min-height: 0;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--app-space-5) var(--app-space-6);
+  border-right: 1px solid var(--sop-line);
+  overflow: hidden;
 }
 
-/* 字段区独立滚动，操作按钮留在视口底部（不随内容一起滚走） */
 .sop-create-fields {
   flex: 1;
   min-height: 0;
+  padding-right: var(--app-space-1);
   overflow-y: auto;
-  padding-right: var(--app-space-2);
-  display: flex;
-  flex-direction: column;
 
-  /* 字段按内容高度排列，整列一起滚动 */
-  > * {
-    flex: 0 0 auto;
+  // 与设计稿同款窄滚动条：拇指是发丝线色，两侧用底色描边让出留白
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid var(--sop-card);
+    border-radius: var(--app-radius-xs);
+    background: var(--sop-line-2);
   }
 }
 
-/* 初步想法：位于类型之后，按内容高度排列（下方仍有模板/附件字段，不抢占剩余空间） */
-.sop-create-fields > .sop-field--idea {
-  .sop-textarea {
-    min-height: 200px;
+/* ================= 字段骨架 ================= */
+.sop-field {
+  display: block;
+  margin-bottom: var(--app-space-4);
+
+  &:last-child {
+    margin-bottom: 0;
   }
 }
 
-.sop-create-ai {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-secondarycontainer);
-}
-
-.sop-ai-head {
-  flex: 0 0 auto;
+.sop-field-label {
   display: flex;
   align-items: center;
   gap: var(--app-space-1);
-  padding: var(--app-space-2);
-  border-bottom: 1px solid var(--td-component-stroke);
-
-  /* 智能体下拉占满剩余宽度，「设为默认」按钮按内容宽度收窄 */
-  :deep(.t-select) {
-    flex: 1;
-    min-width: 0;
-  }
-}
-
-.sop-ai-messages {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--app-space-2);
-}
-
-.sop-ai-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--app-space-3);
-  padding: var(--app-space-6) var(--app-space-3);
-  color: var(--td-text-color-placeholder);
+  margin-bottom: 6px;
+  color: var(--sop-ink-2);
   font-size: var(--app-text-sm);
-  text-align: center;
-}
+  letter-spacing: 0.01em;
 
-.sop-ai-msg {
-  margin-bottom: var(--app-space-2);
-  padding: var(--app-space-2);
-  border-radius: var(--app-radius-md);
-  font-size: var(--app-text-sm);
-  line-height: 1.6;
-
-  &.is-user {
-    background: var(--td-brand-color-1);
-    color: var(--td-text-color-primary);
-  }
-
-  &.is-assistant {
-    background: var(--td-bg-color-container);
+  b {
+    font-weight: 600;
   }
 }
 
-.sop-ai-card {
-  margin-top: var(--app-space-2);
-  padding: var(--app-space-3);
-  border: 1px solid var(--td-brand-color-3);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
-
-  h5 {
-    margin: 0 0 var(--app-space-2);
-    font-size: var(--app-text-sm);
-    color: var(--td-text-color-primary);
-  }
-
-  ul {
-    margin: 0 0 var(--app-space-2);
-    padding-left: 18px;
-    font-size: var(--app-text-sm);
-  }
-
-  li {
-    margin-bottom: 6px;
-  }
-
-  p {
-    margin: 2px 0 0;
-    color: var(--td-text-color-secondary);
-    font-size: var(--app-text-xs);
-  }
+// 初步想法是左栏主输入区，与上下字段拉开更大间距
+.sop-field--idea {
+  margin-bottom: var(--app-space-5);
 }
 
-.sop-ai-acceptance {
-  margin-bottom: var(--app-space-2);
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-xs);
+.sop-req {
+  color: var(--sop-red);
+  font-style: normal;
 }
 
-.sop-ai-footer {
-  flex: 0 0 auto;
-  padding: var(--app-space-2);
-  border-top: 1px solid var(--td-component-stroke);
-  background: var(--td-bg-color-container);
-}
-
-.sop-ai-input {
-  display: flex;
-  gap: var(--app-space-2);
-  margin-top: var(--app-space-2);
-}
-
-.sop-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: var(--app-space-3);
-
-  > span {
-    color: var(--td-text-color-secondary);
-    font-size: var(--app-text-sm);
-  }
-}
-
+// 两列字段：宽屏并排，退出 v-if 或窄屏时自动铺满
 .sop-field-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--app-space-3);
+  align-items: start;
+}
 
-  .sop-field {
-    flex: 1;
-    min-width: 0;
+/* ================= 表单控件：细描边白底，聚焦走苔绿光圈 ================= */
+.sop-create :deep(.t-input) {
+  height: 38px;
+  padding: 0 var(--app-space-3);
+  border-color: var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  transition:
+    border-color var(--app-motion-fast),
+    box-shadow var(--app-motion-fast);
+
+  &:hover {
+    border-color: var(--sop-line-2);
+  }
+
+  &.t-is-focused,
+  &.t-input--focused {
+    border-color: color-mix(in srgb, var(--sop-moss) 50%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 7%, transparent);
+  }
+}
+
+.sop-create :deep(.t-input__inner) {
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-sm);
+}
+
+.sop-create :deep(.t-input__inner::placeholder) {
+  color: var(--sop-muted);
+}
+
+.sop-create :deep(.t-input__suffix) {
+  color: var(--sop-muted);
+}
+
+.sop-create :deep(.t-select) {
+  min-width: 0;
+}
+
+// 标题行：整弹窗唯一的主输入，字号抬一档
+.sop-field--title :deep(.t-input) {
+  height: 46px;
+  padding: 0 var(--app-space-3);
+}
+
+.sop-field--title :deep(.t-input__inner) {
+  color: var(--sop-ink);
+  font-size: var(--app-text-lg);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+/* ================= 优先级分段：槽底 + 白卡选中（覆盖共享的 sop-choice） ================= */
+.sop-choice.sop-pips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  // TDesign 给 .t-radio-group 写了 width: fit-content，会把四列压成内容宽，这里必须显式铺满
+  width: 100%;
+  gap: var(--app-space-1);
+  padding: 3px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-surface-mute);
+
+  :deep(.t-radio-button) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--app-radius-sm);
+    background: transparent;
+    color: var(--sop-muted);
+    font-family: var(--sop-mono);
+    font-size: var(--app-text-xs);
+    transition: color var(--app-motion-fast);
+  }
+
+  :deep(.t-radio-button:hover:not(.t-is-disabled):not(.t-is-checked)) {
+    background: transparent;
+    color: var(--sop-ink-2);
+  }
+
+  // 选中块：白卡片 + 1px 发丝线内阴影，不动布局
+  :deep(.t-radio-group__bg-block) {
+    border-radius: var(--app-radius-sm);
+    background-color: var(--sop-card);
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--sop-ink) 8%, transparent),
+      inset 0 0 0 1px var(--sop-line);
+  }
+
+  :deep(.t-radio-button.t-is-checked),
+  :deep(.t-radio-button.t-is-checked:hover:not(.t-is-disabled)) {
+    background: transparent;
+    color: var(--sop-moss);
+    font-weight: 600;
+  }
+
+  // 文字实际落在 .t-radio-button__label 上，共享的 sop-choice 会给它刷品牌绿，
+  // 这里用更高权重改回苔绿，并覆盖其 hover 态
+  :deep(.t-radio-button.t-is-checked .t-radio-button__label),
+  :deep(.t-radio-button.t-is-checked:hover:not(.t-is-disabled) .t-radio-button__label) {
+    color: var(--sop-moss);
+  }
+}
+
+/* ================= 初步想法：多行输入 + 底部计数 ================= */
+.sop-idea {
+  display: block;
+  position: relative;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-surface-soft);
+  transition:
+    border-color var(--app-motion-fast),
+    box-shadow var(--app-motion-fast),
+    background-color var(--app-motion-fast);
+
+  &:hover {
+    border-color: var(--sop-line-2);
+  }
+
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--sop-moss) 50%, transparent);
+    background: var(--sop-card);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 7%, transparent);
   }
 }
 
 .sop-textarea {
-  /* 原生 textarea 默认 content-box：width:100% 之外再加 padding/border 会横向溢出，
-  与 t-input（border-box）对不齐，所以显式声明。 */
-  box-sizing: border-box;
+  display: block;
   width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-sm);
-  color: var(--td-text-color-primary);
+  height: 150px;
+  padding: var(--app-space-3) var(--app-space-3);
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--sop-ink-2);
   font-family: inherit;
   font-size: var(--app-text-sm);
-  line-height: 1.6;
+  line-height: 1.85;
   resize: vertical;
 
-  &:focus {
-    border-color: var(--td-brand-color);
-    outline: none;
+  &::placeholder {
+    color: var(--sop-muted);
   }
 }
 
+.sop-idea-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: 0 var(--app-space-3) var(--app-space-2);
+}
+
 .sop-counter {
-  align-self: flex-end;
-  color: var(--td-text-color-placeholder);
+  margin-left: auto;
+  color: var(--sop-line-2);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .sop-hint {
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-xs);
+  display: block;
+  margin-top: 5px;
+  color: var(--sop-muted);
+  font-size: var(--app-text-2xs);
+  line-height: 1.6;
 }
 
-/* 原生 file input 只作为选择入口，隐藏掉浏览器自带的「未选择任何文件」文案 */
+/* ================= 附件 ================= */
 .sop-file-native {
   display: none;
 }
 
-/* 选择按钮与「创建后自动上传」提示同一行 */
 .sop-upload-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+
+  :deep(.t-button) {
+    height: 30px;
+    padding: 0 11px;
+    font-size: var(--app-text-xs);
+  }
+
+  .sop-hint {
+    margin-top: 0;
+  }
 }
 
-/* 已选附件标签行：标签多时自动换行 */
 .sop-file-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
+  margin-top: 9px;
 }
 
 .sop-file-chip {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--td-component-stroke);
+  gap: 7px;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 var(--app-space-2) 0 10px;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-primary);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
   font-size: var(--app-text-xs);
+
+  :deep(.t-icon) {
+    flex: none;
+    color: var(--sop-muted);
+  }
 }
 
 .sop-file-name {
-  max-width: 220px;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sop-file-size {
   flex: none;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
 }
 
@@ -261,125 +382,503 @@
   width: 16px;
   height: 16px;
   padding: 0;
-  border: none;
-  border-radius: 50%;
+  border: 0;
+  border-radius: var(--app-radius-xs);
   background: transparent;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
   cursor: pointer;
+  transition:
+    color var(--app-motion-fast),
+    background-color var(--app-motion-fast);
 
   &:hover {
-    background: var(--td-bg-color-container-hover);
-    color: var(--td-error-color);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
   }
 }
 
-.sop-create-actions {
-  grid-column: 1 / -1;
+/* ================= 右栏：AI 梳理面板 ================= */
+.sop-create-ai {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  // 极淡的苔绿自顶部晕开，让右栏与左栏纸面有层次差
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sop-moss) 3%, transparent),
+      color-mix(in srgb, var(--sop-moss) 0%, transparent) 34%
+    ),
+    var(--sop-surface-soft);
+}
+
+.sop-ai-head {
+  display: flex;
+  align-items: center;
   gap: var(--app-space-2);
-  padding-top: var(--app-space-3);
-  border-top: 1px solid var(--td-component-stroke);
-  /* 字段区滚到底时内容紧贴按钮栏：给个底色，避免半行文字透出来。 */
-  background: var(--td-bg-color-container);
+  padding: var(--app-space-3) var(--app-space-4) var(--app-space-3);
+  border-bottom: 1px solid var(--sop-line);
+
+  :deep(.t-select) {
+    width: 200px;
+    margin-left: auto;
+  }
+
+  :deep(.t-input) {
+    height: 28px;
+    padding: 0 9px;
+    border-radius: var(--app-radius-sm);
+    background: var(--sop-card);
+  }
+
+  :deep(.t-input__inner) {
+    font-size: var(--app-text-xs);
+  }
+
+  // 「设为默认」是说明性操作，走弱文字按钮
+  :deep(.t-button--variant-text) {
+    height: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--sop-muted);
+    font-size: var(--app-text-xs);
+
+    &:hover {
+      background: transparent;
+      color: var(--sop-moss);
+    }
+
+    &.t-is-disabled {
+      background: transparent;
+      color: var(--sop-muted);
+      opacity: 0.4;
+    }
+  }
+}
+
+.sop-ai-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  padding: var(--app-space-4) var(--app-space-4) var(--app-space-2);
+  overflow-y: auto;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid var(--sop-surface-soft);
+    border-radius: var(--app-radius-xs);
+    background: var(--sop-line-2);
+  }
+}
+
+// 空态：虚线框居中说清「先追问再拆」，不摆假对话
+.sop-ai-empty {
+  margin: auto 0;
+  padding: 26px var(--app-space-4);
+  border: 1px dashed var(--sop-line-2);
+  border-radius: var(--app-radius-xl);
+  background: color-mix(in srgb, var(--sop-card) 60%, transparent);
+  text-align: center;
+
+  p {
+    margin: 0 0 var(--app-space-3);
+    color: var(--sop-muted);
+    font-size: var(--app-text-sm);
+    line-height: 1.7;
+  }
+}
+
+// 对话气泡：AI 白卡左上收角，用户苔绿淡底右上收角
+.sop-ai-msg {
+  max-width: 100%;
+  padding: 9px var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xs) var(--app-radius-lg) var(--app-radius-lg) var(--app-radius-lg);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-sm);
+  line-height: 1.7;
+
+  &.is-user {
+    align-self: flex-end;
+    max-width: 88%;
+    border-color: color-mix(in srgb, var(--sop-moss) 18%, transparent);
+    border-radius: var(--app-radius-lg) var(--app-radius-xs) var(--app-radius-lg) var(--app-radius-lg);
+    background: var(--sop-moss-tint);
+    color: var(--sop-ink);
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+.sop-ai-msg :deep(p + p) {
+  margin-top: 6px;
+}
+
+.sop-ai-msg :deep(ul),
+.sop-ai-msg :deep(ol) {
+  margin: 6px 0 0;
+  padding-left: var(--app-space-5);
+}
+
+.sop-ai-msg :deep(code) {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-xs);
+}
+
+.sop-ai-msg :deep(a) {
+  color: var(--sop-moss);
+}
+
+/* ================= AI 卡片：澄清追问 / 拆解建议共用骨架 ================= */
+.sop-ai-card {
+  padding: var(--app-space-3) var(--app-space-3) 13px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--sop-ink) 2%, transparent);
+
+  h5 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 9px;
+    color: var(--sop-ink);
+    font-size: var(--app-text-sm);
+    font-weight: 600;
+    line-height: 1.6;
+  }
+}
+
+// 追问列表：序号用等宽字体生成，别用 <ol> 默认点数
+.sop-ai-questions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: sop-q;
+
+  li {
+    position: relative;
+    padding: 8px 0 8px var(--app-space-6);
+    border-top: 1px dashed var(--sop-line);
+    font-size: var(--app-text-sm);
+    line-height: 1.65;
+
+    &:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    &::before {
+      counter-increment: sop-q;
+      content: counter(sop-q);
+      position: absolute;
+      top: 8px;
+      left: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: var(--app-radius-xs);
+      background: var(--sop-moss-tint);
+      color: var(--sop-moss);
+      font-family: var(--sop-mono);
+      font-size: var(--app-text-2xs);
+    }
+
+    &:first-child::before {
+      top: 0;
+    }
+  }
+
+  b {
+    display: block;
+    color: var(--sop-ink);
+    font-weight: 600;
+  }
+}
+
+.sop-ai-guess {
+  margin: 4px 0 0;
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+}
+
+// 验收口径 / 答复提示：浅底 + 左侧竖线，比纯灰字更容易被读到
+.sop-ai-acceptance {
+  margin: 10px 0 0;
+  padding: var(--app-space-2) 10px;
+  border-left: 2px solid var(--sop-line-2);
+  border-radius: 0 var(--app-radius-sm) var(--app-radius-sm) 0;
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-xs);
+  line-height: 1.65;
+}
+
+.sop-ai-split-advice {
+  margin: 0 0 9px;
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+}
+
+.sop-ai-split-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin: 2px 0 10px;
+  padding: var(--app-space-2) 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-xs);
+
+  :deep(.t-switch.t-is-checked) {
+    background-color: var(--sop-moss);
+  }
+}
+
+.sop-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sop-sub-row {
+  display: flex;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+  cursor: pointer;
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast);
+
+  &:hover {
+    border-color: var(--sop-line-2);
+    background: var(--sop-surface-soft);
+  }
+
+  input {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    accent-color: var(--sop-moss);
+  }
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  b {
+    color: var(--sop-ink);
+    font-size: var(--app-text-sm);
+    font-weight: 600;
+  }
+
+  p {
+    margin: 3px 0 0;
+    color: var(--sop-muted);
+    font-size: var(--app-text-xs);
+    line-height: 1.6;
+  }
 }
 
 .sop-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
   margin-left: 6px;
-  padding: 1px 8px;
-  border-radius: var(--app-radius-pill);
+  padding: 0 5px;
+  border-radius: var(--app-radius-xs);
+  background: var(--sop-surface-mute);
+  color: var(--sop-ink-2);
   font-size: var(--app-text-2xs);
+  font-weight: 400;
 }
 
 .sop-tag--gray {
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-mute);
+  color: var(--sop-ink-2);
 }
 
+.sop-ai-card-actions {
+  display: flex;
+  gap: 7px;
+  margin-top: 10px;
+
+  :deep(.t-button) {
+    height: 28px;
+    padding: 0 11px;
+    font-size: var(--app-text-xs);
+  }
+}
+
+/* ================= AI 底部：工具行 + 输入 ================= */
+.sop-ai-footer {
+  padding: 10px var(--app-space-4) var(--app-space-3);
+  border-top: 1px solid var(--sop-line);
+  background: var(--sop-surface-soft);
+}
+
+.sop-ai-footer-hints {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-2);
+
+  :deep(.t-button--variant-text) {
+    height: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--sop-muted);
+    font-size: var(--app-text-xs);
+
+    &:hover {
+      background: transparent;
+      color: var(--sop-moss);
+    }
+
+    &.t-is-disabled {
+      background: transparent;
+      color: var(--sop-muted);
+      opacity: 0.4;
+    }
+  }
+}
+
+.sop-ai-input {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+
+  :deep(.t-input) {
+    flex: 1;
+    height: 36px;
+    background: var(--sop-card);
+  }
+
+  :deep(.t-button) {
+    height: 36px;
+    padding: 0 var(--app-space-4);
+  }
+}
+
+/* ================= 底部操作：横跨两栏 ================= */
+.sop-create-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
+  padding: 13px var(--app-space-6);
+  border-top: 1px solid var(--sop-line);
+  background: linear-gradient(180deg, var(--sop-card), var(--sop-surface-soft));
+
+  :deep(.t-button) {
+    height: 34px;
+    padding: 0 15px;
+  }
+}
+
+/* ================= 按钮：纸感描边 + 苔绿主按钮 ================= */
+.sop-create :deep(.t-button) {
+  border-radius: var(--app-radius-md);
+  font-size: var(--app-text-sm);
+  transition:
+    color var(--app-motion-fast),
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast),
+    box-shadow var(--app-motion-fast);
+}
+
+.sop-create :deep(.t-button--variant-outline) {
+  border-color: var(--sop-line);
+  background-color: var(--sop-card);
+  color: var(--sop-ink-2);
+
+  &:hover {
+    border-color: var(--sop-line-2);
+    background-color: var(--sop-surface-soft);
+    color: var(--sop-ink);
+  }
+}
+
+// 主按钮统一压到苔绿：TDesign 的品牌绿在纸面上偏亮
+.sop-create :deep(.t-button--variant-base.t-button--theme-primary) {
+  border-color: var(--sop-moss);
+  background-color: var(--sop-moss);
+  color: var(--sop-card);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--sop-moss) 35%, transparent),
+    0 8px 18px -14px color-mix(in srgb, var(--sop-moss) 90%, transparent);
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+    background-color: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+    color: var(--sop-card);
+  }
+
+  &.t-is-disabled,
+  &.t-is-loading {
+    border-color: color-mix(in srgb, var(--sop-moss) 55%, var(--sop-card));
+    background-color: color-mix(in srgb, var(--sop-moss) 55%, var(--sop-card));
+    color: var(--sop-card);
+  }
+}
+
+/* ================= 窄屏：右栏下沉，弹窗整体滚动 ================= */
 @media (max-width: 1080px) {
   .sop-create {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto;
     height: auto;
-    max-height: calc(84vh - 160px);
+  }
+
+  .sop-create-form {
+    border-right: 0;
+    border-bottom: 1px solid var(--sop-line);
+    overflow: visible;
+  }
+
+  .sop-create-fields {
+    overflow: visible;
   }
 
   .sop-create-ai {
-    height: 420px;
-  }
-}
-
-// 拆解卡逐条勾选与操作行（T67）
-.sop-sub-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  list-style: none;
-  // 条目本身只做展示，点行不触发任何动作；只有复选框可选，创建走底部「确认事项」
-  cursor: default;
-
-  // 复选框固定在 14px 且禁止伸缩：该行位于 380px 宽的 AI 面板内，
-  // 一旦环境里有样式给原生 input 加了 flex:1 / width:100%，复选框会被拉成半行宽，
-  // 表现为「多选框尺寸与位置异常、文字被挤到右半栏」，这里用固定尺寸兜底。
-  input[type='checkbox'] {
-    flex: 0 0 auto;
-    width: 14px;
-    height: 14px;
-    margin: 3px 0 0;
-    accent-color: var(--td-brand-color);
-    cursor: pointer;
+    min-height: 340px;
   }
 
-  div {
-    flex: 1;
-    min-width: 0;
+  // 口径提示挤到标题下方，保持右对齐改为左对齐，避免与关闭按钮抢位
+  .sop-create-head {
+    flex-wrap: wrap;
   }
-}
 
-.sop-ai-split-advice {
-  margin: 0 0 var(--app-space-2);
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-xs);
-  line-height: 1.6;
-}
-
-/* 拆/不拆开关行：AI 给建议值，用户可在这里推翻 */
-.sop-ai-split-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  margin-bottom: var(--app-space-2);
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-xs);
-}
-
-/* 澄清阶段：逐条追问 + 推测答案 */
-.sop-ai-questions {
-  margin: 0 0 var(--app-space-2);
-  padding-left: 20px;
-  font-size: var(--app-text-sm);
-
-  li {
-    margin-bottom: var(--app-space-2);
-    line-height: 1.6;
+  .sop-create-guide {
+    flex-basis: 100%;
+    max-width: none;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+    text-align: left;
   }
-}
-
-.sop-ai-guess {
-  margin: 2px 0 0;
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-xs);
-}
-
-.sop-ai-footer-hints {
-  display: flex;
-  gap: var(--app-space-1);
-  flex-wrap: wrap;
-}
-
-.sop-ai-card-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 8px;
 }
