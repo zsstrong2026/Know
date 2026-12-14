@@ -1697,6 +1697,8 @@ defineExpose({
 .mdt-main {
   min-width: 0;
   min-height: 0;
+  /* 只允许纵向滚动：主区宽度固定，任何子内容溢出都不该变成底部横向滚动条 */
+  overflow-x: hidden;
   overflow-y: auto;
   padding: var(--app-space-3) var(--app-space-5) var(--app-space-6);
 }

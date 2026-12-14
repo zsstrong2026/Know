@@ -670,6 +670,9 @@ onBeforeUnmount(stopPoll)
 
 .mew-preview,
 .mew-editor {
+  /* width:100% + 内边距/描边：不显式声明 border-box 时盒子会比容器宽出 34px，
+     撑出 .mdt-main 底部那条横向滚动条 */
+  box-sizing: border-box;
   width: 100%;
   min-height: 320px;
   margin: 0;
