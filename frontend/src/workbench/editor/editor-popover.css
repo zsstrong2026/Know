@@ -1385,9 +1385,9 @@ body center-peek {
   display: flex;
   flex-direction: column;
   border-radius: 0;
-  border-left: 1px solid var(--td-component-stroke);
-  background: var(--td-bg-color-container);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.05);
+  border-left: 1px solid var(--sop-line);
+  background: var(--sop-paper);
+  box-shadow: -16px 0 40px -30px rgba(22, 29, 24, 0.55);
   /* 遮罩层不再拦截点击，抽屉本身要恢复点击。 */
   pointer-events: auto;
 }
@@ -1396,16 +1396,165 @@ body center-peek .close-modal {
   right: var(--app-space-3);
   top: var(--app-space-3);
   z-index: 2;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--app-radius-sm);
+  color: var(--sop-muted);
+}
+
+body center-peek .close-modal:hover {
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink);
+}
+
+/*
+ * 事项详情抽屉的纸感化。
+ *
+ * 内容由上游 record-detail 渲染（标题 + 属性行），这里只改观感：
+ *   - 顶部一行等宽小字的 eyebrow，和 to-do 看板的「TO-DO · 事项」同一口径；
+ *   - 标题衬线加粗，用一条发丝线与属性区隔开；
+ *   - 属性行固定 88px 标签列，去掉类型图标的彩色噪点；
+ *   - 空值显示「—」，编辑态用苔绿细描边；
+ *   - 「Add Property」不展示：事项表的字段是固定的，不在详情里改结构。
+ */
+body center-peek::before {
+  content: 'TO-DO · DETAIL';
+  flex: none;
+  padding: 14px 52px 10px 18px;
+  border-bottom: 1px solid var(--sop-line);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.16em;
+  color: var(--sop-muted);
+}
+
+body center-peek affine-data-view-record-detail {
+  padding: 16px 18px 10px;
+  gap: 6px;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 行内上下切换：挪到 eyebrow 右侧，避免压住标题 */
+body center-peek affine-data-view-record-detail > div:first-child {
+  left: auto;
+  right: 46px;
+  top: 11px;
+  gap: 0;
+}
+
+body center-peek .switch-row {
+  border-radius: var(--app-radius-sm);
+  color: var(--sop-muted);
+}
+
+body center-peek .switch-row:hover {
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink);
+}
+
+body center-peek .switch-row.disable {
+  opacity: 0.35;
+}
+
+/* 标题区：衬线大字 + 发丝线，作为详情页的「第一行」 */
+body center-peek database-datasource-block-renderer {
+  padding-top: 8px;
+  padding-bottom: 14px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--sop-line);
+  gap: 10px;
+}
+
+body center-peek database-datasource-block-renderer rich-text {
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-lg);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--sop-ink);
+}
+
+body center-peek database-datasource-block-renderer.empty rich-text::before {
+  content: '—';
+  font-family: var(--sop-serif);
+  font-weight: 400;
+  color: var(--sop-line-2);
+}
+
+/* 属性行：标签列 + 值区，行间用发丝线，悬停只提亮值区 */
+body center-peek affine-data-view-record-field {
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+body center-peek affine-data-view-record-field + affine-data-view-record-field {
+  border-top: 1px solid color-mix(in srgb, var(--sop-line) 55%, transparent);
+}
+
+body center-peek .field-left {
+  width: 88px;
+  padding: 4px 0;
+  border-radius: 0;
+  background: none;
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  color: var(--sop-muted);
+}
+
+body center-peek .field-left:hover {
+  background: none;
+  color: var(--sop-ink-2);
+}
+
+/* 类型图标在纸面上是彩色噪点，详情里只留字段名 */
+body center-peek .field-left .icon {
+  display: none;
+}
+
+body center-peek .field-content {
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink);
+}
+
+body center-peek .field-content:hover {
+  background: var(--sop-surface-soft);
+}
+
+body center-peek .field-content.is-editing {
+  background: var(--sop-card);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sop-moss) 20%, transparent);
+}
+
+body center-peek .field-content.is-focus {
+  border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+}
+
+body center-peek .field-content.empty::before {
+  content: '—';
+  font-size: var(--app-text-sm);
+  line-height: 1.6;
+  color: var(--sop-line-2);
+}
+
+body center-peek .add-property {
+  display: none;
 }
 
 /*
  * 上游行详情抽屉底部的删除入口（由 WorkbenchItemView 注入）。
- * 与自研 DatabaseRowDrawer 的删除按钮保持同一视觉，避免两套抽屉观感不一致。
+ * 上游详情只提供编辑，删除入口统一补在这里。
  */
 body center-peek .wb-peek-footer {
   flex: none;
   padding: 10px 16px;
-  border-top: 1px solid #f0f1ef;
+  border-top: 1px solid var(--sop-line);
 }
 
 body center-peek .wb-peek-delete {
@@ -1415,17 +1564,17 @@ body center-peek .wb-peek-delete {
   width: 100%;
   height: 30px;
   padding: 0;
-  border: 1px solid #e5e6e4;
-  border-radius: 6px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
   background: none;
-  color: var(--td-error-color);
-  font-size: 12px;
+  color: var(--sop-red);
+  font-size: var(--app-text-sm);
   cursor: pointer;
 }
 
 body center-peek .wb-peek-delete:hover {
-  border-color: #f0c9c6;
-  background: #fdf3f2;
+  border-color: color-mix(in srgb, var(--sop-red) 35%, transparent);
+  background: var(--sop-red-bg);
 }
 
 /**

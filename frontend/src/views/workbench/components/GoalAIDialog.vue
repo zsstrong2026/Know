@@ -2,155 +2,237 @@
   <!-- AI 新建目标：困境 → 多轮追问 → 目标 + 子事项 + 决策记录，确认后一次性落库 -->
   <t-dialog
     :visible="visible"
-    :header="t('workbench.goalAI.title')"
-    width="780px"
+    width="760px"
     placement="center"
     attach="body"
-    :close-btn="!busy"
+    :dialog-class-name="dialogClass"
+    :close-btn="false"
+    :close-on-overlay-click="false"
     @close="close"
   >
-    <div class="goalai">
-      <!-- 第一步：困境输入 -->
-      <template v-if="step === 'ask'">
-        <p class="goalai-hint">{{ t('workbench.goalAI.askHint') }}</p>
-        <t-textarea
-          v-model="goalInput"
-          :maxlength="GOAL_MAX"
-          :autosize="{ minRows: 4, maxRows: 8 }"
-          :placeholder="t('workbench.goalAI.askPlaceholder')"
+    <!-- 头部：AI 身份（光点 + 等宽 eyebrow + 衬线标题）+ 当前步骤胶囊 + 自绘关闭 -->
+    <template #header>
+      <div class="ga-head">
+        <span class="ga-orb" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
+            <path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5Z" fill="currentColor" />
+            <path
+              d="M18.6 15.2l.8 2.4 2.4.8-2.4.8-.8 2.4-.8-2.4-2.4-.8 2.4-.8.8-2.4Z"
+              fill="currentColor"
+              opacity=".55"
+            />
+          </svg>
+        </span>
+        <div class="ga-head-main">
+          <span class="ga-eyebrow">{{ t('workbench.goalAI.eyebrow') }}</span>
+          <h2 class="ga-title">{{ t('workbench.goalAI.title') }}</h2>
+        </div>
+        <span class="ga-chip">{{ stepChip }}</span>
+        <button
+          class="ga-close"
+          type="button"
           :disabled="busy"
-        />
-      </template>
+          :aria-label="t('workbench.database.toolbar.close')"
+          @click="close"
+        >
+          <t-icon name="close" size="15px" />
+        </button>
+      </div>
 
-      <!-- 追问阶段：对话记录 + 本轮问题 + 答复输入 -->
-      <template v-else-if="step === 'clarify'">
-        <div class="goalai-thread">
-          <div v-for="(message, index) in thread" :key="index" class="goalai-message" :class="`is-${message.role}`">
-            <span class="goalai-role">{{ message.role === 'user' ? t('workbench.goalAI.you') : t('workbench.goalAI.assistant') }}</span>
-            <p class="goalai-text">{{ message.content }}</p>
-          </div>
-        </div>
+      <!-- 三步进度：描述 → 追问 → 方案，固定在头部，不随正文滚动 -->
+      <ol class="ga-steps">
+        <li v-for="(item, index) in stepItems" :key="item.key" :class="{ 'is-on': item.on, 'is-done': item.done }">
+          <span class="ga-step-no">{{ String(index + 1).padStart(2, '0') }}</span>
+          <span class="ga-step-label">{{ item.label }}</span>
+        </li>
+      </ol>
+    </template>
 
-        <div v-if="questions.length" class="goalai-questions">
-          <p class="goalai-section-title">
-            {{ t('workbench.goalAI.round', { current: round, total: MAX_ROUNDS }) }}
-          </p>
-          <ol>
-            <li v-for="(question, index) in questions" :key="index">
-              <p class="goalai-question">{{ question.question }}</p>
-              <p v-if="question.guess" class="goalai-guess">
-                {{ t('workbench.goalAI.guess', { text: question.guess }) }}
-              </p>
-            </li>
-          </ol>
-        </div>
-
-        <t-textarea
-          v-model="answerInput"
-          :maxlength="ANSWER_MAX"
-          :autosize="{ minRows: 3, maxRows: 6 }"
-          :placeholder="t('workbench.goalAI.answerPlaceholder')"
-          :disabled="busy"
-        />
-      </template>
-
-      <!-- 方案阶段：可编辑预览 -->
-      <template v-else>
-        <p class="goalai-section-title">{{ t('workbench.goalAI.planTitle') }}</p>
-
-        <div class="goalai-preview">
-          <label class="goalai-field">
-            <span>{{ t('workbench.goalAI.goalTitle') }}</span>
-            <t-input v-model="draftGoal.title" :maxlength="80" />
-          </label>
-          <label class="goalai-field">
-            <span>{{ t('workbench.goalAI.goalSummary') }}</span>
-            <t-textarea v-model="draftGoal.summary" :autosize="{ minRows: 2, maxRows: 4 }" />
-          </label>
-          <div class="goalai-row">
-            <label class="goalai-field">
-              <span>{{ t('workbench.goalAI.due') }}</span>
-              <t-input v-model="draftGoal.due" type="date" />
-            </label>
-            <label class="goalai-field">
-              <span>{{ t('workbench.goalAI.priority') }}</span>
-              <t-select v-model="draftGoal.priority" :options="priorityOptions" clearable />
-            </label>
-          </div>
-        </div>
-
-        <div class="goalai-tasks-head">
-          <p class="goalai-section-title">
-            {{ t('workbench.goalAI.tasksTitle', { count: selectedCount }) }}
-          </p>
-          <p class="goalai-note">{{ t('workbench.goalAI.scheduleHint') }}</p>
-        </div>
-        <ul class="goalai-tasks">
-          <li v-for="(task, index) in draftTasks" :key="index" :class="{ 'is-off': !task.selected }">
-            <t-checkbox v-model="task.selected" />
-            <div class="goalai-task-body">
-              <t-input v-model="task.title" :maxlength="80" />
-              <div class="goalai-task-meta">
-                <span class="goalai-task-label">{{ t('workbench.goalAI.taskStart') }}</span>
-                <t-input v-model="task.start" type="date" size="small" class="goalai-task-date" />
-                <span class="goalai-task-arrow">→</span>
-                <span class="goalai-task-label">{{ t('workbench.goalAI.due') }}</span>
-                <t-input v-model="task.due" type="date" size="small" class="goalai-task-date" />
-                <t-select v-model="task.priority" :options="priorityOptions" size="small" clearable class="goalai-task-priority" />
-              </div>
-              <p v-if="task.note" class="goalai-task-note">{{ task.note }}</p>
+    <div class="ga-body">
+      <div ref="scrollRef" class="ga-scroll" :class="{ 'is-ask': step === 'ask' }">
+        <!-- 第一步：困境输入，AI 先开口 -->
+        <template v-if="step === 'ask'">
+          <div class="ga-bubble is-ai">
+            <span class="ga-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
+                <path d="M12 3l1.7 5 5 1.7-5 1.7L12 16.4l-1.7-5-5-1.7 5-1.7L12 3Z" fill="currentColor" />
+              </svg>
+            </span>
+            <div class="ga-bubble-main">
+              <span class="ga-bubble-role">{{ t('workbench.goalAI.assistant') }}</span>
+              <p class="ga-bubble-text">{{ t('workbench.goalAI.greeting') }}</p>
             </div>
-          </li>
-        </ul>
+          </div>
+        </template>
 
-        <p v-if="acceptance" class="goalai-acceptance">
-          <b>{{ t('workbench.goalAI.acceptance') }}</b>{{ acceptance }}
-        </p>
+        <!-- 追问阶段：对话记录 + 本轮问题 + 答复输入 -->
+        <template v-else-if="step === 'clarify'">
+          <div class="ga-thread">
+            <div
+              v-for="(message, index) in thread"
+              :key="index"
+              class="ga-bubble"
+              :class="message.role === 'user' ? 'is-user' : 'is-ai'"
+            >
+              <span v-if="message.role === 'user'" class="ga-avatar is-user">{{ t('workbench.goalAI.you') }}</span>
+              <span v-else class="ga-avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
+                  <path d="M12 3l1.7 5 5 1.7-5 1.7L12 16.4l-1.7-5-5-1.7 5-1.7L12 3Z" fill="currentColor" />
+                </svg>
+              </span>
+              <div class="ga-bubble-main">
+                <span class="ga-bubble-role">
+                  {{ message.role === 'user' ? t('workbench.goalAI.you') : t('workbench.goalAI.assistant') }}
+                </span>
+                <p class="ga-bubble-text">{{ message.content }}</p>
+              </div>
+            </div>
 
-        <div v-if="references.length" class="goalai-refs">
-          <span class="goalai-refs-label">{{ t('workbench.goalAI.references') }}</span>
-          <span v-for="(ref, index) in references" :key="index" class="goalai-ref">{{ ref.knowledge_title }}</span>
-        </div>
-      </template>
-    </div>
+            <!-- 等待模型：三点呼吸，明确「AI 在想」 -->
+            <div v-if="busy" class="ga-bubble is-ai">
+              <span class="ga-avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
+                  <path d="M12 3l1.7 5 5 1.7-5 1.7L12 16.4l-1.7-5-5-1.7 5-1.7L12 3Z" fill="currentColor" />
+                </svg>
+              </span>
+              <div class="ga-bubble-main">
+                <span class="ga-bubble-role">{{ t('workbench.goalAI.assistant') }}</span>
+                <span class="ga-typing"><i /><i /><i /></span>
+              </div>
+            </div>
+          </div>
 
-    <!-- 底部操作区固定在弹窗底部：只有正文滚动，按钮与错误提示始终可见 -->
-    <template #footer>
-      <div class="goalai-footer">
-        <div v-if="errorText" class="goalai-error">
+          <div v-if="questions.length" class="ga-questions">
+            <p class="ga-questions-head">{{ t('workbench.goalAI.round', { current: round, total: MAX_ROUNDS }) }}</p>
+            <ol>
+              <li v-for="(question, index) in questions" :key="index">
+                <p class="ga-question">{{ question.question }}</p>
+                <p v-if="question.guess" class="ga-guess">
+                  {{ t('workbench.goalAI.guess', { text: question.guess }) }}
+                </p>
+              </li>
+            </ol>
+          </div>
+        </template>
+
+        <!-- 方案阶段：可编辑预览 -->
+        <template v-else>
+          <p class="ga-section">{{ t('workbench.goalAI.planTitle') }}</p>
+
+          <div class="ga-plan-card">
+            <label class="ga-field">
+              <span>{{ t('workbench.goalAI.goalTitle') }}</span>
+              <t-input v-model="draftGoal.title" :maxlength="80" />
+            </label>
+            <label class="ga-field">
+              <span>{{ t('workbench.goalAI.goalSummary') }}</span>
+              <t-textarea v-model="draftGoal.summary" :autosize="{ minRows: 2, maxRows: 4 }" />
+            </label>
+            <div class="ga-field-row">
+              <label class="ga-field">
+                <span>{{ t('workbench.goalAI.due') }}</span>
+                <t-input v-model="draftGoal.due" type="date" />
+              </label>
+              <label class="ga-field">
+                <span>{{ t('workbench.goalAI.priority') }}</span>
+                <t-select v-model="draftGoal.priority" :options="priorityOptions" clearable />
+              </label>
+            </div>
+          </div>
+
+          <div class="ga-tasks-head">
+            <p class="ga-section">{{ t('workbench.goalAI.tasksTitle', { count: selectedCount }) }}</p>
+            <p class="ga-note">{{ t('workbench.goalAI.scheduleHint') }}</p>
+          </div>
+          <ul class="ga-tasks">
+            <li v-for="(task, index) in draftTasks" :key="index" :class="{ 'is-off': !task.selected }">
+              <t-checkbox v-model="task.selected" />
+              <div class="ga-task-body">
+                <t-input v-model="task.title" :maxlength="80" />
+                <div class="ga-task-meta">
+                  <span class="ga-task-label">{{ t('workbench.goalAI.taskStart') }}</span>
+                  <t-input v-model="task.start" type="date" size="small" class="ga-task-date" />
+                  <span class="ga-task-arrow">→</span>
+                  <span class="ga-task-label">{{ t('workbench.goalAI.due') }}</span>
+                  <t-input v-model="task.due" type="date" size="small" class="ga-task-date" />
+                  <t-select v-model="task.priority" :options="priorityOptions" size="small" clearable class="ga-task-priority" />
+                </div>
+                <p v-if="task.note" class="ga-task-note">{{ task.note }}</p>
+              </div>
+            </li>
+          </ul>
+
+          <p v-if="acceptance" class="ga-acceptance">
+            <b>{{ t('workbench.goalAI.acceptance') }}</b>{{ acceptance }}
+          </p>
+
+          <div v-if="references.length" class="ga-refs">
+            <span class="ga-refs-label">{{ t('workbench.goalAI.references') }}</span>
+            <span v-for="(ref, index) in references" :key="index" class="ga-ref">{{ ref.knowledge_title }}</span>
+          </div>
+        </template>
+      </div>
+
+      <!-- 底部输入区：像对话输入框，动作收进输入框右下角 -->
+      <div class="ga-dock">
+        <p v-if="errorText" class="ga-error">
           <t-icon name="error-circle" size="13px" />
           <span>{{ errorText }}</span>
-        </div>
-        <p v-if="step === 'clarify' && round >= MAX_ROUNDS" class="goalai-note">
+        </p>
+        <p v-if="step === 'clarify' && round >= MAX_ROUNDS" class="ga-note">
           {{ t('workbench.goalAI.roundLimit') }}
         </p>
-        <p v-else-if="step === 'plan' && !goalDueValid" class="goalai-note">
+        <p v-else-if="step === 'plan' && !goalDueValid" class="ga-note">
           {{ t('workbench.goalAI.dueRequired') }}
         </p>
-        <div class="goalai-actions">
-          <template v-if="step === 'ask'">
-            <span class="goalai-meta">{{ goalInput.length }} / {{ GOAL_MAX }}</span>
+
+        <div v-if="step === 'ask'" class="ga-composer">
+          <t-textarea
+            v-model="goalInput"
+            :maxlength="GOAL_MAX"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+            :placeholder="t('workbench.goalAI.askPlaceholder')"
+            :disabled="busy"
+          />
+          <div class="ga-composer-bar">
+            <span class="ga-meta">{{ goalInput.length }} / {{ GOAL_MAX }}</span>
             <t-button theme="primary" :loading="busy" :disabled="!goalInput.trim()" @click="startPlan">
+              <template #icon><t-icon name="star" size="14px" /></template>
               {{ t('workbench.goalAI.start') }}
             </t-button>
-          </template>
-          <template v-else-if="step === 'clarify'">
-            <t-button variant="outline" :disabled="busy" @click="forcePlan">
+          </div>
+        </div>
+
+        <div v-else-if="step === 'clarify'" class="ga-composer">
+          <t-textarea
+            v-model="answerInput"
+            :maxlength="ANSWER_MAX"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+            :placeholder="t('workbench.goalAI.answerPlaceholder')"
+            :disabled="busy"
+          />
+          <div class="ga-composer-bar is-clarify">
+            <t-button variant="text" :disabled="busy" @click="forcePlan">
               {{ t('workbench.goalAI.forcePlan') }}
             </t-button>
+            <span class="ga-meta">{{ answerInput.length }} / {{ ANSWER_MAX }}</span>
             <t-button theme="primary" :loading="busy" :disabled="!canContinue" @click="continueRound">
-              {{ round >= MAX_ROUNDS ? t('workbench.goalAI.lastRound') : t('workbench.goalAI.continue') }}
+              {{ continueLabel }}
             </t-button>
-          </template>
-          <template v-else>
-            <t-button variant="outline" :disabled="busy" @click="backToClarify">
-              {{ t('workbench.goalAI.back') }}
-            </t-button>
-            <t-button theme="primary" :loading="busy" :disabled="!canConfirm" @click="onConfirm">
-              {{ t('workbench.goalAI.confirm') }}
-            </t-button>
-          </template>
+          </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 底部操作区固定在弹窗底部：只有方案阶段需要确认动作 -->
+    <template #footer>
+      <div class="ga-footer">
+        <t-button variant="outline" :disabled="busy" @click="backToClarify">
+          {{ t('workbench.goalAI.back') }}
+        </t-button>
+        <t-button theme="primary" :loading="busy" :disabled="!canConfirm" @click="onConfirm">
+          {{ t('workbench.goalAI.confirm') }}
+        </t-button>
       </div>
     </template>
   </t-dialog>
@@ -165,8 +247,11 @@
  *
  * 多轮无状态：历史整段随请求带回，服务端不落会话；因此关闭弹窗即丢弃上下文，
  * 重开从零开始（避免残留半截对话让用户误以为还在原来的决策里）。
+ *
+ * 样式口径：固定尺寸的对话框（头部 / 三步进度 / 输入区固定，只有中段滚动），
+ * 用 AI 光点、对话气泡、输入 composer 让「这是 AI 在追问」一眼可见。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { requestPlanAI, type PlanAICard, type PlanAIReference } from '@/api/workbench'
@@ -219,6 +304,8 @@ const acceptance = ref('')
 const references = ref<PlanAIReference[]>([])
 /** 已完成的对话（不含本轮待答的问题）。 */
 const thread = ref<Array<{ role: 'user' | 'assistant'; content: string }>>([])
+/** 对话滚动容器：新消息 / 思考态出现时贴底，符合聊天习惯。 */
+const scrollRef = ref<HTMLElement | null>(null)
 
 interface DraftTask {
   title: string
@@ -243,6 +330,41 @@ const priorityOptions = [
 ]
 
 const selectedCount = computed(() => draftTasks.value.filter((task) => task.selected).length)
+
+/** 三步进度：当前步高亮，已走过的步降级显示。 */
+const stepItems = computed(() => {
+  const labels = [
+    t('workbench.goalAI.stepAsk'),
+    t('workbench.goalAI.stepClarify'),
+    t('workbench.goalAI.stepPlan'),
+  ]
+  const keys: Step[] = ['ask', 'clarify', 'plan']
+  const current = keys.indexOf(step.value)
+  return labels.map((label, index) => ({
+    key: keys[index],
+    label,
+    on: index === current,
+    done: index < current,
+  }))
+})
+
+const currentStepLabel = computed(() => stepItems.value.find((item) => item.on)?.label ?? '')
+
+/** 顶部胶囊：追问阶段显示轮次，其余显示步骤名，一眼知道 AI 走到哪一步。 */
+const stepChip = computed(() => {
+  if (step.value === 'clarify' && round.value > 0) {
+    return t('workbench.goalAI.round', { current: round.value, total: MAX_ROUNDS })
+  }
+  return currentStepLabel.value
+})
+
+/** 轮次用满后主按钮语义变成「生成方案」，与后端强制出方案一致。 */
+const continueLabel = computed(() =>
+  round.value >= MAX_ROUNDS ? t('workbench.goalAI.lastRound') : t('workbench.goalAI.continue'),
+)
+
+/** 方案阶段才有底部确认条；前两步的动作都在输入框里，避免两条按钮带打架。 */
+const dialogClass = computed(() => `goalai-dialog${step.value === 'plan' ? ' has-footer' : ''}`)
 
 const canContinue = computed(() => {
   if (busy.value) return false
@@ -293,6 +415,14 @@ function close() {
   if (busy.value) return
   emit('cancel')
 }
+
+/** 新消息、切步骤、出现思考态时把对话滚到底部。 */
+watch([() => thread.value.length, step, busy], () => {
+  void nextTick(() => {
+    const el = scrollRef.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+})
 
 /** 发起一轮请求：force 为真时要求模型直接出方案。 */
 async function request(force: boolean) {
@@ -493,188 +623,568 @@ function errorTextOf(error: unknown): string {
 defineExpose({ reset })
 </script>
 
+<style lang="less">
+/* 固定尺寸对话框：头部 / 进度 / 输入区固定，只有中段滚动 */
+.t-dialog.goalai-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 760px;
+  max-width: calc(100vw - 48px);
+  height: min(600px, calc(100dvh - 64px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-paper);
+  box-shadow: var(--sop-shadow-pop);
+
+  /* TDesign 的 header 默认是横向 flex，且插槽外面还包了一层 __header-content，
+     两层都要改成纵向，否则进度条会与标题挤在同一行 */
+  .t-dialog__header {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .t-dialog__header-content {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .t-dialog__body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .t-dialog__footer {
+    flex: none;
+    padding: var(--app-space-3) var(--app-space-6);
+    border-top: 1px solid var(--sop-line);
+    background: var(--sop-surface-soft);
+  }
+}
+
+/* 前两步的确认动作在输入框内，底部不再占一条 */
+.t-dialog.goalai-dialog:not(.has-footer) .t-dialog__footer {
+  display: none;
+}
+</style>
+
 <style lang="less" scoped>
-.goalai {
+/* ===== 头部：AI 身份 ===== */
+.ga-head {
+  position: relative;
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
   gap: var(--app-space-3);
-  /* 正文独立滚动：弹窗整体居中，头部与底部操作区固定不动 */
-  max-height: min(56vh, 520px);
-  padding-right: 4px;
-  overflow-y: auto;
+  padding: var(--app-space-4) var(--app-space-6) var(--app-space-2);
 }
 
-.goalai-footer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
-  width: 100%;
+.ga-orb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--app-radius-lg);
+  background: linear-gradient(135deg, var(--sop-moss), var(--sop-moss-bright));
+  color: #fff;
+  box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--sop-moss) 70%, transparent);
+  animation: ga-orb 3.6s ease-in-out infinite;
 }
 
-.goalai-tasks-head {
+/* 光点缓慢呼吸：唯一的持续动效，提示「AI 在线」 */
+@keyframes ga-orb {
+  0%,
+  100% {
+    box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--sop-moss) 60%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 12px 28px -10px color-mix(in srgb, var(--sop-moss) 85%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ga-orb {
+    animation: none;
+  }
+
+  .ga-typing i {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+.ga-head-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.goalai-hint {
-  margin: 0;
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-sm);
+.ga-eyebrow {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.18em;
+  color: var(--sop-moss);
 }
 
-.goalai-actions {
+.ga-title {
+  margin: 0;
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-2xl);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  color: var(--sop-ink);
+}
+
+.ga-chip {
+  flex: none;
+  margin-top: 2px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--sop-moss) 28%, transparent);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-moss-tint);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.06em;
+  color: var(--sop-moss);
+}
+
+.ga-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: none;
+  color: var(--sop-muted);
+  cursor: pointer;
+  transition: background var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
+
+  &:hover {
+    background: var(--sop-surface-soft);
+    color: var(--sop-ink);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+}
+
+/* ===== 三步进度 ===== */
+.ga-steps {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--app-space-2);
+  margin: 0;
+  padding: 0 var(--app-space-6) var(--app-space-2);
+  border-bottom: 1px solid var(--sop-line);
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--sop-line-2);
+  }
+
+  li + li::before {
+    content: '';
+    width: 18px;
+    height: 1px;
+    margin-right: 2px;
+    background: var(--sop-line);
+  }
+
+  li.is-on {
+    color: var(--sop-ink);
+  }
+
+  li.is-on .ga-step-no {
+    color: var(--sop-moss);
+  }
+
+  li.is-done {
+    color: var(--sop-muted);
+  }
 }
 
-.goalai-meta {
-  margin-right: auto;
-  color: var(--td-text-color-placeholder);
+.ga-step-no {
+  font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
+  letter-spacing: 0.08em;
 }
 
-.goalai-thread {
+.ga-step-label {
+  font-size: var(--app-text-xs);
+  letter-spacing: 0.02em;
+}
+
+/* ===== 正文：对话画布 + 底部输入 ===== */
+.ga-body {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-2);
-  max-height: 220px;
-  padding: var(--app-space-2);
-  border-radius: var(--app-radius-s);
-  background: var(--td-bg-color-secondarycontainer);
+  width: 100%;
+  min-height: 0;
+}
+
+.ga-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+  padding: var(--app-space-4) var(--app-space-6) var(--app-space-2);
   overflow-y: auto;
 }
 
-.goalai-message {
-  display: flex;
-  gap: var(--app-space-2);
-  font-size: var(--app-text-sm);
+/* 第一步只有一条开场白：垂直居中，避免上半屏留一大块空白 */
+.ga-scroll.is-ask {
+  justify-content: center;
+  padding-bottom: var(--app-space-4);
 }
 
-.goalai-role {
+.ga-dock {
   flex: none;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-2xs);
-  line-height: 1.8;
-}
-
-.goalai-text {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.goalai-section-title {
-  margin: 0;
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-}
-
-.goalai-questions ol {
-  margin: var(--app-space-1) 0 0;
-  padding-left: 18px;
-  font-size: var(--app-text-sm);
-}
-
-.goalai-question {
-  margin: 0 0 2px;
-}
-
-.goalai-guess {
-  margin: 0 0 var(--app-space-2);
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-2xs);
-}
-
-.goalai-note {
-  margin: 0;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-2xs);
-}
-
-.goalai-preview {
   display: flex;
   flex-direction: column;
   gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-6) var(--app-space-4);
 }
 
-.goalai-row {
-  display: flex;
-  gap: var(--app-space-2);
-}
-
-.goalai-field {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--app-text-2xs);
-  color: var(--td-text-color-secondary);
-}
-
-.goalai-tasks {
+/* 对话气泡：AI 左、用户右，纸感气泡 + 发丝线 */
+.ga-thread {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: var(--app-space-3);
 }
 
-.goalai-tasks li {
+.ga-bubble {
   display: flex;
   align-items: flex-start;
   gap: var(--app-space-2);
 }
 
-.goalai-tasks li.is-off {
-  opacity: 0.5;
+.ga-bubble.is-user {
+  flex-direction: row-reverse;
 }
 
-.goalai-task-body {
+.ga-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--app-radius-md);
+  background: linear-gradient(135deg, var(--sop-moss), var(--sop-moss-bright));
+  color: #fff;
+}
+
+.ga-avatar.is-user {
+  border: 1px solid var(--sop-line);
+  background: var(--sop-surface-mute);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-ink-2);
+}
+
+.ga-bubble-main {
+  max-width: min(72%, 460px);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg) var(--app-radius-lg) var(--app-radius-lg) var(--app-radius-xs);
+  background: var(--sop-card);
+}
+
+.ga-bubble.is-user .ga-bubble-main {
+  border-color: transparent;
+  border-radius: var(--app-radius-lg) var(--app-radius-lg) var(--app-radius-xs) var(--app-radius-lg);
+  background: var(--sop-moss-tint);
+}
+
+.ga-bubble-role {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.08em;
+  color: var(--sop-muted);
+}
+
+.ga-bubble-text {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  line-height: 1.7;
+  color: var(--sop-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 思考态：三点呼吸 */
+.ga-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 0 3px;
+
+  i {
+    width: 5px;
+    height: 5px;
+    border-radius: var(--app-radius-pill);
+    background: var(--sop-moss);
+    opacity: 0.3;
+    animation: ga-typing 1.2s infinite;
+  }
+
+  i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@keyframes ga-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* 本轮问题：浅底纸卡，问题本体比推测更重 */
+.ga-questions {
+  padding: var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-surface-soft);
+}
+
+.ga-questions-head {
+  margin: 0 0 var(--app-space-2);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.1em;
+  color: var(--sop-muted);
+}
+
+.ga-questions ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink);
+}
+
+.ga-question {
+  margin: 0;
+  line-height: 1.65;
+}
+
+.ga-guess {
+  margin: 3px 0 0;
+  font-size: var(--app-text-2xs);
+  line-height: 1.6;
+  color: var(--sop-muted);
+}
+
+/* ===== 输入 composer：像聊天输入框，动作在框内 ===== */
+.ga-composer {
+  padding: 10px 12px 8px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
+  box-shadow: var(--sop-shadow-panel);
+  transition:
+    border-color var(--app-motion-fast) ease,
+    box-shadow var(--app-motion-fast) ease;
+
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 8%, transparent);
+  }
+
+  :deep(.t-textarea__inner) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--app-text-sm);
+    line-height: 1.7;
+    color: var(--sop-ink);
+    resize: none;
+  }
+
+  /* 字数统一放在下方工具条，隐藏组件自带的第二份计数 */
+  :deep(.t-textarea__info_wrapper) {
+    display: none;
+  }
+}
+
+.ga-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin-top: 6px;
+}
+
+.ga-meta {
+  margin-right: auto;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+}
+
+/* 追问阶段的工具条：左侧「直接出方案」，右侧字数 + 主按钮 */
+.ga-composer-bar.is-clarify .ga-meta {
+  margin-right: 0;
+}
+
+.ga-composer-bar.is-clarify .t-button:first-child {
+  margin-right: auto;
+}
+
+/* ===== 方案预览：纸卡 + 字段 ===== */
+.ga-section {
+  margin: 0;
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--sop-ink);
+}
+
+.ga-plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+  padding: var(--app-space-4);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-surface-soft);
+}
+
+.ga-field {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.04em;
+  color: var(--sop-muted);
 }
 
-.goalai-task-meta {
+.ga-field-row {
+  display: flex;
+  gap: var(--app-space-3);
+}
+
+.ga-tasks-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--app-space-1);
+}
+
+.ga-tasks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--app-space-2);
+    padding: var(--app-space-3) 0;
+    border-top: 1px solid color-mix(in srgb, var(--sop-line) 60%, transparent);
+  }
+
+  li:first-child {
+    border-top: 0;
+    padding-top: 2px;
+  }
+
+  li.is-off {
+    opacity: 0.5;
+  }
+}
+
+.ga-task-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--app-space-1);
+}
+
+.ga-task-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--app-space-1);
 }
 
-.goalai-task-label,
-.goalai-task-arrow {
-  color: var(--td-text-color-placeholder);
+.ga-task-label,
+.ga-task-arrow {
   font-size: var(--app-text-2xs);
   line-height: 24px;
+  color: var(--sop-muted);
 }
 
-.goalai-task-date {
+.ga-task-date {
   width: 140px;
 }
 
-.goalai-task-priority {
+.ga-task-priority {
   width: 96px;
 }
 
-.goalai-task-note {
+.ga-task-note {
   margin: 0;
-  color: var(--td-text-color-placeholder);
   font-size: var(--app-text-2xs);
+  line-height: 1.6;
+  color: var(--sop-muted);
 }
 
-.goalai-acceptance {
+.ga-acceptance {
   margin: 0;
-  color: var(--td-text-color-secondary);
   font-size: var(--app-text-sm);
+  line-height: 1.7;
+  color: var(--sop-ink-2);
+
+  b {
+    margin-right: 4px;
+    color: var(--sop-ink);
+  }
 }
 
-.goalai-refs {
+.ga-refs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -682,22 +1192,39 @@ defineExpose({ reset })
   font-size: var(--app-text-2xs);
 }
 
-.goalai-refs-label {
-  color: var(--td-text-color-placeholder);
+.ga-refs-label {
+  color: var(--sop-muted);
 }
 
-.goalai-ref {
+.ga-ref {
   padding: 1px 6px;
   border-radius: var(--app-radius-xs);
-  background: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-secondary);
+  background: var(--sop-surface-mute);
+  color: var(--sop-ink-2);
 }
 
-.goalai-error {
+/* ===== 提示与错误 ===== */
+.ga-note {
+  margin: 0;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+}
+
+.ga-error {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: var(--td-error-color);
+  margin: 0;
   font-size: var(--app-text-sm);
+  color: var(--sop-red);
+}
+
+/* ===== 方案阶段底部确认条 ===== */
+.ga-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
 }
 </style>

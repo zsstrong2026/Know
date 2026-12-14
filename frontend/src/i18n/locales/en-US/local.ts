@@ -1904,7 +1904,13 @@ export default {
       "emptyGroup": "Nothing in this group yet",
       "markDone": "Mark done",
       "markUndone": "Mark not done",
-      "manual": "Manual"
+      "manual": "Manual",
+      "colTitle": "Task",
+      "colPriority": "Priority",
+      "colSource": "Source",
+      "colGoal": "Goal",
+      "colDue": "Due",
+      "overdueDays": "Overdue {count}d"
     },
     "paper": {
       "unit": "items",
@@ -2736,6 +2742,11 @@ export default {
     "goalAI": {
       "entry": "AI new goal",
       "title": "AI new goal",
+      "eyebrow": "AI · GOAL PLANNER",
+      "stepAsk": "Describe",
+      "stepClarify": "Clarify",
+      "stepPlan": "Confirm",
+      "greeting": "Start with where you are stuck: the situation, the trade-off, and what you want to achieve. I will ask a few rounds, then turn it into a goal and sub-To-dos.",
       "askHint": "Describe what you are stuck on: the situation, what pulls you both ways, and what you want to achieve. I will ask a few rounds of questions, then turn it into a goal, sub-To-dos and a decision record.",
       "askPlaceholder": "e.g. I want to get the industry certification this quarter, but the team is shorthanded and I am not sure whether to pause another project…",
       "start": "Start",

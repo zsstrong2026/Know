@@ -111,9 +111,16 @@ export interface TodoRow {
   /** 截止日（YYYY-MM-DD），空串表示「以后 / 无明确截止」 */
   dueIso: string
   startIso: string
+  /** 优先级文案（已从选项 id 反查成 P0 / P1 / P2） */
   priority: string
+  /** 来源文案（手动录入 / AI 识别 / 文档归档） */
   source: string
+  /** 来源选项 id：只用于着色，文案会随语言变，id 是稳定契约 */
+  sourceId: string
+  /** 来源文档标题快照 */
   sourceDoc: string
+  /** 所属目标：AI 新建目标时记录的目标事项标题，空串表示未挂目标 */
+  goal: string
   done: boolean
 }
 
@@ -896,6 +903,17 @@ export class DatabaseToolbarController {
       if (raw == null) return ''
       return typeof raw?.toString === 'function' ? String(raw.toString()).trim() : String(raw).trim()
     }
+    /** select 列存的是选项 id，展示要反查成文案，否则列表会直接露出 wb-pri-p1 这种 id。 */
+    const selectId = (rowId: string, columnId: string): string => {
+      const raw = this.dataSource.cellValueGet(rowId, columnId)
+      return typeof raw === 'string' ? raw : ''
+    }
+    const selectText = (rowId: string, columnId: string): string => {
+      const column = byId.get(columnId)
+      const id = selectId(rowId, columnId)
+      if (!column || !id) return ''
+      return optionsOf(column).find((option) => option.id === id)?.value ?? ''
+    }
     const cellDate = (rowId: string, columnId: string): string =>
       byId.get(columnId) ? timestampToDateOnly(this.dataSource.cellValueGet(rowId, columnId)) : ''
     return this.viewRowIds().map((rowId) => ({
@@ -903,9 +921,11 @@ export class DatabaseToolbarController {
       title: cellText(rowId, WORKBENCH_DB_COLUMNS.title),
       dueIso: cellDate(rowId, WORKBENCH_DB_COLUMNS.date),
       startIso: cellDate(rowId, WORKBENCH_DB_COLUMNS.start),
-      priority: cellText(rowId, WORKBENCH_DB_COLUMNS.priority),
-      source: cellText(rowId, WORKBENCH_DB_COLUMNS.source),
+      priority: selectText(rowId, WORKBENCH_DB_COLUMNS.priority),
+      source: selectText(rowId, WORKBENCH_DB_COLUMNS.source),
+      sourceId: selectId(rowId, WORKBENCH_DB_COLUMNS.source),
       sourceDoc: cellText(rowId, WORKBENCH_DB_COLUMNS.sourceDoc),
+      goal: cellText(rowId, WORKBENCH_DB_COLUMNS.goal),
       done:
         String(this.dataSource.cellValueGet(rowId, WORKBENCH_DB_COLUMNS.status) ?? '') === 'wb-opt-done',
     }))

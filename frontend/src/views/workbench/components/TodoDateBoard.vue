@@ -85,56 +85,77 @@
     <!-- 主视图 + 右侧栏（待确认 / 本周节奏 / 说明），与设计稿 .columns 同构 -->
     <div class="td-body">
       <div class="td-main">
-        <!-- 表格：一天一张信封卡 -->
+        <!-- 表格：一张纸上的台账，列头 + 按截止日分组的行 -->
         <template v-if="view === 'table'">
-      <section v-for="group in groups" :key="group.key" class="tgroup">
-        <div class="tgroup-head">
-          <span class="tgroup-name">{{ group.label }}</span>
-          <span v-if="group.dateText" class="tgroup-date">{{ group.dateText }}</span>
-          <span class="tgroup-bar"><i :style="{ width: `${group.pct}%` }" /></span>
-          <span class="tgroup-count">{{ group.doneCount }} / {{ group.rows.length }}</span>
-        </div>
+          <div class="tsheet">
+            <div class="tbl-head">
+              <span class="th-check" />
+              <span>{{ t('workbench.todo.colTitle') }}</span>
+              <span>{{ t('workbench.todo.colPriority') }}</span>
+              <span>{{ t('workbench.todo.colSource') }}</span>
+              <span>{{ t('workbench.todo.colGoal') }}</span>
+              <span class="th-due">{{ t('workbench.todo.colDue') }}</span>
+              <span class="th-op" />
+            </div>
 
-        <div
-          v-for="row in group.rows"
-          :key="row.rowId"
-          class="trow"
-          :class="{ 'is-done': row.done }"
-        >
-          <button
-            class="tcheck"
-            type="button"
-            :aria-pressed="row.done"
-            :aria-label="row.done ? t('workbench.todo.markUndone') : t('workbench.todo.markDone')"
-            :disabled="readonly"
-            @click.stop="emit('toggle', row)"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-              <path d="M4 12l6 6L20 6" />
-            </svg>
-          </button>
+            <section v-for="group in groups" :key="group.key" class="tgroup">
+              <div class="tgroup-head">
+                <span class="tgroup-name">{{ group.label }}</span>
+                <span v-if="group.dateText" class="tgroup-date">{{ group.dateText }}</span>
+                <span class="tgroup-bar"><i :style="{ width: `${group.pct}%` }" /></span>
+                <span class="tgroup-count">{{ group.doneCount }} / {{ group.rows.length }}</span>
+              </div>
 
-          <div class="tbody" @click="emit('open', row)">
-            <span class="ttitle">{{ row.title || t('workbench.item.untitled') }}</span>
-            <span class="tmeta">
-              <span v-if="row.source" class="tsrc">
-                <i class="tdot" />{{ row.source }}<template v-if="row.sourceDoc"> · {{ row.sourceDoc }}</template>
-              </span>
-              <span v-if="row.dueIso" class="tdue" :class="{ 'is-over': isOverdue(row) }">
-                {{ dueLine(row) }}
-              </span>
-            </span>
+              <div
+                v-for="row in group.rows"
+                :key="row.rowId"
+                class="trow"
+                :class="{ 'is-done': row.done, 'is-over': isOverdue(row) }"
+              >
+                <button
+                  class="tcheck"
+                  type="button"
+                  :aria-pressed="row.done"
+                  :aria-label="row.done ? t('workbench.todo.markUndone') : t('workbench.todo.markDone')"
+                  :disabled="readonly"
+                  @click.stop="emit('toggle', row)"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                </button>
+
+                <div class="tbody" @click="emit('open', row)">
+                  <span class="ttitle">{{ row.title || t('workbench.item.untitled') }}</span>
+                  <span v-if="row.sourceDoc" class="tsub">↳ {{ row.sourceDoc }}</span>
+                </div>
+
+                <span class="tpri" :class="priorityClass(row.priority)">{{ row.priority || '—' }}</span>
+
+                <span class="tsrc" :class="sourceTone(row)">
+                  <i class="tdot" /><span class="tsrc-text">{{ row.source || t('workbench.todo.manual') }}</span>
+                </span>
+
+                <span class="tgoal" :class="{ 'is-empty': !row.goal }" :title="row.goal || undefined">
+                  {{ row.goal || '—' }}
+                </span>
+
+                <span class="tdue" :class="{ 'is-over': isOverdue(row) }">{{ dueCell(row) }}</span>
+
+                <button
+                  class="tmore"
+                  type="button"
+                  :aria-label="t('workbench.item.more')"
+                  @click.stop="emit('open', row)"
+                >
+                  ⋯
+                </button>
+              </div>
+
+              <div v-if="group.rows.length === 0" class="tempty">{{ t('workbench.todo.emptyGroup') }}</div>
+            </section>
           </div>
-
-          <span class="tpri" :class="priorityClass(row.priority)">{{ row.priority || '—' }}</span>
-          <button class="tmore" type="button" :aria-label="t('workbench.item.more')" @click.stop="emit('open', row)">
-            ⋯
-          </button>
-        </div>
-
-        <div v-if="group.rows.length === 0" class="tempty">{{ t('workbench.todo.emptyGroup') }}</div>
-      </section>
-    </template>
+        </template>
 
     <!-- 看板：五列泳道，卡片用优先级左侧色条，列底是虚线「添加事项」 -->
     <div v-else-if="view === 'board'" class="kcols">
@@ -143,30 +164,34 @@
           <span class="kname">{{ group.label }}</span>
           <span class="kn">{{ group.rows.length }}</span>
         </div>
-        <div
-          v-for="row in group.rows"
-          :key="row.rowId"
-          class="kcard"
-          :class="[priorityClass(row.priority), { 'is-done': row.done, 'is-over': isOverdue(row) }]"
-          @click="emit('open', row)"
-        >
-          <span class="kt">{{ row.title || t('workbench.item.untitled') }}</span>
-          <span class="kmeta">
-            <i class="tdot" :class="{ 'is-over': isOverdue(row) }" />
-            {{ row.source || t('workbench.todo.manual') }}
-            <template v-if="row.sourceDoc"> · {{ row.sourceDoc }}</template>
-          </span>
-          <div class="kfoot">
-            <span class="tpri" :class="priorityClass(row.priority)">{{ row.priority || '—' }}</span>
-            <span class="kdue" :class="{ 'is-over': isOverdue(row) }">
-              {{ dueText(row) || t('workbench.todo.noDue') }}
-            </span>
-          </div>
-        </div>
+        <!-- 添加入口统一放在列头下方，五列位置一致 -->
         <button class="kadd" type="button" @click="emit('add-row')">
           <t-icon name="add" size="11px" />
           {{ t('workbench.todo.addGroup') }}
         </button>
+        <!-- 卡片滚动区：列头与「添加事项」固定，数量多时只在列内滚动 -->
+        <div class="kcards">
+          <div
+            v-for="row in group.rows"
+            :key="row.rowId"
+            class="kcard"
+            :class="[priorityClass(row.priority), { 'is-done': row.done, 'is-over': isOverdue(row) }]"
+            @click="emit('open', row)"
+          >
+            <span class="kt">{{ row.title || t('workbench.item.untitled') }}</span>
+            <span class="kmeta">
+              <i class="tdot" :class="{ 'is-over': isOverdue(row) }" />
+              {{ row.source || t('workbench.todo.manual') }}
+              <template v-if="row.sourceDoc"> · {{ row.sourceDoc }}</template>
+            </span>
+            <div class="kfoot">
+              <span class="tpri" :class="priorityClass(row.priority)">{{ row.priority || '—' }}</span>
+              <span class="kdue" :class="{ 'is-over': isOverdue(row) }">
+                {{ dueText(row) || t('workbench.todo.noDue') }}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -340,6 +365,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { addDays, parseDate, shiftMonth, todayISO } from '@/workbench/journals/date-only'
+import { WORKBENCH_SOURCE_OPTIONS } from '@/workbench/editor/database-columns'
 import type { TodoRow } from '@/workbench/editor/database-session'
 
 const props = defineProps<{
@@ -801,10 +827,21 @@ function dueText(row: TodoRow): string {
   return monthDay(row.dueIso)
 }
 
-/** 行内截止整句：逾期直接写「逾期 月/日」，其余统一「截止 X」 */
-function dueLine(row: TodoRow): string {
-  if (isOverdue(row)) return `${t('workbench.todo.overdue')} ${monthDay(row.dueIso)}`
-  return t('workbench.todo.deadline', { time: dueText(row) })
+/** 表格里的截止列：今天 / 明天用相对词，逾期写天数，其余写月 / 日 */
+function dueCell(row: TodoRow): string {
+  if (!row.dueIso) return '—'
+  const diff = dayDiff(row.dueIso)
+  if (diff < 0) return t('workbench.todo.overdueDays', { count: Math.abs(diff) })
+  if (diff === 0) return t('workbench.todo.group.today')
+  if (diff === 1) return t('workbench.todo.group.tomorrow')
+  return monthDay(row.dueIso)
+}
+
+/** 来源列的点色：按选项 id 判定，文案随语言变、id 不变 */
+function sourceTone(row: TodoRow): string {
+  if (row.sourceId === WORKBENCH_SOURCE_OPTIONS.ai) return 'is-ai'
+  if (row.sourceId === WORKBENCH_SOURCE_OPTIONS.archive) return 'is-archive'
+  return 'is-manual'
 }
 
 /** 视图切换选项：四种视图都由本组件渲染，只切内部视图，不碰上游数据库 */
@@ -1404,26 +1441,60 @@ function priorityClass(priority: string): string {
   }
 }
 
-.tgroup {
+/* ===== 表格：一张纸上的台账（列头 + 分组行） ===== */
+.tsheet {
   border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-lg);
   background: var(--sop-card);
-  overflow: hidden;
   box-shadow: var(--sop-shadow-panel);
+  overflow: hidden;
+}
+
+/* 列头与行共用同一套栅格；窄屏时按比例收缩，超出部分用省略号收口 */
+.tbl-head,
+.trow {
+  display: grid;
+  grid-template-columns:
+    26px
+    minmax(0, 2.6fr)
+    62px
+    minmax(0, 1.05fr)
+    minmax(0, 1.3fr)
+    78px
+    26px;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: 0 14px;
+}
+
+/* 列头：等宽小字，当作台账的字段名 */
+.tbl-head {
+  height: 34px;
+  border-bottom: 1px solid var(--sop-line);
+  background: var(--sop-surface-soft);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.08em;
+  color: var(--sop-muted);
+}
+
+/* 分组之间只看发丝线，不再各自起一张卡片 */
+.tgroup + .tgroup {
+  border-top: 1px solid var(--sop-line);
 }
 
 .tgroup-head {
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
-  padding: 9px 14px;
+  padding: 7px 14px;
   border-bottom: 1px solid var(--sop-line);
-  background: var(--sop-surface-soft);
+  background: color-mix(in srgb, var(--sop-surface-soft) 70%, transparent);
 }
 
 .tgroup-name {
   font-family: var(--sop-serif);
-  font-size: var(--app-text-md);
+  font-size: var(--app-text-sm);
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--sop-ink);
@@ -1460,12 +1531,10 @@ function priorityClass(priority: string): string {
   color: var(--sop-muted);
 }
 
+/* 行：一条 46px，悬停只提亮底色，不抢勾选与优先级 */
 .trow {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--app-space-2);
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--sop-line);
+  min-height: 46px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sop-line) 55%, transparent);
   transition: background var(--app-motion-fast) ease;
 
   &:last-child {
@@ -1482,10 +1551,8 @@ function priorityClass(priority: string): string {
 }
 
 .tcheck {
-  flex: none;
   width: 16px;
   height: 16px;
-  margin-top: 2px;
   display: grid;
   place-items: center;
   border: 1.4px solid var(--sop-line-2);
@@ -1514,11 +1581,10 @@ function priorityClass(priority: string): string {
 }
 
 .tbody {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
   cursor: pointer;
 }
 
@@ -1526,6 +1592,20 @@ function priorityClass(priority: string): string {
   font-size: var(--app-text-md);
   line-height: 1.45;
   color: var(--sop-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 来源文档：折在标题下面做一行弱化的注脚，不额外占列 */
+.tsub {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--sop-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trow.is-done .ttitle {
@@ -1534,25 +1614,93 @@ function priorityClass(priority: string): string {
   text-decoration-color: var(--sop-line-2);
 }
 
-.tmeta {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  flex-wrap: wrap;
-  font-family: var(--sop-mono);
-  font-size: var(--app-text-2xs);
-  letter-spacing: 0.02em;
-  color: var(--sop-muted);
+/* 已完成整行降噪：优先让「还没做完的」留在视线里 */
+.trow.is-done .tsub,
+.trow.is-done .tsrc,
+.trow.is-done .tgoal,
+.trow.is-done .tdue {
+  color: var(--sop-line-2);
 }
 
+.trow.is-done .tpri {
+  opacity: 0.6;
+}
+
+/* 来源：色点标识来源类型，文字保持墨色，避免一行里出现三种彩色 */
 .tsrc {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border: 1px solid var(--sop-line);
-  border-radius: var(--app-radius-pill);
-  background: var(--sop-card);
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
+}
+
+.tsrc .tdot {
+  flex: none;
+  background: var(--sop-moss);
+}
+
+.tsrc.is-ai .tdot {
+  background: var(--sop-blue);
+}
+
+.tsrc.is-archive .tdot {
+  background: var(--sop-amber);
+}
+
+.tsrc-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 所属目标：菱形小标记 + 目标标题，弱化到「可追溯」而不是第二个标题 */
+.tgoal {
+  position: relative;
+  min-width: 0;
+  padding-left: 13px;
+  font-size: var(--app-text-xs);
+  color: var(--sop-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tgoal::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -3px;
+  border: 1px solid var(--sop-moss);
+  background: var(--sop-moss-tint);
+  transform: rotate(45deg);
+}
+
+.tgoal.is-empty {
+  color: var(--sop-line-2);
+}
+
+.tgoal.is-empty::before {
+  border-color: var(--sop-line-2);
+  background: transparent;
+}
+
+/* 截止：等宽数字对齐，逾期只换文字色 */
+.tdue {
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tdue.is-over {
+  color: var(--sop-red);
 }
 
 .tdot {
@@ -1562,18 +1710,28 @@ function priorityClass(priority: string): string {
   background: var(--sop-moss);
 }
 
-.tdue.is-over {
-  color: var(--sop-red);
-}
-
 .tpri {
-  flex: none;
-  margin-top: 1px;
   padding: 2px 6px;
   border-radius: var(--app-radius-xs);
   font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
   letter-spacing: 0.06em;
+}
+
+/* 表格里的优先级：左侧色点 + 底色，和看板卡片的色彩口径一致 */
+.trow .tpri {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.trow .tpri::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: var(--app-radius-pill);
+  background: currentColor;
 }
 
 .tpri.is-p1 {
@@ -1592,7 +1750,6 @@ function priorityClass(priority: string): string {
 }
 
 .tmore {
-  flex: none;
   width: 22px;
   height: 22px;
   border-radius: var(--app-radius-sm);
@@ -1601,16 +1758,16 @@ function priorityClass(priority: string): string {
   transition: opacity var(--app-motion-fast) ease;
 
   &:hover {
-    background: var(--sop-surface-soft);
+    background: var(--sop-surface-mute);
     color: var(--sop-ink);
   }
 }
 
 .tempty {
-  padding: 12px 14px;
+  padding: 9px 14px;
   font-family: var(--sop-mono);
   font-size: var(--app-text-2xs);
-  color: var(--sop-muted);
+  color: var(--sop-line-2);
 }
 
 /* 看板：五列泳道（设计稿 .kb），列底是虚线「添加事项」 */
@@ -1619,6 +1776,85 @@ function priorityClass(priority: string): string {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--app-space-2);
   align-items: start;
+}
+
+/* 细滚动条：默认透明，悬停才轻微显形，避免抢视觉 */
+.subtle-scrollbar() {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+
+  &:hover {
+    scrollbar-color: color-mix(in srgb, var(--sop-muted) 35%, transparent) transparent;
+  }
+
+  &::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: var(--app-radius-pill);
+    background: transparent;
+  }
+
+  &:hover::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--sop-muted) 28%, transparent);
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--sop-muted) 48%, transparent);
+  }
+}
+
+/* 看板定高：高度吃满覆盖层剩余空间，卡片多时只在列内滚动，页面不再被撑高 */
+@media (min-width: 1181px) {
+  .todo-board.is-board {
+    overflow: hidden;
+  }
+
+  .is-board .td-body {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .is-board .td-main {
+    min-height: 0;
+  }
+
+  .is-board .kcols {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .is-board .kcol {
+    min-height: 0;
+  }
+
+  /* 右栏同样受定高约束，候选多时自身滚动，不被裁掉 */
+  .is-board .td-rail {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    .subtle-scrollbar();
+  }
+}
+
+/* 列内卡片滚动区 */
+.kcards {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  .subtle-scrollbar();
 }
 
 .kcol {

@@ -1719,7 +1719,13 @@ export default {
       "emptyGroup": "このグループはまだ空です",
       "markDone": "完了にする",
       "markUndone": "未完了に戻す",
-      "manual": "手動入力"
+      "manual": "手動入力",
+      "colTitle": "タスク",
+      "colPriority": "優先度",
+      "colSource": "出所",
+      "colGoal": "目標",
+      "colDue": "期限",
+      "overdueDays": "{count} 日超過"
     },
     "paper": {
       "unit": "件",
@@ -2551,6 +2557,11 @@ export default {
     "goalAI": {
       "entry": "AI 目標作成",
       "title": "AI 目標作成",
+      "eyebrow": "AI · 目標プランナー",
+      "stepAsk": "状況を書く",
+      "stepClarify": "質問で整理",
+      "stepPlan": "プラン確認",
+      "greeting": "まず今の状況を教えてください：現状、迷っている点、達成したいこと。数ラウンド質問したうえで、目標とサブ To-do にまとめます。",
       "askHint": "今どこで行き詰まっているかを書いてください：現状、迷っている点、達成したいこと。数ラウンド質問したうえで、目標・サブ To-do・意思決定記録にまとめます。",
       "askPlaceholder": "例：今四半期に業界認証を取りたいが人手が足りず、別のプロジェクトを止めるべきか判断できない……",
       "start": "整理を始める",

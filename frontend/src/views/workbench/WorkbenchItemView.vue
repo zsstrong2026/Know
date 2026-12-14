@@ -210,16 +210,6 @@
       </div>
     </Teleport>
 
-    <!-- 行详情抽屉：自研只读版，数据来自同一个 dataSource（原型 .db-drawer） -->
-    <DatabaseRowDrawer
-      v-if="isDatabase"
-      :open="rowDrawerOpen"
-      :detail="rowDetail"
-      :readonly="dbState.readonly"
-      @close="closeRowDrawer"
-      @delete="onDeleteRow"
-    />
-
     <!-- 画布文档卡片详情：点击卡片标题栏打开，只读预览全文 -->
     <NoteDetailDrawer
       v-if="!isDatabase"
@@ -262,7 +252,7 @@
         :style="{ top: `${ganttTop}px` }"
         :rows="ganttRows"
         :readonly="dbState.readonly"
-        @open="openRowDrawer"
+        @open="onOpenRowDetail"
         @resize-range="applyGanttRange"
       />
       <!-- To-do 日期分组视图：按设计稿覆盖在上游表格/看板上，行内编辑交给行详情抽屉 -->
@@ -477,7 +467,6 @@ import TemplatePicker from './components/TemplatePicker.vue'
 import SaveTemplateDialog from './components/SaveTemplateDialog.vue'
 import ModeSwitch from './components/ModeSwitch.vue'
 import DatabaseToolbar from './components/DatabaseToolbar.vue'
-import DatabaseRowDrawer from './components/DatabaseRowDrawer.vue'
 import GanttView from './components/GanttView.vue'
 import TodoDateBoard from './components/TodoDateBoard.vue'
 import TodoCreateModal from './components/TodoCreateModal.vue'
@@ -534,7 +523,6 @@ import { applyGoalPlan } from '@/workbench/ai/goal-apply'
 import type { DatabaseToolbarController } from '@/workbench/editor/database-session'
 import type { GanttRowInput } from '@/workbench/editor/database-gantt'
 import type { TodoRow } from '@/workbench/editor/database-session'
-import type { DatabaseRowDetail } from '@/workbench/editor/database-session'
 import type { DatabaseToolbarState } from '@/workbench/editor/database-state'
 import { EMPTY_DATABASE_STATE } from '@/workbench/editor/database-state'
 import { installCalendarEdgeFlip } from '@/workbench/editor/database-calendar'
@@ -595,8 +583,15 @@ function onToggleTodoDone(row: TodoRow) {
   refreshTodoRows()
 }
 
+/** 打开事项详情：走上游可编辑抽屉（center-peek），字段修改与表格共用同一份数据源。 */
 function onOpenTodoRow(row: TodoRow) {
-  openRowDrawer(row.rowId)
+  onOpenRowDetail(row.rowId)
+}
+
+/** 行详情入口：按行 id 打开上游可编辑抽屉（to-do 卡片、甘特条、表格「查看详情」共用）。 */
+function onOpenRowDetail(rowId: string) {
+  if (!rowId) return
+  dbController.value?.openRow(rowId)
 }
 
 /** 顶栏动作可见性：数据库就绪即显示；甘特打开时也保留，方便一键切回 */
@@ -879,14 +874,13 @@ let stopEdgeFlip: (() => void) | null = null
 let stopTextLocale: (() => void) | null = null
 /** 单元格装饰层（状态色 / 优先级圆点 / 头像 / 逾期 / 空值）的清理函数。 */
 let stopCellDecorator: (() => void) | null = null
-/** 行详情入口（接管行内「查看详情」按钮）的清理函数。 */
-let stopRowDetailTrigger: (() => void) | null = null
 /** 上游行详情抽屉（center-peek）删除入口的清理函数。 */
 let stopPeekDelete: (() => void) | null = null
+/** 文档内容变更订阅：上游抽屉里改了单元格，自绘 to-do / 甘特要跟着刷新。 */
+let stopDbContentWatch: (() => void) | null = null
+/** 内容变更按帧合并，避免一次输入触发多次全量取行。 */
+let dbContentFrame = 0
 
-/** 行详情抽屉的开关与数据。 */
-const rowDrawerOpen = ref(false)
-const rowDetail = shallowRef<DatabaseRowDetail | null>(null)
 /** 代际计数：动态 import 期间若编辑器被重建，用它丢弃过期的一次初始化。 */
 let dbGeneration = 0
 
@@ -2656,10 +2650,22 @@ async function setupDatabaseTools(handle: NonNullable<typeof session.editor.valu
       void openRelationDoc(internalId, title)
     },
   })
-  // 行内「查看详情」改走自研抽屉（原型 .db-drawer）。
-  stopRowDetailTrigger = installRowDetailTrigger(host)
-  // 上游自己的行详情抽屉（行菜单 / 看板卡片 / 日历事项 / 新建行）也补上删除入口。
+  // 行详情统一走上游可编辑抽屉；上游没有删除入口，这里注入。
   stopPeekDelete = installPeekDetailDelete()
+  // 抽屉里改单元格不会触发工具条状态信号，自绘的 to-do / 甘特是快照，
+  // 因此订阅文档变更，按帧合并后再取一次行数据。
+  stopDbContentWatch = handle.onContentChange(() => {
+    if (!dbController.value || dbContentFrame) return
+    dbContentFrame = requestAnimationFrame(() => {
+      dbContentFrame = 0
+      const controller = dbController.value
+      if (!controller) return
+      todoRows.value = controller.todoRows()
+      if (ganttOpen.value) {
+        ganttRows.value = controller.ganttRows()
+      }
+    })
+  })
 }
 
 /**
@@ -2981,52 +2987,7 @@ async function openRelationDoc(inlineId: string, title: string) {
 }
 
 /**
- * 行详情入口：接管行内第一个操作按钮（查看详情）。
- *
- * 上游那个按钮会打开它自己的字段编辑器弹层，这里在捕获阶段拦下并换成
- * 自研抽屉；第二个按钮（行菜单）保持上游行为。行/单元格编辑不受影响。
- */
-function installRowDetailTrigger(host: HTMLElement): () => void {
-  const onClick = (event: MouseEvent) => {
-    const target = event.target as HTMLElement | null
-    const op = target?.closest?.('.row-op')
-    if (!op) return
-    const row = op.closest('.affine-database-block-row')
-    if (!row) return
-    if (Array.from(row.querySelectorAll('.row-op'))[0] !== op) return
-    const rowId = row.querySelector('[data-row-id]')?.getAttribute('data-row-id') ?? ''
-    if (!rowId) return
-    event.preventDefault()
-    event.stopPropagation()
-    openRowDrawer(rowId)
-  }
-  host.addEventListener('click', onClick, true)
-  return () => host.removeEventListener('click', onClick, true)
-}
-
-function openRowDrawer(rowId: string) {
-  const detail = dbController.value?.rowDetail(rowId)
-  if (!detail) return
-  rowDetail.value = detail
-  rowDrawerOpen.value = true
-}
-
-function closeRowDrawer() {
-  rowDrawerOpen.value = false
-  rowDetail.value = null
-}
-
-/**
- * 自研抽屉里删除当前行：删除成功后关掉抽屉。
- */
-function onDeleteRow() {
-  const detail = rowDetail.value
-  if (!detail) return
-  confirmDeleteRow(detail.rowId, closeRowDrawer)
-}
-
-/**
- * 删除事项的二次确认（自研抽屉与上游详情抽屉共用）。
+ * 删除事项的二次确认（上游行详情抽屉使用）。
  *
  * 删除不可逆，因此不直接执行；成功后调用 `onDeleted`，由各入口关闭自己的面板。
  */
@@ -3057,10 +3018,9 @@ function confirmDeleteRow(rowId: string, onDeleted: () => void) {
 /**
  * 给上游行详情抽屉补删除入口。
  *
- * 工作台有两套行详情：表格行内「查看详情」走自研抽屉；行菜单「展开行」、
- * 看板卡片、日历事项、新建行则走上游自己的详情抽屉（center-peek，
- * 由 editor-popover.css 改造成同样的右侧 352px 面板）。两者外观一致，
- * 删除能力也必须一致，否则用户会看到「有的抽屉能删、有的不能」。
+ * to-do 卡片、甘特条、表格「查看详情」、行菜单「展开行」、新建行都走上游
+ * 自己的详情抽屉（center-peek，由 editor-popover.css 改造成右侧 352px 面板），
+ * 上游没有删除入口，这里统一注入，避免只能编辑不能删。
  */
 function installPeekDetailDelete(): () => void {
   const scan = () => {
@@ -3128,11 +3088,14 @@ function teardownDatabaseTools() {
   stopTextLocale = null
   stopCellDecorator?.()
   stopCellDecorator = null
-  stopRowDetailTrigger?.()
-  stopRowDetailTrigger = null
+  stopDbContentWatch?.()
+  stopDbContentWatch = null
+  if (dbContentFrame) {
+    cancelAnimationFrame(dbContentFrame)
+    dbContentFrame = 0
+  }
   stopPeekDelete?.()
   stopPeekDelete = null
-  closeRowDrawer()
   dbController.value?.destroy()
   dbController.value = null
   dbState.value = EMPTY_DATABASE_STATE

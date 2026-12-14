@@ -6,6 +6,7 @@
     :confirm-btn="{ content: t('workbench.templates.manage.save'), loading: saving }"
     :cancel-btn="t('workbench.templates.manage.cancel')"
     width="760px"
+    placement="center"
     :on-confirm="submit"
     :on-close="close"
     @close="close"
@@ -42,23 +43,26 @@
             {{ t('workbench.templates.ai.addChapter') }}
           </t-button>
         </div>
-        <div v-for="(chapter, index) in form.chapters" :key="index" class="chapter-card">
-          <div class="chapter-row">
-            <span class="chapter-no">{{ index + 1 }}</span>
-            <t-input v-model="chapter.title" size="small" :placeholder="t('workbench.templates.ai.chapterTitle')" />
-            <t-input-number v-model="chapter.max_words" theme="normal" size="small" :min="0" :max="20000" :placeholder="t('workbench.templates.ai.maxWords')" />
-            <t-button size="small" variant="text" theme="danger" :disabled="form.chapters.length <= 1" @click="removeChapter(index)">
-              {{ t('workbench.templates.ai.removeChapter') }}
-            </t-button>
-          </div>
-          <t-textarea
-            v-model="chapter.instruction"
-            :placeholder="t('workbench.templates.ai.chapterInstruction')"
-            :autosize="{ minRows: 1, maxRows: 3 }"
-          />
-          <div class="chapter-flags">
-            <t-checkbox v-model="chapter.must_reference">{{ t('workbench.templates.ai.mustReference') }}</t-checkbox>
-            <t-checkbox v-model="chapter.skippable">{{ t('workbench.templates.ai.skippable') }}</t-checkbox>
+        <!-- 章节区固定高度、内部滚动：加章节不改变弹窗高度，弹窗始终居中不跳动 -->
+        <div ref="chapterList" class="chapter-list">
+          <div v-for="(chapter, index) in form.chapters" :key="index" class="chapter-card">
+            <div class="chapter-row">
+              <span class="chapter-no">{{ index + 1 }}</span>
+              <t-input v-model="chapter.title" size="small" :placeholder="t('workbench.templates.ai.chapterTitle')" />
+              <t-input-number v-model="chapter.max_words" theme="normal" size="small" :min="0" :max="20000" :placeholder="t('workbench.templates.ai.maxWords')" />
+              <t-button size="small" variant="text" theme="danger" :disabled="form.chapters.length <= 1" @click="removeChapter(index)">
+                {{ t('workbench.templates.ai.removeChapter') }}
+              </t-button>
+            </div>
+            <t-textarea
+              v-model="chapter.instruction"
+              :placeholder="t('workbench.templates.ai.chapterInstruction')"
+              :autosize="{ minRows: 1, maxRows: 3 }"
+            />
+            <div class="chapter-flags">
+              <t-checkbox v-model="chapter.must_reference">{{ t('workbench.templates.ai.mustReference') }}</t-checkbox>
+              <t-checkbox v-model="chapter.skippable">{{ t('workbench.templates.ai.skippable') }}</t-checkbox>
+            </div>
           </div>
         </div>
       </div>
@@ -73,7 +77,7 @@
  * 新建/编辑都直接读写 doc-assistant 的模板接口：AI 模板的创建方式与方案助手
  * 完全一致（章节结构 + global_config），不落到墨匣的 Y.Doc 模板表。
  */
-import { reactive, ref, watch } from 'vue'
+import { nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
@@ -89,6 +93,7 @@ const emit = defineEmits<{ 'update:visible': [value: boolean]; saved: [] }>()
 const { t } = useI18n()
 const saving = ref(false)
 const editingId = ref('')
+const chapterList = ref<HTMLElement | null>(null)
 
 interface FormState {
   name: string
@@ -161,6 +166,10 @@ function addChapter() {
     return
   }
   form.chapters.push(emptyChapter())
+  // 章节区高度固定并内部滚动，新增的章节默认在可视区外，滚到底让它可见
+  nextTick(() => {
+    chapterList.value?.scrollTo({ top: chapterList.value.scrollHeight, behavior: 'smooth' })
+  })
 }
 
 function removeChapter(index: number) {
@@ -220,7 +229,15 @@ async function submit() {
   display: flex;
   flex-direction: column;
   gap: var(--app-space-3);
-  max-height: 60vh;
+}
+
+/* 章节区固定高度（约 2 张卡 + 露半张提示可滚动），加章节只在区内滚动，弹窗高度不变 */
+.chapter-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  height: clamp(132px, 18vh, 196px);
+  padding-right: 4px;
   overflow-y: auto;
 }
 

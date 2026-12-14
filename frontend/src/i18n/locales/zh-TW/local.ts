@@ -2019,7 +2019,13 @@ export default {
       "emptyGroup": "這一組還沒有事項",
       "markDone": "標記完成",
       "markUndone": "標記未完成",
-      "manual": "手動錄入"
+      "manual": "手動錄入",
+      "colTitle": "事項",
+      "colPriority": "優先級",
+      "colSource": "來源",
+      "colGoal": "所屬目標",
+      "colDue": "截止",
+      "overdueDays": "逾期 {count} 天"
     },
     "paper": {
       "unit": "條",
@@ -2851,6 +2857,11 @@ export default {
     "goalAI": {
       "entry": "AI 新建目標",
       "title": "AI 新建目標",
+      "eyebrow": "AI · 目標規劃",
+      "stepAsk": "描述困境",
+      "stepClarify": "澄清追問",
+      "stepPlan": "確認方案",
+      "greeting": "先說說你現在的處境：現狀、糾結的點、想達成什麼。我會追問幾輪，再整理成目標與子 To-do。",
       "askHint": "說說你現在卡在哪：現狀、糾結的點、想達成什麼。我會先追問幾輪，再把結論整理成目標、子 To-do 和一篇決策記錄。",
       "askPlaceholder": "例如：這個季度想拿下行業認證，但團隊人手緊，不確定該不該先停掉另一個專案……",
       "start": "開始梳理",

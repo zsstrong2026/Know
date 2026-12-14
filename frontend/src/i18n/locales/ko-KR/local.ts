@@ -2019,7 +2019,13 @@ export default {
       "emptyGroup": "이 그룹에는 아직 항목이 없습니다",
       "markDone": "완료로 표시",
       "markUndone": "미완료로 표시",
-      "manual": "직접 입력"
+      "manual": "직접 입력",
+      "colTitle": "항목",
+      "colPriority": "우선순위",
+      "colSource": "출처",
+      "colGoal": "목표",
+      "colDue": "마감",
+      "overdueDays": "{count}일 초과"
     },
     "paper": {
       "unit": "건",
@@ -2851,6 +2857,11 @@ export default {
     "goalAI": {
       "entry": "AI 목표 생성",
       "title": "AI 목표 생성",
+      "eyebrow": "AI · 목표 플래너",
+      "stepAsk": "상황 설명",
+      "stepClarify": "질문으로 정리",
+      "stepPlan": "계획 확인",
+      "greeting": "먼저 지금 상황을 알려주세요: 현재 상태, 갈등 지점, 이루고 싶은 것. 몇 차례 질문한 뒤 목표와 하위 To-do로 정리합니다.",
       "askHint": "지금 어디서 막혔는지 알려주세요: 현재 상황, 갈등 지점, 이루고 싶은 것. 몇 차례 질문한 뒤 목표, 하위 To-do, 의사결정 기록으로 정리합니다.",
       "askPlaceholder": "예: 이번 분기에 업계 인증을 받고 싶지만 인력이 부족해 다른 프로젝트를 중단해야 할지 고민입니다……",
       "start": "정리 시작",

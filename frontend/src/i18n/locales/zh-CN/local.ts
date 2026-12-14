@@ -2196,7 +2196,13 @@ export default {
       "emptyGroup": "这一组还没有事项",
       "markDone": "标记完成",
       "markUndone": "标记未完成",
-      "manual": "手动录入"
+      "manual": "手动录入",
+      "colTitle": "事项",
+      "colPriority": "优先级",
+      "colSource": "来源",
+      "colGoal": "所属目标",
+      "colDue": "截止",
+      "overdueDays": "逾期 {count} 天"
     },
     "paper": {
       "unit": "条",
@@ -3028,6 +3034,11 @@ export default {
     "goalAI": {
       "entry": "AI 新建目标",
       "title": "AI 新建目标",
+      "eyebrow": "AI · 目标规划",
+      "stepAsk": "描述困境",
+      "stepClarify": "澄清追问",
+      "stepPlan": "确认方案",
+      "greeting": "先说说你现在的处境：现状、纠结的点、想达成什么。我会追问几轮，再整理成目标与子 To-do。",
       "askHint": "说说你现在卡在哪：现状、纠结的点、想达成什么。我会先追问几轮，再把结论整理成目标、子 To-do 和一篇决策记录。",
       "askPlaceholder": "例如：这个季度想拿下行业认证，但团队人手紧，不确定该不该先停掉另一个项目……",
       "start": "开始梳理",
