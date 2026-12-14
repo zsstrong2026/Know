@@ -974,7 +974,7 @@
     </div>
 
     <!-- ===== 新建 / 编辑主题 ===== -->
-    <div v-if="dialogs.theme" class="mask" @click.self="closeThemeDialog">
+    <div v-if="dialogs.theme" class="mask mask-modal" @click.self="closeThemeDialog">
       <div class="modal wide">
         <div class="modal-head">
           <div>
@@ -2547,6 +2547,8 @@ blockquote { margin: 0 0 10px; padding: 11px 13px; border-left: 2px solid var(--
 .gate-row em { margin-left: auto; font-style: normal; font-size: 10.5px; color: var(--sop-muted); }
 
 .mask { position: fixed; inset: 0; background: rgba(20, 24, 22, 0.38); display: flex; align-items: center; justify-content: center; z-index: 1200; padding: 24px; }
+/* 新建主题弹窗遮罩：对齐「新建事项」弹窗的模态遮罩（压暗 + 轻微模糊） */
+.mask-modal { background: rgba(22, 29, 24, 0.32); backdrop-filter: blur(3px); }
 .modal { width: 560px; max-width: 100%; max-height: 88vh; background: var(--sop-card); border-radius: 16px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.24); display: flex; flex-direction: column; overflow: hidden; }
 .modal.wide { width: 720px; }
 .modal-head { display: flex; align-items: flex-start; gap: 10px; padding: 18px 20px 12px; }
