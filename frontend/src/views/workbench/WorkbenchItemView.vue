@@ -514,6 +514,7 @@ import {
 import { applyDocFormat, collectAiSegmentTargets, readDocFormatState, revertDocFormat, type DocFormatState } from '@/workbench/editor/doc-format'
 import { requestAISegments } from '@/workbench/ai/format-doc-ai'
 import { useEditorSession } from '@/workbench/editor/use-editor-session'
+import { preloadWorkbenchItem } from '@/workbench/editor/preload'
 import { captureWorkbenchThumbnail } from '@/workbench/thumbnail'
 import { WB_NOTE_DETAIL_EVENT, noteCardTitle } from '@/workbench/editor/note-events'
 import { createPageAIAdapter, type PageAIAdapterOptions } from '@/workbench/ai/editor-adapter'
@@ -2428,6 +2429,9 @@ onMounted(async () => {
  */
 async function loadItem() {
   loadError.value = ''
+  // 条目元数据与编辑器内容互不依赖：先把编辑器模块与内容快照发出去，
+  // 等 getWorkbenchItem 回来时 mount 只需等待已经就绪的预热结果。
+  preloadWorkbenchItem(itemId.value)
   try {
     const loaded = await getWorkbenchItem(itemId.value)
     item.value = loaded

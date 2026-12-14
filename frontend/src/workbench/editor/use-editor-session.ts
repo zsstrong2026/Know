@@ -37,6 +37,7 @@ import type {
   EditorMode,
   EditorSeedContext,
 } from './blocksuite'
+import { preloadEditorRuntime, resolveWorkbenchContent } from './preload'
 import type { WorkbenchItem } from '@/types/workbench'
 
 /** 偏好 → BlockSuite 的编辑器级设置（§9.14.2）。 */
@@ -271,6 +272,8 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
     overrideSnapshot: Uint8Array | null | undefined,
     mountOptions: MountOptions,
     schemaVersionOverride?: number,
+    /** 首次挂载才消费预取的内容；reload 必须取服务端最新快照，绝不复用旧缓存 */
+    consumePrefetch = false,
   ): Promise<void> {
     if (!host.value || !item.value) return
     // 一次会话只允许一个编辑器实例：从空白切到模板（或重挂载）时先销毁旧的，
@@ -287,9 +290,10 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
     // 动态 import：只有真正打开内容时才加载 BlockSuite，首屏不背这份体积。
     // 模块图与内容请求互不依赖，并行发起：整体节省一个串行往返。
     // 模块加载是这里最贵的一段（vendored 源码有上千个模块），不能排在请求后面。
+    // 若调用方已预热（悬停 / 列表页提前发起），这里的两个 Promise 已经就绪。
     const [bs, content] = await Promise.all([
-      import('./blocksuite'),
-      getWorkbenchContent(itemId.value),
+      preloadEditorRuntime(),
+      resolveWorkbenchContent(itemId.value, consumePrefetch),
     ])
     const { mountEditor } = bs
     baseVersion.value = content.snapshot_version
@@ -385,7 +389,8 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
   }
 
   async function mount(mountOptions: MountOptions = {}): Promise<void> {
-    await mountWith(undefined, mountOptions)
+    // 首次打开可以消费预热内容；预热不存在 / 已过期时自动回落到正常请求
+    await mountWith(undefined, mountOptions, undefined, true)
   }
 
   /**
@@ -406,7 +411,8 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
 
   /** 丢弃本地改动，按服务端最新快照重建；mountWith 会销毁旧编辑器与队列。 */
   async function reload(): Promise<void> {
-    await mount()
+    // 明确不消费预热缓存：冲突重载要的是最新快照
+    await mountWith(undefined, {}, undefined, false)
   }
 
   /**

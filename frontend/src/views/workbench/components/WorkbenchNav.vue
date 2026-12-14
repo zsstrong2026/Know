@@ -37,6 +37,8 @@
         class="nav-item"
         :class="{ 'is-active': isActive(entry.match) }"
         :to="{ name: entry.name }"
+        @pointerenter="prefetchForNav(entry.name)"
+        @focus="prefetchForNav(entry.name)"
       >
         <t-icon :name="entry.icon" size="16px" />
         <span>{{ $t(entry.labelKey) }}</span>
@@ -118,6 +120,7 @@ import { useWorkbenchStore } from '@/stores/workbench'
 import FolderTree from './FolderTree.vue'
 import AddDocsToFolderDialog from './AddDocsToFolderDialog.vue'
 import { todayISO } from '@/workbench/journals/date-only'
+import { preloadEditorRuntime } from '@/workbench/editor/preload'
 
 const props = defineProps<{
   /** 当前选中的文件夹 id（来自路由参数）；为空表示不在文件夹视图 */
@@ -175,6 +178,18 @@ const navEntries = computed(() =>
 const badgeText = computed(() =>
   store.pendingCandidateCount > 99 ? '99+' : String(store.pendingCandidateCount),
 )
+
+/**
+ * 导航预热：To-do 是唯一「点进去就是编辑器」的模块。
+ *
+ * 悬停 / 键盘聚焦时就开始下载条目页组件与 BlockSuite 模块，
+ * 真正点击后不必再等这段数 MB 的加载。
+ */
+function prefetchForNav(name: string) {
+  if (name !== 'workbenchDatabases') return
+  void import('@/views/workbench/WorkbenchItemView.vue').catch(() => {})
+  void preloadEditorRuntime().catch(() => {})
+}
 
 /**
  * 点击角标：标记「打开候选弹窗」请求并广播事件。

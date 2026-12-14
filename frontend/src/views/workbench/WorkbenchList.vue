@@ -516,6 +516,7 @@ import type { WorkbenchItemMenuAction } from '@/workbench/item-menu'
 import { deleteArchive, getArchiveState } from '@/api/workbench'
 import { runSingleArchive } from '@/workbench/use-batch-archive'
 import { useArchiveItemSync } from '@/workbench/use-archive-item-sync'
+import { preloadEditorRuntime, preloadWorkbenchItem } from '@/workbench/editor/preload'
 import type { WorkbenchItem, WorkbenchScope } from '@/types/workbench'
 
 const props = defineProps<{
@@ -850,7 +851,12 @@ async function reload() {
 /** 事项是全局单例：进入后直接打开唯一事项，不渲染列表 */
 async function openThings() {
   try {
+    // 这里只显示一个加载圈等 ensureThingsItem 的往返：趁这段时间先把编辑器模块
+    // 下载起来，路由切过去后就不必再等数 MB 的 BlockSuite。
+    void preloadEditorRuntime().catch(() => {})
     const item = await store.ensureThingsItem()
+    // 条目 id 已知：内容快照也一并预取，事项页挂载时直接复用
+    preloadWorkbenchItem(item.id)
     await router.replace({
       name: 'workbenchItem',
       params: { itemId: item.id },
