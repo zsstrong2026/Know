@@ -8,7 +8,7 @@
 // .t-dialog 由 TDesign 通过 Teleport 渲染，不在本组件的 scoped 作用域内（data-v 打不到它），
 // 所以弹窗壳（内边距、头部、内容区、空 footer）的覆盖写在 SopItemCreateModal.vue 的非 scoped 样式块里。
 
-/* ================= 头部：标题 + 填写口径 ================= */
+/* ================= 头部：标题 ================= */
 .sop-create-head {
   display: flex;
   align-items: flex-start;
@@ -23,41 +23,6 @@
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: 0.01em;
-}
-
-// 填写口径：右对齐两行，靠发丝线与标题分开（设计稿 .mhead__guide）
-.sop-create-guide {
-  flex: 0 1 540px;
-  margin-left: auto;
-  padding-left: var(--app-space-5);
-  border-left: 1px solid var(--sop-line);
-  text-align: right;
-
-  p {
-    margin: 0;
-    color: var(--sop-muted);
-    font-size: var(--app-text-xs);
-    line-height: 1.7;
-  }
-
-  p + p {
-    margin-top: 2px;
-  }
-}
-
-// 口径里的字段名小牌：等宽字 + 苔绿淡底，和右栏 AI 标签同一套语汇
-.sop-create-gkey {
-  display: inline-block;
-  margin-right: var(--app-space-1);
-  padding: 1px 5px 2px;
-  border: 1px solid color-mix(in srgb, var(--sop-moss) 20%, transparent);
-  border-radius: var(--app-radius-xs);
-  background: var(--sop-moss-tint);
-  color: var(--sop-moss);
-  font-family: var(--sop-mono);
-  font-size: var(--app-text-2xs);
-  letter-spacing: 0.1em;
-  vertical-align: 1px;
 }
 
 /* ================= 主体：左表单（可滚）+ 右 AI 栏 ================= */
@@ -120,6 +85,17 @@
   b {
     font-weight: 600;
   }
+}
+
+// 字段说明：贴在该行标签的右侧，字号小于标签，长文案自动换行右对齐
+.sop-field-hint {
+  margin-left: auto;
+  color: var(--sop-muted);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.6;
+  text-align: right;
 }
 
 // 初步想法是左栏主输入区，与上下字段拉开更大间距
@@ -198,6 +174,8 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   // TDesign 给 .t-radio-group 写了 width: fit-content，会把四列压成内容宽，这里必须显式铺满
   width: 100%;
+  // width:100% + 内边距/描边：不声明 border-box 会比容器宽 8px，撑出左栏底部横向滚动条
+  box-sizing: border-box;
   gap: var(--app-space-1);
   padding: 3px;
   border: 1px solid var(--sop-line);
@@ -274,6 +252,9 @@
 .sop-textarea {
   display: block;
   width: 100%;
+  // textarea 默认 content-box：width:100% 再加上左右内边距会比容器宽 24px，
+  // 正是它撑出了左栏底部那条横向滚动条
+  box-sizing: border-box;
   height: 150px;
   padding: var(--app-space-3) var(--app-space-3);
   border: 0;
@@ -497,6 +478,8 @@
 // 对话气泡：AI 白卡左上收角，用户苔绿淡底右上收角
 .sop-ai-msg {
   max-width: 100%;
+  // 同理：max-width:100% 是内容宽，算上内边距与描边会溢出右栏
+  box-sizing: border-box;
   padding: 9px var(--app-space-3);
   border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-xs) var(--app-radius-lg) var(--app-radius-lg) var(--app-radius-lg);
@@ -866,19 +849,5 @@
 
   .sop-create-ai {
     min-height: 340px;
-  }
-
-  // 口径提示挤到标题下方，保持右对齐改为左对齐，避免与关闭按钮抢位
-  .sop-create-head {
-    flex-wrap: wrap;
-  }
-
-  .sop-create-guide {
-    flex-basis: 100%;
-    max-width: none;
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
-    text-align: left;
   }
 }

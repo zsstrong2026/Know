@@ -9,20 +9,10 @@
     class="sop-create-dialog"
     @close="close"
   >
-    <!-- 头部：左侧标题，右侧填写口径（标题写清要做什么，初步想法写清背景与验收口径） -->
+    <!-- 头部：左侧标题（各字段的填写说明直接贴在字段标签右侧，不再集中放在头部） -->
     <template #header>
       <div class="sop-create-head">
         <h2 class="sop-create-title">{{ $t('sop.create.title') }}</h2>
-        <div class="sop-create-guide">
-          <p>
-            <span class="sop-create-gkey">{{ $t('sop.create.itemTitle') }}</span>
-            {{ $t('sop.create.titlePlaceholder') }}
-          </p>
-          <p>
-            <span class="sop-create-gkey">{{ $t('sop.create.idea') }}</span>
-            {{ $t('sop.create.ideaPlaceholder') }}
-          </p>
-        </div>
       </div>
     </template>
 
@@ -34,8 +24,10 @@
             <span class="sop-field-label">
               <b>{{ $t('sop.create.itemTitle') }}</b>
               <i class="sop-req">*</i>
+              <small class="sop-field-hint">{{ $t('sop.create.titlePlaceholder') }}</small>
             </span>
-            <t-input v-model="form.title" :maxlength="200" :placeholder="$t('sop.create.titlePlaceholder')" />
+            <!-- 说明已上移到标签右侧，输入框内不再重复同一句占位文案 -->
+            <t-input v-model="form.title" :maxlength="200" />
           </label>
 
           <div class="sop-field-row">
@@ -78,6 +70,7 @@
           <label class="sop-field sop-field--idea">
             <span class="sop-field-label">
               <b>{{ $t('sop.create.idea') }}</b>
+              <small class="sop-field-hint">{{ $t('sop.create.ideaPlaceholder') }}</small>
             </span>
             <span class="sop-idea">
               <textarea
