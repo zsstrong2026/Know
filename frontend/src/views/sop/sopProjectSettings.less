@@ -230,6 +230,8 @@
   padding: 8px 12px;
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-sm);
+  /* 原生 textarea 不继承主题底色：深色下会白底白字，显式跟随容器底色 */
+  background: var(--td-bg-color-container);
   color: var(--td-text-color-primary);
   font-family: inherit;
   font-size: var(--app-text-base);

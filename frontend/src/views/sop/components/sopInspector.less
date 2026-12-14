@@ -109,6 +109,9 @@
   padding: 8px 10px;
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-sm);
+  /* 原生 textarea 不继承主题底色，深色下会保持浏览器默认白底而字又是白色；
+     显式用容器底色，浅色/深色都跟随主题。 */
+  background: var(--td-bg-color-container);
   color: var(--td-text-color-primary);
   font-family: inherit;
   font-size: var(--app-text-sm);
