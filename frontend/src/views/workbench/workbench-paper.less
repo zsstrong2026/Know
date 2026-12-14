@@ -302,7 +302,9 @@
     font-weight: 500;
   }
 
-  .seg {
+  /* 只收口工具条里的图标分段（视图切换）。抽屉里的文字分段沿用各自页面的样式，
+     否则会被这里的 34px 定宽压成一字一行并裁切。 */
+  .paper-toolbar .seg {
     display: flex;
     overflow: hidden;
     border: 1px solid var(--sop-line);
@@ -310,7 +312,7 @@
     background: var(--sop-card);
   }
 
-  .seg button {
+  .paper-toolbar .seg button {
     display: grid;
     place-items: center;
     width: 34px;
@@ -319,16 +321,16 @@
     transition: color var(--app-motion-fast);
   }
 
-  .seg button + button {
+  .paper-toolbar .seg button + button {
     border-left: 1px solid var(--sop-line);
   }
 
-  .seg button.is-on {
+  .paper-toolbar .seg button.is-on {
     background: var(--sop-moss-tint);
     color: var(--sop-moss);
   }
 
-  .seg button:hover {
+  .paper-toolbar .seg button:hover {
     color: var(--sop-ink);
   }
 

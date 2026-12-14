@@ -1190,8 +1190,11 @@ function formatTime(value: string): string {
 .field select, .field input, .field textarea { border: 1px solid var(--td-component-stroke); border-radius: 8px; padding: 7px 9px; font-size: 12px; background: var(--td-bg-color-container); color: var(--td-text-color-primary); }
 .readonly { padding: 7px 9px; border-radius: 8px; background: var(--td-bg-color-secondarycontainer); font-size: 12px; color: var(--td-text-color-secondary); }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
-.seg button { height: 30px; padding: 0 12px; border: 1px solid var(--td-component-stroke); border-radius: 8px; background: transparent; font-size: 12px; color: var(--td-text-color-secondary); cursor: pointer; }
-.seg button.on { border-color: var(--td-brand-color); background: var(--td-brand-color-1); color: var(--td-brand-color-7); }
+/* 文字型单选：单行不折行，抽屉变窄时也不会被压成一字一行 */
+.seg button { height: 30px; padding: 0 12px; border: 1px solid var(--td-component-stroke); border-radius: 8px; background: transparent; font-size: 12px; color: var(--td-text-color-secondary); white-space: nowrap; cursor: pointer; transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease; }
+.seg button:hover { border-color: var(--td-brand-color-3); color: var(--td-text-color-primary); }
+.seg button.on { border-color: var(--td-brand-color); background: var(--td-brand-color-1); color: var(--td-brand-color-7); font-weight: 500; }
+.seg button.on:hover { color: var(--td-brand-color-7); }
 .tag-picker { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag-opt { height: 26px; padding: 0 11px; border: 1px solid var(--td-component-stroke); border-radius: 99px; background: transparent; font-size: 11.5px; color: var(--td-text-color-secondary); cursor: pointer; }
 .tag-opt.on { border-color: var(--td-brand-color); background: var(--td-brand-color-1); color: var(--td-brand-color-7); }
