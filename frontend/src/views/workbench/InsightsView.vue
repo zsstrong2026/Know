@@ -1,6 +1,16 @@
 ﻿<template>
   <!-- 洞察：主题洞察 + 自我洞悉。视觉与 docs/design/insight-module-prototype.html 对齐 -->
   <div class="ins" :class="{ 'wb-paper': screen === 'home' }">
+    <!-- 主题洞察 / 自我洞悉 切换收进工作台顶栏（面包屑右侧），与其他模块的动作位一致 -->
+    <Teleport v-if="screen === 'home'" to="[data-workbench-topbar-acts]">
+      <div class="ins-mode" role="group" aria-label="洞察视图">
+        <button :class="{ on: mode === 'topics' }" @click="setMode('topics')">主题洞察</button>
+        <button :class="{ on: mode === 'self' }" @click="setMode('self')">
+          <t-icon name="chart-analytics" size="13px" />自我洞悉<span class="ins-dot" />
+        </button>
+      </div>
+    </Teleport>
+
     <!-- 容器查询边界：container-type 会让 fixed 弹窗改以本层为包含块，
          因此只包裹页面主体，弹窗留在外层保持全屏遮罩 -->
     <div class="ins-canvas">
@@ -74,12 +84,6 @@
       </template>
       <span class="spacer" />
       <span class="ins-meta">共 {{ store.themes.length }} 个主题</span>
-      <div class="ins-mode">
-        <button :class="{ on: mode === 'topics' }" @click="setMode('topics')">主题洞察</button>
-        <button :class="{ on: mode === 'self' }" @click="setMode('self')">
-          <t-icon name="chart-analytics" size="13px" />自我洞悉<span class="ins-dot" />
-        </button>
-      </div>
       <template v-if="mode === 'topics'">
         <button class="ins-btn primary" @click="openNewTheme">
           <t-icon name="add" size="13px" />新建主题
@@ -2156,7 +2160,8 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  margin: var(--app-space-4) var(--app-space-5) var(--app-space-5);
+  /* 与其他纸感模块同一档留白：最近 / 收藏 / 模板 / 总结都是 20 / 24 / 32 */
+  padding: var(--app-space-5) var(--app-space-6) var(--app-space-4);
   /* 页面本身不做纸卡：简报 / 工具条 / 清单 / 详情各自是独立纸面，避免出现「框套框」 */
   background: transparent;
   overflow: hidden;
@@ -2172,10 +2177,9 @@ onBeforeUnmount(() => {
   container-name: insight;
 }
 
-/* 简报边距：与最近 / 收藏页同一档留白 */
+/* 简报：横向留白交给页面 padding，这里只保留纸感层给的 16px 下边距 */
 .ins .brief {
   flex: none;
-  margin: var(--app-space-4) var(--app-space-5) var(--app-space-3);
 }
 /* 内容区偏窄时收窄简报右侧统计栏（设计稿 400px 是宽屏口径），避免左侧标题被挤碎 */
 @container insight (max-width: 900px) {
@@ -2198,13 +2202,14 @@ onBeforeUnmount(() => {
 .ins-beta { font-family: var(--sop-mono); font-size: 10px; padding: 2px 6px; border-radius: 999px; background: var(--sop-moss-tint); color: var(--sop-moss); font-weight: 600; letter-spacing: 0.14em; }
 .ins-sub { margin: 5px 0 0; font-size: 12px; color: var(--sop-muted); }
 .ins-topbar-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-/* 工具条：与设计稿 .toolbar 同规格（搜索 + 胶囊 + 右侧视图切换与新建） */
+/* 工具条：与设计稿 .toolbar 同规格（搜索 + 胶囊 + 右侧视图切换与新建）；
+   横向留白由页面 padding 统一提供，这里只留与简报同档的 16px 下边距 */
 .ins-toolbar {
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
   flex-wrap: wrap;
-  padding: 0 var(--app-space-5) var(--app-space-3);
+  padding: 0 0 var(--app-space-4);
 }
 
 .ins-search {
@@ -2287,7 +2292,7 @@ onBeforeUnmount(() => {
   color: var(--sop-muted);
 }
 
-.ins-mode { display: inline-flex; padding: 2px; background: var(--sop-surface-soft); border: 1px solid var(--sop-line); border-radius: var(--app-radius-md); gap: 2px; }.ins-mode button { height: 26px; padding: 0 11px; border-radius: var(--app-radius-sm); border: 0; background: transparent; font-size: 12px; color: var(--sop-muted); display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.ins-mode { display: inline-flex; flex: none; padding: 2px; background: var(--sop-surface-soft); border: 1px solid var(--sop-line); border-radius: var(--app-radius-md); gap: 2px; }.ins-mode button { height: 26px; padding: 0 11px; border-radius: var(--app-radius-sm); border: 0; background: transparent; font-size: 12px; color: var(--sop-muted); display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .ins-mode button.on { background: var(--sop-moss-tint); color: var(--sop-moss); font-weight: 500; box-shadow: none; }
 .ins-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--sop-moss); }
 .ins-gate { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--sop-moss-tint); color: var(--sop-moss); font-size: 11px; font-weight: 500; }
@@ -2312,7 +2317,7 @@ onBeforeUnmount(() => {
 .ins-tag.fit { justify-self: start; }
 
 /* 主题清单 + 详情：228 固定窄栏 + 自适应详情（对照设计稿 .themes） */
-.home-grid { display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; padding: 0 var(--app-space-5) var(--app-space-4); overflow: hidden; }
+.home-grid { display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; padding: 0 0 var(--app-space-4); overflow: hidden; }
 .theme-pane { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--sop-line); border-radius: var(--app-radius-lg); background: var(--sop-card); overflow: hidden; }
 .pane-head { display: flex; align-items: center; padding: 10px 12px 8px; border-bottom: 1px solid var(--sop-line); font-family: var(--sop-mono); font-size: var(--app-text-2xs); letter-spacing: 0.16em; color: var(--sop-muted); }
 .pane-head span { font-family: var(--sop-mono); font-size: 11px; font-weight: 400; color: var(--sop-muted); }
@@ -2666,9 +2671,9 @@ blockquote { margin: 0 0 10px; padding: 11px 13px; border-left: 2px solid var(--
   .dim-edit > :nth-child(3) { grid-column: 1 / 3; }
 }
 
-/* 容器自身不参与自身的容器查询，外边距压缩退化为视口断点 */
+/* 容器自身不参与自身的容器查询，内边距压缩退化为视口断点 */
 @media (max-width: 820px) {
-  .ins { margin: var(--app-space-2); }
+  .ins { padding: var(--app-space-3); }
   .modal, .modal.wide { width: 100%; }
 }
 </style>
