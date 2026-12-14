@@ -288,12 +288,17 @@ func findMCPServiceByID(services []*types.MCPService, id string) *types.MCPServi
 	return nil
 }
 
-// credential 取 CLI 凭据（只能是运行创建者本人的，绝不跨用户取）。
+// credential 取 CLI 凭据（只能是运行归属人本人的，绝不跨用户取）。
 //
 // 匹配口径：节点显式选了 credential_id 就按 id 精确匹配；未指定时退化为按
 // cli_kind 匹配——凭据的唯一口径本就是 (owner, cli_kind)（见 §3.7「每种 CLI 每人
 // 一份」），检查器也没有单独选凭据的入口，只凭 cli_kind 必须能取到配置页存的那份。
 // 都取不到时不报错：交给 CLI 自己报错，理由会透出成节点结论。
+//
+// 归属人可能是系统账号：定时派发固定把 run.CreatedBy 写成 system（见 item_schedule.go），
+// 而 system 名下没有任何凭据。只查创建者会让所有定时运行的 CLI 节点永远拿不到凭据
+// （pi 表现为「No models available」并秒失败），所以候选归属人按
+// 「运行创建者 → 事项定时负责人 → 事项创建者」依次回退。
 func (r *ContextResolver) credential(
 	ctx context.Context, run *types.SopRun, node *types.SopNode,
 ) (*types.SopCLICredential, error) {
@@ -309,16 +314,19 @@ func (r *ContextResolver) credential(
 		return nil, nil
 	}
 	tenantID := runTenant(run)
-	owner := ""
-	if run != nil {
-		owner = strings.TrimSpace(run.CreatedBy)
-	}
-	creds, err := r.deps.Credentials.ListByOwner(ctx, tenantID, owner)
-	if err != nil {
-		return nil, fmt.Errorf("读取 CLI 凭据失败：%w", err)
-	}
-	for i := range creds {
-		if id != "" && creds[i].ID == id {
+	for _, owner := range r.credentialOwners(ctx, run) {
+		creds, err := r.deps.Credentials.ListByOwner(ctx, tenantID, owner)
+		if err != nil {
+			return nil, fmt.Errorf("读取 CLI 凭据失败：%w", err)
+		}
+		for i := range creds {
+			// 指定了凭据 id：先按 id 精确匹配，找不到再换下一个归属人。
+			if id != "" && creds[i].ID != id {
+				continue
+			}
+			if id == "" && creds[i].CLIKind != kind {
+				continue
+			}
 			found := creds[i]
 			return &found, nil
 		}
@@ -326,14 +334,39 @@ func (r *ContextResolver) credential(
 	if id != "" {
 		return nil, fmt.Errorf("节点选择的 CLI 凭据已不存在：请重新选择凭据")
 	}
-	// 未指定凭据 id：按 cli_kind 取创建者为该 CLI 配置的那一份。
-	for i := range creds {
-		if creds[i].CLIKind == kind {
-			found := creds[i]
-			return &found, nil
-		}
-	}
 	return nil, nil
+}
+
+// credentialOwners 列出可以代表本运行持有凭据的用户 id（去空、去重、去掉系统账号）。
+//
+// 系统账号（system）是定时派发的占位创建者，永远不会有凭据；
+// 事项读取失败按「没有更多候选」处理（与 Resolve 的退化口径一致，不阻断运行）。
+func (r *ContextResolver) credentialOwners(ctx context.Context, run *types.SopRun) []string {
+	owners := make([]string, 0, 3)
+	seen := make(map[string]bool, 3)
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || id == systemTriggerUser || seen[id] {
+			return
+		}
+		seen[id] = true
+		owners = append(owners, id)
+	}
+	if run == nil {
+		return owners
+	}
+	add(run.CreatedBy)
+	if run.ItemID == "" || r.deps.Items == nil {
+		return owners
+	}
+	item, err := r.deps.Items.GetByID(ctx, runTenant(run), run.ItemID)
+	if err != nil || item == nil {
+		return owners
+	}
+	// 定时负责人优先于事项创建者：加入定时的人最可能是配置过 CLI 凭据的人。
+	add(item.ScheduleOwner)
+	add(item.CreatedBy)
+	return owners
 }
 
 // runTenant 取运行租户（运行一定带租户；为 nil 时退化为 0，查询自然查不到）。

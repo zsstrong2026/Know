@@ -47,6 +47,9 @@ func (p *CLIProvider) Prepare(_ context.Context, _ *types.SopNode, _ string) err
 func (p *CLIProvider) Execute(
 	ctx context.Context, tb executor.TaskBook, opts executor.ExecOptions,
 ) (executor.ExecResult, error) {
+	if err := p.checkCredential(tb); err != nil {
+		return executor.ExecResult{}, err
+	}
 	if p.Stager != nil && len(tb.Skills) > 0 {
 		staged, err := p.Stager.Stage(ctx, tb.TenantID, tb.WorkspaceRoot, tb.Skills)
 		if err != nil {
@@ -57,6 +60,22 @@ func (p *CLIProvider) Execute(
 		}
 	}
 	return RunStream(ctx, p.A, tb, opts.Emit)
+}
+
+// checkCredential 对「必须有凭据才能跑」的 CLI 做前置校验。
+//
+// 只拦住明确声明依赖凭据的适配器：claude 一类可以靠本机登录态运行，
+// 统一强校验会把这类用法误伤。
+func (p *CLIProvider) checkCredential(tb executor.TaskBook) error {
+	if tb.Credential != nil {
+		return nil
+	}
+	required, ok := p.A.(CredentialRequired)
+	if !ok || !required.RequiresCredential() {
+		return nil
+	}
+	return fmt.Errorf("未找到 %s 的 CLI 凭据：请先在设置页配置该 CLI 的 API Key、Base URL 与默认模型",
+		p.A.Kind())
 }
 
 // appendSkillFiles 在系统提示末尾补充技能文件位置：引擎只渲染技能名单，

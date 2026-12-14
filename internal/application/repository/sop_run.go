@@ -432,6 +432,18 @@ const sopLeaseExpiredError = "执行租约过期（进程崩溃回收），可�
 //
 // 返回两条路径实际回收的条数之和（调度器用于日志）。
 func (r *SopRunRepo) ExpireLeases(ctx context.Context, now time.Time) (int64, error) {
+	n, _, err := r.ExpireLeasesWithRuns(ctx, now)
+	return n, err
+}
+
+// ExpireLeasesWithRuns 与 ExpireLeases 同语义，额外返回本次被判 failed 的运行行。
+//
+// 为什么需要行而不只是条数：租约回收没有推进协程，引擎收口回调（黑板摘要、
+// 定时事项连败计数）只在这条路径上补不了。取消路径不返回——取消不是失败，
+// 与引擎 OnRunFinal 的口径一致。
+func (r *SopRunRepo) ExpireLeasesWithRuns(
+	ctx context.Context, now time.Time,
+) (int64, []*types.SopRun, error) {
 	db := r.db.WithContext(ctx)
 	expired := func() *gorm.DB {
 		return db.Model(&types.SopRun{}).
@@ -455,7 +467,7 @@ func (r *SopRunRepo) ExpireLeases(ctx context.Context, now time.Time) (int64, er
 			"finished_at": now,
 			"updated_at":  now,
 		}).Error; err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	// 1b. 取消标记的运行收口为 cancelled（清标记，与引擎 finishCancelled 同口径）。
 	cancelled := db.Model(&types.SopRun{}).
@@ -469,7 +481,7 @@ func (r *SopRunRepo) ExpireLeases(ctx context.Context, now time.Time) (int64, er
 			"updated_at":       now,
 		})
 	if cancelled.Error != nil {
-		return 0, cancelled.Error
+		return 0, nil, cancelled.Error
 	}
 	// 1c. 未带取消标记的过期行也要先收口节点：运行马上被判 failed，非终态节点
 	// 若留在 running/pending，详情页会一直显示「仍在执行」。
@@ -484,11 +496,26 @@ func (r *SopRunRepo) ExpireLeases(ctx context.Context, now time.Time) (int64, er
 			"finished_at": now,
 			"updated_at":  now,
 		}).Error; err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	// 2. 其余过期行照旧回收为 failed。
-	failed := expired().
-		Where("cancel_requested = ?", false).
+	//    先取候选行再按 id 回读：不同库对时间戳的精度不同，用 finished_at = now
+	//    当唯一凭据不可靠；按 id 回读还能顺带排除「读与写之间被续租救回」的行。
+	var candidates []*types.SopRun
+	if err := expired().Where("cancel_requested = ?", false).
+		Find(&candidates).Error; err != nil {
+		return cancelled.RowsAffected, nil, err
+	}
+	if len(candidates) == 0 {
+		return cancelled.RowsAffected, nil, nil
+	}
+	ids := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		ids = append(ids, c.ID)
+	}
+	failed := db.Model(&types.SopRun{}).
+		Where("id IN ? AND status IN ? AND cancel_requested = ? AND lease_until IS NOT NULL AND lease_until < ? AND deleted_at IS NULL",
+			ids, []string{types.SopRunRunning, types.SopRunWaiting}, false, now).
 		Updates(map[string]any{
 			"status":      types.SopRunFailed,
 			"error":       sopLeaseExpiredError,
@@ -496,9 +523,16 @@ func (r *SopRunRepo) ExpireLeases(ctx context.Context, now time.Time) (int64, er
 			"updated_at":  now,
 		})
 	if failed.Error != nil {
-		return cancelled.RowsAffected, failed.Error
+		return cancelled.RowsAffected, nil, failed.Error
 	}
-	return cancelled.RowsAffected + failed.RowsAffected, nil
+	count := cancelled.RowsAffected + failed.RowsAffected
+	var reclaimed []*types.SopRun
+	if err := db.
+		Where("id IN ? AND status = ? AND deleted_at IS NULL", ids, types.SopRunFailed).
+		Find(&reclaimed).Error; err != nil {
+		return count, nil, err
+	}
+	return count, reclaimed, nil
 }
 
 // CreateNodeRun 插入节点运行记录；(run_id, node_id) 唯一，重复返回唯一约束错误。

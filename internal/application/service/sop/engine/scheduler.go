@@ -102,7 +102,7 @@ func (e *Engine) Stop(ctx context.Context) error {
 // 生产由 Start 的 ticker 调用。返回的错误只来自仓储失败：一条运行初始化失败
 // 不终止整轮（把它置 failed 后继续消费下一条），否则一条坏运行会堵住队列。
 func (e *Engine) TickOnce(ctx context.Context) error {
-	if _, err := e.deps.Runs.ExpireLeases(ctx, time.Now()); err != nil {
+	if err := e.expireLeases(ctx); err != nil {
 		return err
 	}
 	e.sweepApprovalTimeouts(ctx)
@@ -137,6 +137,35 @@ func (e *Engine) TickOnce(ctx context.Context) error {
 		}
 	}
 	e.resumeWaiting(ctx)
+	return nil
+}
+
+// leaseReclaimer 是 SopRunRepository 的可选能力：回收过期租约并返回本次被判
+// failed 的运行行（实现：repository.SopRunRepo）。
+type leaseReclaimer interface {
+	ExpireLeasesWithRuns(ctx context.Context, now time.Time) (int64, []*types.SopRun, error)
+}
+
+// expireLeases 回收过期租约，并为本次被判 failed 的运行补跑收口回调。
+//
+// 为什么要补：租约回收发生在推进协程之外（进程崩溃、机器休眠后恢复），这些运行
+// 没有走 driveRun 的失败分支，OnRunFinal 不会自然触发——定时事项的连败止损、
+// 项目黑板摘要都会漏记。取消路径不补（取消不是失败，与 finalize 口径一致）。
+func (e *Engine) expireLeases(ctx context.Context) error {
+	now := time.Now()
+	var reclaimed []*types.SopRun
+	if r, ok := e.deps.Runs.(leaseReclaimer); ok {
+		_, runs, err := r.ExpireLeasesWithRuns(ctx, now)
+		if err != nil {
+			return err
+		}
+		reclaimed = runs
+	} else if _, err := e.deps.Runs.ExpireLeases(ctx, now); err != nil {
+		return err
+	}
+	for _, run := range reclaimed {
+		e.notifyRunFinal(WithRunTenant(ctx, run), run)
+	}
 	return nil
 }
 

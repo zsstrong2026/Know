@@ -345,13 +345,21 @@ func (a PiAdapter) ResumeID(events []executor.StreamEvent) string {
 	return ""
 }
 
-// FailureHint：轮次用尽转人工。
+// FailureHint：轮次用尽或没有可用模型/密钥时转人工。
+//
+// 后两种是配置问题（凭据没配、密钥失效），当脚本失败重跑毫无意义，
+// 重试只会把同一个报错刷三遍。
 func (a PiAdapter) FailureHint(stderr string) string {
-	if containsAnyFold(stderr, "max turns", "iteration limit") {
+	if containsAnyFold(stderr, "max turns", "iteration limit",
+		"no models available", "no api key found") {
 		return types.SopGateHuman
 	}
 	return ""
 }
+
+// RequiresCredential：pi 靠私有 HOME 的 models.json 注册端点与模型，
+// 没有凭据时 CLI 只会报「No models available」——提前拦下并给出可操作结论。
+func (PiAdapter) RequiresCredential() bool { return true }
 
 // dshEventTextMax 是 dsh 单事件正文上限：它会把整段 diff 塞进一个事件。
 const dshEventTextMax = 8192

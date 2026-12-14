@@ -51,5 +51,14 @@ type ResumeIDSource interface {
 	ResumeIDFromArgs(args []string) string
 }
 
+// CredentialRequired 可选接口：没有凭据就一定跑不起来的 CLI 实现它。
+//
+// 这类 CLI（如 pi 要靠 models.json 注册端点与模型）缺凭据时的原生报错是
+// 「No models available / No API key found」，会被当成普通门禁失败白白重试；
+// 实现本接口后，执行前就给出「去设置页配置凭据」的可操作结论。
+type CredentialRequired interface {
+	RequiresCredential() bool
+}
+
 // RegistryKey 返回适配器在 executor.Registry 里的键。
 func RegistryKey(a Adapter) string { return executor.ProviderKindCLIPrefix + a.Kind() }
