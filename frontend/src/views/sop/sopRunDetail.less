@@ -696,6 +696,13 @@
     padding: var(--app-space-2) 18px var(--app-space-4);
     font-size: var(--app-text-xs);
     line-height: 1.7;
+    // 事件流仍可滚动，但不画滚动条（与右栏任务书保持同一纸面观感）
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+    }
   }
 
   // 事件行：时间列定宽 + 虚线分隔，长内容不撑破栏宽
@@ -877,6 +884,9 @@
   border-bottom: 1px solid var(--sop-line);
   background: var(--sop-card);
   overflow-x: auto;
+  // tab 行高与按钮等高，纵向本就不该滚动：只写 overflow-x: auto 时
+  // overflow-y 会被算成 auto，1px 误差就会冒出原生上下箭头滚动条
+  overflow-y: hidden;
 }
 
 .sop-node-tab {
@@ -934,6 +944,19 @@
   min-height: 0;
   overflow: auto;
   padding: 14px 18px var(--app-space-1);
+}
+
+/* 页内滚动区隐藏滚动条：滚轮 / 触控板照常滚，视觉上不留原生灰条与箭头按钮。
+   运行记录列表页也是同一处理，整页观感统一。 */
+.sop-node-body,
+.sop-node-tabs,
+.sop-pre {
+  scrollbar-width: none; // Firefox
+
+  &::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
 }
 
 /* 任务书字段：两列网格，压掉原来一长串竖排行 */

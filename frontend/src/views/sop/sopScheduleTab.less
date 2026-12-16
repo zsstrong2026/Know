@@ -6,14 +6,25 @@
   min-height: 0;
   overflow: auto;
   background: var(--sop-paper);
+  // 同事项页：不画滚动条，避免 15px 的宽度差传到简报上
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
 }
 
 .sop-sched-page {
   display: flex;
   flex-direction: column;
   gap: var(--app-space-4);
+  width: 100%;
   max-width: 1440px;
   margin: 0 auto;
+  // 与模板 / 审批 / 事项页同一盒模型：1440 是含左右内边距的总宽
+  box-sizing: border-box;
+  min-width: 0;
   padding: var(--app-space-5) var(--app-space-8) 48px;
 }
 
@@ -43,7 +54,8 @@
 
 .sop-brief {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 468px;
+  // 与其它 Tab 统一 372px 统计列，切换页面时统计带左右边缘不会跳位
+  grid-template-columns: minmax(0, 1fr) 372px;
   gap: 28px;
   align-items: start;
   padding: 22px 26px 20px;
@@ -120,18 +132,19 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1px;
   border: 1px solid var(--sop-line);
-  border-radius: var(--app-radius-lg);
+  border-radius: var(--app-radius-xl);
   background: var(--sop-line);
   overflow: hidden;
 }
 
 .sop-stat {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 6px;
   min-height: 62px;
-  padding: 10px 12px 9px;
+  padding: 11px 12px 10px;
   border: 0;
   background: var(--sop-card);
   text-align: left;
@@ -152,8 +165,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--app-text-2xs);
+  overflow: hidden;
   color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.1em;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -167,7 +184,7 @@
 
 .sop-stat-v {
   font-family: var(--sop-mono);
-  font-size: var(--app-text-2xl);
+  font-size: var(--app-text-3xl);
   line-height: 1;
   color: var(--sop-ink);
   font-variant-numeric: tabular-nums;
@@ -194,7 +211,12 @@
 }
 
 // 「需处理」的口径说明：与其它各项交叉计数，鼠标移入才展开
+// 绝对定位挂在格子右下角：标签行放不下它（3 字标签 + 圆点已占满列宽），
+// 放右上角会压住「需处理」三个字，放到数字右侧的空白处才不互相遮挡
 .sop-stat-info {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
   flex: none;
   display: inline-flex;
   align-items: center;

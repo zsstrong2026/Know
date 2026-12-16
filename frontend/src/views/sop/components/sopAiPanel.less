@@ -22,12 +22,22 @@
   }
 }
 
-.sop-chips {
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: var(--app-space-2) var(--app-space-3);
+.sop-ai-example-btn {
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid var(--td-brand-color);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color);
+  font-family: inherit;
+  font-size: var(--app-text-xs);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color);
+    color: #fff;
+  }
 }
 
 .sop-chip {
@@ -80,6 +90,66 @@
 
   &.is-assistant {
     background: var(--td-bg-color-secondarycontainer);
+  }
+}
+
+// 等待提示：三个跳动的圆点 + 呼吸文字，明确告诉用户 AI 正在生成
+.sop-ai-msg.is-waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--td-text-color-secondary);
+}
+
+.sop-ai-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--td-brand-color);
+    opacity: 0.35;
+    animation: sop-ai-bounce 1.2s ease-in-out infinite;
+
+    &:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    &:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+  }
+}
+
+.sop-ai-waiting-text {
+  animation: sop-ai-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes sop-ai-bounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes sop-ai-breathe {
+  0%,
+  100% {
+    opacity: 0.6;
+  }
+
+  50% {
+    opacity: 1;
   }
 }
 
@@ -219,4 +289,106 @@
   padding: 0 var(--app-space-3) var(--app-space-2);
   color: var(--td-text-color-placeholder);
   font-size: var(--app-text-2xs);
+}
+
+// AI 编排示例弹窗：行业 + 提示词单选列表
+.sop-example-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
+.sop-example-hint {
+  margin: 0;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+}
+
+.sop-example-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.sop-example-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    border-color var(--app-motion-fast) ease,
+    background var(--app-motion-fast) ease;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+  }
+
+  &.on {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-1);
+    box-shadow: 0 0 0 1px var(--td-brand-color);
+  }
+}
+
+.sop-example-radio {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid var(--td-border-level-2-color, var(--td-component-stroke));
+  border-radius: 50%;
+  background: var(--td-bg-color-container);
+
+  i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--td-brand-color);
+    opacity: 0;
+    transform: scale(0.4);
+    transition:
+      opacity var(--app-motion-fast) ease,
+      transform var(--app-motion-fast) ease;
+  }
+}
+
+.sop-example-item.on .sop-example-radio {
+  border-color: var(--td-brand-color);
+
+  i {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.sop-example-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+
+  b {
+    color: var(--td-text-color-primary);
+    font-size: var(--app-text-sm);
+  }
+}
+
+.sop-example-prompt {
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
 }

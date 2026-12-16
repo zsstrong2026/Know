@@ -12,6 +12,14 @@ import (
 //  2. 读写一律带 tenant_id 条件，防跨租户越权（GetByID 同时带 id 与 tenant_id）；
 //  3. 查不到时由调用方按 gorm.ErrRecordNotFound 映射 404。
 
+// SopKBRefCleaner 知识库被删除后，清理 SOP 侧指向它的绑定。
+// 不做这一步时：项目仍持有已删除库的 kb_id，简报同步会反复失败、
+// 运行期检索会带上不存在的库 id。清理后项目回到「未绑定知识库」的既有降级路径。
+type SopKBRefCleaner interface {
+	// DetachKB 清空项目 / 事项对 kbID 的绑定，并把该库下已入库的产物退回「未入库」。
+	DetachKB(ctx context.Context, kbID string) error
+}
+
 // SopProjectRepository 项目仓储（后续 SOP 任务在此文件追加事项/模板/运行等接口）。
 type SopProjectRepository interface {
 	Create(ctx context.Context, p *types.SopProject) error

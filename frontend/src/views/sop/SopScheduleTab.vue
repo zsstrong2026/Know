@@ -20,15 +20,17 @@
             type="button"
             class="sop-stat"
             :class="[cell.cls, { 'is-on': statKey === cell.key }]"
-            :title="cell.key === 'attention' ? '' : cell.hint"
+            :title="cell.key === 'attention' ? undefined : cell.hint"
             @click="pickStat(cell.key)"
           >
             <span class="sop-stat-k">
               <i />
               {{ cell.label }}
-              <!-- 「需处理」与上面各项是交叉计数：口径收进气泡，不占版面 -->
-              <span v-if="cell.key === 'attention'" class="sop-stat-info" :title="cell.hint">i</span>
             </span>
+            <!-- 「需处理」是交叉计数：口径挂在气泡里。原生 title 会被按钮上的空 title 吞掉，改用组件 tooltip -->
+            <t-tooltip v-if="cell.key === 'attention'" :content="cell.hint" placement="top">
+              <span class="sop-stat-info">i</span>
+            </t-tooltip>
             <span class="sop-stat-v">{{ cell.count }}</span>
           </button>
         </div>

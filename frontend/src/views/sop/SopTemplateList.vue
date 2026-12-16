@@ -5,8 +5,7 @@
       <div class="sop-brief-main">
         <div class="sop-eyebrow">
           <i class="sop-eyebrow-dot"></i>
-          <span class="sop-eyebrow-word">SOP</span>
-          <i class="sop-eyebrow-line"></i>
+          SOP
         </div>
         <h2 class="sop-brief-title">{{ $t('sop.tpl.title') }}</h2>
         <p class="sop-brief-sub">{{ $t('sop.tpl.desc') }}</p>

@@ -21,16 +21,18 @@
         >
           {{ chip.label }}<span class="c">{{ chip.count }}</span>
         </button>
-        <label class="sop-auto">
-          <button
-            type="button"
-            class="sop-switch"
-            :class="{ on: autoScroll }"
-            :aria-label="$t('sop.runDetailPage.autoScroll')"
-            @click="autoScroll = !autoScroll"
-          />
+        <!-- 整块都可点、可键盘操作：命中区域不止 24px 的滑块，点文字同样能切换 -->
+        <button
+          type="button"
+          class="sop-auto"
+          role="switch"
+          :aria-checked="autoScroll"
+          :aria-label="$t('sop.runDetailPage.autoScroll')"
+          @click="autoScroll = !autoScroll"
+        >
+          <span class="sop-switch" :class="{ on: autoScroll }" aria-hidden="true" />
           {{ $t('sop.runDetailPage.autoScroll') }}
-        </label>
+        </button>
         <button type="button" class="sop-link" @click="reconnect">
           {{ $t('sop.runDetailPage.reconnect') }}
         </button>
@@ -169,6 +171,11 @@ const scrollKey = computed(() => {
 });
 
 watch(scrollKey, () => void stickToBottom());
+
+// 重新打开开关时立刻回到底部，否则要等下一批事件才跟上
+watch(autoScroll, (on) => {
+  if (on) void stickToBottom(true);
+});
 
 // 首次渲染（历史回放已就绪）直接落到末尾，让用户看到最新进展
 onMounted(() => void stickToBottom(true));

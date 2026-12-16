@@ -104,34 +104,46 @@ async function submit() {
 
 <style lang="less" scoped>
 .gen-form {
-  padding-top: var(--app-space-2, 8px);
+  padding-top: var(--app-space-2);
 }
 
 .kind-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: var(--app-space-2, 8px);
+  gap: var(--app-space-2);
   width: 100%;
 }
 
+// 单选形态：纸面描边，选中态走「苔绿淡底 + 1px 苔绿描边 + 苔绿加粗文字」
 .kind-cell {
   height: 34px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--td-radius-medium, 6px);
-  background: var(--td-bg-color-container);
-  font-size: 13px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-family: inherit;
+  font-size: var(--app-text-sm);
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast),
+    color var(--app-motion-fast);
 
   &:hover {
-    border-color: var(--td-brand-color);
+    border-color: var(--sop-line-2);
+    color: var(--sop-ink);
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--sop-moss);
+    outline-offset: 1px;
   }
 
   &.is-active {
-    border-color: var(--td-brand-color);
-    color: var(--td-brand-color);
-    background: color-mix(in srgb, var(--td-brand-color) 6%, transparent);
-    font-weight: 500;
+    border-color: var(--sop-moss);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+    font-weight: 600;
   }
 }
 </style>

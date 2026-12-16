@@ -163,33 +163,29 @@ async function submit() {
 // 下拉选项中的模型来源标签：弱化展示，避免抢占名称视觉权重
 .opt-model {
   margin-left: 8px;
-  font-size: 12px;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
 }
 
 .model-hint {
   margin-top: 6px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--td-warning-color);
+  color: var(--sop-amber);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
 }
 
 .rules-hint {
   margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
 }
 
-/* 会议模式选择：品牌色底由滑块（bg-block）统一绘制，按钮自身与悬停态保持透明，避免双层背景错位或色差 */
+/* 会议模式选择：纸面滑块 + 苔绿选中态由全局弹窗皮肤统一绘制，这里只约束组宽度 */
 .mode-group {
-  :deep(.t-radio-button) {
-    font-weight: 500;
-  }
-
-  :deep(.t-radio-button.t-is-checked),
-  :deep(.t-radio-button.t-is-checked:hover:not(.t-is-disabled)) {
-    background: transparent;
-  }
+  display: inline-flex;
+  width: fit-content;
 }
 </style>

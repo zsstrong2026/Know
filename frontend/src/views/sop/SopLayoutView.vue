@@ -292,6 +292,14 @@ function onProjectCreated() {
   overflow-x: hidden;
   overflow-x: clip;
   overflow-y: auto;
+  // 滚动条同样不画：各 Tab 自带的滚动层都已隐藏，这里再画一条会让
+  // 在 main 里滚动的页面（模板 / 审批 / 运行详情）比别的页窄 15px
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
 }
 
 .sop-empty {

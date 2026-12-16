@@ -513,12 +513,92 @@ func (s *AIService) ParseFlowDraft(_ context.Context, raw string) (*FlowDraft, e
 	}
 	types.NormalizeSopDefinition(&def)
 	types.EnsureSopDefinitionSlices(&def)
+	// 模型常把「打回/返工」写成反向流转边，导致环依赖无法分层：
+	// 在服务端统一清理成环回边，保证所有提示词产出的草稿都是可排版、可发布的 DAG。
+	cycleNotes := stripCycleEdges(&def)
 	engine.RefreshDerived(&def)
 	// 草稿允许缺执行器（用户还没选角色）；其余结构问题逐条作为 warnings 返回，
 	// 不阻塞——前端要在画布上标出问题，而不是让整份草稿「解析失败」。
 	warnings := engine.ValidateDefinition(&def, true)
 	notes := chainMissingEdges(&def)
+	notes = append(notes, cycleNotes...)
 	return &FlowDraft{Definition: def, Warnings: warnings, Notes: notes, Status: "draft"}, nil
+}
+
+// stripCycleEdges 按 DFS 回边清理流程里的环，返回给用户看的修正说明。
+//
+// 只删除「从下游指回上游」的多余流转边；节点自己的 reject_to / on_failure
+// 才是打回与返工的唯一表达方式。自环同样视为成环并移除。
+func stripCycleEdges(def *types.SopDefinition) []string {
+	if def == nil || len(def.Nodes) == 0 || len(def.Edges) == 0 {
+		return nil
+	}
+	known := make(map[string]bool, len(def.Nodes))
+	ids := make([]string, 0, len(def.Nodes))
+	for _, n := range def.Nodes {
+		if n.ID == "" || known[n.ID] {
+			continue
+		}
+		known[n.ID] = true
+		ids = append(ids, n.ID)
+	}
+	next := make(map[string][]string, len(ids))
+	for _, e := range def.Edges {
+		if e.Source == "" || e.Target == "" || e.Source == e.Target {
+			continue
+		}
+		if !known[e.Source] || !known[e.Target] {
+			continue
+		}
+		next[e.Source] = append(next[e.Source], e.Target)
+	}
+	// 0=未访问 1=访问中（在当前路径上） 2=已完成
+	state := make(map[string]int, len(ids))
+	backEdges := make(map[string]bool)
+	var visit func(string)
+	visit = func(id string) {
+		state[id] = 1
+		for _, target := range next[id] {
+			switch state[target] {
+			case 1:
+				backEdges[id+"\x00"+target] = true
+			case 0:
+				visit(target)
+			}
+		}
+		state[id] = 2
+	}
+	for _, id := range ids {
+		if state[id] == 0 {
+			visit(id)
+		}
+	}
+	if len(backEdges) == 0 {
+		var hasSelfLoop bool
+		for _, e := range def.Edges {
+			if e.Source != "" && e.Source == e.Target {
+				hasSelfLoop = true
+				break
+			}
+		}
+		if !hasSelfLoop {
+			return nil
+		}
+	}
+	kept := make([]types.SopEdge, 0, len(def.Edges))
+	removed := 0
+	for _, e := range def.Edges {
+		if (e.Source != "" && e.Source == e.Target) || backEdges[e.Source+"\x00"+e.Target] {
+			removed++
+			continue
+		}
+		kept = append(kept, e)
+	}
+	if removed == 0 {
+		return nil
+	}
+	def.Edges = kept
+	return []string{fmt.Sprintf("已移除 %d 条造成环依赖的反向连线（打回/返工请用节点的失败策略配置）", removed)}
 }
 
 // chainMissingEdges 模型只给节点不给连线时，按节点顺序补一条主干，
@@ -651,10 +731,16 @@ func applyNodeOp(def *types.SopDefinition, op NodeOp, inv Inventory) string {
 		if indexNode(def, op.FromID) < 0 || indexNode(def, op.ToID) < 0 {
 			return "连线两端必须都是已有节点"
 		}
+		if op.FromID == op.ToID {
+			return "连线不能指向节点自己"
+		}
 		for _, e := range def.Edges {
 			if e.Source == op.FromID && e.Target == op.ToID {
 				return "这条连线已经存在"
 			}
+		}
+		if reachesNode(def, op.ToID, op.FromID) {
+			return "这条连线会形成环依赖，已跳过"
 		}
 		id := op.EdgeID
 		if id == "" {
@@ -680,6 +766,32 @@ func applyNodeOp(def *types.SopDefinition, op NodeOp, inv Inventory) string {
 	default:
 		return "不认识的指令：" + op.Op
 	}
+}
+
+// reachesNode 判断从 from 沿现有流转边能否到达 target（用于阻止新增连线成环）。
+func reachesNode(def *types.SopDefinition, from, target string) bool {
+	if from == target {
+		return true
+	}
+	seen := map[string]bool{}
+	stack := []string{from}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == target {
+			return true
+		}
+		if seen[cur] {
+			continue
+		}
+		seen[cur] = true
+		for _, e := range def.Edges {
+			if e.Source == cur && e.Target != "" {
+				stack = append(stack, e.Target)
+			}
+		}
+	}
+	return false
 }
 
 // indexNode 返回节点下标（不存在 -1）。
@@ -885,20 +997,25 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 	switch mode {
 	case OrchestrateModeFlow:
 		return "你是 SOP 流程编排助手。只输出一份定义 JSON：{\"nodes\":[...],\"edges\":[...]}。" +
-			"节点类型只有五种，配置面必须按类型收敛：" +
+			"节点 type 只能是 agent|script|approval|sop|preview 五种英文值，禁止 subprocess 等其它写法；配置面必须按类型收敛：" +
 			"agent（智能体执行）写 executor、task_prompt、skills、mcp、artifact_outputs；" +
 			"script（确定性脚本）只写 script（Shell 正文），不要写 task_prompt/skills/mcp；" +
 			"approval（人工关口）只写 approver_hint（需要确认什么）和 reject_to（确认不通过默认打回），" +
 			"不要写 task_prompt/artifact_outputs/executor/on_failure；" +
 			"sop（子流程）写 child_template_id，artifact_outputs 表示交给下一步的产物；" +
 			"preview（预览构建）写 script（构建命令）与 preview_entry（入口页相对路径，如 out/index.html）。" +
+			"edges 只表达向前的顺序流转，元素写成 {\"source\":\"上游节点id\",\"target\":\"下游节点id\"}，" +
+			"必须从上游指向下游，严禁反向边、自环或任何环依赖；" +
+			"需要表达打回/返工/失败重试时，不要新增反向 edge，改用节点的 on_failure 与 reject_to" +
+			"（on_failure 取 reject 时必须给 reject_to，且 reject_to 必须是该节点之前的上游节点 id，不能指向自己或下游）。" +
 			"规则：gate_commands 是派生字段不要输出；carry_over 默认 true；" +
 			"artifact_outputs 必须是数组，元素写成对象 {\"name\":\"报告\",\"path\":\"out/report.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}，" +
 			"不要写成字符串；executor 同样必须是对象；" +
 			"skills、mcp、task_refs、acceptance_criteria 只能是字符串数组（如 \"mcp\":[\"know-kb\"]），不要写成对象数组；" +
-			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human，取 reject 时必须同时给 reject_to（上游节点 id）。", nil
+			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human。", nil
 	case OrchestrateModeNode:
 		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...]}，op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
+			"add_edge 只能从上游指向下游，禁止生成反向边、自环或任何环依赖。" +
 			"改字段前先看节点 type，只改该类型适用的字段：" +
 			"agent→executor/task_prompt/extra_rules/skills/mcp/artifact_outputs；" +
 			"script→script/artifact_outputs；" +

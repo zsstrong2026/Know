@@ -96,15 +96,21 @@ function payloadEntries(ev: MeetingEvent): Array<[string, string]> {
 </script>
 
 <style scoped>
+/* 会议时间线：纸感编辑风（发丝线竖轨 + 语义圆点 + 等宽元信息） */
 .timeline-body {
   padding: var(--app-space-2) var(--app-space-1);
+  color: var(--sop-ink);
 }
 
 .empty {
-  padding: var(--app-space-8) 0;
+  padding: var(--app-space-10) var(--app-space-4);
+  border: 1px dashed var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-surface-soft);
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
   text-align: center;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-sm);
 }
 
 .timeline-list {
@@ -128,7 +134,7 @@ function payloadEntries(ev: MeetingEvent): Array<[string, string]> {
   top: 16px;
   bottom: 0;
   width: 1px;
-  background: var(--td-component-stroke);
+  background: var(--sop-line);
 }
 
 .dot {
@@ -136,15 +142,24 @@ function payloadEntries(ev: MeetingEvent): Array<[string, string]> {
   width: 8px;
   height: 8px;
   margin-top: 6px;
-  border-radius: 50%;
-  background: var(--td-text-color-placeholder);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-line-2);
 }
 
-.dot.is-discussing { background: var(--td-brand-color); }
-.dot.is-converging { background: var(--td-success-color); }
+.dot.is-discussing {
+  background: var(--sop-moss-bright);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss-bright) 14%, transparent);
+}
+
+.dot.is-converging {
+  background: var(--sop-moss);
+}
+
 .dot.is-opening,
 .dot.is-confirming,
-.dot.is-producing { background: var(--td-warning-color); }
+.dot.is-producing {
+  background: var(--sop-amber);
+}
 
 .item-main {
   flex: 1;
@@ -154,37 +169,79 @@ function payloadEntries(ev: MeetingEvent): Array<[string, string]> {
 .item-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--app-space-2);
 }
 
 .item-summary {
+  color: var(--sop-ink);
   font-size: var(--app-text-sm);
-  font-weight: 500;
-  color: var(--td-text-color-primary);
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 .item-meta {
-  margin-top: 2px;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  margin-top: 4px;
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
 }
 
 .item-payload {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--app-space-1);
+  gap: 6px;
   margin-top: var(--app-space-2);
 }
 
 .payload-chip {
-  padding: 1px 6px;
-  border-radius: var(--app-radius-xs);
-  background: var(--td-bg-color-container-hover);
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
   max-width: 100%;
+  padding: 1px 6px;
   overflow: hidden;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xs);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 阶段标签：与工作台标签同一套纸面语言 */
+.item-head :deep(.t-tag) {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.item-head :deep(.t-tag--primary),
+.item-head :deep(.t-tag--success) {
+  border-color: color-mix(in srgb, var(--sop-moss) 30%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+.item-head :deep(.t-tag--warning) {
+  border-color: color-mix(in srgb, var(--sop-amber) 32%, transparent);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
+}
+
+.item-head :deep(.t-tag--default) {
+  border-color: var(--sop-line);
+  background: var(--sop-surface-mute);
+  color: var(--sop-muted);
 }
 </style>

@@ -17,7 +17,6 @@ export interface SopAiSession {
   messages: SopAiMessage[];
   pendingDefinition: SopDefinition | null;
   skipped: SopAiSkip[];
-  scenario: string;
 }
 
 /** 还没有模板 id 时（新建流程）共用的键。 */
@@ -27,7 +26,6 @@ const emptySession = (): SopAiSession => ({
   messages: [],
   pendingDefinition: null,
   skipped: [],
-  scenario: 'product',
 });
 
 /** 供组件构造兜底会话（store 里没有该模板时避免空引用）。 */

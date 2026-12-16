@@ -14,9 +14,16 @@
             <span class="sop-chip" :title="store.currentProject?.description || $t('sop.settings.noDesc')">
               {{ store.currentProject?.code || '··' }} · {{ store.currentProject?.name || $t('sop.project.none') }}
             </span>
-            <span class="sop-chip" :title="$t('sop.settings.statKb')">
+            <!-- 知识库 chip 可点：已删除时给出明确提示，点一下直接去项目配置重新绑定 -->
+            <button
+              type="button"
+              class="sop-chip sop-chip--act"
+              :class="{ 'is-warn': kbMissing }"
+              :title="kbMissing ? $t('sop.settings.kbDeleted') : $t('sop.settings.statKb')"
+              @click="openProjectKbSettings"
+            >
               {{ $t('sop.settings.statKb') }} · {{ kbName }}
-            </span>
+            </button>
             <span
               class="sop-chip sop-chip--ghost"
               :title="$t('sop.items.defaultSop', { name: defaultTemplateName })"
@@ -555,23 +562,39 @@ const kindOptions = computed(() => [
 
 /** 项目绑定的知识库列表：项目只存 kb_id，名称需要按 id 反查。 */
 const kbList = ref<{ id: string; name: string }[]>([]);
+/** 列表是否成功拉到过：没拉到不能断定「库被删了」，否则会把加载失败误报成已删除。 */
+const kbListLoaded = ref(false);
 
 async function loadKbList() {
   try {
     const res = await listKnowledgeBases();
     const data = (res as { data?: { id: string; name: string }[] })?.data || [];
     kbList.value = data.map((kb) => ({ id: String(kb.id), name: kb.name }));
+    kbListLoaded.value = true;
   } catch {
     // 名称是附属信息，拉取失败就退化为显示 id
     kbList.value = [];
   }
 }
 
+/** 项目记着 kb_id，但库里已经找不到它：说明知识库被单独删除了（后端不会自动清绑定）。 */
+const kbMissing = computed(() => {
+  const id = store.currentProject?.kb_id;
+  if (!id || !kbListLoaded.value) return false;
+  return !kbList.value.some((kb) => kb.id === id);
+});
+
 const kbName = computed(() => {
   const project = store.currentProject;
   if (!project?.kb_id) return t('sop.settings.kbUnbound');
+  if (kbMissing.value) return t('sop.settings.kbDeleted');
   return kbList.value.find((kb) => kb.id === project.kb_id)?.name || project.kb_id;
 });
+
+/** 点「知识库已删除」直接跳到项目配置的知识库页签重新创建或改绑。 */
+function openProjectKbSettings() {
+  void router.push({ name: 'sopProjectSettings', query: { tab: 'kb' } });
+}
 
 const defaultTemplateName = computed(() => {
   const id = store.currentProject?.default_template_id;

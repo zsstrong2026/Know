@@ -83,6 +83,7 @@
  */
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { SOP_AI_PROMPT_EXAMPLES } from '../aiPromptExamples';
 
 const NAME_MAX = 80;
 const DESC_MAX = 500;
@@ -108,22 +109,9 @@ const aiPrompt = ref('');
 const activeExample = ref('');
 
 /** 行业示例清单：key 对应 i18n 的 sop.tpl.aiPromptExamples.<key>。 */
-const examples = computed(() => [
-  { key: 'product', label: t('sop.tpl.aiExampleProduct') },
-  { key: 'software', label: t('sop.tpl.aiExampleSoftware') },
-  { key: 'marketing', label: t('sop.tpl.aiExampleMarketing') },
-  { key: 'finance', label: t('sop.tpl.aiExampleFinance') },
-  { key: 'hr', label: t('sop.tpl.aiExampleHr') },
-  { key: 'research', label: t('sop.tpl.aiExampleResearch') },
-  { key: 'support', label: t('sop.tpl.aiExampleSupport') },
-  { key: 'manufacture', label: t('sop.tpl.aiExampleManufacture') },
-  { key: 'legal', label: t('sop.tpl.aiExampleLegal') },
-  { key: 'procurement', label: t('sop.tpl.aiExampleProcurement') },
-  { key: 'data', label: t('sop.tpl.aiExampleData') },
-  { key: 'education', label: t('sop.tpl.aiExampleEducation') },
-  { key: 'content', label: t('sop.tpl.aiExampleContent') },
-  { key: 'security', label: t('sop.tpl.aiExampleSecurity') },
-]);
+const examples = computed(() =>
+  SOP_AI_PROMPT_EXAMPLES.map((example) => ({ key: example.key, label: t(example.labelKey) })),
+);
 
 /** 点示例：整段填入输入框（覆盖当前内容），用户再按自己业务改写。 */
 function pickExample(key: string) {

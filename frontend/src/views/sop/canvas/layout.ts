@@ -1,4 +1,4 @@
-// 画布自动排版：按依赖边做 Kahn 分层，上游恒在左；环直接报白话错误。
+// 画布自动排版：按依赖边做 Kahn 分层，上游恒在左；带环时先剔除回边再排版。
 import type { SopDefinition, SopNode } from '@/api/sop';
 
 const LAYER_GAP_X = 280;
@@ -67,13 +67,13 @@ function edgeTarget(edge: EdgeLike): string {
 }
 
 /** 依赖边分层：同一层内的节点互不依赖。有环时抛错（画布不该出现环）。 */
-export function topoLayers(def: Pick<SopDefinition, 'nodes' | 'edges'>): string[][] {
+export function topoLayers(def: { nodes?: Array<{ id: string }>; edges?: EdgeLike[] }): string[][] {
   const ids = (def.nodes || []).map((node) => node.id);
   const known = new Set(ids);
   const indegree = new Map<string, number>(ids.map((id) => [id, 0]));
   const next = new Map<string, string[]>(ids.map((id) => [id, []]));
 
-  for (const edge of (def.edges || []) as EdgeLike[]) {
+  for (const edge of def.edges || []) {
     const source = edgeSource(edge);
     const target = edgeTarget(edge);
     if (!source || !target || source === target) continue;
@@ -110,12 +110,75 @@ export function topoLayers(def: Pick<SopDefinition, 'nodes' | 'edges'>): string[
 }
 
 /**
+ * 挑出 DFS 回边并从边集里剔除：AI 草稿常有返工环（如 C→A），
+ * 直接做拓扑分层会失败，排不了版反而让所有卡片叠在原点。
+ * 剔除回边只是排版时的临时处理，不改动原始连线定义。
+ */
+function dropBackEdges(ids: string[], edges: EdgeLike[]): { kept: EdgeLike[]; removed: EdgeLike[] } {
+  const known = new Set(ids);
+  const next = new Map<string, string[]>();
+  for (const edge of edges) {
+    const source = edgeSource(edge);
+    const target = edgeTarget(edge);
+    if (!source || !target || source === target) continue;
+    if (!known.has(source) || !known.has(target)) continue;
+    if (!next.has(source)) next.set(source, []);
+    next.get(source)!.push(target);
+  }
+  // 0=未访问 1=访问中（所在路径上） 2=已完成
+  const state = new Map<string, number>();
+  const backEdges = new Set<string>();
+  const visit = (id: string) => {
+    state.set(id, 1);
+    for (const target of next.get(id) || []) {
+      const st = state.get(target) || 0;
+      if (st === 1) {
+        backEdges.add(`${id}\u0000${target}`);
+        continue;
+      }
+      if (st === 0) visit(target);
+    }
+    state.set(id, 2);
+  };
+  for (const id of ids) {
+    if ((state.get(id) || 0) === 0) visit(id);
+  }
+  const isBack = (edge: EdgeLike) => backEdges.has(`${edgeSource(edge)}\u0000${edgeTarget(edge)}`);
+  return {
+    kept: edges.filter((edge) => !isBack(edge)),
+    removed: edges.filter(isBack),
+  };
+}
+
+/**
+ * 清理 AI 整份草稿里的环：按 DFS 回边移除多余的反向成功连线，返回新定义。
+ * 打回/返工关系由节点自己的 reject_to 表达，不应写成反向的流转边。
+ */
+export function stripCycleEdges(def: SopDefinition): {
+  definition: SopDefinition;
+  removed: Array<{ source: string; target: string }>;
+} {
+  const ids = (def.nodes || []).map((node) => node.id);
+  const { kept, removed } = dropBackEdges(ids, (def.edges || []) as EdgeLike[]);
+  if (!removed.length) return { definition: def, removed: [] };
+  return {
+    definition: {
+      ...def,
+      edges: (kept as SopDefinition['edges']).map((edge) => ({ ...edge })),
+    },
+    removed: removed.map((edge) => ({ source: edgeSource(edge), target: edgeTarget(edge) })),
+  };
+}
+
+/**
  * 自动排版：返回新定义（不修改入参）。列距固定 280，行距按同层节点数
  * 取 max(110, 170)，保证双出口节点卡（约 170 高）不会重叠。
- * 同层顺序用重心法重排，尽量让连线不交叉。
+ * 同层顺序用重心法重排，尽量让连线不交叉；带环流程先剔除回边再分层。
  */
 export function autoLayout(def: SopDefinition): SopDefinition {
-  const layers = reduceCrossings(topoLayers(def), (def.edges || []) as EdgeLike[]);
+  const ids = (def.nodes || []).map((node) => node.id);
+  const { kept: safeEdges } = dropBackEdges(ids, (def.edges || []) as EdgeLike[]);
+  const layers = reduceCrossings(topoLayers({ nodes: def.nodes, edges: safeEdges }), safeEdges);
   const rowGap = layers.some((layer) => layer.length > 1) ? DEFAULT_ROW_GAP_Y : MIN_ROW_GAP_Y;
   const positions = new Map<string, { x: number; y: number }>();
 
@@ -140,46 +203,51 @@ export function autoLayout(def: SopDefinition): SopDefinition {
   };
 }
 
-const posKey = (p: { x: number; y: number }) => `${Math.round(p.x)},${Math.round(p.y)}`;
+/** 卡片包围盒近似尺寸：坐标差小于它即视为重叠（节点卡宽 220，高约 150）。 */
+const CARD_W = 220;
+const CARD_H = 150;
+type Pos = { x: number; y: number };
+const overlaps = (a: Pos, b: Pos) => Math.abs(a.x - b.x) < CARD_W && Math.abs(a.y - b.y) < CARD_H;
+
+/** 节点是否全部挤在同一小块区域（历史 AI 草稿叠在原点，打开时自动修复排版）。 */
+export function isCollapsedLayout(def: SopDefinition): boolean {
+  const nodes = (def.nodes || []) as SopNode[];
+  if (nodes.length < 2) return false;
+  const xs = nodes.map((node) => (node.position || { x: 0, y: 0 }).x);
+  const ys = nodes.map((node) => (node.position || { x: 0, y: 0 }).y);
+  return Math.max(...xs) - Math.min(...xs) < CARD_W && Math.max(...ys) - Math.min(...ys) < CARD_H;
+}
 
 /**
  * AI 草稿的落位修正——模型不写坐标，原样上画布会让所有卡片叠在原点。
  *
- * 整份草稿（所有节点坐标相同，通常是全 0）直接自动排版；
- * 增量草稿只给「新增且与已有卡片同位」的节点另找右侧空列，用户摆好的位置不动。
+ * 整份草稿（画布原本为空）直接自动排版；
+ * 增量草稿只给「新增且与已有卡片重叠」的节点另找右侧空列，用户摆好的位置不动。
  */
 export function settleAiPositions(next: SopDefinition, prev: SopDefinition | null): SopDefinition {
   const nodes = (next.nodes || []) as SopNode[];
   if (!nodes.length) return next;
   const posOf = (node: SopNode) => node.position || { x: 0, y: 0 };
-  const first = posOf(nodes[0]);
-  const collapsed = nodes.every((node) => posKey(posOf(node)) === posKey(first));
-  if (collapsed) {
-    try {
-      return autoLayout(next);
-    } catch {
-      // 有环时不做整份排版，交给校验提示用户改
-      return next;
-    }
-  }
 
   const prevNodes = (prev?.nodes || []) as SopNode[];
-  if (!prevNodes.length) return next;
+  // 整份草稿（画布原本为空）一律自动排版，不依赖模型是否恰好给了坐标
+  if (!prevNodes.length) return autoLayout(next);
+
   const prevIds = new Set(prevNodes.map((node) => node.id));
-  const occupied = new Set(prevNodes.map((node) => posKey(posOf(node))));
-  let cursorX = Math.max(...prevNodes.map((node) => posOf(node).x)) + LAYER_GAP_X;
+  const occupied: Pos[] = prevNodes.map(posOf);
+  let cursorX = Math.max(...occupied.map((pos) => pos.x)) + LAYER_GAP_X;
   const placed = nodes.map((node) => {
     if (prevIds.has(node.id)) return node;
     const at = posOf(node);
-    // 新节点坐标是 (0,0)（模型没写）或与已有卡片重合时才挪开，其余坐标尊重原样
-    const needsMove = (at.x === 0 && at.y === 0) || occupied.has(posKey(at));
+    // 新节点坐标是 (0,0)（模型没写）或与已有卡片重叠时才挪开，其余坐标尊重原样
+    const needsMove = (at.x === 0 && at.y === 0) || occupied.some((pos) => overlaps(pos, at));
     if (!needsMove) {
-      occupied.add(posKey(at));
+      occupied.push(at);
       return node;
     }
     const position = { x: cursorX, y: 0 };
     cursorX += LAYER_GAP_X;
-    occupied.add(posKey(position));
+    occupied.push(position);
     return { ...node, position };
   });
   return { ...next, nodes: placed };

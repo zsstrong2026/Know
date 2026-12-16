@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { topoLayers, autoLayout, settleAiPositions } from './layout';
+import { topoLayers, autoLayout, settleAiPositions, stripCycleEdges, isCollapsedLayout } from './layout';
 
 test('拓扑分层上游恒在左', () => {
   const def: any = { nodes: [{ id: 'c' }, { id: 'a' }, { id: 'b' }], edges: [{ source: 'a', target: 'b' }, { source: 'b', target: 'c' }] };
@@ -45,6 +45,106 @@ test('AI 草稿全零坐标时整份自动排版', () => {
   const out = settleAiPositions(def, null);
   const pos = (id: string) => out.nodes.find((n: any) => n.id === id)!.position;
   assert.ok(pos('a').x < pos('b').x && pos('b').x < pos('c').x, '全零坐标应被排成一行不重叠');
+});
+
+test('AI 草稿带返工环依赖时仍自动排版且不重叠', () => {
+  const def: any = {
+    nodes: [
+      { id: 'a', position: { x: 0, y: 0 } },
+      { id: 'b', position: { x: 0, y: 0 } },
+      { id: 'c', position: { x: 0, y: 0 } },
+    ],
+    edges: [
+      { source: 'a', target: 'b' },
+      { source: 'b', target: 'c' },
+      { source: 'c', target: 'a' },
+    ],
+  };
+  const out = settleAiPositions(def, null);
+  const pos = (id: string) => out.nodes.find((n: any) => n.id === id)!.position;
+  assert.ok(pos('a').x < pos('b').x && pos('b').x < pos('c').x, '有环也应分层排列而不是全部叠在原点');
+  const keys = new Set(out.nodes.map((n: any) => `${n.position.x},${n.position.y}`));
+  assert.equal(keys.size, 3, '排版后每个节点坐标应互不相同');
+});
+
+test('多环 / 双向边 / 自环草稿都能分层且坐标唯一', () => {
+  const cases: Array<{ name: string; edges: Array<{ source: string; target: string }> }> = [
+    { name: '双向边', edges: [{ source: 'a', target: 'b' }, { source: 'b', target: 'a' }] },
+    {
+      name: '多环',
+      edges: [
+        { source: 'a', target: 'b' },
+        { source: 'b', target: 'c' },
+        { source: 'c', target: 'a' },
+        { source: 'c', target: 'd' },
+        { source: 'd', target: 'b' },
+      ],
+    },
+    { name: '自环', edges: [{ source: 'a', target: 'a' }, { source: 'a', target: 'b' }] },
+  ];
+  for (const item of cases) {
+    const def: any = {
+      nodes: ['a', 'b', 'c', 'd'].map((id) => ({ id, position: { x: 0, y: 0 } })),
+      edges: item.edges,
+    };
+    const out = autoLayout(def);
+    const keys = new Set(out.nodes.map((n: any) => `${n.position.x},${n.position.y}`));
+    assert.equal(keys.size, 4, `${item.name}：排版后节点坐标应互不相同`);
+  }
+});
+
+test('模型只给个别节点零散坐标（未全同）也整份自动排版', () => {
+  // 复现线上草稿：多数节点 (0,0)，个别节点带极小偏移（如 0.625,-1.875），仍应整体排版
+  const def: any = {
+    nodes: [
+      { id: 'a', position: { x: 0, y: 0 } },
+      { id: 'b', position: { x: 0, y: 0 } },
+      { id: 'c', position: { x: 0.625, y: -1.875 } },
+    ],
+    edges: [{ source: 'a', target: 'b' }, { source: 'b', target: 'c' }],
+  };
+  const out = settleAiPositions(def, null);
+  const pos = (id: string) => out.nodes.find((n: any) => n.id === id)!.position;
+  assert.ok(pos('a').x < pos('b').x && pos('b').x < pos('c').x, '零散坐标也应重排开');
+});
+
+test('清理 AI 草稿成环回边并保留主干链路', () => {
+  const def: any = {
+    nodes: ['a', 'b', 'c'].map((id) => ({ id, position: { x: 0, y: 0 } })),
+    edges: [
+      { id: 'a->b', source: 'a', target: 'b' },
+      { id: 'b->c', source: 'b', target: 'c' },
+      { id: 'c->a', source: 'c', target: 'a' },
+    ],
+  };
+  const { definition, removed } = stripCycleEdges(def);
+  assert.deepEqual(removed, [{ source: 'c', target: 'a' }], '应移除造成环的回边');
+  assert.deepEqual(
+    definition.edges.map((e: any) => e.id).sort(),
+    ['a->b', 'b->c'],
+    '主干链路保留',
+  );
+  assert.equal(def.edges.length, 3, '不修改入参');
+});
+
+test('识别历史遗留的叠成一团布局', () => {
+  const collapsed: any = {
+    nodes: [
+      { id: 'a', position: { x: 0, y: 0 } },
+      { id: 'b', position: { x: 0, y: 0 } },
+      { id: 'c', position: { x: 0.625, y: -1.875 } },
+    ],
+    edges: [],
+  };
+  const spread: any = {
+    nodes: [
+      { id: 'a', position: { x: 0, y: 0 } },
+      { id: 'b', position: { x: 280, y: 0 } },
+    ],
+    edges: [],
+  };
+  assert.equal(isCollapsedLayout(collapsed), true);
+  assert.equal(isCollapsedLayout(spread), false);
 });
 
 test('增量草稿只给新增节点挪位，已有卡片位置不动', () => {

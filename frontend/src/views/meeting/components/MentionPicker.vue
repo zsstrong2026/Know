@@ -51,30 +51,39 @@ function pick(p: MeetingParticipant) {
 </style>
 
 <style>
-/* 候选浮层被 Teleport 到 body，需全局样式；用唯一类名避免与其它 mention 组件冲突 */
+/* 候选浮层被 Teleport 到 body，需全局样式；用唯一类名避免与其它 mention 组件冲突
+   纸感编辑风：发丝线描边 + 苔绿悬停反馈 */
 .meeting-mention-popup {
-  padding: 4px;
   min-width: 180px;
   max-width: 280px;
+  padding: 6px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-lg);
+  background: var(--sop-card);
+  box-shadow: var(--sop-shadow-pop);
 }
 .meeting-mention-popup .mention-list {
   max-height: 260px;
   overflow-y: auto;
 }
 .meeting-mention-popup .meeting-mention-item {
-  padding: 6px 10px;
-  border-radius: var(--td-radius-medium);
-  color: var(--td-text-color-primary);
-  font-size: var(--td-font-size-body-medium);
+  padding: 7px 10px;
+  border-radius: var(--app-radius-sm);
+  color: var(--sop-ink);
+  font-size: var(--app-text-sm);
   cursor: pointer;
+  transition:
+    background-color var(--app-motion-fast),
+    color var(--app-motion-fast);
 }
 .meeting-mention-popup .meeting-mention-item:hover {
-  background: var(--td-bg-color-container-hover);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
 }
 .meeting-mention-popup .meeting-mention-empty {
   padding: 16px 12px;
   text-align: center;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--td-font-size-body-small);
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
 }
 </style>

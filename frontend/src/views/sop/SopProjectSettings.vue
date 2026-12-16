@@ -3,8 +3,9 @@
   <div class="sop-settings">
     <div class="sop-settings-inner">
       <nav class="sop-crumb">
-        <button class="sop-back" type="button" @click="backToItems">← {{ $t('sop.settings.backItems') }}</button>
-        <span class="sop-crumb-title">{{ $t('sop.settings.projectTitle') }}</span>
+        <button class="sop-back" type="button" @click="backToItems">
+          <span class="sop-back-arrow">←</span>{{ $t('sop.settings.backItems') }}
+        </button>
         <span class="sop-crumb-sub">{{ $t('sop.settings.projectDesc') }}</span>
       </nav>
 
@@ -13,37 +14,48 @@
       </div>
 
       <template v-else>
-        <header class="sop-summary">
-          <div class="sop-summary-ico">{{ project.code.slice(0, 2) }}</div>
+        <header class="sop-summary sop-rise">
+          <div class="sop-summary-mark" aria-hidden="true">{{ project.code.slice(0, 2) }}</div>
           <div class="sop-summary-main">
-            <div class="sop-summary-name">{{ project.name }}</div>
-            <div class="sop-summary-meta">
-              {{ project.code }} · {{ project.description || $t('sop.settings.noDesc') }}
+            <div class="sop-eyebrow">
+              <i class="sop-eyebrow-dot"></i>
+              SOP · {{ $t('sop.settings.projectTitle') }}
             </div>
+            <h2 class="sop-summary-name">{{ project.name }}</h2>
+            <p class="sop-summary-meta" :title="project.description || $t('sop.settings.noDesc')">
+              <span class="sop-summary-code">{{ project.code }}</span>
+              <span class="sop-summary-sep">/</span>
+              <span class="sop-summary-desc">{{ project.description || $t('sop.settings.noDesc') }}</span>
+            </p>
           </div>
           <div class="sop-summary-stats">
-            <div><div class="n">{{ stats.total }}</div><div class="l">{{ $t('sop.settings.statItems') }}</div></div>
-            <div>
-              <div class="n">{{ stats.running + stats.intervene }}</div>
-              <div class="l">{{ $t('sop.settings.statProgress') }}</div>
+            <div class="sop-stat">
+              <span class="sop-stat-k"><i></i>{{ $t('sop.settings.statItems') }}</span>
+              <span class="sop-stat-v">{{ stats.total }}</span>
             </div>
-            <div>
-              <div class="n n--sm">{{ kbLabel }}</div>
-              <div class="l">{{ $t('sop.settings.statKb') }}</div>
+            <div class="sop-stat">
+              <span class="sop-stat-k"><i></i>{{ $t('sop.settings.statProgress') }}</span>
+              <span class="sop-stat-v">{{ stats.running + stats.intervene }}</span>
+            </div>
+            <div class="sop-stat">
+              <span class="sop-stat-k"><i></i>{{ $t('sop.settings.statKb') }}</span>
+              <span class="sop-stat-v sop-stat-v--text" :title="kbLabel">{{ kbLabel }}</span>
             </div>
           </div>
-          <t-button theme="primary" :loading="saving" @click="saveBasic">
+          <t-button class="sop-save" theme="primary" :loading="saving" @click="saveBasic">
             {{ $t('sop.settings.save') }}
           </t-button>
         </header>
 
-        <div class="sop-settings-tabs">
+        <div class="sop-settings-tabs sop-rise" role="tablist">
           <button
             v-for="tab in tabs"
             :key="tab.key"
             type="button"
             class="sop-settings-tab"
             :class="{ on: activeTab === tab.key }"
+            role="tab"
+            :aria-selected="activeTab === tab.key"
             @click="activeTab = tab.key"
           >
             {{ tab.label }}
@@ -354,7 +366,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { MessagePlugin } from 'tdesign-vue-next';
 import {
@@ -386,10 +398,13 @@ import SopDirPicker from './components/SopDirPicker.vue';
 
 type SettingsTab = 'basic' | 'kb' | 'repos' | 'danger';
 
+const SETTINGS_TABS: SettingsTab[] = ['basic', 'kb', 'repos', 'danger'];
+
 /** 「跟随空间默认对话模型」在下拉里的占位值：空串会被 TDesign 当作未选择而显示占位符。 */
 const FOLLOW_DEFAULT_AGENT = 'default';
 
 const router = useRouter();
+const route = useRoute();
 const { t } = useI18n();
 const confirmDanger = useConfirmDelete();
 const store = useSopStore();
@@ -410,7 +425,10 @@ const rebindingKb = ref(false);
 const renderingBrief = ref(false);
 const briefPanelVisible = ref(false);
 const brief = ref<SopBriefStatus | null>(null);
-const activeTab = ref<SettingsTab>('basic');
+const activeTab = ref<SettingsTab>(
+  // 支持 ?tab=kb 直达「知识库与简报」：事项页提示「知识库已删除」时点一下就能到这里
+  SETTINGS_TABS.find((key) => key === route.query.tab) || 'basic',
+);
 const repoModal = reactive({ visible: false, url: '', branch: 'main', name: '', error: '', submitting: false });
 
 const form = reactive({

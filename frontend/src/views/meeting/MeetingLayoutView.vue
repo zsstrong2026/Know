@@ -5,8 +5,11 @@
     <aside class="room-sidebar">
       <div class="sb-head">
         <div class="sb-title-row">
-          <span class="sb-title">{{ $t('menu.meetings') }}</span>
-          <t-button size="small" theme="primary" @click="showCreate = true">
+          <span class="sb-title">
+            <span class="sb-mark" aria-hidden="true">M</span>
+            {{ $t('menu.meetings') }}
+          </span>
+          <t-button class="sb-create" size="small" theme="primary" @click="showCreate = true">
             <template #icon><t-icon name="add" /></template>
             {{ $t('meeting.createShort') }}
           </t-button>
@@ -260,11 +263,13 @@ function remove(room: MeetingRoom) {
 </script>
 
 <style lang="less" scoped>
+// 会议室侧栏：沿用 SOP 工作台纸感编辑风（白底纸面 + 暖米发丝线 + 苔绿强调）
 .meeting-shell {
   flex: 1;
   min-height: 0;
   display: flex;
-  background: var(--td-bg-color-container);
+  background: var(--sop-paper);
+  color: var(--sop-ink);
   transition: padding-right var(--app-motion-base);
 
   /* 侧边栏为 fixed 定位，宽屏时给内容让位，避免引用面板遮挡对话与列表 */
@@ -282,12 +287,12 @@ function remove(room: MeetingRoom) {
   flex: 0 0 300px;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--td-component-stroke);
-  background: var(--td-bg-color-container);
+  border-right: 1px solid var(--sop-line);
+  background: var(--sop-paper);
 }
 
 .sb-head {
-  padding: var(--app-space-4) var(--app-space-4) var(--app-space-3);
+  padding: var(--app-space-5) var(--app-space-4) var(--app-space-3);
 }
 
 .sb-title-row {
@@ -297,41 +302,139 @@ function remove(room: MeetingRoom) {
   gap: var(--app-space-2);
 }
 
+// 标题：圆形字母标 + 衬线字，与 SOP 工作台壳层品牌标识同源
 .sb-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--sop-ink);
+  font-family: var(--sop-serif);
   font-size: var(--app-text-xl);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  letter-spacing: 0.02em;
+}
+
+.sb-mark {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--sop-ink);
+  border-radius: var(--app-radius-pill);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-2xs);
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.sb-title-row :deep(.t-button.sb-create) {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 var(--app-space-3);
+  border: 1px solid var(--sop-moss);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-moss);
+  color: var(--sop-paper);
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  box-shadow: none;
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast);
+}
+
+.sb-title-row :deep(.t-button.sb-create .t-button__text),
+.sb-title-row :deep(.t-button.sb-create .t-icon) {
+  color: inherit;
+  font-size: inherit;
+}
+
+.sb-title-row :deep(.t-button.sb-create:hover) {
+  border-color: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  background: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  color: var(--sop-paper);
 }
 
 .sb-search {
   margin-top: var(--app-space-3);
+
+  :deep(.t-input) {
+    height: 32px;
+    padding: 0 10px;
+    border-color: var(--sop-line);
+    border-radius: var(--app-radius-md);
+    background: var(--sop-card);
+    box-shadow: none;
+    transition:
+      border-color var(--app-motion-fast),
+      box-shadow var(--app-motion-fast);
+  }
+
+  :deep(.t-input__inner) {
+    color: var(--sop-ink);
+    font-size: var(--app-text-xs);
+
+    &::placeholder {
+      color: var(--sop-muted);
+    }
+  }
+
+  :deep(.t-input__prefix-icon),
+  :deep(.t-input__suffix) {
+    color: var(--sop-muted);
+  }
+
+  :deep(.t-input:hover) {
+    border-color: var(--sop-line-2);
+  }
+
+  :deep(.t-input.t-is-focused) {
+    border-color: color-mix(in srgb, var(--sop-moss) 50%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 7%, transparent);
+  }
 }
 
 .sb-filter {
   display: flex;
-  gap: var(--app-space-1);
-  padding: 0 var(--app-space-4) var(--app-space-2);
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 var(--app-space-4) var(--app-space-3);
+  border-bottom: 1px solid var(--sop-line);
 }
 
+// 筛选 chip：纸面发丝线描边，选中态苔绿淡底 + 加粗
 .chip-filter {
+  display: inline-flex;
+  align-items: center;
   height: 26px;
-  padding: 0 var(--app-space-3);
-  border: 1px solid transparent;
+  padding: 0 10px;
+  border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-page);
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-sm);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-family: inherit;
+  font-size: var(--app-text-xs);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--app-motion-fast), color var(--app-motion-fast);
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast),
+    color var(--app-motion-fast);
 
   &:hover {
-    color: var(--td-text-color-primary);
+    border-color: var(--sop-line-2);
+    color: var(--sop-ink);
   }
 
   &.is-active {
-    background: color-mix(in srgb, var(--td-brand-color) 8%, transparent);
-    color: var(--td-brand-color);
-    font-weight: 500;
+    border-color: color-mix(in srgb, var(--sop-moss) 35%, transparent);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+    font-weight: 600;
   }
 }
 
@@ -339,46 +442,68 @@ function remove(room: MeetingRoom) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--app-space-2) var(--app-space-3) var(--app-space-4);
+  padding: var(--app-space-3) var(--app-space-3) var(--app-space-4);
   display: flex;
   flex-direction: column;
   gap: var(--app-space-2);
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
 }
 
 .rc-empty {
   padding: var(--app-space-8) var(--app-space-4);
+  border: 1px dashed var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-surface-soft);
   text-align: center;
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-md);
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
 }
 
 .room-card {
   position: relative;
-  padding: var(--app-space-3) var(--app-space-3) 10px var(--app-space-3);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-container);
+  padding: var(--app-space-3) var(--app-space-3) 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
   cursor: pointer;
-  transition: border-color var(--app-motion-fast), background-color var(--app-motion-fast);
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast),
+    box-shadow var(--app-motion-fast);
 
   &:hover {
-    border-color: color-mix(in srgb, var(--td-brand-color) 35%, transparent);
+    border-color: var(--sop-line-2);
+    box-shadow: var(--sop-shadow-panel);
+
+    .rc-title {
+      color: var(--sop-moss);
+    }
   }
 
   &.is-active {
-    background: color-mix(in srgb, var(--td-brand-color) 8%, transparent);
-    border-color: color-mix(in srgb, var(--td-brand-color) 35%, transparent);
+    border-color: color-mix(in srgb, var(--sop-moss) 32%, transparent);
+    background: var(--sop-moss-tint);
 
-    // 选中态左侧色条
+    // 选中态左侧苔绿细轨
     &::before {
       content: '';
       position: absolute;
       left: 0;
-      top: 10px;
-      bottom: 10px;
-      width: 3px;
+      top: 12px;
+      bottom: 12px;
+      width: 2px;
       border-radius: 0 var(--app-radius-xs) var(--app-radius-xs) 0;
-      background: var(--td-brand-color);
+      background: var(--sop-moss);
+    }
+
+    .rc-title {
+      color: var(--sop-moss);
     }
 
     .rc-actions {
@@ -396,9 +521,11 @@ function remove(room: MeetingRoom) {
   align-items: center;
   gap: var(--app-space-1);
   min-width: 0;
+  color: var(--sop-ink);
   font-size: var(--app-text-base);
   font-weight: 600;
-  color: var(--td-text-color-primary);
+  line-height: 1.45;
+  transition: color var(--app-motion-fast);
 
   span {
     overflow: hidden;
@@ -413,23 +540,59 @@ function remove(room: MeetingRoom) {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  color: var(--sop-muted);
   font-size: var(--app-text-sm);
-  line-height: 18px;
-  color: var(--td-text-color-secondary);
+  line-height: 1.65;
 }
 
 .rc-foot {
-  margin-top: var(--app-space-2);
+  margin-top: 10px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--app-space-1) var(--app-space-2);
 }
 
+// 状态胶囊：发丝线描边 + 语义淡底，与工作台状态标签同一口径
+.rc-foot :deep(.t-tag) {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-surface-soft);
+  color: var(--sop-muted);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.rc-foot :deep(.t-tag--success) {
+  border-color: color-mix(in srgb, var(--sop-moss) 30%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+.rc-foot :deep(.t-tag--warning) {
+  border-color: color-mix(in srgb, var(--sop-amber) 32%, transparent);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
+}
+
+.rc-foot :deep(.t-tag--default) {
+  border-color: var(--sop-line);
+  background: var(--sop-surface-mute);
+  color: var(--sop-muted);
+}
+
 .rc-time {
   margin-left: auto;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
@@ -442,8 +605,41 @@ function remove(room: MeetingRoom) {
 
   // 文本按钮在卡片页脚内更紧凑，避免挤占时间显示
   :deep(.t-button) {
-    padding: 0 var(--app-space-1);
     height: 22px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--app-radius-sm);
+    background: transparent;
+    color: var(--sop-muted);
+    font-size: var(--app-text-2xs);
+    box-shadow: none;
+  }
+
+  :deep(.t-button__text) {
+    font-size: inherit;
+  }
+
+  :deep(.t-button:hover) {
+    background: var(--sop-surface-mute);
+    color: var(--sop-ink);
+  }
+
+  :deep(.t-button.t-button--theme-primary) {
+    color: var(--sop-moss);
+  }
+
+  :deep(.t-button.t-button--theme-primary:hover) {
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+  }
+
+  :deep(.t-button.t-button--theme-danger) {
+    color: var(--sop-red);
+  }
+
+  :deep(.t-button.t-button--theme-danger:hover) {
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
   }
 }
 
@@ -454,6 +650,7 @@ function remove(room: MeetingRoom) {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--sop-paper);
 }
 </style>
 
@@ -462,11 +659,18 @@ function remove(room: MeetingRoom) {
    表单新增议题治理配置后会超过矮视口；居中布局下超长内容会把底部按钮裁到视口外，
    表现为“提交/保存按钮点击无响应”。这里固定卡片最大高度、让 body 自身滚动，
    保证 header 与 footer 始终可见可点。 */
-.meeting-form-dialog {
+.meeting-form-dialog.t-dialog {
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 96px);
   max-height: calc(100dvh - 96px);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  color: var(--sop-ink);
+  box-shadow: var(--sop-shadow-pop);
 }
 
 .meeting-form-dialog .t-dialog__header,
@@ -474,10 +678,253 @@ function remove(room: MeetingRoom) {
   flex: 0 0 auto;
 }
 
+.meeting-form-dialog .t-dialog__header {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--sop-line);
+  color: var(--sop-ink);
+  font-family: var(--sop-serif);
+  font-size: var(--app-text-lg);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
 .meeting-form-dialog .t-dialog__body {
   flex: 1 1 auto;
   min-height: 0;
+  padding: 16px 22px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  color: var(--sop-ink-2);
+}
+
+.meeting-form-dialog .t-dialog__footer {
+  padding: 12px 22px 16px;
+  border-top: 1px solid var(--sop-line);
+}
+
+/* 表单标签与输入控件：与项目配置页同一套纸面描边 */
+.meeting-form-dialog .t-form__label {
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.meeting-form-dialog .t-input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  box-shadow: none;
+  transition:
+    border-color var(--app-motion-fast),
+    box-shadow var(--app-motion-fast);
+}
+
+.meeting-form-dialog .t-input:hover {
+  border-color: var(--sop-line-2);
+}
+
+.meeting-form-dialog .t-input.t-is-focused {
+  border-color: color-mix(in srgb, var(--sop-moss) 50%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 7%, transparent);
+}
+
+.meeting-form-dialog .t-input.t-is-disabled {
+  border-color: var(--sop-line);
+  background: var(--sop-surface-soft);
+}
+
+.meeting-form-dialog .t-input__inner {
+  color: var(--sop-ink);
+  font-size: var(--app-text-sm);
+}
+
+.meeting-form-dialog .t-input__inner::placeholder {
+  color: var(--sop-muted);
+}
+
+.meeting-form-dialog .t-input.t-is-disabled .t-input__inner {
+  color: var(--sop-muted);
+}
+
+.meeting-form-dialog .t-input__suffix,
+.meeting-form-dialog .t-fake-arrow {
+  color: var(--sop-muted);
+}
+
+.meeting-form-dialog .t-select {
+  min-width: 0;
+}
+
+.meeting-form-dialog .t-textarea__inner {
+  padding: 9px 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-ink);
+  font-size: var(--app-text-sm);
+  line-height: 1.7;
+  box-shadow: none;
+  transition:
+    border-color var(--app-motion-fast),
+    box-shadow var(--app-motion-fast);
+}
+
+.meeting-form-dialog .t-textarea__inner:hover {
+  border-color: var(--sop-line-2);
+}
+
+.meeting-form-dialog .t-textarea__inner:focus,
+.meeting-form-dialog .t-textarea__inner.t-is-focused {
+  border-color: color-mix(in srgb, var(--sop-moss) 50%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 7%, transparent);
+}
+
+.meeting-form-dialog .t-textarea__inner::placeholder {
+  color: var(--sop-muted);
+}
+
+/* 按钮：发丝线描边；主操作苔绿实心，危险操作朱红描边 */
+.meeting-form-dialog .t-button {
+  height: 30px;
+  padding: 0 var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-sm);
+  box-shadow: none;
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast),
+    color var(--app-motion-fast);
+}
+
+.meeting-form-dialog .t-button__text {
+  font-size: inherit;
+}
+
+.meeting-form-dialog .t-button:hover {
+  border-color: var(--sop-line-2);
+  background: var(--sop-card);
+  color: var(--sop-ink);
+}
+
+.meeting-form-dialog .t-button.t-button--theme-primary {
+  border-color: var(--sop-moss);
+  background: var(--sop-moss);
+  color: var(--sop-paper);
+}
+
+.meeting-form-dialog .t-button.t-button--theme-primary:hover {
+  border-color: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  background: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  color: var(--sop-paper);
+}
+
+.meeting-form-dialog .t-button.t-button--theme-danger {
+  border-color: color-mix(in srgb, var(--sop-red) 34%, transparent);
+  background: color-mix(in srgb, var(--sop-red) 5%, var(--sop-card));
+  color: var(--sop-red);
+}
+
+.meeting-form-dialog .t-button.t-button--theme-danger:hover {
+  border-color: color-mix(in srgb, var(--sop-red) 52%, transparent);
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
+}
+
+.meeting-form-dialog .t-button.t-is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 单选控件：统一为「苔绿淡底 + 1px 苔绿描边 + 苔绿加粗文字」 */
+.meeting-form-dialog .t-radio-group {
+  padding: 3px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-surface-mute);
+}
+
+.meeting-form-dialog .t-radio-group .t-radio-button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  color: var(--sop-muted);
+  font-size: var(--app-text-sm);
+  line-height: 28px;
+  transition:
+    color var(--app-motion-fast),
+    background-color var(--app-motion-fast);
+}
+
+.meeting-form-dialog .t-radio-group .t-radio-group__bg-block {
+  border-radius: var(--app-radius-sm);
+  background-color: var(--sop-card);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--sop-ink) 8%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--sop-moss) 45%, transparent);
+}
+
+.meeting-form-dialog .t-radio-group .t-radio-button:hover:not(.t-is-disabled):not(.t-is-checked) {
+  background: transparent;
+  color: var(--sop-ink);
+}
+
+.meeting-form-dialog .t-radio-group .t-radio-button.t-is-checked,
+.meeting-form-dialog .t-radio-group .t-radio-button.t-is-checked:hover:not(.t-is-disabled),
+.meeting-form-dialog .t-radio-group .t-radio-button.t-is-checked .t-radio-button__label,
+.meeting-form-dialog .t-radio-group .t-radio-button.t-is-checked:hover:not(.t-is-disabled) .t-radio-button__label,
+.meeting-form-dialog .t-radio-group .t-radio-button.t-is-checked > span {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sop-moss);
+  font-weight: 600;
+}
+
+/* 弹窗内标签胶囊：与侧栏状态标签同一套纸面语言 */
+.meeting-form-dialog .t-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  box-shadow: none;
+}
+
+.meeting-form-dialog .t-tag--primary,
+.meeting-form-dialog .t-tag--success {
+  border-color: color-mix(in srgb, var(--sop-moss) 30%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+.meeting-form-dialog .t-tag--warning {
+  border-color: color-mix(in srgb, var(--sop-amber) 32%, transparent);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
+}
+
+.meeting-form-dialog .t-tag--danger {
+  border-color: color-mix(in srgb, var(--sop-red) 30%, transparent);
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
+}
+
+.meeting-form-dialog .t-tag--default {
+  border-color: var(--sop-line);
+  background: var(--sop-surface-mute);
+  color: var(--sop-muted);
 }
 </style>

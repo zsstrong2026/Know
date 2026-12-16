@@ -16,126 +16,21 @@
   font-size: var(--app-text-md);
   line-height: 1.55;
 
-  // 区块之间统一 14px 竖向节奏，避免每个区块各写一份 margin
+  // 区块之间统一 16px 竖向节奏，与其它四个 Tab 对齐
   > * + * {
-    margin-top: 14px;
+    margin-top: var(--app-space-4);
   }
 }
 
-/* ---------- 开篇：待确认队列 ---------- */
-.ap-brief {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--app-space-6);
-  padding: var(--app-space-5) 26px 18px;
-  border: 1px solid var(--sop-line);
-  border-radius: var(--app-radius-xl);
-  background: var(--sop-card);
-  box-shadow: var(--sop-shadow-panel);
-}
-
-.brief-main {
-  flex: 1;
-  min-width: 0;
-}
-
-// 眉标：等宽小字 + 呼吸点，替代原来的大标题徽标
-.eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-family: var(--sop-mono);
-  font-size: var(--app-text-2xs);
-  letter-spacing: 0.16em;
-  color: var(--sop-muted);
-
-  .pulse {
-    flex: 0 0 auto;
-    width: 5px;
-    height: 5px;
-    border-radius: var(--app-radius-pill);
-    background: var(--sop-moss-bright);
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sop-moss-bright) 45%, transparent);
-    animation: sop-pulse calc(var(--app-motion-slow) * 8) infinite;
-  }
-}
-
-@keyframes sop-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sop-moss-bright) 40%, transparent);
-  }
-
-  70% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--sop-moss-bright) 0%, transparent);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sop-moss-bright) 0%, transparent);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .eyebrow .pulse {
-    animation: none;
-  }
-}
-
-// 主句：待办条数用朱红等宽数字，等待时长按紧迫度着色
-.brief-title {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--app-space-2);
-  margin: var(--app-space-2) 0 0;
-  font-family: var(--sop-serif);
-  font-size: var(--app-text-3xl);
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: 0.01em;
-
-  .count {
-    font-family: var(--sop-mono);
-    font-variant-numeric: tabular-nums;
-    color: var(--sop-red);
-  }
-
-  .unit {
-    font-size: var(--app-text-md);
-    font-weight: 500;
-    color: var(--sop-ink-2);
-  }
-
-  .wait {
-    font-family: var(--sop-mono);
-    font-size: var(--app-text-sm);
-    font-weight: 500;
-    color: var(--sop-muted);
-
-    &.is-warn {
-      color: var(--sop-amber);
-    }
-
-    &.is-danger {
-      color: var(--sop-red);
-    }
-  }
-}
-
-.brief-sub {
-  margin: 7px 0 0;
-  font-family: var(--sop-mono);
-  font-size: var(--app-text-2xs);
-  letter-spacing: 0.02em;
-  color: var(--sop-muted);
-}
-
-// 排序与刷新：收在开篇右侧，不单独占一行
+/* ---------- 排序与刷新 ----------
+   原页头（眉标 + 待办条数 + 说明）与下方「执行概况」重复报同一个数，已删；
+   只把排序、刷新这两个功能留在筛选行右侧。 */
 .head-tools {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-top: 2px;
+  margin-left: auto;
 
   // 刷新：默认无框图标按钮，hover 才浮出发丝线
   :deep(.t-button) {
@@ -982,15 +877,6 @@
 @media (max-width: 1024px) {
   .sop-approvals {
     padding: var(--app-space-4) var(--app-space-5) var(--app-space-10);
-  }
-
-  .ap-brief {
-    flex-direction: column;
-    gap: var(--app-space-3);
-  }
-
-  .head-tools {
-    align-self: flex-end;
   }
 
   .sop-summary {

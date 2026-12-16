@@ -5,6 +5,7 @@
     :header="$t('meeting.itemDraftsTitle')"
     :width="760"
     placement="center"
+    dialog-class-name="meeting-form-dialog"
     attach="body"
     :close-on-overlay-click="false"
     @close="close"
@@ -228,29 +229,122 @@ function close() {
 </script>
 
 <style lang="less" scoped>
-.draft-body { min-height: 120px; }
-.draft-hint { margin: 0 0 12px; font-size: 12px; color: var(--td-text-color-placeholder); }
-.draft-empty { display: flex; justify-content: center; padding: 32px 0; }
-.draft-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+// 整理为事项：纸感编辑风，表格化草稿行 + 发丝线分隔
+.draft-body {
+  min-height: 120px;
+  color: var(--sop-ink);
+}
+
+.draft-hint {
+  margin: 0 0 var(--app-space-3);
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
+}
+
+.draft-empty {
+  display: flex;
+  justify-content: center;
+  padding: var(--app-space-8) 0;
+}
+
+.draft-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-2);
+  padding-bottom: var(--app-space-2);
+  border-bottom: 1px solid var(--sop-line);
+}
+
 .draft-row {
-  display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--td-component-stroke);
-  &.is-synced { opacity: .6; }
+  display: flex;
+  gap: 10px;
+  padding: var(--app-space-3) 0;
+  border-top: 1px dashed var(--sop-line);
+
+  &.is-synced {
+    opacity: 0.6;
+  }
+
+  &:first-of-type {
+    border-top: 0;
+  }
 }
+
 .draft-seq {
-  width: 22px; flex: none; text-align: center; font-size: 12px; line-height: 24px;
-  color: var(--td-text-color-placeholder);
+  flex: none;
+  width: 22px;
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  line-height: 32px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
-.draft-fields { flex: 1; display: flex; flex-direction: column; gap: 6px; }
-.draft-meta { display: flex; align-items: center; gap: 8px; }
-.meta-priority { width: 88px; flex: none; }
-.meta-owner { width: 160px; flex: none; }
-.draft-parent { font-size: 12px; color: var(--td-text-color-placeholder); }
+
+.draft-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.draft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+.meta-priority {
+  flex: none;
+  width: 88px;
+}
+
+.meta-owner {
+  flex: none;
+  width: 160px;
+}
+
+.draft-parent {
+  color: var(--sop-muted);
+  font-size: var(--app-text-2xs);
+}
+
 .draft-sync {
-  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--td-component-stroke);
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: var(--app-space-4);
+  padding-top: var(--app-space-3);
+  border-top: 1px solid var(--sop-line);
 }
-.sync-line { display: flex; align-items: center; gap: 10px; }
-.sync-label { flex: none; width: 72px; font-size: 13px; color: var(--td-text-color-secondary); }
-.sync-project { width: 280px; }
-.sync-actions { display: flex; justify-content: flex-end; }
+
+.sync-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sync-label {
+  flex: none;
+  width: 72px;
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.sync-project {
+  width: 280px;
+}
+
+.sync-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
 </style>

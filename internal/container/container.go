@@ -255,6 +255,10 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(db *gorm.DB) interfaces.SopProjectRepository {
 		return repository.NewSopProjectRepo(db)
 	}))
+	// 知识库删除后的 SOP 引用清理（项目/事项解绑 + 产物退回未入库）。
+	must(container.Provide(func(db *gorm.DB) interfaces.SopKBRefCleaner {
+		return repository.NewSopKBRefRepo(db)
+	}))
 	must(container.Provide(func(db *gorm.DB) interfaces.SopItemRepository {
 		return repository.NewSopItemRepo(db)
 	}))

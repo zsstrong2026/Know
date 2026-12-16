@@ -100,24 +100,29 @@
   }
 }
 
+/* 按钮化外壳：保留 button 的键盘可达性，视觉上仍是一行「开关 + 文案」 */
 .sop-auto {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 0 4px;
+  border: none;
+  background: transparent;
   color: var(--td-text-color-placeholder);
+  font-family: inherit;
   font-size: var(--app-text-xs);
+  cursor: pointer;
+  user-select: none;
 }
 
 .sop-switch {
+  display: inline-block;
+  flex: none;
   width: 26px;
   height: 15px;
-  padding: 0;
-  border: none;
   border-radius: var(--app-radius-pill);
   background: var(--td-gray-color-5);
   position: relative;
-  cursor: pointer;
   transition: background var(--app-motion-fast);
 
   &::after {
@@ -129,14 +134,15 @@
     height: 11px;
     border-radius: 50%;
     background: #fff;
-    transition: left var(--app-motion-fast);
+    /* 只靠 transform 平移滑块：页面级样式也用它，避免与 left 叠加算出轨外位置 */
+    transition: transform var(--app-motion-fast);
   }
 
   &.on {
     background: var(--td-brand-color);
 
     &::after {
-      left: 13px;
+      transform: translateX(11px);
     }
   }
 }

@@ -48,6 +48,8 @@ type KnowledgeBaseHandler struct {
 	// default handle mode is available.
 	fileService     interfaces.FileService
 	storageResolver interfaces.StorageBackendResolver
+	// sopKBRefs 在删库后清理 SOP 侧指向该库的绑定（可为 nil：单测不关心这条链路）。
+	sopKBRefs interfaces.SopKBRefCleaner
 }
 
 // NewKnowledgeBaseHandler creates a new knowledge base handler instance
@@ -63,6 +65,7 @@ func NewKnowledgeBaseHandler(
 	fileService interfaces.FileService,
 	storageResolver interfaces.StorageBackendResolver,
 	profileService interfaces.KnowledgeBaseProfileService,
+	sopKBRefs interfaces.SopKBRefCleaner,
 ) *KnowledgeBaseHandler {
 	return &KnowledgeBaseHandler{
 		cfg:                cfg,
@@ -76,6 +79,7 @@ func NewKnowledgeBaseHandler(
 		userService:        userService,
 		fileService:        fileService,
 		storageResolver:    storageResolver,
+		sopKBRefs:          sopKBRefs,
 	}
 }
 
@@ -1431,6 +1435,17 @@ func (h *KnowledgeBaseHandler) DeleteKnowledgeBase(c *gin.Context) {
 		logger.ErrorWithFields(ctx, err, nil)
 		c.Error(apperrors.NewInternalServerError(err.Error()))
 		return
+	}
+
+	// 清理 SOP 侧悬空绑定：项目 / 事项的 kb_id、简报文档 id 归零，产物退回未入库。
+	// 不清理的话项目会一直指向已删除的库：简报同步反复失败、运行期检索带上死 id。
+	// 库已经删除成功，这里失败只记日志，不回滚用户看到的删除结果。
+	if h.sopKBRefs != nil {
+		if err := h.sopKBRefs.DetachKB(ctx, id); err != nil {
+			logger.ErrorWithFields(ctx, err, map[string]interface{}{
+				"knowledge_base_id": id,
+			})
+		}
 	}
 
 	logger.Infof(ctx, "Knowledge base deleted successfully, ID: %s",

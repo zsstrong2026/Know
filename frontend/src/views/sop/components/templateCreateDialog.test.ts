@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { SOP_AI_PROMPT_EXAMPLES } from '../aiPromptExamples';
 
 /**
  * 新建模板弹窗的行业示例与「是否自动编排」判定。
@@ -50,6 +51,11 @@ function shouldOrchestrate(prompt: string): boolean {
 }
 
 test('行业示例覆盖十四个业务领域', () => {
+  assert.deepEqual(
+    SOP_AI_PROMPT_EXAMPLES.map((item) => item.key),
+    EXAMPLE_KEYS,
+    '共享示例清单顺序与 14 个行业一致',
+  );
   assert.equal(EXAMPLE_KEYS.length, 14);
   for (const key of EXAMPLE_KEYS) {
     assert.ok(EXAMPLE_PROMPTS[key], `缺少示例文案：${key}`);

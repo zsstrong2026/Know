@@ -237,6 +237,48 @@ func TestParseFlowDraftChainsMissingEdges(t *testing.T) {
 	require.Empty(t, draft.Notes)
 }
 
+// AI 把打回/返工写成反向流转边时，服务端清理成环回边，保留主干且不再报环警告。
+func TestParseFlowDraftStripsCycleEdges(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	raw := `{"nodes":[
+		{"id":"n1","name":"分析","type":"agent"},
+		{"id":"n2","name":"实现","type":"script"},
+		{"id":"n3","name":"验收","type":"approval"}
+	],"edges":[
+		{"source":"n1","target":"n2"},
+		{"source":"n2","target":"n3"},
+		{"source":"n3","target":"n2"},
+		{"source":"n3","target":"n1"},
+		{"source":"n2","target":"n2"}
+	]}`
+	draft, err := svc.ParseFlowDraft(context.Background(), raw)
+	require.NoError(t, err)
+	require.Len(t, draft.Definition.Edges, 2, "只保留主干，反向边与自环都移除")
+	require.Equal(t, "n1", draft.Definition.Edges[0].Source)
+	require.Equal(t, "n3", draft.Definition.Edges[1].Target)
+	require.NotEmpty(t, draft.Notes)
+	require.Contains(t, draft.Notes[0], "已移除")
+	for _, w := range draft.Warnings {
+		require.NotContains(t, w, "循环依赖", "清理后不应再报环依赖警告")
+	}
+}
+
+// 节点编排新增连线会成环时必须跳过并给出白话原因。
+func TestApplyNodeOpsRejectsCycleEdge(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	ops := `{"ops":[
+		{"op":"add_edge","from_id":"n1","to_id":"n0"},
+		{"op":"add_edge","from_id":"n0","to_id":"n0"}
+	]}`
+	res, err := svc.ApplyNodeOps(context.Background(), validDef(), ops, Inventory{})
+	require.NoError(t, err)
+	require.Empty(t, res.Applied)
+	require.Len(t, res.Skipped, 2)
+	require.Contains(t, res.Skipped[0].Reason, "环依赖")
+	require.Contains(t, res.Skipped[1].Reason, "自己")
+	require.Len(t, res.Definition.Edges, 1, "原连线不受影响")
+}
+
 // 连线写成 from/to（模型常见写法）按 source/target 归一，否则画布上会缺连线。
 func TestParseFlowDraftAcceptsFromToEdges(t *testing.T) {
 	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
@@ -496,6 +538,8 @@ func TestOrchestrateModeValidation(t *testing.T) {
 	flow, err := OrchestrateSystemPrompt(OrchestrateModeFlow)
 	require.NoError(t, err)
 	require.Contains(t, flow, "gate_commands")
+	require.Contains(t, flow, "严禁反向边")
+	require.Contains(t, flow, "subprocess")
 	node, err := OrchestrateSystemPrompt(OrchestrateModeNode)
 	require.NoError(t, err)
 	require.Contains(t, node, "清单")

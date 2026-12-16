@@ -58,7 +58,8 @@
   grid-template-columns: minmax(0, 1fr) 372px;
   gap: 28px;
   align-items: start;
-  padding: var(--app-space-5) var(--app-space-6);
+  // 与事项 / 运行同口径：22 / 26 / 20，卡片高度才对得齐
+  padding: 22px 26px 20px;
   border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-xl);
   background: var(--sop-card);
@@ -84,16 +85,6 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss-bright) 18%, transparent);
 }
 
-.sop-eyebrow-word {
-  letter-spacing: 0.2em;
-}
-
-.sop-eyebrow-line {
-  flex: 1;
-  height: 1px;
-  background: var(--sop-line);
-}
-
 .sop-brief-title {
   margin: var(--app-space-2) 0 0;
   color: var(--sop-ink);
@@ -105,7 +96,8 @@
 }
 
 .sop-brief-sub {
-  margin: var(--app-space-2) 0 0;
+  // 与事项 / 运行同口径：标题下 7px、胶囊行上 14px
+  margin: 7px 0 0;
   color: var(--sop-muted);
   font-size: var(--app-text-sm);
   line-height: 1.7;
@@ -115,7 +107,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--app-space-1);
-  margin-top: var(--app-space-3);
+  margin-top: 14px;
 }
 
 .sop-chip {
@@ -154,7 +146,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--app-space-1);
-  padding: var(--app-space-2) var(--app-space-3);
+  // 与事项 / 运行同一格内边距，马赛克高度一致
+  padding: 11px 12px 10px;
   background: var(--sop-card);
 }
 

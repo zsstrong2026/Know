@@ -430,11 +430,28 @@
           </div>
           <div class="sop-clarify-q">
             <span class="sop-clarify-tag">Q</span>
-            <div class="sop-clarify-text">{{ entry.question }}</div>
+            <div class="sop-clarify-text">
+              <p
+                v-for="(line, index) in questionLines(entry.question)"
+                :key="index"
+                :class="{ 'is-answer': isAnswerLine(line) }"
+              >
+                {{ line }}
+              </p>
+            </div>
           </div>
           <div v-if="entry.answer" class="sop-clarify-a">
             <span class="sop-clarify-tag sop-clarify-tag--a">A</span>
-            <div class="sop-clarify-text">{{ entry.answer }}</div>
+            <div class="sop-clarify-text">
+              <!-- AI 答案自带「1. 问题… / 回答：…」换行，逐行渲染才能问、答各占一行 -->
+              <p
+                v-for="(line, index) in clarifyLines(entry.answer)"
+                :key="index"
+                :class="{ 'is-answer': isAnswerLine(line), 'is-item': isQaItem(line) }"
+              >
+                {{ line }}
+              </p>
+            </div>
           </div>
           <div v-else class="sop-clarify-form">
             <t-input v-model="answerDrafts[entry.id]" :placeholder="$t('sop.drawer.answerPlaceholder')" />
@@ -1270,6 +1287,32 @@ function previewArtifact(artifact: SopArtifact) {
 function onDocIngested(updated: SopArtifact) {
   artifacts.value = artifacts.value.map((art) => (art.id === updated.id ? updated : art));
   docPreview.value = updated;
+}
+
+/** 澄清问答按行拆开：AI 答案是一段带换行的「1. 问题… / 回答：…」，整段直出会糊成一坨。 */
+function clarifyLines(text: string): string[] {
+  return (text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** 「回答：」行：缩进显示，和上面的问题行配成一组。 */
+function isAnswerLine(line: string): boolean {
+  return /^回答\s*[:：]/.test(line) || line.startsWith('（推测答案：');
+}
+
+/** 待答复的 Q 会把 AI 推测答案括在问题末尾，拆出来单独一行，避免问题和答案挤成一段。 */
+function questionLines(text: string): string[] {
+  const raw = (text || '').trim();
+  const guessAt = raw.indexOf('（推测答案：');
+  if (guessAt <= 0) return clarifyLines(raw);
+  return [raw.slice(0, guessAt).trim(), raw.slice(guessAt)];
+}
+
+/** 「1. / 2.」编号行：作为一条问答的起点，前面留出组间距。 */
+function isQaItem(line: string): boolean {
+  return /^\d+\s*[.、]/.test(line);
 }
 
 async function submitAnswer(clarificationId: string) {

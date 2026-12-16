@@ -48,6 +48,10 @@ import type {
 
 const BASE = '/api/v1/workbench'
 
+// 工作台内的 AI 调用都是非流式整包返回（追问/方案、事项候选、补丁、关联判断），
+// 模型耗时经常超过 axios 默认的 30s 而被前端先行中断，这里统一放宽。
+const WORKBENCH_AI_TIMEOUT_MS = 180 * 1000
+
 // 错误码与解析函数放在 workbench/error-code.ts（无依赖，可在 node 单测里直接加载），
 // 这里再导出一次，业务侧仍然只从 @/api/workbench 导入。
 export { WORKBENCH_ERROR, workbenchConflictVersion, workbenchErrorCode }
@@ -500,6 +504,7 @@ export function requestDatabasePatch(payload: DatabaseAIPayload): Promise<{
   return post<{ success: boolean; data: { patch: { ops: unknown[] }; model_id?: string; agent_id?: string } }>(
     `${BASE}/ai/database`,
     payload,
+    { timeout: WORKBENCH_AI_TIMEOUT_MS },
   ).then((r) => r.data)
 }
 
@@ -539,7 +544,7 @@ export function requestItemCandidates(payload: ItemExtractPayload): Promise<{
   return post<{
     success: boolean
     data: { items: ItemExtractCandidate[]; model_id?: string; agent_id?: string }
-  }>(`${BASE}/ai/items`, payload).then((r) => r.data)
+  }>(`${BASE}/ai/items`, payload, { timeout: WORKBENCH_AI_TIMEOUT_MS }).then((r) => r.data)
 }
 
 // ---- 归档识别候选池 ----
@@ -691,8 +696,12 @@ export interface PlanAICard {
   agent_id?: string
 }
 
+// 规划是非流式整包输出（追问或完整方案 + 决策记录），模型耗时经常超过默认 30s：
+// 不显式放宽会在服务端还在生成时就被前端中断，表现为「生成失败」。
 export function requestPlanAI(payload: PlanAIRequest): Promise<PlanAICard> {
-  return post<{ success: boolean; data: PlanAICard }>(`${BASE}/ai/plan`, payload).then((r) => r.data)
+  return post<{ success: boolean; data: PlanAICard }>(`${BASE}/ai/plan`, payload, {
+    timeout: WORKBENCH_AI_TIMEOUT_MS,
+  }).then((r) => r.data)
 }
 
 // ---- 画布 AI（P2-6） ----
@@ -725,6 +734,7 @@ export function requestCanvasPatch(payload: CanvasAIPayload): Promise<{
   return post<{ success: boolean; data: { patch: { ops: unknown[] }; model_id?: string; agent_id?: string } }>(
     `${BASE}/ai/canvas`,
     payload,
+    { timeout: WORKBENCH_AI_TIMEOUT_MS },
   ).then((r) => r.data)
 }
 
@@ -767,6 +777,7 @@ export function requestWorkbenchRelations(
   return post<{ success: boolean; data: WorkbenchRelationsResult }>(
     `${BASE}/ai/relations`,
     payload,
+    { timeout: WORKBENCH_AI_TIMEOUT_MS },
   ).then((r) => r.data)
 }
 

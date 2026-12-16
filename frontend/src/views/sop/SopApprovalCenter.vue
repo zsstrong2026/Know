@@ -1,33 +1,6 @@
 <template>
   <!-- 审批中心：顶部三维汇总（执行 / 产出 / 进度）+ 方案 A 列表式待办 -->
   <div class="sop-approvals">
-    <!-- 页头：眉标 + 主句（待办条数 / 最久等待）+ 说明，排序与刷新收在右上 -->
-    <header class="ap-brief">
-      <div class="brief-main">
-        <div class="eyebrow">
-          <i class="pulse" />
-          {{ $t('sop.appr.title') }}
-        </div>
-        <h2 class="brief-title">
-          <span class="count">{{ stat.pending_total }}</span>
-          <span class="unit">{{ $t('sop.appr.sumPendingUnit') }}</span>
-          <span v-if="oldestWait" class="wait" :class="oldestWait.tone">{{ oldestWait.text }}</span>
-        </h2>
-        <p class="brief-sub">{{ $t('sop.appr.desc') }}</p>
-      </div>
-      <div class="head-tools">
-        <t-select
-          v-model="sortKey"
-          class="sop-sort"
-          size="small"
-          :options="sortOptions"
-        />
-        <t-button size="small" variant="outline" shape="square" :loading="refreshing" @click="refresh">
-          <template #icon><t-icon name="refresh" /></template>
-        </t-button>
-      </div>
-    </header>
-
     <!-- ① 三维汇总：待审批不再只是一个数字 -->
     <section class="sop-summary">
       <!-- 执行情况 -->
@@ -116,7 +89,7 @@
       </article>
     </section>
 
-    <!-- 类型筛选 -->
+    <!-- 类型筛选：左侧胶囊，右侧排序与刷新（原页头已并入上方三维汇总，不再重复报一次待办数） -->
     <div class="sop-chips">
       <button
         v-for="chip in kindChips"
@@ -128,6 +101,17 @@
       >
         {{ chip.label }}<b>{{ chip.count }}</b>
       </button>
+      <div class="head-tools">
+        <t-select
+          v-model="sortKey"
+          class="sop-sort"
+          size="small"
+          :options="sortOptions"
+        />
+        <t-button size="small" variant="outline" shape="square" :loading="refreshing" @click="refresh">
+          <template #icon><t-icon name="refresh" /></template>
+        </t-button>
+      </div>
     </div>
 
     <div v-if="loading && !entries.length" class="sop-approvals-empty">{{ $t('sop.appr.loading') }}</div>

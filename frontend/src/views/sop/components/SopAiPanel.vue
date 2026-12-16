@@ -2,24 +2,19 @@
   <aside class="sop-ai">
     <header class="sop-ai-head">
       <b>{{ $t('sop.ai.title') }}</b>
+      <button
+        v-if="!nodeMode"
+        type="button"
+        class="sop-ai-example-btn"
+        @click="openExamples"
+      >
+        {{ $t('sop.ai.examplesButton') }}
+      </button>
       <span v-if="nodeMode" class="sop-chip on">
         {{ $t('sop.ai.nodeChip', { name: nodeName }) }}
         <button type="button" class="sop-chip-x" @click="exitNodeMode">×</button>
       </span>
     </header>
-
-    <div v-if="!nodeMode" class="sop-chips">
-      <button
-        v-for="chip in scenarioChips"
-        :key="chip.key"
-        type="button"
-        class="sop-chip"
-        :class="{ on: scenario === chip.key }"
-        @click="pickScenario(chip.key)"
-      >
-        {{ chip.label }}
-      </button>
-    </div>
 
     <div ref="scrollEl" class="sop-ai-messages">
       <div v-for="(msg, index) in messages" :key="index" class="sop-ai-msg" :class="`is-${msg.role}`">
@@ -27,6 +22,11 @@
         <p v-else>{{ msg.text }}</p>
       </div>
       <div v-if="!messages.length" class="sop-ai-empty">{{ $t('sop.ai.empty') }}</div>
+      <!-- 等待提示：编排请求返回前占位，避免面板看起来没反应 -->
+      <div v-if="streaming" class="sop-ai-msg is-assistant is-waiting" role="status" aria-live="polite">
+        <span class="sop-ai-typing" aria-hidden="true"><i /><i /><i /></span>
+        <span class="sop-ai-waiting-text">{{ $t('sop.ai.thinking') }}</span>
+      </div>
     </div>
 
     <div v-if="cards.length" class="sop-diffs">
@@ -73,7 +73,13 @@
         @keydown="onInputKeydown"
       />
       <div class="sop-ai-actions">
-        <t-button size="small" theme="primary" :disabled="streaming || !instruction.trim()" @click="send">
+        <t-button
+          size="small"
+          theme="primary"
+          :disabled="streaming || !instruction.trim()"
+          :loading="streaming"
+          @click="send"
+        >
           {{ $t('sop.ai.send') }}
         </t-button>
         <t-button v-if="nodeMode && !instruction.trim()" size="small" variant="outline" :loading="streaming" @click="generateNodeConfig">
@@ -83,6 +89,40 @@
     </div>
 
     <div v-if="readonly" class="sop-ai-readonly">{{ $t('sop.ai.readonlyHint') }}</div>
+
+    <!-- AI 编排示例：14 个行业示例，单选后同步提示词到下方输入框 -->
+    <t-dialog
+      :visible="examplesOpen"
+      width="720px"
+      placement="center"
+      :header="$t('sop.ai.examplesTitle')"
+      :confirm-btn="{ content: $t('common.confirm'), disabled: !selectedExample }"
+      :on-confirm="closeExamples"
+      :on-close="closeExamples"
+      @close="closeExamples"
+    >
+      <div class="sop-example-dialog">
+        <p class="sop-example-hint">{{ $t('sop.ai.examplesHint') }}</p>
+        <div class="sop-example-list" role="radiogroup" :aria-label="$t('sop.ai.examplesTitle')">
+          <button
+            v-for="item in exampleOptions"
+            :key="item.key"
+            type="button"
+            role="radio"
+            :aria-checked="selectedExample === item.key"
+            class="sop-example-item"
+            :class="{ on: selectedExample === item.key }"
+            @click="chooseExample(item.key)"
+          >
+            <span class="sop-example-radio" aria-hidden="true"><i /></span>
+            <span class="sop-example-body">
+              <b>{{ item.label }}</b>
+              <span class="sop-example-prompt">{{ item.prompt }}</span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </t-dialog>
   </aside>
 </template>
 
@@ -96,10 +136,11 @@ import {
   type SopDefinition,
 } from '@/api/sop';
 import { diffDefinitions } from '@/api/sop/helpers';
-import { settleAiPositions } from '../canvas/layout';
+import { autoLayout, settleAiPositions, stripCycleEdges } from '../canvas/layout';
 import type { DiffCard } from '@/api/sop';
 import { useSopAiStore, createSopAiSession, SOP_AI_NEW_KEY } from '@/stores/sopAi';
 import PmMarkdown from '@/views/pm/components/PmMarkdown.vue';
+import { SOP_AI_PROMPT_EXAMPLES, type SopAiPromptExampleKey } from '../aiPromptExamples';
 
 const props = defineProps<{
   templateId: string;
@@ -136,16 +177,18 @@ const session = computed(() => aiStore.sessions[sessionKey.value] || fallbackSes
 const messages = computed(() => session.value.messages);
 const pendingDefinition = computed(() => session.value.pendingDefinition);
 const skipped = computed(() => session.value.skipped);
-const scenario = computed(() => session.value.scenario);
 
 const nodeMode = computed(() => !!props.nodeId);
 
-const scenarioChips = computed(() => [
-  { key: 'product', label: t('sop.ai.chipProduct') },
-  { key: 'release', label: t('sop.ai.chipRelease') },
-  { key: 'research', label: t('sop.ai.chipResearch') },
-  { key: 'custom', label: t('sop.ai.chipCustom') },
-]);
+const examplesOpen = ref(false);
+const selectedExample = ref<SopAiPromptExampleKey | ''>('');
+const exampleOptions = computed(() =>
+  SOP_AI_PROMPT_EXAMPLES.map((example) => ({
+    key: example.key,
+    label: t(example.labelKey),
+    prompt: t(example.promptKey),
+  })),
+);
 
 const cards = computed<DiffCard[]>(() =>
   pendingDefinition.value ? diffDefinitions(props.def, pendingDefinition.value) : [],
@@ -174,9 +217,24 @@ watch(
   { immediate: true },
 );
 
-function pickScenario(key: string) {
-  session.value.scenario = key;
-  instruction.value = t(`sop.ai.scenarioPrompt.${key}`);
+/** 打开示例弹窗：当前输入框内容若正好是某个示例提示词，则恢复对应单选高亮。 */
+function openExamples() {
+  const current = instruction.value.trim();
+  selectedExample.value =
+    SOP_AI_PROMPT_EXAMPLES.find((example) => t(example.promptKey).trim() === current)?.key || '';
+  examplesOpen.value = true;
+}
+
+/** 单选行业示例：立即把对应提示词同步到面板下方输入框。 */
+function chooseExample(key: SopAiPromptExampleKey) {
+  const example = SOP_AI_PROMPT_EXAMPLES.find((item) => item.key === key);
+  if (!example) return;
+  selectedExample.value = key;
+  instruction.value = t(example.promptKey);
+}
+
+function closeExamples() {
+  examplesOpen.value = false;
 }
 
 /**
@@ -223,12 +281,17 @@ async function send() {
       messages.value.push({ role: 'assistant', text: t('sop.ai.nodeReady') });
     } else {
       // flow 模式：整份定义草稿（warnings=待修问题，notes=已代做的修正）；
-      // 模型不给坐标时在这里补齐排版，否则所有卡片会叠在原点
+      // 先清理模型多写的成环反向边，再统一整份自动排版，避免重叠与环依赖阻塞
       const draft = result as { definition: SopDefinition; warnings?: string[]; notes?: string[] };
-      session.value.skipped = (draft.warnings || []).map((reason) => ({ op: 'flow', reason }));
-      emit('apply-definition', settleAiPositions(draft.definition, props.def));
-      // 代做的修正（如自动串联连线）写进对话，让用户知道画布为什么变了
-      const notes = (draft.notes || []).map((note) => `· ${note}`).join('\n');
+      const { definition: acyclic, removed } = stripCycleEdges(draft.definition);
+      const cycleWarning = /循环依赖|环依赖/;
+      session.value.skipped = (draft.warnings || [])
+        .filter((reason) => !(removed.length && cycleWarning.test(reason)))
+        .map((reason) => ({ op: 'flow', reason }));
+      emit('apply-definition', autoLayout(acyclic));
+      // 代做的修正（如自动串联连线、清理成环回边）写进对话，让用户知道画布为什么变了
+      const extraNotes = removed.length ? [t('sop.ai.cycleEdgesRemoved', { n: removed.length })] : [];
+      const notes = [...(draft.notes || []), ...extraNotes].map((note) => `· ${note}`).join('\n');
       messages.value.push({
         role: 'assistant',
         text: notes ? `${t('sop.ai.flowApplied')}\n\n${notes}` : t('sop.ai.flowApplied'),

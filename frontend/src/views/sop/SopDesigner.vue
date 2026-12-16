@@ -250,7 +250,7 @@ import SopAiPanel from './components/SopAiPanel.vue';
 import { inspectorDefaults } from './inspector/defaults';
 import { isInspectorNodeType } from './inspector/nodeTypes';
 import { SnapshotHistory } from './canvas/history';
-import { autoLayout } from './canvas/layout';
+import { autoLayout, isCollapsedLayout, stripCycleEdges } from './canvas/layout';
 import {
   minimapTransform,
   unionRect,
@@ -823,7 +823,11 @@ async function load() {
   try {
     const tpl = await getTemplate(id);
     template.value = tpl;
-    definition.value = JSON.parse(JSON.stringify(tpl.definition));
+    const loaded = JSON.parse(JSON.stringify(tpl.definition)) as SopDefinition;
+    // 历史 AI 草稿可能把节点叠成一团且带成环回边：打开时自动修复，避免用户看到重叠画布
+    definition.value = !tpl.is_builtin && isCollapsedLayout(loaded)
+      ? autoLayout(stripCycleEdges(loaded).definition)
+      : loaded;
     history.reset();
     history.push(definition.value);
     // 新建模板时填了 AI 提示词：加载完定义后切到 AI 面板自动编排一次

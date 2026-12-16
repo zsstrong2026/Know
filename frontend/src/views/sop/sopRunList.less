@@ -20,9 +20,14 @@
 .sop-runs-page {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  // 与其它四个 Tab 同一套区块节奏：16px
+  gap: var(--app-space-4);
+  width: 100%;
   max-width: 1440px;
   margin: 0 auto;
+  // 与模板 / 审批 / 事项 / 定时页同一盒模型：1440 是含左右内边距的总宽
+  box-sizing: border-box;
+  min-width: 0;
   padding: var(--app-space-5) var(--app-space-8) 48px;
 }
 

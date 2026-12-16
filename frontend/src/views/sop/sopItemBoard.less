@@ -8,6 +8,13 @@
   min-height: 0;
   overflow: auto;
   background: var(--sop-paper);
+  // 滚动条不画：出现滚动条会吃掉 15px 宽，各模块的简报宽度就对不齐了
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
 }
 
 // 与设计稿 .page 对齐：1440 内容宽 + 20/32/48 内边距
@@ -15,8 +22,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--app-space-4);
+  width: 100%;
   max-width: 1440px;
   margin: 0 auto;
+  // 全局没有 border-box 重置：不声明会让 max-width 只约束内容宽，
+  // 整块比模板 / 审批页宽出左右各 32px，简报自然就差了一截
+  box-sizing: border-box;
+  min-width: 0;
   padding: var(--app-space-5) var(--app-space-8) 48px;
 }
 
@@ -157,10 +169,36 @@
   border-radius: var(--app-radius-pill);
   background: color-mix(in srgb, var(--sop-card) 70%, transparent);
   color: var(--sop-ink-2);
+  font-family: inherit;
   font-size: var(--app-text-2xs);
   letter-spacing: 0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// 可点击的 chip（知识库）：按钮化后要显式给指针与 hover 反馈
+.sop-chip--act {
+  cursor: pointer;
+  transition:
+    border-color var(--app-motion-fast),
+    color var(--app-motion-fast);
+
+  &:hover {
+    border-color: var(--sop-line-2);
+    color: var(--sop-ink);
+  }
+
+  // 绑定的知识库已被删除：朱红描边 + 淡底，提示这不是正常态
+  &.is-warn {
+    border-color: color-mix(in srgb, var(--sop-red) 32%, transparent);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
+  }
+
+  &.is-warn:hover {
+    border-color: color-mix(in srgb, var(--sop-red) 48%, transparent);
+    color: var(--sop-red);
+  }
 }
 
 .sop-chip--ghost {
@@ -342,16 +380,20 @@
 }
 
 /* ================= 工具条 ================= */
+// 单行排列：检索条件与右侧「简报 / 新建事项」同处一行，不换行错位
 .sop-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--app-space-2);
 }
 
 // 与设计稿同一套控件刻度：32px 高、8px 圆角、暖米发丝线描边
+// 可收缩：内容宽不足时先压检索框与下拉，右侧动作组仍留在同一行
 .sop-search {
+  flex: 0 1 auto;
   width: 264px;
+  min-width: 160px;
 
   :deep(.t-input) {
     height: 32px;
@@ -376,7 +418,9 @@
 }
 
 .sop-flt {
+  flex: 0 1 auto;
   width: 160px;
+  min-width: 104px;
 
   :deep(.t-input) {
     height: 32px;
@@ -406,9 +450,17 @@
   }
 }
 
+// 执行进展下拉是子组件：外层可收缩，触发器跟随外层宽度
+.sop-toolbar :deep(.sop-fsel) {
+  flex: 0 1 auto;
+  min-width: 120px;
+}
+
 // 执行进展下拉是子组件，触发器在本页统一压成同排控件的刻度
 .sop-toolbar :deep(.sop-fsel-btn) {
+  box-sizing: border-box;
   width: 172px;
+  max-width: 100%;
   height: 32px;
   padding: 0 var(--app-space-3);
   border: 1px solid var(--sop-line);
@@ -438,6 +490,7 @@
 
 // 视图切换：浅底凹槽 + 选中项白底浮起
 .sop-seg {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -478,6 +531,7 @@
 }
 
 .sop-toolbar-right {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: var(--app-space-2);
@@ -1301,6 +1355,13 @@
 }
 
 /* ================= 响应式：沿用设计稿的收缩顺序 ================= */
+// 1320：内容宽已放不下一整行检索条件，允许工具条换行，避免溢出裁切
+@media (max-width: 1320px) {
+  .sop-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
 // 1180：阶段列最长且可省略，先让位
 @media (max-width: 1180px) {
   .sop-brief {

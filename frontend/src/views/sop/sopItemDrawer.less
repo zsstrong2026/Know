@@ -896,6 +896,25 @@
   font-size: var(--app-text-sm);
   line-height: 1.65;
   word-break: break-word;
+
+  /* 逐行渲染：HTML 会折叠换行，拆成段落才能让「问题 / 回答」各占一行 */
+  p {
+    margin: 0;
+
+    & + p {
+      margin-top: 3px;
+    }
+
+    /* 回答行缩进，和上一行的问题配成一组（不降灰度，长文仍要保持对比度） */
+    &.is-answer {
+      padding-left: 18px;
+    }
+
+    /* 「1. / 2.」编号行是新一条问答的起点，与上一条拉开距离 */
+    &.is-item:not(:first-child) {
+      margin-top: var(--app-space-2);
+    }
+  }
 }
 
 .sop-clarify-form {
@@ -917,6 +936,8 @@
   gap: var(--app-space-2);
 
   :deep(.t-radio-button) {
+    justify-content: center;
+    min-width: 76px;
     height: 28px;
     padding: 0 14px;
     border: 1px solid var(--sop-line);
@@ -927,6 +948,16 @@
     line-height: 26px;
     transition: border-color var(--app-motion-fast), background var(--app-motion-fast),
       color var(--app-motion-fast);
+  }
+
+  /* outline 变体会给首尾按钮写死方角（选择器带 :first-child，权重压过上面的胶囊），
+     这里沿用它自己的 outline 类补足权重，让三个选项保持同一形状 */
+  &.t-radio-group__outline {
+    :deep(.t-radio-button:first-child),
+    :deep(.t-radio-button:last-child),
+    :deep(.t-radio-button:only-child) {
+      border-radius: var(--app-radius-pill);
+    }
   }
 
   :deep(.t-radio-button:hover) {

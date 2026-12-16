@@ -624,13 +624,14 @@ defineExpose({ reset })
 </script>
 
 <style lang="less">
-/* 固定尺寸对话框：头部 / 进度 / 输入区固定，只有中段滚动 */
+/* 固定尺寸对话框：头部 / 进度 / 输入区固定，只有中段滚动
+   高度取 760px（原 600px 太矮，追问阶段两三条气泡就要滚动），仍受视口上限约束 */
 .t-dialog.goalai-dialog {
   display: flex;
   flex-direction: column;
   width: 760px;
   max-width: calc(100vw - 48px);
-  height: min(600px, calc(100dvh - 64px));
+  height: min(760px, calc(100dvh - 64px));
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--sop-line);

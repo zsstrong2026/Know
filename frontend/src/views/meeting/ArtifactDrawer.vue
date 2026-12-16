@@ -310,46 +310,58 @@ function onRegenerate(a: MeetingArtifact) {
 </script>
 
 <style lang="less" scoped>
+// 产物抽屉：沿用 SOP 工作台纸感编辑风（发丝线描边 + 苔绿主操作 + 等宽时间）
 .drawer-toolbar {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: var(--app-space-2, 8px);
+  margin-bottom: var(--app-space-3);
 }
 
 .drawer-body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  color: var(--sop-ink);
 }
 
 .empty {
-  padding: 40px 0;
+  padding: var(--app-space-10) var(--app-space-4);
+  border: 1px dashed var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-surface-soft);
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
   text-align: center;
-  color: var(--td-text-color-placeholder, #999);
 }
 
 .artifact-cards {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-2, 8px);
+  gap: var(--app-space-2);
 }
 
 .artifact-card {
-  padding: var(--app-space-3, 12px);
-  border: 1px solid var(--td-component-border, #e7e7e7);
-  border-radius: 6px;
+  padding: var(--app-space-3) var(--app-space-4);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  box-shadow: var(--sop-shadow-panel);
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition:
+    border-color var(--app-motion-fast),
+    box-shadow var(--app-motion-fast);
 
   &:hover {
-    border-color: var(--td-brand-color);
+    border-color: var(--sop-line-2);
+    box-shadow: var(--sop-shadow-pop);
   }
 }
 
 .ac-main {
   display: flex;
   align-items: flex-start;
-  gap: var(--app-space-2, 8px);
+  gap: var(--app-space-2);
 }
 
 .ac-info {
@@ -360,34 +372,39 @@ function onRegenerate(a: MeetingArtifact) {
 .ac-title {
   display: flex;
   align-items: center;
-  gap: var(--app-space-1, 4px);
+  gap: 6px;
   min-width: 0;
 
   .ac-name {
     overflow: hidden;
+    color: var(--sop-ink);
+    font-size: var(--app-text-sm);
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 500;
   }
 }
 
 .ac-meta {
   display: flex;
   align-items: center;
-  gap: var(--app-space-1, 4px);
+  gap: 6px;
   flex-wrap: wrap;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .ac-time {
-  font-size: 12px;
-  color: var(--td-text-color-placeholder, #999);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
 }
 
 .ac-error {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--td-danger-color);
+  margin-top: 6px;
+  color: var(--sop-red);
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
   word-break: break-word;
 }
 
@@ -399,45 +416,164 @@ function onRegenerate(a: MeetingArtifact) {
   display: flex;
   justify-content: flex-end;
   gap: 0;
-  margin-top: 4px;
+  margin-top: var(--app-space-2);
 }
 
 .detail-head {
-  margin-bottom: var(--app-space-2, 8px);
+  margin-bottom: var(--app-space-3);
 }
 
 .detail-meta {
   display: flex;
   align-items: center;
-  gap: var(--app-space-2, 8px);
-  margin-bottom: var(--app-space-2, 8px);
-  font-size: 13px;
-  color: var(--td-text-color-secondary, #666);
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-3);
+  padding-bottom: var(--app-space-2);
+  border-bottom: 1px dashed var(--sop-line);
+  color: var(--sop-muted);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  letter-spacing: 0.02em;
 }
 
 .detail-file {
   display: flex;
   align-items: center;
-  gap: var(--app-space-2, 8px);
-  padding: var(--app-space-2, 8px) var(--app-space-3, 12px);
-  border: 1px solid var(--td-component-border, #e7e7e7);
-  border-radius: 6px;
-  margin-bottom: var(--app-space-3, 12px);
-  font-size: 13px;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-3);
+  padding: var(--app-space-2) var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-surface-soft);
+  font-size: var(--app-text-sm);
 
   .file-name {
+    color: var(--sop-ink);
     font-weight: 500;
     word-break: break-all;
   }
 
   .file-size {
-    color: var(--td-text-color-placeholder, #999);
+    color: var(--sop-muted);
+    font-family: var(--sop-mono);
+    font-size: var(--app-text-2xs);
   }
 }
 
 .detail-content {
-  font-size: 13px;
-  line-height: 1.6;
+  color: var(--sop-ink);
+  font-size: var(--app-text-sm);
+  line-height: 1.8;
   word-break: break-word;
+}
+
+/* ================= TDesign 局部收口 ================= */
+.drawer-body :deep(.t-tag) {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-surface-soft);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.drawer-body :deep(.t-tag--primary),
+.drawer-body :deep(.t-tag--success) {
+  border-color: color-mix(in srgb, var(--sop-moss) 30%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+.drawer-body :deep(.t-tag--warning) {
+  border-color: color-mix(in srgb, var(--sop-amber) 32%, transparent);
+  background: var(--sop-amber-bg);
+  color: var(--sop-amber);
+}
+
+.drawer-body :deep(.t-tag--danger) {
+  border-color: color-mix(in srgb, var(--sop-red) 30%, transparent);
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
+}
+
+.drawer-body :deep(.t-tag--default) {
+  border-color: var(--sop-line);
+  background: var(--sop-surface-mute);
+  color: var(--sop-muted);
+}
+
+.drawer-body :deep(.t-button) {
+  height: 30px;
+  padding: 0 var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-xs);
+  box-shadow: none;
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast),
+    color var(--app-motion-fast);
+}
+
+.drawer-body :deep(.t-button__text) {
+  font-size: inherit;
+}
+
+.drawer-body :deep(.t-button:hover) {
+  border-color: var(--sop-line-2);
+  background: var(--sop-card);
+  color: var(--sop-ink);
+}
+
+.drawer-body :deep(.t-button.t-button--theme-primary) {
+  border-color: var(--sop-moss);
+  background: var(--sop-moss);
+  color: var(--sop-paper);
+}
+
+.drawer-body :deep(.t-button.t-button--theme-primary:hover) {
+  border-color: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  background: color-mix(in srgb, var(--sop-moss) 88%, var(--sop-ink));
+  color: var(--sop-paper);
+}
+
+.drawer-body :deep(.t-button.t-button--variant-text) {
+  height: 24px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sop-muted);
+}
+
+.drawer-body :deep(.t-button.t-button--variant-text:hover) {
+  border-color: transparent;
+  background: var(--sop-surface-mute);
+  color: var(--sop-ink);
+}
+
+.drawer-body :deep(.t-button.t-button--variant-text.t-button--theme-primary) {
+  color: var(--sop-moss);
+}
+
+.drawer-body :deep(.t-button.t-button--variant-text.t-button--theme-primary:hover) {
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+.drawer-body :deep(.t-button.t-button--variant-text.t-button--theme-danger) {
+  color: var(--sop-red);
+}
+
+.drawer-body :deep(.t-button.t-button--variant-text.t-button--theme-danger:hover) {
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
 }
 </style>

@@ -216,28 +216,40 @@ async function submit() {
 
 .field-hint {
   margin-top: 6px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--td-warning-color);
+  color: var(--sop-amber);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
 }
 
 .field-hint-link {
   margin-left: 6px;
-  color: var(--td-brand-color);
+  padding-bottom: 1px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sop-moss) 35%, transparent);
+  color: var(--sop-moss);
   cursor: pointer;
+  transition: border-color var(--app-motion-fast);
+}
+
+.field-hint-link:hover {
+  border-bottom-color: var(--sop-moss);
 }
 
 .rules-hint {
   margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--td-text-color-placeholder);
+  color: var(--sop-muted);
+  font-size: var(--app-text-xs);
+  line-height: 1.7;
 }
 
 .upgrade-rules {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--app-space-2);
+  margin-top: 6px;
+  padding: var(--app-space-2) var(--app-space-3);
+  border: 1px dashed var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-surface-soft);
 }
 </style>
