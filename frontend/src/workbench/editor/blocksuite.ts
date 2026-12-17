@@ -16,6 +16,7 @@
 import { StoreExtensionManager, ViewExtensionManager } from '@blocksuite/affine/ext-loader'
 import { getInternalStoreExtensions } from '@blocksuite/affine/extensions/store'
 import { getInternalViewExtensions } from '@blocksuite/affine/extensions/view'
+import { TemplateViewExtension } from '@blocksuite/affine/gfx/template/view'
 import {
   CommunityCanvasTextFonts,
   EditorSettingExtension,
@@ -237,6 +238,13 @@ export interface CanvasHandle {
   /** 在 page / edgeless 之间切换 root；复用同一 store/doc，不写 Y.Doc */
   setMode(mode: EditorMode): void
   getMode(): EditorMode
+  /**
+   * 把输入光标放到正文首行（第一个可编辑文本块的开头）。
+   *
+   * 新建文档挂载后调用：page 形态且可编辑时，等首帧渲染完成再聚焦；
+   * edgeless / 数据库 / 只读返回 false，不改变焦点。
+   */
+  focusFirstLine(): Promise<boolean>
   stats(): EditorStats
   /**
    * 激活画布工具（§10.6.1）。
@@ -696,6 +704,61 @@ function insertAttachmentBlocks(
   return inserted
 }
 
+/** 文档顺序里第一个带文本的块，也就是正文里第一个可键入的位置。 */
+function findFirstTextBlock(store: BsStore): any {
+  const visit = (model: any): any => {
+    for (const child of model?.children ?? []) {
+      if (child?.text) return child
+      const nested = visit(child)
+      if (nested) return nested
+    }
+    return null
+  }
+  return store.root ? visit(store.root) : null
+}
+
+/** 等下一帧用：首帧 DOM 未就绪时按帧重试，避免阻塞调用方。 */
+function nextAnimationFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve())
+    else window.setTimeout(resolve, 16)
+  })
+}
+
+/**
+ * 聚焦正文首行并显示输入光标。
+ *
+ * 复用 rich-text 的 inlineEditor.focusStart()：它会同步聚焦 contenteditable
+ * 并把 DOM 选区放到第 0 个字符，光标立刻可见；同时补一条 TextSelection，
+ * 让工具条 / 选区读写与手动点击后的状态一致。
+ */
+async function focusFirstLineOf(std: any, store: BsStore, mode: EditorMode): Promise<boolean> {
+  if (mode !== 'page' || store.readonly) return false
+  const first = findFirstTextBlock(store)
+  if (!first) return false
+  for (let frame = 0; frame < 30; frame += 1) {
+    const host = std?.host as HTMLElement | undefined
+    // 视图已卸载（会话重建 / 切形态）时放弃，不把焦点落到旧编辑器上
+    if (!host?.isConnected) return false
+    const blockEl = Array.from(host.querySelectorAll<HTMLElement>('[data-block-id]')).find(
+      (el) => el.getAttribute('data-block-id') === first.id,
+    )
+    const inlineEditor = (blockEl?.querySelector('rich-text') as any)?.inlineEditor
+    if (inlineEditor?.mounted && inlineEditor.focusStart) {
+      inlineEditor.focusStart()
+      std.selection.setGroup('note', [
+        std.selection.create(TextSelection, {
+          from: { blockId: first.id, index: 0, length: 0 },
+          to: null,
+        }),
+      ])
+      return true
+    }
+    await nextAnimationFrame()
+  }
+  return false
+}
+
 /**
  * 模板快照里含图片/附件块时，套用前把它们替换成文本占位（§9.16.3）。
  *
@@ -751,7 +814,11 @@ const TEMPLATE_ASSET_FLAVOURS = [
 
 // 模块级单例：管理器与注册状态只初始化一次，保证 ensureBlockSuiteElements 幂等
 const storeManager = new StoreExtensionManager(getInternalStoreExtensions())
-const viewManager = new ViewExtensionManager(getInternalViewExtensions())
+// 画布模板当前不做（交接文档明确排除 Edgeless 模板），上游模板面板无内容可展示，
+// 过滤掉 TemplateViewExtension，避免底部工具栏出现空入口
+const viewManager = new ViewExtensionManager(
+  getInternalViewExtensions().filter((ext) => ext !== TemplateViewExtension)
+)
 let specsByMode: Record<EditorMode, BsExtension[]> | null = null
 let storeExtensions: BsExtension[] | null = null
 
@@ -1455,6 +1522,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<CanvasHa
     workspace,
     stats: () => ({ ...stats }),
     getMode: () => currentMode,
+    focusFirstLine: () => focusFirstLineOf(view.std, store, currentMode),
     // 转调当前视图：切 mode 后 std 被重建，这里始终读最新的那一份。
     getSelections: () => view.selections(),
     setTool: (tool, toolOptions) => applyCanvasTool(view, store, currentMode, tool, toolOptions),

@@ -1715,6 +1715,8 @@ async function onTemplateApply(snapshot: PreparedTemplateSnapshot, card: Templat
   pickerOpen.value = false
   snapshotVersion.value = Math.max(snapshotVersion.value, 1)
   stripTemplateQuery()
+  // 模板套用完成即视为新文档创建完成：首行直接可输入，不用先点一下编辑区
+  void session.focusFirstLine()
 
   // 标题只在占位值时采用模板名；用户已改过名就保留。
   // 占位标题是后端建条目时写入的默认值，各语言都要视为占位（§9.16.5）。
@@ -1773,6 +1775,8 @@ async function onTemplateBlank() {
   stripTemplateQuery()
   try {
     await session.mount({ deferBlankSave: true })
+    // 空白文档刚开始编辑：光标直接落在首行
+    void session.focusFirstLine()
   } catch {
     loadError.value = 'failed'
   }
@@ -2452,6 +2456,8 @@ async function loadItem() {
 
   try {
     await session.mount()
+    // 新建的空白文档（快照版本仍为 0）打开后自动聚焦首行，光标默认可见
+    if (snapshotVersion.value === 0) void session.focusFirstLine()
   } catch {
     loadError.value = 'failed'
     return

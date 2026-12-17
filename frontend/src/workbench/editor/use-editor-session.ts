@@ -80,6 +80,8 @@ export interface EditorSession {
   mode: Ref<EditorMode>
   /** 首次挂载：拉快照 → 建队列 → 渲染 */
   mount(options?: MountOptions): Promise<void>
+  /** 把输入光标放到正文首行（新建文档后调用）；page 形态有效 */
+  focusFirstLine(): Promise<boolean>
   /**
    * 用模板快照直接挂载（§9.16.2）。
    *
@@ -393,6 +395,10 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
     await mountWith(undefined, mountOptions, undefined, true)
   }
 
+  function focusFirstLine(): Promise<boolean> {
+    return editor.value?.focusFirstLine() ?? Promise.resolve(false)
+  }
+
   /**
    * 用模板快照挂载。
    *
@@ -496,6 +502,7 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
     schemaVersion: editorSchemaVersion,
     mode,
     mount,
+    focusFirstLine,
     mountFromTemplate,
     setMode,
     reload,
