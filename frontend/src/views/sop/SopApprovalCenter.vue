@@ -135,6 +135,7 @@
             </span>
             <span class="sop-kind" :class="`is-${entry.kind}`">{{ kindLabel(entry.kind) }}</span>
             <b class="ap-title" :title="entry.title">{{ entry.title }}</b>
+            <span v-if="entry.title && (entry.project_name || entry.item_title)" class="ap-sep" aria-hidden="true">·</span>
             <span class="ap-where">
               <template v-if="entry.project_name">{{ entry.project_name }}</template>
               <template v-if="entry.project_name && entry.item_title"> · </template>
@@ -190,72 +191,102 @@
             </div>
           </div>
 
-          <!-- 操作行：主操作固定最右，破坏性操作降级 -->
+          <!-- 操作行：左侧意见与次要动作、右侧主操作分组，宽屏不拉散、窄屏可整齐换行 -->
           <div class="ap-actions">
             <template v-if="entry.kind === 'sop'">
               <template v-if="entry.actions.includes('approve')">
-                <t-input
-                  v-model="comments[entry.ref_id]"
-                  class="sop-comment"
-                  :placeholder="$t('sop.appr.commentPlaceholder')"
-                />
-                <t-button
-                  v-if="entry.actions.includes('rework')"
-                  size="small"
-                  variant="outline"
-                  :loading="busy === entryKey(entry)"
-                  @click="rework(entry)"
-                >
-                  {{ $t('sop.appr.rework') }}
-                </t-button>
-                <div v-if="entry.actions.includes('reject')" class="sop-reject-wrap">
-                  <t-select
-                    v-model="rejectTargets[entry.ref_id]"
-                    class="sop-reject"
-                    :class="{ 'is-set': !!rejectTargets[entry.ref_id] }"
-                    size="small"
-                    :options="rejectOptions(entry)"
-                    :placeholder="$t('sop.appr.rejectTo')"
+                <div class="ap-actions-main">
+                  <t-input
+                    v-model="comments[entry.ref_id]"
+                    class="sop-comment"
+                    :placeholder="$t('sop.appr.commentPlaceholder')"
                   />
                   <t-button
+                    v-if="entry.actions.includes('rework')"
                     size="small"
-                    theme="danger"
                     variant="outline"
                     :loading="busy === entryKey(entry)"
-                    :disabled="!rejectTargets[entry.ref_id]"
-                    @click="reject(entry)"
+                    @click="rework(entry)"
                   >
-                    {{ $t('sop.appr.reject') }}
+                    {{ $t('sop.appr.rework') }}
                   </t-button>
+                  <div v-if="entry.actions.includes('reject')" class="sop-reject-wrap">
+                    <t-select
+                      v-model="rejectTargets[entry.ref_id]"
+                      class="sop-reject"
+                      :class="{ 'is-set': !!rejectTargets[entry.ref_id] }"
+                      size="small"
+                      :options="rejectOptions(entry)"
+                      :placeholder="$t('sop.appr.rejectTo')"
+                    />
+                    <t-button
+                      size="small"
+                      theme="danger"
+                      variant="outline"
+                      :loading="busy === entryKey(entry)"
+                      :disabled="!rejectTargets[entry.ref_id]"
+                      @click="reject(entry)"
+                    >
+                      {{ $t('sop.appr.reject') }}
+                    </t-button>
+                  </div>
                 </div>
-                <!-- 主操作固定最右：中间留白把破坏性动作和主操作分开 -->
-                <span class="push" />
-                <t-button
-                  size="small"
-                  theme="primary"
-                  :loading="busy === entryKey(entry)"
-                  @click="approve(entry)"
-                >
-                  {{ $t('sop.appr.approve') }}
-                </t-button>
-                <t-dropdown
-                  :options="moreOptions(entry)"
-                  trigger="click"
-                  placement="bottom-right"
-                  @click="(data: any) => onMore(entry, String(data.value))"
-                >
-                  <t-button size="small" variant="text" shape="square" title="更多">
-                    <template #icon><t-icon name="more" /></template>
+                <div class="ap-actions-end">
+                  <t-button
+                    size="small"
+                    theme="primary"
+                    :loading="busy === entryKey(entry)"
+                    @click="approve(entry)"
+                  >
+                    {{ $t('sop.appr.approve') }}
                   </t-button>
-                </t-dropdown>
+                  <t-dropdown
+                    :options="moreOptions(entry)"
+                    trigger="click"
+                    placement="bottom-right"
+                    @click="(data: any) => onMore(entry, String(data.value))"
+                  >
+                    <t-button size="small" variant="text" shape="square" title="更多">
+                      <template #icon><t-icon name="more" /></template>
+                    </t-button>
+                  </t-dropdown>
+                </div>
               </template>
               <template v-else>
                 <!-- 补充信息节点：只回答，不该出现「通过」 -->
+                <div class="ap-actions-main">
+                  <t-input
+                    v-model="answers[entry.ref_id]"
+                    class="sop-comment"
+                    :placeholder="$t('sop.appr.answerPlaceholder')"
+                  />
+                </div>
+                <div class="ap-actions-end">
+                  <t-button
+                    size="small"
+                    theme="primary"
+                    :loading="busy === entryKey(entry)"
+                    :disabled="!answers[entry.ref_id]"
+                    @click="answerPrompt(entry)"
+                  >
+                    {{ $t('sop.appr.submitAndContinue') }}
+                  </t-button>
+                  <t-button size="small" variant="text" @click="openRun(entry)">
+                    {{ $t('sop.appr.openRun') }}
+                  </t-button>
+                </div>
+              </template>
+            </template>
+
+            <template v-else-if="entry.kind === 'agent_prompt'">
+              <div class="ap-actions-main">
                 <t-input
                   v-model="answers[entry.ref_id]"
                   class="sop-comment"
                   :placeholder="$t('sop.appr.answerPlaceholder')"
                 />
+              </div>
+              <div class="ap-actions-end">
                 <t-button
                   size="small"
                   theme="primary"
@@ -263,39 +294,21 @@
                   :disabled="!answers[entry.ref_id]"
                   @click="answerPrompt(entry)"
                 >
-                  {{ $t('sop.appr.submitAndContinue') }}
+                  {{ $t('sop.appr.answer') }}
                 </t-button>
-                <t-button size="small" variant="text" @click="openRun(entry)">
-                  {{ $t('sop.appr.openRun') }}
+                <t-button size="small" variant="text" @click="openSession(entry)">
+                  {{ $t('sop.appr.openSession') }}
                 </t-button>
-              </template>
-            </template>
-
-            <template v-else-if="entry.kind === 'agent_prompt'">
-              <t-input
-                v-model="answers[entry.ref_id]"
-                class="sop-comment"
-                :placeholder="$t('sop.appr.answerPlaceholder')"
-              />
-              <t-button
-                size="small"
-                theme="primary"
-                :loading="busy === entryKey(entry)"
-                :disabled="!answers[entry.ref_id]"
-                @click="answerPrompt(entry)"
-              >
-                {{ $t('sop.appr.answer') }}
-              </t-button>
-              <t-button size="small" variant="text" @click="openSession(entry)">
-                {{ $t('sop.appr.openSession') }}
-              </t-button>
+              </div>
             </template>
 
             <!-- 自动化审批：复用现有自动化页，不改动该模块 -->
             <template v-else>
-              <t-button size="small" variant="outline" @click="openAutomation">
-                {{ $t('sop.appr.openAutomation') }}
-              </t-button>
+              <div class="ap-actions-end">
+                <t-button size="small" variant="outline" @click="openAutomation">
+                  {{ $t('sop.appr.openAutomation') }}
+                </t-button>
+              </div>
             </template>
           </div>
         </div>
@@ -464,11 +477,12 @@ function rejectOptions(entry: ApprovalEntry): { label: string; value: string }[]
 
 /** 「更多」只保留破坏性/次要操作，避免主区域按钮过多。 */
 function moreOptions(entry: ApprovalEntry) {
-  const options: { label: string; value: string }[] = [];
+  // TDesign Dropdown 的选项字段是 content（不是 label），写错会渲染出空白菜单
+  const options: { content: string; value: string }[] = [];
   if (entry.actions.includes('terminate')) {
-    options.push({ label: t('sop.appr.terminate'), value: 'terminate' });
+    options.push({ content: t('sop.appr.terminate'), value: 'terminate' });
   }
-  options.push({ label: t('sop.appr.openRun'), value: 'openRun' });
+  options.push({ content: t('sop.appr.openRun'), value: 'openRun' });
   return options;
 }
 

@@ -120,11 +120,14 @@ const filters = computed(() => {
   ];
 });
 
-const visibleLines = computed(() =>
-  nodeFilter.value === 'all'
-    ? props.lines
-    : props.lines.filter((line) => line.nodeId === nodeFilter.value),
-);
+// 倒序展示：最新一条固定在顶部，历史记录向下排列（props.lines 仍按时间正序存放）。
+const visibleLines = computed(() => {
+  const filtered =
+    nodeFilter.value === 'all'
+      ? props.lines
+      : props.lines.filter((line) => line.nodeId === nodeFilter.value);
+  return [...filtered].reverse();
+});
 
 // 选中的节点被清空（切换运行）时退回「全部」，避免筛选出空列表
 watch(
@@ -155,12 +158,12 @@ function reconnect() {
   emit('reconnect');
 }
 
-/** 自动滚到底部：由「自动滚动」开关控制，关掉后用户可自由回看历史。 */
+/** 自动滚到最新（倒序展示下最新在顶部）：由「自动滚动」开关控制，关掉后用户可自由回看历史。 */
 async function stickToBottom(force = false) {
   await nextTick();
   const el = scrollEl.value;
   if (!el) return;
-  if (force || autoScroll.value) el.scrollTop = el.scrollHeight;
+  if (force || autoScroll.value) el.scrollTop = 0;
 }
 
 /** 行数与正文总长的组合指纹：正文合并后会继续变长（行数不变），只盯长度会漏跟。 */
@@ -172,12 +175,12 @@ const scrollKey = computed(() => {
 
 watch(scrollKey, () => void stickToBottom());
 
-// 重新打开开关时立刻回到底部，否则要等下一批事件才跟上
+// 重新打开开关时立刻回顶部（最新记录），否则要等下一批事件才跟上
 watch(autoScroll, (on) => {
   if (on) void stickToBottom(true);
 });
 
-// 首次渲染（历史回放已就绪）直接落到末尾，让用户看到最新进展
+// 首次渲染（历史回放已就绪）直接定位到顶部，让用户看到最新进展
 onMounted(() => void stickToBottom(true));
 
 defineExpose({ stickToBottom });

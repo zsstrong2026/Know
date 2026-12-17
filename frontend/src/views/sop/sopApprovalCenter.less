@@ -391,7 +391,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--app-space-3);
-  margin: 0;
+  // 显式保留顶部间距：此前的 margin:0 覆盖了父级 `> * + *` 的统一间距，
+  // 导致筛选标签行与第一条审批记录几乎贴在一起。
+  margin: var(--app-space-4) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -500,6 +502,13 @@
   font-size: var(--app-text-base);
   font-weight: 600;
   letter-spacing: 0.01em;
+}
+
+.ap-sep {
+  flex: 0 0 auto;
+  color: var(--sop-line-2);
+  font-size: var(--app-text-xs);
+  line-height: 1;
 }
 
 .ap-where {
@@ -707,13 +716,15 @@
   }
 }
 
-/* 操作行：意见 → 破坏性动作降级 → 主操作 */
+/* 操作行：左侧意见与次要动作、右侧主操作分组；虚线分隔与指标行拉开层次 */
 .ap-actions {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px var(--app-space-3);
   flex-wrap: wrap;
   margin-top: var(--app-space-3);
+  padding-top: 12px;
+  border-top: 1px dashed var(--sop-line);
 
   :deep(.t-button) {
     height: 30px;
@@ -781,42 +792,64 @@
     width: 28px;
     padding: 0;
   }
-
-  // 主操作推最右：破坏性动作留在左边，眼睛不会误点
-  .push {
-    margin-left: auto;
-  }
 }
 
-/* 意见输入：写进下一轮任务书的那句话 */
+/* 左侧动作组：意见输入可自适应拉伸，次要动作保持紧凑成组 */
+.ap-actions-main {
+  flex: 1 1 520px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 右侧主操作组：始终与主操作成组靠右，窄屏换行时也整体对齐右侧 */
+.ap-actions-end {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* 意见输入：写进下一轮任务书的那句话
+   注意 class 落在 t-input 根节点（.t-input__wrap）上，真正的边框/背景/高度
+   在内部 .t-input 上；只在根节点写 border 会与组件自带边框叠成双层。 */
 .sop-comment {
-  flex: 1 1 220px;
-  min-width: 180px;
-  max-width: 330px;
-  // class 落在 t-input 根节点上，直接写根样式（scoped 属性同样作用于子组件根节点）
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--sop-line);
-  border-radius: var(--app-radius-sm);
-  background: var(--sop-card);
-  box-shadow: none;
+  flex: 1 1 260px;
+  min-width: 200px;
+  max-width: 560px;
+
+  :deep(.t-input) {
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--sop-line);
+    border-radius: var(--app-radius-sm);
+    background: var(--sop-card);
+    box-shadow: none;
+    transition: border-color var(--app-motion-fast), box-shadow var(--app-motion-fast);
+
+    &:hover {
+      border-color: var(--sop-line-2);
+    }
+
+    &.t-is-focused,
+    &.t-input--focused {
+      border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 6%, transparent);
+    }
+  }
 
   :deep(.t-input__inner) {
+    height: 100%;
+    line-height: 28px;
     font-size: var(--app-text-xs);
     color: var(--sop-ink);
 
     &::placeholder {
       color: var(--sop-muted);
     }
-  }
-
-  &:hover {
-    border-color: var(--sop-line-2);
-  }
-
-  &.t-is-focused {
-    border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 6%, transparent);
   }
 }
 
@@ -908,5 +941,15 @@
 
   .sop-comment {
     max-width: none;
+  }
+
+  .ap-actions-main {
+    flex-basis: 100%;
+  }
+
+  .ap-actions-end {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
   }
 }
