@@ -146,10 +146,10 @@ type SubItem struct {
 type BreakdownCard struct {
 	Phase string `json:"phase"`
 	// Questions 澄清阶段的追问（每题带模型的推测答案，用户可直接采纳）。
-	Questions []BreakdownQuestion `json:"questions,omitempty"`
-	Goal      string              `json:"goal"`
-	SubItems  []SubItem           `json:"sub_items"`
-	Acceptance string             `json:"acceptance"`
+	Questions  []BreakdownQuestion `json:"questions,omitempty"`
+	Goal       string              `json:"goal"`
+	SubItems   []SubItem           `json:"sub_items"`
+	Acceptance string              `json:"acceptance"`
 	// RecommendSplit 模型建议是否拆成子事项；SplitReason 是白话理由。
 	RecommendSplit bool   `json:"recommend_split"`
 	SplitReason    string `json:"split_reason,omitempty"`
@@ -503,26 +503,165 @@ type FlowDraft struct {
 	// Notes 是「已替你做的修正」说明（如自动串联连线），与 warnings 的问题清单区分开。
 	Notes  []string `json:"notes,omitempty"`
 	Status string   `json:"status"` // 恒为 draft
+	// CapabilityGaps 是 AI 识别出的「需求没有合适已安装技能/MCP」的能力缺口。
+	CapabilityGaps []CapabilityGap `json:"capability_gaps,omitempty"`
+}
+
+// CapabilityGap 一条能力缺口：某步骤需要某项能力，但当前真实清单里没有合适项。
+// 与「编造引用」不同：缺口是建议性信息，不阻断发布/运行，只提示用户补装或改用替代表达。
+type CapabilityGap struct {
+	NodeID     string `json:"node_id"`
+	Need       string `json:"need"`
+	Reason     string `json:"reason"`
+	Suggestion string `json:"suggestion,omitempty"`
+}
+
+// maxCapabilityGaps 能力缺口条数上限，防止模型输出膨胀。
+const maxCapabilityGaps = 20
+
+// maxCapabilityGapFieldRunes 单个缺口字段的字符上限，避免模型输出超长段落灌进日志与界面。
+const maxCapabilityGapFieldRunes = 500
+
+// clipGapText 按字符数截断缺口字段（按 rune，避免截断中文乱码）。
+func clipGapText(s string, max int) string {
+	rs := []rune(strings.TrimSpace(s))
+	if len(rs) <= max {
+		return string(rs)
+	}
+	return string(rs[:max]) + "…"
+}
+
+// normalizeCapabilityGaps 归一化模型给的能力缺口：去空、去重、限量、截断；
+// node_id 若是节点名称则尽量映射回 id，方便前端/日志定位。
+func normalizeCapabilityGaps(gaps []CapabilityGap, def *types.SopDefinition) []CapabilityGap {
+	if len(gaps) == 0 {
+		return nil
+	}
+	byName := map[string]string{}
+	if def != nil {
+		for i := range def.Nodes {
+			n := &def.Nodes[i]
+			if name := strings.TrimSpace(n.Name); name != "" {
+				byName[name] = n.ID
+			}
+		}
+	}
+	out := make([]CapabilityGap, 0, len(gaps))
+	seen := map[string]bool{}
+	for _, g := range gaps {
+		g.NodeID = clipGapText(g.NodeID, 128)
+		if id, ok := byName[g.NodeID]; ok {
+			g.NodeID = id
+		}
+		g.Need = clipGapText(g.Need, maxCapabilityGapFieldRunes)
+		g.Reason = clipGapText(g.Reason, maxCapabilityGapFieldRunes)
+		g.Suggestion = clipGapText(g.Suggestion, maxCapabilityGapFieldRunes)
+		if g.Need == "" {
+			continue
+		}
+		key := g.NodeID + "\x00" + g.Need
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, g)
+		if len(out) >= maxCapabilityGaps {
+			break
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	return out
+}
+
+// capabilityGapWarnings 把能力缺口转成用户可读的 warnings（同时保留结构化字段）。
+func capabilityGapWarnings(gaps []CapabilityGap, def *types.SopDefinition) []string {
+	if len(gaps) == 0 {
+		return nil
+	}
+	labelByID := map[string]string{}
+	if def != nil {
+		for i := range def.Nodes {
+			n := &def.Nodes[i]
+			if n.Name != "" {
+				labelByID[n.ID] = n.Name
+			}
+		}
+	}
+	out := make([]string, 0, len(gaps))
+	for _, g := range gaps {
+		label := g.NodeID
+		if name := labelByID[g.NodeID]; name != "" {
+			label = name
+		}
+		if label == "" {
+			label = "流程"
+		}
+		msg := fmt.Sprintf("能力缺口（%s）：需要 %s", label, g.Need)
+		if g.Reason != "" {
+			msg += "；原因：" + g.Reason
+		}
+		if g.Suggestion != "" {
+			msg += "；建议：" + g.Suggestion
+		}
+		msg += "。可到「平台设置 → 技能管理 / MCP 服务」安装或配置后重试"
+		out = append(out, msg)
+	}
+	return out
 }
 
 // ParseFlowDraft 解析整份定义 JSON 草稿：归一化 → 重算派生命令 → 校验（允许缺执行器）。
-func (s *AIService) ParseFlowDraft(_ context.Context, raw string) (*FlowDraft, error) {
-	var def types.SopDefinition
-	if err := json.Unmarshal([]byte(extractJSON(raw)), &def); err != nil {
+func (s *AIService) ParseFlowDraft(ctx context.Context, raw string) (*FlowDraft, error) {
+	return s.ParseFlowDraftWithInventory(ctx, raw, Inventory{})
+}
+
+// ParseFlowDraftWithInventory 解析整份定义草稿，并按服务端真实清单剥离未知技能/MCP。
+//
+// 未知引用不会留在草稿里：直接移除并写入 warnings，避免「模型编一个名字就落进
+// 模板、运行期静默失效」。若清理后节点原显式清单为空，则回退为继承角色默认。
+func (s *AIService) ParseFlowDraftWithInventory(
+	_ context.Context, raw string, inv Inventory,
+) (*FlowDraft, error) {
+	var payload struct {
+		types.SopDefinition
+		CapabilityGaps []CapabilityGap `json:"capability_gaps"`
+	}
+	if err := json.Unmarshal([]byte(extractJSON(raw)), &payload); err != nil {
 		return nil, fmt.Errorf("%w：%v", ErrSopAIOutputInvalid, err)
 	}
+	def := payload.SopDefinition
 	types.NormalizeSopDefinition(&def)
 	types.EnsureSopDefinitionSlices(&def)
 	// 模型常把「打回/返工」写成反向流转边，导致环依赖无法分层：
 	// 在服务端统一清理成环回边，保证所有提示词产出的草稿都是可排版、可发布的 DAG。
 	cycleNotes := stripCycleEdges(&def)
 	engine.RefreshDerived(&def)
+	// 模型自报的能力缺口（先归一化，节点名映射回 id）。
+	modelGaps := normalizeCapabilityGaps(payload.CapabilityGaps, &def)
+	// 兜底 1：被清理掉的未知/越权技能与 MCP 也视为能力缺口（清理前采集）。
+	droppedGaps := CollectDroppedInventoryGaps(&def, inv)
+	// 技能/MCP 必须来自真实清单与角色范围；未知/越权引用剥离并告警。
+	sanitizeNotes := SanitizeInventoryRefs(&def, inv)
+	if len(sanitizeNotes) > 0 {
+		types.NormalizeSopDefinition(&def)
+		engine.RefreshDerived(&def)
+	}
+	// 兜底 2：模型漏报 capability_gaps 时，节点无可用技能/外部 MCP 但任务明显联网则补缺口。
+	baseGaps := append(append([]CapabilityGap{}, modelGaps...), droppedGaps...)
+	gaps := normalizeCapabilityGaps(
+		append(append([]CapabilityGap{}, baseGaps...), FallbackCapabilityGaps(&def, inv, baseGaps)...), &def)
 	// 草稿允许缺执行器（用户还没选角色）；其余结构问题逐条作为 warnings 返回，
 	// 不阻塞——前端要在画布上标出问题，而不是让整份草稿「解析失败」。
 	warnings := engine.ValidateDefinition(&def, true)
+	warnings = append(warnings, sanitizeNotes...)
+	warnings = append(warnings, capabilityGapWarnings(gaps, &def)...)
 	notes := chainMissingEdges(&def)
 	notes = append(notes, cycleNotes...)
-	return &FlowDraft{Definition: def, Warnings: warnings, Notes: notes, Status: "draft"}, nil
+	return &FlowDraft{
+		Definition: def, Warnings: warnings, Notes: notes, Status: "draft",
+		CapabilityGaps: gaps,
+	}, nil
 }
 
 // stripCycleEdges 按 DFS 回边清理流程里的环，返回给用户看的修正说明。
@@ -630,6 +769,12 @@ type Inventory struct {
 	Skills     []string
 	MCPs       []string
 	RejectToBy []string // 允许的打回目标节点 id（按节点逐个校验时由调用方给）
+	// Enforce 为 true 表示 Skills/MCPs 是服务端读取的真实全量清单：即使为空也是
+	// 「确实没有可用项」，不能再按「未提供清单就不限制」放行。
+	Enforce bool `json:"-"`
+	// RoleScopes 按 agent_id 记录执行角色的技能范围（由 RealInventory 读取角色配置生成）。
+	// 节点显式引用技能时，除了「已安装」还要满足角色允许范围。
+	RoleScopes map[string]RoleSkillScope `json:"-"`
 }
 
 // InventoryItem 清单项（id + 展示名）。
@@ -659,6 +804,10 @@ type ApplyOpsResult struct {
 	Definition types.SopDefinition `json:"definition"`
 	Applied    []string            `json:"applied"`
 	Skipped    []OpSkip            `json:"skipped"`
+	// Warnings 是服务端对 AI 产物做的修正说明（如剥离不存在的技能/MCP）。
+	Warnings []string `json:"warnings,omitempty"`
+	// CapabilityGaps 是 AI 识别出的能力缺口（需求没有合适的已安装技能/MCP）。
+	CapabilityGaps []CapabilityGap `json:"capability_gaps,omitempty"`
 }
 
 // ApplyNodeOps 把模型给出的节点编排指令逐条校验后应用到定义副本。
@@ -669,7 +818,8 @@ func (s *AIService) ApplyNodeOps(
 	_ context.Context, def types.SopDefinition, opsJSON string, inv Inventory,
 ) (*ApplyOpsResult, error) {
 	var payload struct {
-		Ops []NodeOp `json:"ops"`
+		Ops            []NodeOp        `json:"ops"`
+		CapabilityGaps []CapabilityGap `json:"capability_gaps"`
 	}
 	if err := json.Unmarshal([]byte(extractJSON(opsJSON)), &payload); err != nil {
 		return nil, fmt.Errorf("%w：%v", ErrSopAIOutputInvalid, err)
@@ -683,9 +833,18 @@ func (s *AIService) ApplyNodeOps(
 		}
 		res.Applied = append(res.Applied, op.Op+"@ "+op.NodeID)
 	}
+	modelGaps := normalizeCapabilityGaps(payload.CapabilityGaps, &work)
+	droppedGaps := CollectDroppedInventoryGaps(&work, inv)
+	sanitizeNotes := SanitizeInventoryRefs(&work, inv)
 	types.NormalizeSopDefinition(&work)
 	engine.RefreshDerived(&work)
+	baseGaps := append(append([]CapabilityGap{}, modelGaps...), droppedGaps...)
+	gaps := normalizeCapabilityGaps(
+		append(append([]CapabilityGap{}, baseGaps...), FallbackCapabilityGaps(&work, inv, baseGaps)...), &work)
 	res.Definition = work
+	res.Warnings = sanitizeNotes
+	res.Warnings = append(res.Warnings, capabilityGapWarnings(gaps, &work)...)
+	res.CapabilityGaps = gaps
 	return res, nil
 }
 
@@ -980,12 +1139,15 @@ func hasString(items []string, v string) bool {
 // ValidateInventoryRefs 校验节点上的技能/MCP 是否都在清单内（返回白话原因）。
 func ValidateInventoryRefs(node *types.SopNode, inv Inventory) string {
 	for _, skill := range node.Skills {
-		if !hasString(inv.Skills, skill) {
+		if (inv.Enforce || len(inv.Skills) > 0) && !hasString(inv.Skills, skill) {
 			return "技能不存在：" + skill
 		}
 	}
 	for _, mcp := range node.MCP {
-		if !hasString(inv.MCPs, mcp) {
+		if isBuiltinMCPServer(mcp) {
+			continue
+		}
+		if (inv.Enforce || len(inv.MCPs) > 0) && !hasString(inv.MCPs, mcp) {
 			return "MCP 服务不存在：" + mcp
 		}
 	}
@@ -996,7 +1158,7 @@ func ValidateInventoryRefs(node *types.SopNode, inv Inventory) string {
 func OrchestrateSystemPrompt(mode string) (string, error) {
 	switch mode {
 	case OrchestrateModeFlow:
-		return "你是 SOP 流程编排助手。只输出一份定义 JSON：{\"nodes\":[...],\"edges\":[...]}。" +
+		return "你是 SOP 流程编排助手。只输出一份定义 JSON：{\"nodes\":[...],\"edges\":[...],\"capability_gaps\":[...]}。" +
 			"节点 type 只能是 agent|script|approval|sop|preview 五种英文值，禁止 subprocess 等其它写法；配置面必须按类型收敛：" +
 			"agent（智能体执行）写 executor、task_prompt、skills、mcp、artifact_outputs；" +
 			"script（确定性脚本）只写 script（Shell 正文），不要写 task_prompt/skills/mcp；" +
@@ -1011,10 +1173,17 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 			"规则：gate_commands 是派生字段不要输出；carry_over 默认 true；" +
 			"artifact_outputs 必须是数组，元素写成对象 {\"name\":\"报告\",\"path\":\"out/report.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}，" +
 			"不要写成字符串；executor 同样必须是对象；" +
+			"skills、mcp 只能从给定清单中原样选择，禁止编造；清单没有合适的就留空或省略（沿用角色默认），" +
+			"不要写不在清单里的名字；" +
 			"skills、mcp、task_refs、acceptance_criteria 只能是字符串数组（如 \"mcp\":[\"know-kb\"]），不要写成对象数组；" +
-			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human。", nil
+			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human。" +
+			"选型规则：确定性外部采集/构建/脚本计算优先用 script；纯分析、写作、审阅用 agent；" +
+			"需要联网/API 但清单里没有合适技能/MCP 时，优先用 script 节点完成确定性采集，不要把不存在的能力写进 skills/mcp。" +
+			"若某步骤找不到合适的技能/MCP（含用户点名但未安装的），在 capability_gaps 里逐条说明：" +
+			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；" +
+			"用户点名但未安装的技能/MCP 不要写进节点 skills/mcp（会被移除），只写进 capability_gaps；没有缺口输出 []。", nil
 	case OrchestrateModeNode:
-		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...]}，op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
+		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...],\"capability_gaps\":[...]}，op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
 			"add_edge 只能从上游指向下游，禁止生成反向边、自环或任何环依赖。" +
 			"改字段前先看节点 type，只改该类型适用的字段：" +
 			"agent→executor/task_prompt/extra_rules/skills/mcp/artifact_outputs；" +
@@ -1023,6 +1192,10 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 			"sop→child_template_id/artifact_outputs；" +
 			"preview→script/preview_entry/artifact_outputs。" +
 			"executor.agent_id / cli_kind / model / skills / mcp 必须来自给定清单，不要编造。" +
+			"选型规则：确定性外部采集/构建/脚本计算优先用 script；纯分析、写作、审阅用 agent；" +
+			"需要联网/API 但清单里没有合适技能/MCP 时，优先用 script 节点完成确定性采集；" +
+			"找不到合适的能力（含用户点名但未安装的技能/MCP）时不要写进 skills/mcp，改写到 capability_gaps：" +
+			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；没有缺口输出 []。" +
 			"artifact_outputs 的元素必须写成对象（{\"name\":...,\"path\":...}），不要写成字符串路径。", nil
 	default:
 		return "", ErrSopAIModeInvalid

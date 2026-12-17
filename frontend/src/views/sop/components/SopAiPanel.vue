@@ -61,6 +61,11 @@
       <ul>
         <li v-for="(item, index) in skipped" :key="index">{{ item.op }}：{{ item.reason }}</li>
       </ul>
+      <div v-if="showsCapabilityLinks" class="sop-skipped-links">
+        <router-link to="/platform/toolbox/skills">{{ $t('settings.skills.title') }}</router-link>
+        <span>/</span>
+        <router-link to="/platform/toolbox/mcp">{{ $t('settings.mcpService') }}</router-link>
+      </div>
     </div>
 
     <div class="sop-ai-footer">
@@ -177,6 +182,10 @@ const session = computed(() => aiStore.sessions[sessionKey.value] || fallbackSes
 const messages = computed(() => session.value.messages);
 const pendingDefinition = computed(() => session.value.pendingDefinition);
 const skipped = computed(() => session.value.skipped);
+// 出现能力缺口/技能/MCP 相关提示时，给出技能管理与 MCP 配置入口（只引导，不自动安装）
+const showsCapabilityLinks = computed(() =>
+  skipped.value.some((item) => /能力缺口|技能|MCP/.test(item.reason)),
+);
 
 const nodeMode = computed(() => !!props.nodeId);
 
@@ -242,7 +251,9 @@ function closeExamples() {
  * 不自动保存、不自动发布。
  */
 function absorbResult(result: SopApplyOpsResult) {
-  session.value.skipped = result.skipped || [];
+  // 把服务端清理未知技能/MCP 的修正说明一并展示，让用户知道模板被改动过
+  const warnings = (result.warnings || []).map((reason) => ({ op: 'inventory', reason }));
+  session.value.skipped = [...(result.skipped || []), ...warnings];
   // 新增节点同样要落位，否则会和已有卡片叠在一起
   session.value.pendingDefinition = result.definition
     ? settleAiPositions(result.definition, props.def)

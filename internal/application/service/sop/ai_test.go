@@ -194,7 +194,99 @@ func TestParseFlowDraftDraftOnly(t *testing.T) {
 	require.Contains(t, draft.Warnings[0], "打回哪一步")
 }
 
-// 执行器写成字符串：kind 简写可归一，角色名这类语义不明的跳过并给白话原因。
+// 服务端真实清单生效时：草稿里 AI 编造的技能/MCP 被剥离并告警，名单内的保留。
+func TestParseFlowDraftWithInventoryStripsUnknownRefs(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	inv := Inventory{
+		Skills:  []string{"gzh-design"},
+		MCPs:    []string{"know-kb", "github"},
+		Enforce: true,
+	}
+	raw := `{"nodes":[{
+		"id":"n1","name":"采集","type":"agent",
+		"skills":["github-trending","gzh-design"],
+		"mcp":["github","web-fetch"],
+		"task_prompt":"抓取数据"
+	}],"edges":[]}`
+	draft, err := svc.ParseFlowDraftWithInventory(context.Background(), raw, inv)
+	require.NoError(t, err)
+	node := draft.Definition.Nodes[0]
+	require.Equal(t, []string{"gzh-design"}, node.Skills, "不在清单的技能被剥离，清单内的保留")
+	require.Equal(t, []string{"github"}, node.MCP, "不在清单的 MCP 被剥离")
+	require.NotEmpty(t, draft.Warnings)
+	require.Contains(t, strings.Join(draft.Warnings, "；"), "github-trending")
+	require.Contains(t, strings.Join(draft.Warnings, "；"), "web-fetch")
+}
+
+// 全部引用都不存在时回退为继承默认（nil），而不是留空数组把能力全关。
+func TestParseFlowDraftWithInventoryAllUnknownFallsBackToDefaults(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	inv := Inventory{Skills: []string{}, MCPs: []string{"know-kb"}, Enforce: true}
+	raw := `{"nodes":[{
+		"id":"n1","name":"采集","type":"agent",
+		"skills":["ghost-skill"],
+		"mcp":["ghost-mcp"],
+		"task_prompt":"抓取数据"
+	}],"edges":[]}`
+	draft, err := svc.ParseFlowDraftWithInventory(context.Background(), raw, inv)
+	require.NoError(t, err)
+	node := draft.Definition.Nodes[0]
+	require.Nil(t, node.Skills, "无有效技能时回退为角色默认（nil）")
+	require.Equal(t, []string{"know-kb"}, node.MCP, "无有效 MCP 时回退为默认 MCP")
+	require.NotEmpty(t, draft.Warnings)
+}
+
+// 能力缺口：结构化字段回传，同时转成白话 warnings（含补装引导）。
+func TestParseFlowDraftWithCapabilityGaps(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	raw := `{"nodes":[{"id":"n1","name":"采集","type":"script","script":"curl https://api.github.com"}],
+		"edges":[],
+		"capability_gaps":[
+			{"node_id":"采集","need":"GitHub MCP","reason":"当前没有启用的 MCP 服务","suggestion":"到 MCP 服务里配置 GitHub MCP"},
+			{"node_id":"n1","need":"  "}
+		]}`
+	draft, err := svc.ParseFlowDraftWithInventory(context.Background(), raw,
+		Inventory{Skills: []string{}, MCPs: []string{"know-kb"}, Enforce: true})
+	require.NoError(t, err)
+	require.Len(t, draft.CapabilityGaps, 1, "空 need 被过滤")
+	gap := draft.CapabilityGaps[0]
+	require.Equal(t, "n1", gap.NodeID, "节点名称映射回 id")
+	require.Equal(t, "GitHub MCP", gap.Need)
+	require.Contains(t, strings.Join(draft.Warnings, "；"), "能力缺口")
+	require.Contains(t, strings.Join(draft.Warnings, "；"), "GitHub MCP")
+	require.Contains(t, strings.Join(draft.Warnings, "；"), "平台设置")
+}
+
+// node 模式同样支持 capability_gaps 输出。
+func TestApplyNodeOpsCapabilityGaps(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	payload := `{"ops":[{"op":"set","node_id":"n1","fields":{"name":"写作"}}],
+		"capability_gaps":[{"node_id":"n1","need":"公众号排版技能","reason":"清单没有合适技能","suggestion":"安装 gzh-design"}]}`
+	res, err := svc.ApplyNodeOps(context.Background(), validDef(), payload,
+		Inventory{Skills: []string{}, MCPs: []string{"know-kb"}, Enforce: true})
+	require.NoError(t, err)
+	require.Len(t, res.CapabilityGaps, 1)
+	require.Equal(t, "公众号排版技能", res.CapabilityGaps[0].Need)
+	require.Contains(t, strings.Join(res.Warnings, "；"), "能力缺口")
+}
+
+// node 模式同样剥离未知技能/MCP 并在 warnings 里说明。
+func TestApplyNodeOpsStripsUnknownInventoryRefs(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	inv := Inventory{Skills: []string{"gzh-design"}, MCPs: []string{"know-kb"}, Enforce: true}
+	ops := `{"ops":[{"op":"set","node_id":"n1","fields":{
+		"skills":["gzh-design","ghost-skill"],"mcp":["ghost-mcp"]
+	}}]}`
+	res, err := svc.ApplyNodeOps(context.Background(), validDef(), ops, inv)
+	require.NoError(t, err)
+	require.Len(t, res.Applied, 1)
+	node := res.Definition.Nodes[1]
+	require.Equal(t, []string{"gzh-design"}, node.Skills)
+	require.Equal(t, []string{"know-kb"}, node.MCP, "未知 MCP 被移除后回退默认")
+	require.NotEmpty(t, res.Warnings)
+	require.Contains(t, strings.Join(res.Warnings, "；"), "ghost-skill")
+	require.Contains(t, strings.Join(res.Warnings, "；"), "ghost-mcp")
+}
 func TestApplyNodeOpsToleratesStringExecutor(t *testing.T) {
 	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
 	ops := `{"ops":[

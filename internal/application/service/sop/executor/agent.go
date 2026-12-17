@@ -741,6 +741,9 @@ func (p *AgentProvider) run(ctx context.Context, req *types.QARequest, opts Exec
 // ---- 技能子集 ----
 
 // ResolveSkills 计算节点实际可用的技能子集（引擎与解析器共用同一份口径）：
+//   - 角色技能模式为 all：nodeSkills 为 nil → nil（沿用角色全部）；
+//     非 nil → 以节点显式清单为准，不再与空 SelectedSkills 求交，否则会变成 0 个；
+//   - 其余模式（selected / 旧数据空串）：
 //   - nodeSkills 为 nil（JSON null / 用户全选）→ 角色的 SelectedSkills 全部；
 //   - nodeSkills 非 nil（含空切片）→ 与角色技能的交集，显式 [] 表示一个都不要；
 //   - 角色为空 → 原样使用 nodeSkills（没有角色就没有可收敛的白名单）。
@@ -749,6 +752,12 @@ func (p *AgentProvider) run(ctx context.Context, req *types.QARequest, opts Exec
 // 反过来会成环（engine 的 Resolver 实现由 service/sop 提供）。
 func ResolveSkills(role *types.CustomAgent, nodeSkills []string) []string {
 	if role == nil {
+		if nodeSkills == nil {
+			return nil
+		}
+		return dedupeSkillNames(nodeSkills)
+	}
+	if role.Config.SkillsSelectionMode == "all" {
 		if nodeSkills == nil {
 			return nil
 		}

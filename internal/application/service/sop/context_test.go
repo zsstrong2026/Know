@@ -50,6 +50,17 @@ func (s stubMCPs) List(_ context.Context, _ uint64) ([]*types.MCPService, error)
 	return s.services, nil
 }
 
+// stubSkills 返回预置的已安装技能（ready + enabled）。
+type stubSkills struct{ names []string }
+
+func (s stubSkills) ListSkillsByTenant(_ context.Context, _ uint64) ([]*types.TenantSkillEntity, error) {
+	out := make([]*types.TenantSkillEntity, 0, len(s.names))
+	for _, name := range s.names {
+		out = append(out, &types.TenantSkillEntity{Name: name, Enabled: true, Status: types.SkillStatusReady})
+	}
+	return out, nil
+}
+
 // stubKBs 返回租户全部 KB。
 type stubKBs struct{ ids []string }
 
@@ -190,13 +201,86 @@ func TestContextResolverMCPNilMeansRoleServices(t *testing.T) {
 	require.Equal(t, "mcp-2", got.MCPServers[0].ID)
 }
 
-func TestContextResolverUnknownMCPNameDropped(t *testing.T) {
+// 显式引用的 MCP 不存在时直接失败（fail fast），不再静默丢弃。
+func TestContextResolverUnknownMCPNameFailsFast(t *testing.T) {
 	r := newTestResolver()
 	run := &types.SopRun{TenantID: 1}
 	node := &types.SopNode{MCP: []string{"know-kb", "gone"}}
+	_, err := r.Resolve(context.Background(), run, node)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "gone")
+	require.Contains(t, err.Error(), "MCP")
+}
+
+// 内置默认 know-kb 未配置服务时保持既有降级语义，不阻断运行。
+func TestContextResolverBuiltinDefaultMCPMissingAllowed(t *testing.T) {
+	r := NewContextResolver(ResolverDeps{MCPs: stubMCPs{}})
+	run := &types.SopRun{TenantID: 1}
+	node := &types.SopNode{MCP: []string{types.SopDefaultMCPServer}}
 	got, err := r.Resolve(context.Background(), run, node)
 	require.NoError(t, err)
-	require.Len(t, got.MCPServers, 1)
+	require.Empty(t, got.MCPServers)
+}
+
+// 节点显式技能未安装：运行期直接报错。
+func TestContextResolverUnknownSkillFailsFast(t *testing.T) {
+	r := NewContextResolver(ResolverDeps{
+		Agents:   stubRoles{role: &types.CustomAgent{ID: "a1", Config: types.CustomAgentConfig{}}},
+		MCPs:     stubMCPs{},
+		Skills:   stubSkills{names: []string{"installed-skill"}},
+		Projects: stubProjects{},
+		Items:    stubItems{},
+	})
+	run := &types.SopRun{TenantID: 1}
+	node := &types.SopNode{
+		Executor: types.SopNodeExecutor{Kind: "platform_agent", AgentID: "a1"},
+		Skills:   []string{"ghost-skill"},
+	}
+	_, err := r.Resolve(context.Background(), run, node)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "ghost-skill")
+}
+
+// 角色为 selected 模式时，节点不能选角色没勾选的技能。
+func TestContextResolverSkillOutsideRoleScopeFailsFast(t *testing.T) {
+	r := NewContextResolver(ResolverDeps{
+		Agents: stubRoles{role: &types.CustomAgent{ID: "a1", Config: types.CustomAgentConfig{
+			SkillsSelectionMode: "selected", SelectedSkills: []string{"allowed"},
+		}}},
+		MCPs:     stubMCPs{},
+		Skills:   stubSkills{names: []string{"allowed", "other"}},
+		Projects: stubProjects{},
+		Items:    stubItems{},
+	})
+	run := &types.SopRun{TenantID: 1}
+	node := &types.SopNode{
+		Executor: types.SopNodeExecutor{Kind: "platform_agent", AgentID: "a1"},
+		Skills:   []string{"other"},
+	}
+	_, err := r.Resolve(context.Background(), run, node)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "other")
+}
+
+// 角色为 all 模式：节点选中的已安装技能不能被空 SelectedSkills 求交成 0 个。
+func TestContextResolverAllModeKeepsNodeSkills(t *testing.T) {
+	r := NewContextResolver(ResolverDeps{
+		Agents: stubRoles{role: &types.CustomAgent{ID: "a1", Config: types.CustomAgentConfig{
+			SkillsSelectionMode: "all",
+		}}},
+		MCPs:     stubMCPs{},
+		Skills:   stubSkills{names: []string{"github-trending"}},
+		Projects: stubProjects{},
+		Items:    stubItems{},
+	})
+	run := &types.SopRun{TenantID: 1}
+	node := &types.SopNode{
+		Executor: types.SopNodeExecutor{Kind: "platform_agent", AgentID: "a1"},
+		Skills:   []string{"github-trending"},
+	}
+	got, err := r.Resolve(context.Background(), run, node)
+	require.NoError(t, err)
+	require.Equal(t, []string{"github-trending"}, got.Skills)
 }
 
 func TestContextResolverModelOverrideWins(t *testing.T) {

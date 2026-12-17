@@ -30,6 +30,8 @@ type TemplateService struct {
 	projects  interfaces.SopProjectRepository
 	// items 用于删除前的占用校验；未注入时跳过校验（仅测试装配会走到）。
 	items interfaces.SopItemRepository
+	// inventory 提供租户真实可用的技能/MCP 清单；未注入时跳过引用校验（仅测试装配会走到）。
+	inventory InventorySource
 }
 
 // NewTemplateService 构造模板服务。
@@ -42,6 +44,12 @@ func NewTemplateService(
 // WithItems 注入事项仓储，启用「模板被事项占用时禁止删除」的校验。
 func (s *TemplateService) WithItems(items interfaces.SopItemRepository) *TemplateService {
 	s.items = items
+	return s
+}
+
+// WithInventory 注入真实资源清单，启用发布前技能/MCP 存在性校验。
+func (s *TemplateService) WithInventory(inv InventorySource) *TemplateService {
+	s.inventory = inv
 	return s
 }
 
@@ -164,17 +172,29 @@ func (s *TemplateService) Publish(
 }
 
 // validateDefinition 校验模板定义并按条返回白话错误；def 为空时用模板当前定义。
-func validateTemplateDefinition(tpl *types.SopTemplate, def *types.SopDefinition) []string {
+//
+// 结构校验之外，注入真实清单时追加技能/MCP 存在性校验：AI 编排可能编造名字，
+// 发布前必须阻断，避免运行期静默失效。
+func (s *TemplateService) validateTemplateDefinition(
+	ctx context.Context, tenantID uint64, tpl *types.SopTemplate, def *types.SopDefinition,
+) ([]string, error) {
 	target := tpl.Definition
 	if def != nil {
 		target = *def
 	}
 	types.NormalizeSopDefinition(&target)
 	errs := engine.ValidateDefinitionWithSelf(&target, tpl.ID, tpl.IsBuiltin)
-	if errs == nil {
-		return []string{}
+	if s.inventory != nil {
+		inv, err := s.inventory.Inventory(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		errs = append(errs, ValidateDefinitionInventory(&target, inv)...)
 	}
-	return errs
+	if errs == nil {
+		return []string{}, nil
+	}
+	return errs, nil
 }
 
 // Validate 发布前校验：可校验传入的未保存定义（设计器草稿），不传则校验已保存定义。
@@ -186,7 +206,7 @@ func (s *TemplateService) Validate(
 	if err != nil {
 		return nil, err
 	}
-	return validateTemplateDefinition(tpl, def), nil
+	return s.validateTemplateDefinition(ctx, tenantID, tpl, def)
 }
 
 // PublishInScope 发布并可选切换模板归属：projectID=nil 保持原归属，
@@ -199,7 +219,10 @@ func (s *TemplateService) PublishInScope(
 	if err != nil {
 		return nil, err
 	}
-	errs := validateTemplateDefinition(tpl, nil)
+	errs, err := s.validateTemplateDefinition(ctx, tenantID, tpl, nil)
+	if err != nil {
+		return nil, err
+	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("%w：%s", ErrSopTemplateInvalid, strings.Join(errs, "；"))
 	}

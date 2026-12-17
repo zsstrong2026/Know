@@ -56,6 +56,8 @@ type RunService struct {
 	items     interfaces.SopItemRepository
 	// launchLog 记录「触发运行」的业务活动；未注入时跳过（活动只是留痕）。
 	launchLog RunLaunchLogger
+	// inventory 提供租户真实可用的技能/MCP 清单；未注入时跳过引用校验。
+	inventory InventorySource
 }
 
 // RunLaunchLogger 是运行创建后写事项活动的窄接口（真实实现 = *ItemService）。
@@ -74,6 +76,12 @@ func NewRunService(
 // WithLaunchLogger 注入触发活动的记录方。
 func (s *RunService) WithLaunchLogger(l RunLaunchLogger) *RunService {
 	s.launchLog = l
+	return s
+}
+
+// WithInventory 注入真实资源清单，启用运行创建前的技能/MCP 存在性校验。
+func (s *RunService) WithInventory(inv InventorySource) *RunService {
+	s.inventory = inv
 	return s
 }
 
@@ -105,6 +113,17 @@ func (s *RunService) Create(
 	// 才因为未知类型报内部错误。
 	if errs := engine.ValidateDefinition(&def, false); len(errs) > 0 {
 		return nil, fmt.Errorf("%w：%s", ErrSopRunDefinitionInvalid, strings.Join(errs, "；"))
+	}
+	// 运行前强校验：节点引用的技能/MCP 必须真实存在，否则在发起时就明确拒绝，
+	// 避免节点跑到一半才因能力缺失静默失败。
+	if s.inventory != nil {
+		inv, err := s.inventory.Inventory(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		if errs := ValidateDefinitionInventory(&def, inv); len(errs) > 0 {
+			return nil, fmt.Errorf("%w：%s", ErrSopRunDefinitionInvalid, strings.Join(errs, "；"))
+		}
 	}
 	// 事项可选：指定时校验归属，并抄下项目的 KB 关联便于执行（Resolver 也查，
 	// 这里只是提前在创建期拦住「拿别人事项 id 发起运行」这类错误）。

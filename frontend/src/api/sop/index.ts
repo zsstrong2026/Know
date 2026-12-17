@@ -779,6 +779,16 @@ export interface SopFlowDraft {
   definition: SopDefinition;
   warnings: string[];
   status: string;
+  /** AI 识别出的能力缺口（需求没有合适的已安装技能/MCP）。 */
+  capability_gaps?: SopCapabilityGap[];
+}
+
+/** 一条能力缺口：某步骤需要的能力当前清单里没有合适项。 */
+export interface SopCapabilityGap {
+  node_id: string;
+  need: string;
+  reason: string;
+  suggestion?: string;
 }
 
 export interface SopInventoryItem {
@@ -807,6 +817,10 @@ export interface SopApplyOpsResult {
   definition: SopDefinition;
   applied: string[];
   skipped: { op: string; reason: string }[];
+  /** 服务端对 AI 产物的修正说明（如剥离不存在的技能/MCP）。 */
+  warnings?: string[];
+  /** AI 识别出的能力缺口（需求没有合适的已安装技能/MCP）。 */
+  capability_gaps?: SopCapabilityGap[];
 }
 
 export interface SopOpSkip {

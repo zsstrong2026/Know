@@ -64,6 +64,47 @@ func TestBuiltinPublishExemptsExecutorCompleteness(t *testing.T) {
 	require.Equal(t, 1, got.Version)
 }
 
+// 发布前强校验：节点引用的技能/MCP 不存在时阻断发布；草稿保存仍允许。
+func TestPublishRejectsUnknownSkillAndMCP(t *testing.T) {
+	svc, db := newTplTestService(t)
+	svc.WithInventory(staticInventory{inv: Inventory{
+		Skills: []string{"gzh-design"}, MCPs: []string{"know-kb"}, Enforce: true,
+	}})
+	ctx := context.Background()
+	tpl := &types.SopTemplate{TenantID: 1, Name: "AI 编造引用", Definition: types.SopDefinition{
+		Nodes: []types.SopNode{{
+			ID: "n1", Name: "采集", Type: "agent",
+			Executor:   types.SopNodeExecutor{Kind: "platform_agent"},
+			Skills:     []string{"github-trending"},
+			MCP:        []string{"github", "web-fetch"},
+			TaskPrompt: "抓取数据",
+			ArtifactOutputs: []types.SopArtifactOutput{{
+				Name: "r", Path: "out/r.md", Required: true,
+				Check: types.SopArtifactCheck{Type: "exists"},
+			}},
+		}},
+	}}
+	require.NoError(t, repository.NewSopTemplateRepo(db).Create(ctx, tpl))
+
+	// 草稿保存允许保留未修正引用
+	require.NoError(t, svc.Save(ctx, 1, tpl))
+
+	// 发布校验阻断并逐条说明
+	errs, err := svc.Validate(ctx, 1, tpl.ID, nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, errs)
+	joined := ""
+	for _, e := range errs {
+		joined += e + "；"
+	}
+	require.Contains(t, joined, "github-trending")
+	require.Contains(t, joined, "web-fetch")
+
+	_, err = svc.Publish(ctx, 1, tpl.ID, "u1")
+	require.ErrorIs(t, err, ErrSopTemplateInvalid)
+	require.Contains(t, err.Error(), "github-trending")
+}
+
 func TestSaveRefreshesDerivedGateCommands(t *testing.T) {
 	svc, db := newTplTestService(t)
 	ctx := context.Background()

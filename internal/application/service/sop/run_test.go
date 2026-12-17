@@ -54,6 +54,27 @@ func seedPublishedTemplate(t *testing.T, db *gorm.DB, schema []string) *types.So
 	return got
 }
 
+// 运行创建前强校验：发布快照里引用不存在的技能/MCP 时直接拒绝，不进队列。
+func TestRunCreateRejectsUnknownInventoryRefs(t *testing.T) {
+	svc, db := newRunTestService(t)
+	svc.WithInventory(staticInventory{inv: Inventory{
+		Skills: []string{"gzh-design"}, MCPs: []string{"know-kb"}, Enforce: true,
+	}})
+	ctx := context.Background()
+	tpl := seedPublishedTemplate(t, db, nil)
+	// 直接改定义并重发一版快照（模拟存量坏模板/手改库）。
+	tpl.Definition.Nodes[0].Skills = []string{"ghost-skill"}
+	tpl.Definition.Nodes[0].MCP = []string{"ghost-mcp"}
+	require.NoError(t, repository.NewSopTemplateRepo(db).Update(ctx, tpl))
+	_, err := repository.NewSopTemplateRepo(db).Publish(ctx, 1, tpl.ID, "u1")
+	require.NoError(t, err)
+
+	_, err = svc.Create(ctx, 1, "u1", CreateRunInput{TemplateID: tpl.ID})
+	require.ErrorIs(t, err, ErrSopRunDefinitionInvalid)
+	require.Contains(t, err.Error(), "ghost-skill")
+	require.Contains(t, err.Error(), "ghost-mcp")
+}
+
 func TestRunCreateRequiresPublishedTemplate(t *testing.T) {
 	svc, db := newRunTestService(t)
 	ctx := context.Background()

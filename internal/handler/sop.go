@@ -62,7 +62,9 @@ type SOPHandler struct {
 	kbSvc    interfaces.KnowledgeBaseService
 	modelSvc interfaces.ModelService
 	// agents 校验项目默认拆解智能体是否属于当前空间；未注入时跳过校验。
-	agents     interfaces.CustomAgentService
+	agents interfaces.CustomAgentService
+	// inventory 提供当前租户真实可用的技能/MCP 清单（AI 编排、发布、运行前校验共用）。
+	inventory  sop.InventorySource
 	credDelete func(ctx context.Context, tenantID uint64, id string) error
 }
 
@@ -96,6 +98,8 @@ type SOPHandlerDeps struct {
 	ModelSvc interfaces.ModelService
 	// Agents 校验项目默认拆解智能体归属；未注入时跳过校验。
 	Agents interfaces.CustomAgentService
+	// Inventory 提供当前租户真实可用的技能/MCP 清单；未注入时编排不做清单校验。
+	Inventory sop.InventorySource
 	// CredDelete 是凭据删除的实现（仓储没有 Delete，接线时给出）。
 	CredDelete func(ctx context.Context, tenantID uint64, id string) error
 }
@@ -111,6 +115,7 @@ func NewSOPHandler(d SOPHandlerDeps) *SOPHandler {
 		schedule:   d.Schedule,
 		credDelete: d.CredDelete, ingest: d.Ingest,
 		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc, agents: d.Agents,
+		inventory: d.Inventory,
 	}
 }
 

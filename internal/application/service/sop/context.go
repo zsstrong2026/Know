@@ -67,6 +67,7 @@ type ResolverDeps struct {
 	Projects    ProjectGetter       // 项目（project 范围的 KB）
 	Items       ItemGetter          // 事项（事项级 KB 覆盖）
 	MCPs        MCPServiceLister    // MCP 服务名 → 真实配置
+	Skills      TenantSkillLister   // 已安装技能（运行期校验节点引用的技能真实可用）
 	KBs         KnowledgeBaseLister // 租户全部 KB（kb_scope=all）
 	Credentials CredentialLister    // CLI 凭据
 }
@@ -84,9 +85,9 @@ func NewContextResolver(d ResolverDeps) *ContextResolver { return &ContextResolv
 
 // Resolve 解析节点的执行上下文。
 //
-// 失败口径：只有「读不到就必须停」的情况才报错（角色读失败、凭据读失败、KB 列表读失败）；
-// 读不到但可以退化的（项目不存在、事项不存在、MCP 名字对不上）按空处理——运行带病
-// 继续比直接失败更符合「用户改完配置重跑一次」的实际操作习惯。
+// 失败口径：除了「读不到就必须停」的情况，节点显式引用的技能/MCP 不存在或不在
+// 角色允许范围内也会直接报错（fail fast）——不再静默降级成「无技能/MCP none」，
+// 否则无人值守运行会产出看似成功、实际没能力的废结果。
 func (r *ContextResolver) Resolve(
 	ctx context.Context, run *types.SopRun, node *types.SopNode,
 ) (engine.ResolvedNode, error) {
@@ -103,6 +104,9 @@ func (r *ContextResolver) Resolve(
 
 	out.Model = r.model(node, role)
 	out.KBIDs = r.knowledgeBaseIDs(ctx, run, node)
+	if err := r.validateNodeSkills(ctx, run, node, role); err != nil {
+		return out, err
+	}
 	out.Skills = executor.ResolveSkills(role, node.Skills)
 
 	servers, err := r.mcpServers(ctx, run, node, role)
@@ -217,8 +221,8 @@ func (r *ContextResolver) allKnowledgeBases(ctx context.Context, run *types.SopR
 // mcpServers 解析节点 MCP：node.MCP 为 nil（未设置）→ 角色配置的全部 MCP；
 // 显式空数组 → 一个都不要；非空 → 按名称（兼容按 id）翻成真实配置。
 //
-// 名字对不上的条目静默丢弃：MCP 服务被删/改名的情形下，硬失败会让用户只看到
-// 一句「MCP 不存在」，而实际执行不需要它也能完成大多数步骤。
+// 显式列出的名字找不到（内置默认 know-kb 除外）直接报错：静默丢掉会让节点在
+// 无提示的情况下失去 MCP 能力，必须让用户看到并修正引用。
 func (r *ContextResolver) mcpServers(
 	ctx context.Context, run *types.SopRun, node *types.SopNode, role *types.CustomAgent,
 ) ([]types.MCPService, error) {
@@ -237,12 +241,80 @@ func (r *ContextResolver) mcpServers(
 		return nil, fmt.Errorf("读取可用 MCP 服务失败：%w", err)
 	}
 	out := make([]types.MCPService, 0, len(names))
+	var missing []string
 	for _, name := range names {
 		if svc := findMCPService(services, name); svc != nil {
 			out = append(out, *svc)
+			continue
 		}
+		if isBuiltinMCPServer(name) {
+			continue // 平台内置默认 MCP：未单独配置时保持既有降级语义
+		}
+		missing = append(missing, name)
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("节点引用的 MCP 服务不存在或未启用：%s", strings.Join(missing, "、"))
 	}
 	return out, nil
+}
+
+// validateNodeSkills 运行期预检节点显式技能：必须已安装且处于角色允许范围。
+//
+// node.Skills 为 nil 表示沿用角色默认技能，不做额外校验；显式清单则逐项检查。
+func (r *ContextResolver) validateNodeSkills(
+	ctx context.Context, run *types.SopRun, node *types.SopNode, role *types.CustomAgent,
+) error {
+	if node.Skills == nil {
+		return nil
+	}
+	requested := dedupeIDs(node.Skills)
+	if len(requested) == 0 {
+		return nil
+	}
+	// 已安装技能校验（未注入技能仓储时跳过，兼容测试装配）。
+	if r.deps.Skills != nil {
+		rows, err := r.deps.Skills.ListSkillsByTenant(ctx, runTenant(run))
+		if err != nil {
+			return fmt.Errorf("读取可用技能失败：%w", err)
+		}
+		installed := make(map[string]bool, len(rows))
+		for _, row := range rows {
+			view := row.ServedView()
+			if view == nil || !view.Enabled {
+				continue
+			}
+			if name := strings.TrimSpace(view.Name); name != "" {
+				installed[name] = true
+			}
+		}
+		var missing []string
+		for _, name := range requested {
+			if !installed[name] {
+				missing = append(missing, name)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("节点引用的技能不存在或未安装：%s", strings.Join(missing, "、"))
+		}
+	}
+	// 角色允许范围校验：selected 只能选角色勾选的技能；none 不允许选任何技能；all 不限。
+	if role != nil {
+		switch role.Config.SkillsSelectionMode {
+		case "selected":
+			var disallowed []string
+			for _, name := range requested {
+				if !containsName(role.Config.SelectedSkills, name) {
+					disallowed = append(disallowed, name)
+				}
+			}
+			if len(disallowed) > 0 {
+				return fmt.Errorf("技能不在执行角色允许范围内：%s", strings.Join(disallowed, "、"))
+			}
+		case "none":
+			return fmt.Errorf("执行角色未启用技能，但节点选择了：%s", strings.Join(requested, "、"))
+		}
+	}
+	return nil
 }
 
 // roleMCPServers 展开角色自己的 MCP 选择（nil=未设置，交给 AgentQA 的默认语义）。

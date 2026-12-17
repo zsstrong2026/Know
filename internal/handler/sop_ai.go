@@ -210,6 +210,37 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 		}
 		def = tpl.Definition
 	}
+	// 清单由服务端从真实配置读取（技能/MCP 不再信任前端传参）。
+	inv := sop.Inventory{
+		Agents: req.Inventory.Agents, CLIs: req.Inventory.CLIs, Models: req.Inventory.Models,
+	}
+	if h.inventory != nil {
+		real, err := h.inventory.Inventory(c.Request.Context(), tenantID)
+		if err != nil {
+			sopAbort(c, err)
+			return
+		}
+		inv.Skills, inv.MCPs, inv.Enforce = real.Skills, real.MCPs, true
+		inv.RoleScopes = real.RoleScopes
+		if len(real.Agents) > 0 {
+			inv.Agents = real.Agents
+		}
+	} else {
+		inv.Skills, inv.MCPs = req.Inventory.Skills, req.Inventory.MCPs
+	}
+	// 提示词清单：node 模式按目标节点所选角色的技能范围收窄，AI 只能看到该角色可用的技能；
+	// flow 模式保留全量并附带角色范围说明，由模型按角色约束选择。
+	promptInv := inv
+	if req.Mode == sop.OrchestrateModeNode && strings.TrimSpace(req.NodeID) != "" {
+		for i := range def.Nodes {
+			if def.Nodes[i].ID == req.NodeID {
+				promptInv = sop.ScopedInventoryForNode(inv, &def.Nodes[i])
+				break
+			}
+		}
+	}
+	prompt := req.Instruction + "\n\n" + sop.InventoryPromptBlock(promptInv)
+
 	if req.Mode == sop.OrchestrateModeFlow {
 		// flow 模式：模型输出整份定义；这里只做解析与校验，不自动落库。
 		runner, ok := h.aiRunner()
@@ -219,13 +250,13 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 		}
 		system, _ := sop.OrchestrateSystemPrompt(sop.OrchestrateModeFlow)
 		text, _, err := runner.Ask(c.Request.Context(), sop.AIRequest{
-			TenantID: tenantID, System: system, Prompt: req.Instruction,
+			TenantID: tenantID, System: system, Prompt: prompt,
 		})
 		if err != nil {
 			sopAbort(c, sopClientf("AI 生成失败：%v", err))
 			return
 		}
-		draft, err := h.ai.ParseFlowDraft(c.Request.Context(), text)
+		draft, err := h.ai.ParseFlowDraftWithInventory(c.Request.Context(), text, inv)
 		if err != nil {
 			sopAbort(c, err)
 			return
@@ -242,15 +273,11 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 	}
 	system, _ := sop.OrchestrateSystemPrompt(sop.OrchestrateModeNode)
 	text, _, err := runner.Ask(c.Request.Context(), sop.AIRequest{
-		TenantID: tenantID, System: system, Prompt: req.Instruction,
+		TenantID: tenantID, System: system, Prompt: prompt,
 	})
 	if err != nil {
 		sopAbort(c, sopClientf("AI 生成失败：%v", err))
 		return
-	}
-	inv := sop.Inventory{
-		Agents: req.Inventory.Agents, CLIs: req.Inventory.CLIs, Models: req.Inventory.Models,
-		Skills: req.Inventory.Skills, MCPs: req.Inventory.MCPs,
 	}
 	res, err := h.ai.ApplyNodeOps(c.Request.Context(), def, text, inv)
 	if err != nil {

@@ -47,9 +47,9 @@ func TestRenderTaskBookInjectsItemAIAnalysis(t *testing.T) {
 	in := TaskBookInput{
 		Node: types.SopNode{ID: "n2", Name: "实现", TaskPrompt: "按方案实现"},
 		Item: &types.SopItem{
-			Title:      "站点天气",
+			Title:       "站点天气",
 			Description: "在站点详情页展示天气",
-			DomainData: map[string]any{"ai_analysis": "建议只做展示，不做推送；接口按城市聚合。"},
+			DomainData:  map[string]any{"ai_analysis": "建议只做展示，不做推送；接口按城市聚合。"},
 		},
 	}
 	out := RenderTaskBook(in)
@@ -73,7 +73,8 @@ func TestRenderTaskBookInjectsItemAIAnalysis(t *testing.T) {
 	require.Contains(t, clipped, "事项 AI 分析结论")
 }
 
-func TestRenderTaskBookLegacyPlaceholders(t *testing.T) {	in := TaskBookInput{
+func TestRenderTaskBookLegacyPlaceholders(t *testing.T) {
+	in := TaskBookInput{
 		Node:            types.SopNode{ID: "n1", TaskPrompt: "处理 {{input}}，参考 {{upstream}}，意见 {{feedback}}"},
 		Item:            &types.SopItem{Title: "T", Description: "D"},
 		UpstreamOutputs: map[string]string{"n0": "U"},
@@ -96,6 +97,22 @@ func TestResolveSkills(t *testing.T) {
 	}
 	if got := ResolveSkills(role, []string{}); len(got) != 0 {
 		t.Fatalf("explicit empty should mean none: %v", got)
+	}
+}
+
+// 角色技能模式为 all 时：节点显式技能不能被空 SelectedSkills 求交成 0 个；nil 仍表示全部。
+func TestResolveSkillsAllMode(t *testing.T) {
+	role := &types.CustomAgent{}
+	role.Config.SkillsSelectionMode = "all"
+	if got := ResolveSkills(role, nil); got != nil {
+		t.Fatalf("all mode nil should stay nil (inherit all): %v", got)
+	}
+	got := ResolveSkills(role, []string{"github-trending", "github-trending"})
+	if len(got) != 1 || got[0] != "github-trending" {
+		t.Fatalf("all mode explicit skills should be kept: %v", got)
+	}
+	if got := ResolveSkills(role, []string{}); len(got) != 0 {
+		t.Fatalf("all mode explicit empty should mean none: %v", got)
 	}
 }
 

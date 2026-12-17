@@ -1340,28 +1340,40 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		return reg
 	}))
 	must(container.Provide(func(
+		mcps interfaces.MCPServiceRepository, skills repository.TenantSkillRepository,
+		agents interfaces.CustomAgentRepository,
+	) *sop.RealInventory {
+		// 注入角色仓储：清单会携带可用角色及其技能范围，用于按角色收窄技能选择。
+		return sop.NewRealInventory(mcps, skills).WithRoles(agents)
+	}))
+	must(container.Provide(func(
 		agents interfaces.CustomAgentRepository, projects interfaces.SopProjectRepository,
 		items interfaces.SopItemRepository, mcps interfaces.MCPServiceRepository,
+		skills repository.TenantSkillRepository,
 		kbs interfaces.KnowledgeBaseRepository, creds interfaces.SopCredentialRepository,
 	) *sop.ContextResolver {
 		return sop.NewContextResolver(sop.ResolverDeps{
-			Agents: agents, Projects: projects, Items: items, MCPs: mcps, KBs: kbs, Credentials: creds,
+			Agents: agents, Projects: projects, Items: items, MCPs: mcps, Skills: skills,
+			KBs: kbs, Credentials: creds,
 		})
 	}))
 	must(container.Provide(func(
 		templates interfaces.SopTemplateRepository, projects interfaces.SopProjectRepository,
-		items interfaces.SopItemRepository,
+		items interfaces.SopItemRepository, inv *sop.RealInventory,
 	) *sop.TemplateService {
-		// 注入事项仓储：删除模板前校验是否还有未闭环事项在用。
-		return sop.NewTemplateService(templates, projects).WithItems(items)
+		// 注入事项仓储：删除模板前校验是否还有未闭环事项在用；
+		// 注入真实清单：发布前拦截 AI 编造的技能/MCP 引用。
+		return sop.NewTemplateService(templates, projects).WithItems(items).WithInventory(inv)
 	}))
 	must(container.Provide(func(
 		templates interfaces.SopTemplateRepository, runs interfaces.SopRunRepository,
 		projects interfaces.SopProjectRepository, items interfaces.SopItemRepository,
-		itemSvc *sop.ItemService,
+		itemSvc *sop.ItemService, inv *sop.RealInventory,
 	) *sop.RunService {
-		// 创建运行后回写事项的最近运行 id，并记一条「触发运行」业务活动。
-		return sop.NewRunService(templates, runs, projects, items).WithLaunchLogger(itemSvc)
+		// 创建运行后回写事项的最近运行 id，并记一条「触发运行」业务活动；
+		// 创建前按真实清单校验技能/MCP 是否存在。
+		return sop.NewRunService(templates, runs, projects, items).
+			WithLaunchLogger(itemSvc).WithInventory(inv)
 	}))
 	must(container.Provide(sop.NewEventHub))
 	// AI 助手：问答复用 AgentQA 运行时（会话/消息/技能/MCP），事项读与澄清写用真实服务。
@@ -1580,7 +1592,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		trigger *sop.TriggerService, itemSchedule *sop.ItemScheduleService,
 		ingest *sop.ArchiveService, notes *sop.NotesService, brief *sop.BriefService,
 		kbSvc interfaces.KnowledgeBaseService, modelSvc interfaces.ModelService,
-		agentSvc interfaces.CustomAgentService,
+		agentSvc interfaces.CustomAgentService, inv *sop.RealInventory,
 	) *handler.SOPHandler {
 		return handler.NewSOPHandler(handler.SOPHandlerDeps{
 			Projects: projects, Runs: runs, Items: items, Templates: templates,
@@ -1588,6 +1600,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Approvals: approvals, Triggers: triggers, Creds: creds, CredSvc: credSvc,
 			Trigger: trigger, Schedule: itemSchedule, Ingest: ingest,
 			Notes: notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
+			Inventory: inv,
 			CredDelete: func(ctx context.Context, tenantID uint64, id string) error {
 				return creds.Delete(ctx, tenantID, id)
 			},
