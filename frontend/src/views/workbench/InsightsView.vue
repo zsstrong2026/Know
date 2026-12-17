@@ -691,60 +691,87 @@
           <b><t-icon name="chart-analytics" size="13px" />就这份说明书追问</b>
           <p>上下文限定为本次自我洞悉 + 它引用的主题报告与证据集。</p>
         </div>
-        <div class="toc">
-          <a v-for="layer in self?.content?.layers ?? []" :key="layer.no" :href="`#ins-layer-${layer.no}`">
-            L{{ layer.no }} {{ layerTitle(layer) }}
-          </a>
-        </div>
-        <div class="src-box-wrap">
-          <div class="src-box">
-            <b>这次综合了什么</b>
-            <div v-for="t in store.builtinThemes" :key="t.id" class="src-row">
-              <span>{{ t.name }}</span><em>{{ t.report_count }} 份报告</em>
-            </div>
-            <div class="src-row" style="border-top: 1px solid var(--sop-line); margin-top: 5px; padding-top: 5px">
-              <span>工作知识库</span><em>{{ store.docCount }} 篇文档</em>
-            </div>
-            <div class="src-row gate">
-              <span>生成条件</span><em>{{ self?.gate.completed ?? 0 }} / {{ self?.gate.required ?? 6 }} 已满足</em>
-            </div>
-          </div>
-        </div>
-        <div class="chat">
-          <div
-            v-for="m in store.selfMessages"
-            :key="m.id"
-            class="msg"
-            :class="m.role === 'user' ? 'user' : 'ai'"
+        <!-- Tab 分离：追问与「导航 / 来源」互斥显示，避免两块固定内容把对话区挤得只剩几行 -->
+        <div class="rail-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="rail-tab"
+            :class="{ 'is-on': selfRailTab === 'ask' }"
+            :aria-selected="selfRailTab === 'ask'"
+            @click="selfRailTab = 'ask'"
           >
-            <template v-if="m.role === 'assistant'">
+            追问助手
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="rail-tab"
+            :class="{ 'is-on': selfRailTab === 'nav' }"
+            :aria-selected="selfRailTab === 'nav'"
+            @click="selfRailTab = 'nav'"
+          >
+            导航 · 来源
+          </button>
+        </div>
+        <template v-if="selfRailTab === 'ask'">
+          <div class="chat">
+            <div
+              v-for="m in store.selfMessages"
+              :key="m.id"
+              class="msg"
+              :class="m.role === 'user' ? 'user' : 'ai'"
+            >
+              <template v-if="m.role === 'assistant'">
+                <div class="ai-name">洞察助手</div>
+                <div class="ai-body">{{ plainAnswer(m.content) }}</div>
+              </template>
+              <template v-else>{{ m.content }}</template>
+            </div>
+            <div v-if="selfAsking" class="msg ai">
               <div class="ai-name">洞察助手</div>
-              <div class="ai-body">{{ plainAnswer(m.content) }}</div>
-            </template>
-            <template v-else>{{ m.content }}</template>
-          </div>
-          <div v-if="selfAsking" class="msg ai">
-            <div class="ai-name">洞察助手</div>
-            <div class="ai-body">正在基于这份说明书作答…</div>
-          </div>
-          <div v-else-if="!store.selfMessages.length" class="msg ai">
-            <div class="ai-name">洞察助手</div>
-            <div class="ai-body">
-              可以问：某个维度为什么这样判断、两层的结论是否冲突、想补哪一块证据。回答只使用这份说明书与各主题报告的结论摘要。
+              <div class="ai-body">正在基于这份说明书作答…</div>
+            </div>
+            <div v-else-if="!store.selfMessages.length" class="msg ai">
+              <div class="ai-name">洞察助手</div>
+              <div class="ai-body">
+                可以问：某个维度为什么这样判断、两层的结论是否冲突、想补哪一块证据。回答只使用这份说明书与各主题报告的结论摘要。
+              </div>
             </div>
           </div>
-        </div>
-        <div class="ask-input">
-          <div class="ask-box">
-            <textarea
-              v-model="selfAsk"
-              :disabled="!selfReady"
-              :placeholder="selfReady ? '比如：我为什么在压力下更容易回避冲突？' : '生成说明书后可追问'"
-              @keydown.enter.exact.prevent="sendSelfAsk"
-            />
-            <button class="send" :disabled="selfAsking || !selfReady" @click="sendSelfAsk">
-              <t-icon name="arrow-right" size="12px" />
-            </button>
+          <div class="ask-input">
+            <div class="ask-box">
+              <textarea
+                v-model="selfAsk"
+                :disabled="!selfReady"
+                :placeholder="selfReady ? '比如：我为什么在压力下更容易回避冲突？' : '生成说明书后可追问'"
+                @keydown.enter.exact.prevent="sendSelfAsk"
+              />
+              <button class="send" :disabled="selfAsking || !selfReady" @click="sendSelfAsk">
+                <t-icon name="arrow-right" size="12px" />
+              </button>
+            </div>
+          </div>
+        </template>
+        <div v-else class="rail-nav-panel">
+          <div class="toc">
+            <a v-for="layer in self?.content?.layers ?? []" :key="layer.no" :href="`#ins-layer-${layer.no}`">
+              L{{ layer.no }} {{ layerTitle(layer) }}
+            </a>
+          </div>
+          <div class="src-box-wrap">
+            <div class="src-box">
+              <b>这次综合了什么</b>
+              <div v-for="t in store.builtinThemes" :key="t.id" class="src-row">
+                <span>{{ t.name }}</span><em>{{ t.report_count }} 份报告</em>
+              </div>
+              <div class="src-row" style="border-top: 1px solid var(--sop-line); margin-top: 5px; padding-top: 5px">
+                <span>工作知识库</span><em>{{ store.docCount }} 篇文档</em>
+              </div>
+              <div class="src-row gate">
+                <span>生成条件</span><em>{{ self?.gate.completed ?? 0 }} / {{ self?.gate.required ?? 6 }} 已满足</em>
+              </div>
+            </div>
           </div>
         </div>
       </aside>
@@ -1380,6 +1407,8 @@ const reportAsk = ref('')
 const asking = ref(false)
 const selfAsk = ref('')
 const selfAsking = ref(false)
+/** 右侧栏 Tab：追问 / 导航·来源；发起追问时自动切回追问，收起导航与来源 */
+const selfRailTab = ref<'ask' | 'nav'>('ask')
 const savingDoc = ref(false)
 const scopeLabel = computed(() => {
   const parts: string[] = []
@@ -1416,6 +1445,8 @@ async function sendSelfAsk() {
   const text = selfAsk.value.trim()
   if (!text || selfAsking.value || !selfReady.value) return
   selfAsk.value = ''
+  // 回复期间收起导航与来源，保证对话区完整可见
+  selfRailTab.value = 'ask'
   selfAsking.value = true
   try {
     await store.askSelf(text)
@@ -2479,6 +2510,11 @@ blockquote { margin: 0 0 10px; padding: 11px 13px; border-left: 2px solid var(--
 .ask-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--sop-line); }
 .ask-head b { font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
 .ask-head p { margin: 4px 0 0; font-size: 10.5px; color: var(--sop-muted); line-height: 1.6; }
+.rail-tabs { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--sop-line); }
+.rail-tab { flex: 1; height: 26px; border: 1px solid transparent; border-radius: 7px; background: transparent; font-size: 11.5px; color: var(--sop-muted); cursor: pointer; }
+.rail-tab:hover { color: var(--sop-ink); }
+.rail-tab.is-on { background: var(--sop-card); border-color: var(--sop-line); color: var(--sop-moss); font-weight: 600; box-shadow: var(--sop-shadow-panel); }
+.rail-nav-panel { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
 .toc { padding: 10px 16px; border-bottom: 1px solid var(--sop-line); }
 .toc a { display: block; font-size: 11.5px; color: var(--sop-ink-2); text-decoration: none; padding: 4px 0; }
 .toc a:hover { color: var(--sop-moss); }

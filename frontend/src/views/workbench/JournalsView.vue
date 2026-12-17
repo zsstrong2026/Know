@@ -130,7 +130,21 @@
             <i v-if="hasItemTag(tag)" />
             {{ tag.name }}
           </button>
-          <span v-for="tag in extraTags" :key="tag.id" class="j-chip j-chip-tag">{{ tag.name }}</span>
+          <!-- 非系统标签：已挂在当前手记上，选中态与系统标签一致（苔绿浅底 + 圆点） -->
+          <span v-for="tag in extraTags" :key="tag.id" class="j-chip j-chip-tag">
+            <i />
+            {{ tag.name }}
+          </span>
+          <!-- 添加按钮：打开标签弹窗，勾选已有标签或新建后与当前手记关联 -->
+          <button
+            class="j-chip j-chip-add"
+            type="button"
+            :title="t('workbench.tags.title')"
+            :aria-label="t('workbench.tags.title')"
+            @click="tagsOpen = true"
+          >
+            <t-icon name="add" size="12px" />
+          </button>
         </div>
       </header>
 
@@ -327,6 +341,9 @@
     <!-- 反向链接：空白页「展示」入口 -->
     <BacklinksDialog v-model:visible="backlinksOpen" :item-id="currentItemId" />
 
+    <!-- 标签弹窗：与事项详情共用同一组件，勾选即生效 -->
+    <ItemTagDialog v-model:visible="tagsOpen" :item-id="currentItemId" @changed="onTagsChanged" />
+
     <!-- 画布文档卡片详情：点击卡片标题栏打开，只读预览全文（与条目页一致） -->
     <NoteDetailDrawer
       v-if="currentEntry"
@@ -380,6 +397,7 @@ import JournalMonthPanel from './components/JournalMonthPanel.vue'
 import PageAILayer from './components/PageAILayer.vue'
 import TemplatePicker from './components/TemplatePicker.vue'
 import BacklinksDialog from './components/BacklinksDialog.vue'
+import ItemTagDialog from './components/ItemTagDialog.vue'
 import NoteDetailDrawer from './components/NoteDetailDrawer.vue'
 import CanvasRelationsDialog from './components/CanvasRelationsDialog.vue'
 import RelationCardLayer from './components/RelationCardLayer.vue'
@@ -609,6 +627,13 @@ async function commitTitle() {
 
 /** 条目标签：详情接口不带 tags，切条目后单独拉一次 */
 const itemTags = ref<WorkbenchTag[]>([])
+/** 标签弹窗开关 */
+const tagsOpen = ref(false)
+
+/** 弹窗内增删标签后重新拉取当前条目标签，让标题下方胶囊同步 */
+function onTagsChanged() {
+  void loadItemTags(currentItemId.value)
+}
 /** 系统标签（工作 / 生活）：标题下方以胶囊呈现，点击即切换。 */
 const systemTags = ref<WorkbenchTag[]>([])
 /** 非系统标签：只做展示，不参与切换 */
@@ -1167,6 +1192,8 @@ async function openEntry(id: string) {
     session.destroy()
     await nextTick()
     await session.mount()
+    // 新建的空白 Journal（快照版本仍为 0）打开后自动聚焦首行，光标默认可见（与条目页一致）
+    if (item.snapshot_version === 0) void session.focusFirstLine()
     void loadItemTags(id)
   } catch (error) {
     loadError.value = workbenchErrorCode(error) !== WORKBENCH_ERROR.notFound
@@ -1618,7 +1645,29 @@ void (async () => {
   }
 }
 
-.j-chip-tag { background: var(--sop-surface-soft); }
+/* 自定义标签的选中态：与系统标签选中态（苔绿浅底 + 苔绿文字 + 圆点）同规格 */
+.j-chip-tag {
+  border-color: color-mix(in srgb, var(--sop-moss) 25%, transparent);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+}
+
+/* 标签添加按钮：与胶囊等高，悬停用品牌苔绿提示可点 */
+.j-chip-add {
+  padding: 0 6px;
+  cursor: pointer;
+  color: var(--sop-muted);
+  transition:
+    border-color var(--app-motion-fast) ease,
+    color var(--app-motion-fast) ease,
+    background var(--app-motion-fast) ease;
+
+  &:hover {
+    border-color: var(--sop-moss);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+  }
+}
 
 /* 手记动作：Teleport 到工作台顶栏，左组动作 + 右侧视图/归档 */
 .j-acts {

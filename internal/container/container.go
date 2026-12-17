@@ -772,7 +772,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			discard = cfg.Workbench.ProfileDiscardThreshold
 		}
 		return profilesvc.NewService(profilesvc.Deps{
-			Repo:    profileRepo,
+			Repo: profileRepo,
 			Sources: profilesvc.NewRepoSources(profilesvc.SourcesDeps{
 				Memory: memRepo, Insights: insightRepo, Todo: todoRepo, Runs: runs,
 			}),
@@ -1481,6 +1481,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	}))
 	must(container.Invoke(wireSOPToolsToAgents))
 	must(container.Invoke(wireProfileToolsToAgents))
+	must(container.Invoke(wireMeetingProfile))
 	// 项目黑板与简报（T59/T60/T61）：黑板是唯一事实来源，简报只是它的投影。
 	// 依赖方向固定为 BriefService ← NotesService ← Engine.OnRunFinal，无环。
 	must(container.Provide(func(

@@ -37,6 +37,7 @@ type meetingEngine struct {
 	kbService       interfaces.KnowledgeBaseService     // 产物生成：展开参会智能体的 all 模式知识库范围
 	userService     interfaces.UserService              // 解析会议创建者用户名（供智能体 @用户名 向用户提问）
 	temporaryDocs   interfaces.TemporaryDocumentService // 会议文件：读取用户上传文件并注入发言上下文
+	profileReader   MeetingProfileReader                // 用户画像：注入发言上下文，让讨论贴合用户实际
 	redis           *redis.Client
 	broadcaster     *MeetingBroadcaster
 	cfg             *config.Config
@@ -1046,8 +1047,9 @@ func (e *meetingEngine) buildTurnQuery(
 	ctx context.Context, room *types.MeetingRoom, replyTo *types.MeetingMessage, agentID string,
 	participants []*types.MeetingParticipant, kbIDs []string, userName string, tc *meetingTurnContext,
 ) builtTurnQuery {
-	// 会议文件资料前置注入：所有议题的发言都基于同一批用户上传文件
-	attachmentCtx := e.meetingAttachmentContext(ctx, room, replyTo.Content)
+	// 会议文件资料与用户画像前置注入：所有议题的发言都基于同一批用户上传文件并了解用户背景；
+	// 画像片段随 attachmentCtx 一并传入盲投快照路径，实时与盲投保持同一口径。
+	attachmentCtx := e.meetingProfileContext(ctx) + e.meetingAttachmentContext(ctx, room, replyTo.Content)
 	if tc != nil {
 		return e.buildSnapshotTurnQuery(room, replyTo, agentID, participants, kbIDs, userName, attachmentCtx, tc)
 	}

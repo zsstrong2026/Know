@@ -273,7 +273,7 @@
         </div>
       </div>
       <div class="gt-body">
-        <div v-for="row in ganttRows" :key="row.rowId" class="gt-row">
+        <div v-for="row in ganttRows" :key="row.rowId" class="gt-row" @click="onRowClick(row)">
           <div class="gt-label">
             <span class="tpri" :class="priorityClass(row.priority)">{{ row.priority || '—' }}</span>
             <span class="gt-name">{{ row.title || t('workbench.item.untitled') }}</span>
@@ -285,6 +285,7 @@
               :class="[priorityClass(row.priority), { 'is-over': isOverdue(row), 'is-dragging': dragRowId === row.rowId }]"
               :style="{ left: `${row.bar.left}%`, width: `${row.bar.width}%` }"
               @pointerdown="onBarPointerDown(row, $event, 'move')"
+              @click.stop="onRowClick(row)"
             >
               <span class="gt-handle is-start" @pointerdown.stop="onBarPointerDown(row, $event, 'start')" />
               <span class="gt-bar-label">{{ row.barLabel }}</span>
@@ -784,8 +785,19 @@ function onBarPointerUp() {
   drag.value = null
   dragRowId.value = ''
   if (!state || !state.delta) return
+  // 拖完松手浏览器仍会在行 / 条上补发一次 click，屏蔽掉，避免顺带打开详情抽屉
+  suppressOpenUntil = Date.now() + 300
   const range = applyDragDelta(state)
   emit('move-range', { rowId: state.rowId, ...range })
+}
+
+// 拖拽结束后的短暂时间窗内不响应打开详情（同 GanttView 的处理）
+let suppressOpenUntil = 0
+
+/** 点击事项行（左列或右侧时间轴空白处）或条身：打开行详情抽屉 */
+function onRowClick(row: TodoRow) {
+  if (Date.now() < suppressOpenUntil) return
+  emit('open', row)
 }
 
 /** 每行的条：拖拽中就按预览位置画，宽度按天数换算成百分比；完全落在窗口外的行不画 */
@@ -2359,6 +2371,8 @@ function priorityClass(priority: string): string {
   color: var(--sop-moss);
   white-space: nowrap;
   overflow: hidden;
+  /* 宽度按天数百分比算：必须含内边距与边框，否则条的右端会越过截止日列线 */
+  box-sizing: border-box;
   cursor: grab;
   user-select: none;
 

@@ -219,6 +219,34 @@
       :publishing="publishing"
       @confirm="publish"
     />
+
+    <!-- 返回模板库前校验未保存改动：可保存草稿后返回、直接返回或取消 -->
+    <t-dialog
+      v-if="leaveConfirmOpen"
+      :visible="true"
+      width="440px"
+      placement="center"
+      :header="$t('sop.designer.leaveTitle')"
+      :confirm-btn="null"
+      :cancel-btn="null"
+      :close-on-overlay-click="!saving"
+      @close="cancelLeave"
+    >
+      <div class="sop-leave">
+        <p class="sop-leave-body">{{ $t('sop.designer.leaveBody') }}</p>
+        <div class="sop-leave-foot">
+          <t-button variant="outline" :disabled="saving" @click="cancelLeave">
+            {{ $t('common.cancel') }}
+          </t-button>
+          <t-button variant="outline" :disabled="saving" @click="leaveToList">
+            {{ $t('sop.designer.leaveDiscard') }}
+          </t-button>
+          <t-button theme="primary" :loading="saving" @click="saveAndLeave">
+            {{ $t('sop.designer.leaveSave') }}
+          </t-button>
+        </div>
+      </div>
+    </t-dialog>
   </div>
 </template>
 
@@ -341,6 +369,9 @@ const history = new SnapshotHistory<SopDefinition>(50);
 const saving = ref(false);
 const publishing = ref(false);
 const publishOpen = ref(false);
+const leaveConfirmOpen = ref(false);
+/** 最近一次加载或保存时的定义快照，用于判断画布是否有未保存改动 */
+let savedSnapshot = '';
 const zoom = ref(1);
 const minimap = ref(false);
 const pendingSource = ref<{ nodeId: string; kind: 'success' | 'reject' } | null>(null);
@@ -363,6 +394,23 @@ onViewportChange((viewport) => {
 });
 
 const readonly = computed(() => !!template.value?.is_builtin);
+
+/** 键排序后的稳定序列化：避免字段顺序变化导致误判为有改动 */
+function stableSnapshot(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableSnapshot).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableSnapshot(record[key])}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+const hasUnsavedChanges = computed(
+  () => !readonly.value && !!template.value && stableSnapshot(definition.value) !== savedSnapshot,
+);
 
 // 标题就地重命名：草稿态可编辑，内置模板只读
 const editingName = ref(false);
@@ -910,6 +958,7 @@ async function load() {
     // 避免用户看到卡片贴靠或重叠的不可读画布
     const needsLayout = tpl.is_builtin || isCollapsedLayout(loaded) || isTightLayout(loaded);
     definition.value = needsLayout ? autoLayout(stripCycleEdges(loaded).definition) : loaded;
+    savedSnapshot = stableSnapshot(definition.value);
     history.reset();
     history.push(definition.value);
     selectedEdgeId.value = '';
@@ -924,15 +973,19 @@ async function load() {
   }
 }
 
-async function saveDraft() {
-  if (!template.value) return;
+/** 保存草稿；返回是否成功，供「保存并返回」决定是否导航 */
+async function saveDraft(): Promise<boolean> {
+  if (!template.value) return false;
   saving.value = true;
   try {
     const tpl = await updateTemplate(template.value.id, { definition: definition.value });
     template.value = tpl;
+    savedSnapshot = stableSnapshot(definition.value);
     MessagePlugin.success(t('sop.designer.saved'));
+    return true;
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('sop.designer.saveFailed'));
+    return false;
   } finally {
     saving.value = false;
   }
@@ -1007,7 +1060,30 @@ async function copyBuiltin() {
 }
 
 function backToList() {
+  if (saving.value) return;
+  if (!hasUnsavedChanges.value) {
+    leaveToList();
+    return;
+  }
+  leaveConfirmOpen.value = true;
+}
+
+function cancelLeave() {
+  if (saving.value) return;
+  leaveConfirmOpen.value = false;
+}
+
+function leaveToList() {
+  leaveConfirmOpen.value = false;
   void router.push({ name: 'sopTemplates' });
+}
+
+/** 弹窗内「保存草稿并返回」：保存失败时留在弹窗，允许重试或取消 */
+async function saveAndLeave() {
+  if (saving.value) return;
+  const ok = await saveDraft();
+  if (!ok) return;
+  leaveToList();
 }
 
 onMounted(() => {

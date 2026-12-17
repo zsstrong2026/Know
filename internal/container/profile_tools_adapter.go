@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/service"
 	profilesvc "github.com/Tencent/WeKnora/internal/application/service/profile"
 	workbenchservice "github.com/Tencent/WeKnora/internal/application/service/workbench"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -82,4 +83,49 @@ func wireProfileToolsToAgents(agents interfaces.AgentService, svc *profilesvc.Se
 		return
 	}
 	setter.SetProfileLookup(profileToolsAdapter{inner: svc})
+}
+
+// meetingProfileAdapter 把 *profile.Service 适配成 service.MeetingProfileReader。
+type meetingProfileAdapter struct {
+	inner *profilesvc.Service
+}
+
+// ReadProfileFacts 实现 service.MeetingProfileReader：按三域返回可读条目。
+func (a meetingProfileAdapter) ReadProfileFacts(
+	ctx context.Context, tenantID uint64, ownerID string,
+) ([]service.MeetingProfileFact, error) {
+	if a.inner == nil {
+		return nil, nil
+	}
+	domains, err := a.inner.LookupForTool(ctx, tenantID, ownerID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	facts := make([]service.MeetingProfileFact, 0)
+	for _, d := range domains {
+		for _, it := range d.Items {
+			facts = append(facts, service.MeetingProfileFact{
+				Domain: d.Domain, Name: it.Name, Value: it.Value, Unconfirmed: it.Unconfirmed,
+			})
+		}
+	}
+	return facts, nil
+}
+
+// meetingProfileSetter 是会议引擎注入画像读取器的最小接口面。
+type meetingProfileSetter interface {
+	SetProfileReader(service.MeetingProfileReader)
+}
+
+// wireMeetingProfile 把画像服务注入会议引擎：各智能体发言时读取当前用户画像并注入上下文。
+func wireMeetingProfile(engine interfaces.MeetingEngine, svc *profilesvc.Service) {
+	if engine == nil || svc == nil {
+		return
+	}
+	setter, ok := engine.(meetingProfileSetter)
+	if !ok {
+		logger.Warn(context.Background(), "[Profile] meeting engine does not implement SetProfileReader; profile unavailable in meetings")
+		return
+	}
+	setter.SetProfileReader(meetingProfileAdapter{inner: svc})
 }
