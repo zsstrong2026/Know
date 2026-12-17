@@ -101,7 +101,7 @@
             size="small"
             theme="primary"
             :loading="publishing === tpl.id"
-            @click="publish(tpl)"
+            @click="openPublish(tpl)"
           >
             {{ $t('sop.tpl.publish') }}
           </t-button>
@@ -142,6 +142,17 @@
       v-model:visible="createOpen"
       :creating="creating"
       @submit="createNew"
+    />
+
+    <!-- 发布范围选择：项目级 / 全局级 -->
+    <SopPublishDialog
+      v-if="publishTarget"
+      v-model:visible="publishOpen"
+      :template-name="publishTarget.name"
+      :initial-scope="publishTarget.project_id ? 'project' : 'global'"
+      :can-project="Boolean(publishTarget.project_id || currentProjectId)"
+      :publishing="publishing === publishTarget.id"
+      @confirm="confirmPublish"
     />
 
     <!-- 版本历史：必须挂到 body。抽屉常驻 DOM，若留在 .sop-tpls 内会被页面
@@ -186,6 +197,7 @@
       :header="$t('sop.tpl.publishBlocked')"
       :confirm-btn="$t('common.close')"
       :cancel-btn="null"
+      @confirm="errorsOpen = false"
       @close="errorsOpen = false"
     >
       <p class="sop-hint">{{ $t('sop.tpl.publishBlockedHint') }}</p>
@@ -210,12 +222,14 @@ import {
   listRevisions,
   listTemplates,
   publishTemplate,
+  validateTemplate,
   type SopTemplate,
   type SopTemplateRevision,
 } from '@/api/sop';
 import { useSopStore } from '@/stores/sop';
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
 import SopTemplateCreateDialog from './components/SopTemplateCreateDialog.vue';
+import SopPublishDialog from './components/SopPublishDialog.vue';
 import SopTemplateUsageDialog from './components/SopTemplateUsageDialog.vue';
 
 const router = useRouter();
@@ -229,6 +243,9 @@ const loading = ref(false);
 const creating = ref(false);
 const createOpen = ref(false);
 const publishing = ref('');
+const publishOpen = ref(false);
+/** 正在选择发布范围的模板 */
+const publishTarget = ref<SopTemplate | null>(null);
 const revisionsOpen = ref(false);
 const revisions = ref<SopTemplateRevision[]>([]);
 const revisionTemplateName = ref('');
@@ -333,18 +350,50 @@ async function createNew(payload: { name: string; description: string; aiPrompt:
   }
 }
 
-/**
- * 发布：后端没有独立 validate 端点，Publish 会先跑同一套校验，
- * 失败时按行返回白话原因——这里直接把这些原因原样列出来。
- */
-async function publish(tpl: SopTemplate) {
+/** 点击发布：先跑流程校验，通过后才弹出发布范围选择（项目 / 全局）。 */
+async function openPublish(tpl: SopTemplate) {
+  if (publishing.value) return;
   publishing.value = tpl.id;
   publishErrors.value = [];
   try {
-    await publishTemplate(tpl.id);
+    const errors = await validateTemplate(tpl.id);
+    if (errors.length) {
+      publishErrors.value = errors;
+      errorsOpen.value = true;
+      return;
+    }
+    publishTarget.value = tpl;
+    publishOpen.value = true;
+  } catch (error: any) {
+    const message = String(error?.message || '');
+    const details = error?.details;
+    const list = Array.isArray(details) ? details.map((d: any) => String(d?.message || d)) : [];
+    publishErrors.value = list.length ? list : [message || t('sop.tpl.publishFailed')];
+    errorsOpen.value = true;
+  } finally {
+    publishing.value = '';
+  }
+}
+
+/**
+ * 发布：后端没有独立 validate 端点，Publish 会先跑同一套校验，
+ * 失败时按行返回白话原因——这里直接把这些原因原样列出来。
+ * 选择全局级时把归属切为空 project_id，让本租户所有项目都能使用该模板。
+ */
+async function confirmPublish(scope: 'project' | 'global') {
+  const tpl = publishTarget.value;
+  if (!tpl) return;
+  publishing.value = tpl.id;
+  publishErrors.value = [];
+  try {
+    const targetProjectId =
+      scope === 'global' ? '' : tpl.project_id || currentProjectId.value || '';
+    await publishTemplate(tpl.id, targetProjectId === (tpl.project_id || '') ? undefined : targetProjectId);
+    publishOpen.value = false;
     MessagePlugin.success(t('sop.tpl.published', { name: tpl.name }));
     await load();
   } catch (error: any) {
+    publishOpen.value = false;
     const message = String(error?.message || '');
     const details = error?.details;
     const list = Array.isArray(details) ? details.map((d: any) => String(d?.message || d)) : [];

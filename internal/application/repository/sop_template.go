@@ -82,7 +82,8 @@ func (r *SopTemplateRepo) ListByTenant(
 // 其余列一律不由 Update 改动：
 //   - status/version/published_revision_id：发布态归属列，唯一写入口是 Publish，
 //     否则 DTO 零值会把已发布模板冲回 draft、或伪造 version；
-//   - tenant_id/id/project_id/is_builtin/created_by/created_at/deleted_at：归属与不可变列。
+//   - tenant_id/id/project_id/is_builtin/created_by/created_at/deleted_at：归属与不可变列；
+//     其中 project_id 只由发布时的显式范围选择改（见 UpdateScope）。
 var sopTemplateUpdateColumns = []string{
 	"name", "description", "definition", "metric_category", "updated_at",
 }
@@ -108,6 +109,30 @@ func (r *SopTemplateRepo) Update(ctx context.Context, tpl *types.SopTemplate) er
 			Where("id = ? AND tenant_id = ?", tpl.ID, tpl.TenantID).
 			Select(sopTemplateUpdateColumns).
 			Updates(tpl)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+}
+
+// UpdateScope 只改模板归属（空=全局模板 / 非空=项目模板），不动定义与发布态。
+// 内置模板仍只读；条件强制带 tenant_id，跨租户改写不落库。
+func (r *SopTemplateRepo) UpdateScope(ctx context.Context, tenantID uint64, id, projectID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		cur, err := requireSopTemplate(tx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if cur.IsBuiltin {
+			return ErrSopTemplateBuiltinReadonly
+		}
+		res := tx.Model(&types.SopTemplate{}).
+			Where("id = ? AND tenant_id = ?", id, tenantID).
+			UpdateColumns(map[string]any{"project_id": strings.TrimSpace(projectID), "updated_at": time.Now()})
 		if res.Error != nil {
 			return res.Error
 		}

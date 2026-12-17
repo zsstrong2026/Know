@@ -60,6 +60,32 @@ func TestPublishImmutableRevision(t *testing.T) {
 	require.Equal(t, 2, rev2.Revision)
 }
 
+// UpdateScope 只改归属列；内置只读，跨租户不可改。
+func TestUpdateScope(t *testing.T) {
+	db := newSopTplTestDB(t)
+	repo := NewSopTemplateRepo(db)
+	ctx := context.Background()
+	tpl := &types.SopTemplate{TenantID: 1, ProjectID: "p1", Name: "t"}
+	require.NoError(t, repo.Create(ctx, tpl))
+
+	require.NoError(t, repo.UpdateScope(ctx, 1, tpl.ID, ""))
+	got, err := repo.GetByID(ctx, 1, tpl.ID)
+	require.NoError(t, err)
+	require.Empty(t, got.ProjectID, "空串切为全局模板")
+	require.Equal(t, "t", got.Name, "只改归属，不动其它字段")
+
+	require.NoError(t, repo.UpdateScope(ctx, 1, tpl.ID, "p2"))
+	got, err = repo.GetByID(ctx, 1, tpl.ID)
+	require.NoError(t, err)
+	require.Equal(t, "p2", got.ProjectID)
+
+	require.Error(t, repo.UpdateScope(ctx, 2, tpl.ID, ""), "跨租户不可改")
+
+	b := &types.SopTemplate{TenantID: 1, Name: "内置"}
+	seedBuiltinTemplate(t, db, b)
+	require.ErrorIs(t, repo.UpdateScope(ctx, 1, b.ID, ""), ErrSopTemplateBuiltinReadonly)
+}
+
 // 内置模板必须 seed-only：Create 收到 IsBuiltin=true 一律拒绝且不落库。
 // 读路径带 `OR is_builtin = true`，若放行任意调用方建内置行，就能让一行模板对所有租户可见。
 func TestCreateRejectsBuiltinFlag(t *testing.T) {

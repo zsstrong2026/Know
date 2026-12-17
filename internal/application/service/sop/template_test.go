@@ -160,6 +160,81 @@ func TestPublishCreatesImmutableRevisions(t *testing.T) {
 	require.Equal(t, 2, list[0].Revision, "revision 降序")
 }
 
+// 发布前校验：支持校验设计器未保存的草稿定义，且不把草稿写回落库模板。
+func TestValidateTemplateWithDraftDefinition(t *testing.T) {
+	svc, db := newTplTestService(t)
+	ctx := context.Background()
+	tpl := &types.SopTemplate{TenantID: 1, Name: "t", Definition: types.SopDefinition{
+		Nodes: []types.SopNode{{ID: "n1", Name: "一", Type: "agent",
+			Executor: types.SopNodeExecutor{Kind: "platform_agent", AgentID: "a"}}},
+	}}
+	require.NoError(t, repository.NewSopTemplateRepo(db).Create(ctx, tpl))
+
+	errs, err := svc.Validate(ctx, 1, tpl.ID, nil)
+	require.NoError(t, err)
+	require.Empty(t, errs, "已保存的合法定义应通过")
+
+	draft := types.SopDefinition{
+		Nodes: []types.SopNode{{ID: "n1", Name: "实现", Type: "agent", OnFailure: "reject"}},
+	}
+	errs, err = svc.Validate(ctx, 1, tpl.ID, &draft)
+	require.NoError(t, err)
+	require.NotEmpty(t, errs, "未保存的非法草稿应返回逐条错误")
+	require.Contains(t, errs[0], "打回哪一步")
+
+	// 未保存草稿的校验不得改动模板已保存定义
+	got, err := svc.Get(ctx, 1, tpl.ID)
+	require.NoError(t, err)
+	require.Equal(t, "一", got.Definition.Nodes[0].Name)
+}
+
+// 发布时可选切换范围：空 projectID 发布为全局模板；目标项目不存在时报错且不发布。
+func TestPublishScopeSwitch(t *testing.T) {
+	svc, db := newTplTestService(t)
+	ctx := context.Background()
+	require.NoError(t, db.Create(&types.SopProject{ID: "p1", TenantID: 1, Name: "项目一", Code: "P1"}).Error)
+	require.NoError(t, db.Create(&types.SopProject{ID: "p2", TenantID: 1, Name: "项目二", Code: "P2"}).Error)
+
+	tpl := &types.SopTemplate{TenantID: 1, ProjectID: "p1", Name: "t", Definition: types.SopDefinition{
+		Nodes: []types.SopNode{{ID: "n1", Name: "一", Type: "agent",
+			Executor: types.SopNodeExecutor{Kind: "platform_agent", AgentID: "a"}}},
+	}}
+	require.NoError(t, repository.NewSopTemplateRepo(db).Create(ctx, tpl))
+
+	// 发布为全局模板
+	globalScope := ""
+	_, err := svc.PublishInScope(ctx, 1, tpl.ID, "u1", &globalScope)
+	require.NoError(t, err)
+	got, err := svc.Get(ctx, 1, tpl.ID)
+	require.NoError(t, err)
+	require.Empty(t, got.ProjectID, "空 project_id 表示全局模板")
+	require.Equal(t, types.SopTemplateStatusPublished, got.Status)
+
+	// 全局模板也能在指定项目范围内列出
+	repo := repository.NewSopTemplateRepo(db)
+	for _, pid := range []string{"p1", "p2"} {
+		list, err := repo.ListByTenant(ctx, 1, pid)
+		require.NoError(t, err)
+		require.Len(t, list, 1, "全局模板在项目 %s 可见", pid)
+	}
+
+	// 切回指定项目
+	projectScope := "p2"
+	_, err = svc.PublishInScope(ctx, 1, tpl.ID, "u1", &projectScope)
+	require.NoError(t, err)
+	got, err = svc.Get(ctx, 1, tpl.ID)
+	require.NoError(t, err)
+	require.Equal(t, "p2", got.ProjectID)
+
+	// 目标项目不存在：报错且不发布、不改归属
+	badScope := "nope"
+	_, err = svc.PublishInScope(ctx, 1, tpl.ID, "u1", &badScope)
+	require.Error(t, err)
+	got, err = svc.Get(ctx, 1, tpl.ID)
+	require.NoError(t, err)
+	require.Equal(t, "p2", got.ProjectID, "校验失败不得改动归属")
+}
+
 // 创建要求名称非空；项目不存在时报错。
 func TestCreateTemplateValidation(t *testing.T) {
 	svc, _ := newTplTestService(t)

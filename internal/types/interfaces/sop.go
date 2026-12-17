@@ -233,6 +233,8 @@ type SopTemplateRepository interface {
 	Delete(ctx context.Context, tenantID uint64, id string) error
 	// Publish 冻结当前草稿为 revision=max+1 的不可变快照并回写模板发布态。
 	Publish(ctx context.Context, tenantID uint64, id, publishedBy string) (*types.SopTemplateRevision, error)
+	// UpdateScope 只改模板归属（空=全局 / 非空=项目），供发布时切换范围使用。
+	UpdateScope(ctx context.Context, tenantID uint64, id, projectID string) error
 	GetRevision(ctx context.Context, tenantID uint64, id string) (*types.SopTemplateRevision, error)
 	// ListRevisions 列某模板全部 revision，revision 降序。
 	ListRevisions(ctx context.Context, tenantID uint64, templateID string) ([]types.SopTemplateRevision, error)

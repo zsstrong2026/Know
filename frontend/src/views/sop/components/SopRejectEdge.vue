@@ -1,6 +1,12 @@
 <template>
   <!-- 失败打回回边：从卡片下方车道绕回上游，避免横线穿过卡片被遮挡 -->
-  <BaseEdge :id="id" :path="path" :marker-end="markerEnd" :style="style" />
+  <BaseEdge
+    :id="id"
+    :path="path"
+    :marker-end="markerEnd"
+    :style="mergedStyle"
+    :interaction-width="interactionWidth ?? 20"
+  />
 </template>
 
 <script setup lang="ts">
@@ -22,7 +28,21 @@ const props = defineProps<{
   style?: CSSProperties;
   markerEnd?: string;
   data?: { laneIndex?: number };
+  selected?: boolean;
+  interactionWidth?: number;
 }>();
+
+/**
+ * 打回边默认是红色虚线，内联 style 优先级高于样式表；
+ * 选中时在这里覆盖颜色与线宽，和成功边的选中态保持一致。
+ */
+const mergedStyle = computed<CSSProperties>(() => ({
+  ...(props.style || {}),
+  // 选中时保持打回语义的红色，只加粗并改为流动虚线（dash 周期 10 与上游 dashdraw 动画无缝衔接）
+  ...(props.selected
+    ? { stroke: 'var(--td-error-color)', strokeWidth: 2.5, strokeDasharray: '5' }
+    : {}),
+}));
 
 const CARD_W = 220;
 const CARD_H = 150;

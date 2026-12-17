@@ -160,14 +160,64 @@ func (s *TemplateService) Save(ctx context.Context, tenantID uint64, tpl *types.
 func (s *TemplateService) Publish(
 	ctx context.Context, tenantID uint64, id, userID string,
 ) (*types.SopTemplateRevision, error) {
+	return s.PublishInScope(ctx, tenantID, id, userID, nil)
+}
+
+// validateDefinition 校验模板定义并按条返回白话错误；def 为空时用模板当前定义。
+func validateTemplateDefinition(tpl *types.SopTemplate, def *types.SopDefinition) []string {
+	target := tpl.Definition
+	if def != nil {
+		target = *def
+	}
+	types.NormalizeSopDefinition(&target)
+	errs := engine.ValidateDefinitionWithSelf(&target, tpl.ID, tpl.IsBuiltin)
+	if errs == nil {
+		return []string{}
+	}
+	return errs
+}
+
+// Validate 发布前校验：可校验传入的未保存定义（设计器草稿），不传则校验已保存定义。
+// 返回逐条白话错误，空切片表示通过。
+func (s *TemplateService) Validate(
+	ctx context.Context, tenantID uint64, id string, def *types.SopDefinition,
+) ([]string, error) {
 	tpl, err := s.templates.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
-	types.NormalizeSopDefinition(&tpl.Definition)
-	errs := engine.ValidateDefinitionWithSelf(&tpl.Definition, tpl.ID, tpl.IsBuiltin)
+	return validateTemplateDefinition(tpl, def), nil
+}
+
+// PublishInScope 发布并可选切换模板归属：projectID=nil 保持原归属，
+// 空串发布为全局模板，非空发布为指定项目模板。先校验定义再改归属，
+// 校验失败不会把模板归属改掉。
+func (s *TemplateService) PublishInScope(
+	ctx context.Context, tenantID uint64, id, userID string, projectID *string,
+) (*types.SopTemplateRevision, error) {
+	tpl, err := s.templates.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	errs := validateTemplateDefinition(tpl, nil)
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("%w：%s", ErrSopTemplateInvalid, strings.Join(errs, "；"))
+	}
+	if projectID != nil {
+		next := strings.TrimSpace(*projectID)
+		if next != "" {
+			if _, err := s.projects.GetByID(ctx, tenantID, next); err != nil {
+				return nil, err
+			}
+		}
+		if next != tpl.ProjectID {
+			if tpl.IsBuiltin {
+				return nil, ErrSopTemplateReadonly
+			}
+			if err := s.templates.UpdateScope(ctx, tenantID, id, next); err != nil {
+				return nil, wrapTemplateRepoErr(err)
+			}
+		}
 	}
 	rev, err := s.templates.Publish(ctx, tenantID, id, userID)
 	if err != nil {

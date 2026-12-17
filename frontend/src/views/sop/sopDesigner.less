@@ -207,9 +207,32 @@
   background:
     radial-gradient(var(--td-component-stroke) 1px, transparent 1px) 0 0 / 18px 18px;
 
-  /* 连线层默认在节点层之下会被卡片遮住，这里抬到节点之上，保证整条线可见 */
-  :deep(.vue-flow__edges) {
-    z-index: 2;
+  /* 连线交互：Vue Flow 的透明宽描边路径负责扩大点击热区，避免只能点中 1px 细线 */
+  :deep(.vue-flow__edge-interaction) {
+    stroke: transparent;
+    pointer-events: stroke;
+  }
+
+  :deep(.vue-flow__edge-path) {
+    transition:
+      stroke var(--app-motion-fast) ease,
+      stroke-width var(--app-motion-fast) ease;
+  }
+
+  :deep(.vue-flow__edge:hover .vue-flow__edge-path) {
+    stroke: var(--td-brand-color);
+    stroke-width: 2;
+  }
+
+  /* 选中连线：加粗品牌色并沿流向循环流动的虚线，标出从源节点到目标节点的方向 */
+  :deep(.vue-flow__edge.selected .vue-flow__edge-path) {
+    stroke: var(--td-brand-color);
+    stroke-width: 2.5;
+  }
+
+  :deep(.vue-flow__edge.selected.animated .vue-flow__edge-path) {
+    stroke-dasharray: 5;
+    animation: dashdraw 0.45s linear infinite;
   }
 }
 

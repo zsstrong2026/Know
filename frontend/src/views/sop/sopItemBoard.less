@@ -382,6 +382,10 @@
 /* ================= 工具条 ================= */
 // 单行排列：检索条件与右侧「简报 / 新建事项」同处一行，不换行错位
 .sop-toolbar {
+  // 入场动画会为工具栏与下方列表各自建立层叠上下文：
+  // 不抬高工具栏层级，执行进展下拉浮层会被后面的列表盖住
+  position: relative;
+  z-index: var(--z-sticky);
   display: flex;
   flex-wrap: nowrap;
   align-items: center;

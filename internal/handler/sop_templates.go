@@ -18,8 +18,10 @@ import (
 )
 
 // sopTemplatePayload 新建/保存草稿的请求体。
+//
+// ProjectID 用指针区分「未传」与「传空串」：未传保持原归属，空串表示全局模板。
 type sopTemplatePayload struct {
-	ProjectID      string               `json:"project_id"`
+	ProjectID      *string              `json:"project_id"`
 	Name           *string              `json:"name"`
 	Description    *string              `json:"description"`
 	MetricCategory *string              `json:"metric_category"`
@@ -36,7 +38,10 @@ func (h *SOPHandler) CreateTemplate(c *gin.Context) {
 	if !sopBindJSON(c, &req) {
 		return
 	}
-	in := sop.TemplateInput{ProjectID: req.ProjectID}
+	in := sop.TemplateInput{}
+	if req.ProjectID != nil {
+		in.ProjectID = *req.ProjectID
+	}
 	if req.Name != nil {
 		in.Name = *req.Name
 	}
@@ -150,13 +155,48 @@ func (h *SOPHandler) GetTemplateUsage(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": usage})
 }
 
+// ValidateTemplate 发布前校验：可选携带未保存定义（设计器草稿），
+// 返回逐条白话错误清单；通过后前端才弹出发布范围选择。
+func (h *SOPHandler) ValidateTemplate(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 || h.templates == nil {
+		return
+	}
+	var req struct {
+		Definition *types.SopDefinition `json:"definition"`
+	}
+	if !sopBindJSON(c, &req) {
+		return
+	}
+	errs, err := h.templates.Validate(c.Request.Context(), tenantID, c.Param("id"), req.Definition)
+	if err != nil {
+		sopFail(c, err, "模板不存在")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gin.H{"valid": len(errs) == 0, "errors": errs},
+	})
+}
+
 // PublishTemplate 发布：校验失败返回逐条白话清单（400）。
+//
+// 请求体可选携带 project_id 切换发布范围：空串=全局模板，非空=指定项目模板，
+// 不传则保持模板当前归属。
 func (h *SOPHandler) PublishTemplate(c *gin.Context) {
 	tenantID := sopTenantID(c)
 	if tenantID == 0 || h.templates == nil {
 		return
 	}
-	rev, err := h.templates.Publish(c.Request.Context(), tenantID, c.Param("id"), sopUserID(c))
+	var req struct {
+		ProjectID *string `json:"project_id"`
+	}
+	if !sopBindJSON(c, &req) {
+		return
+	}
+	rev, err := h.templates.PublishInScope(
+		c.Request.Context(), tenantID, c.Param("id"), sopUserID(c), req.ProjectID,
+	)
 	if err != nil {
 		sopAbort(c, err)
 		return

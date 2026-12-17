@@ -133,6 +133,7 @@ func RegisterSOPTemplateRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rb
 	manage.POST("/templates", g.Contributor(), h.CreateTemplate)
 	manage.PUT("/templates/:id", g.Contributor(), h.UpdateTemplate)
 	manage.DELETE("/templates/:id", g.Contributor(), h.DeleteTemplate)
+	manage.POST("/templates/:id/validate", g.Contributor(), h.ValidateTemplate)
 	manage.POST("/templates/:id/publish", g.Contributor(), h.PublishTemplate)
 	manage.POST("/templates/:id/copy", g.Contributor(), h.CopyTemplate)
 }

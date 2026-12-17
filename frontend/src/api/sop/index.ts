@@ -1062,8 +1062,29 @@ export async function deleteTemplate(id: string): Promise<void> {
   await del(`${SOP_BASE}/templates/${id}`);
 }
 
-export async function publishTemplate(id: string): Promise<SopTemplateRevision> {
-  return post<{ data: SopTemplateRevision }>(`${SOP_BASE}/templates/${id}/publish`, {}).then((r) => r.data);
+/**
+ * 发布前校验：可携带未保存的定义（设计器草稿），返回逐条白话错误清单。
+ * 空数组表示校验通过。
+ */
+export async function validateTemplate(
+  id: string,
+  definition?: SopDefinition,
+): Promise<string[]> {
+  const body = definition ? { definition } : {};
+  const data = await post<{ data: { valid: boolean; errors: string[] } }>(
+    `${SOP_BASE}/templates/${id}/validate`,
+    body,
+  ).then((r) => r.data);
+  return data?.errors || [];
+}
+
+/**
+ * 发布模板；projectId 传入时同时切换发布范围：
+ * 空串=全局模板，非空=指定项目模板，不传保持当前归属。
+ */
+export async function publishTemplate(id: string, projectId?: string): Promise<SopTemplateRevision> {
+  const body = projectId === undefined ? {} : { project_id: projectId };
+  return post<{ data: SopTemplateRevision }>(`${SOP_BASE}/templates/${id}/publish`, body).then((r) => r.data);
 }
 
 /** 复制模板为独立草稿；传 projectId 时副本归该项目（与新建模板口径一致）。 */

@@ -219,6 +219,27 @@ export function isCollapsedLayout(def: SopDefinition): boolean {
 }
 
 /**
+ * 节点是否排得过紧：构成本板卡片的横向净距小于 40px 时视为过紧。
+ *
+ * 内置模板历史坐标按 250 列距落库（卡片宽 220，只剩 30px），
+ * 打开时需要自动重排，避免卡片几乎贴在一起。
+ */
+export function isTightLayout(def: SopDefinition): boolean {
+  const nodes = (def.nodes || []) as SopNode[];
+  if (nodes.length < 2) return false;
+  const positions = nodes.map((node) => node.position || { x: 0, y: 0 });
+  for (let i = 0; i < positions.length; i += 1) {
+    for (let j = i + 1; j < positions.length; j += 1) {
+      const dx = Math.abs(positions[i].x - positions[j].x);
+      const dy = Math.abs(positions[i].y - positions[j].y);
+      // 纵向不重叠的节点不构成卡片贴靠；列距小于卡片宽 + 40 即净距不足
+      if (dx > 0 && dx < CARD_W + 40 && dy < CARD_H) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * AI 草稿的落位修正——模型不写坐标，原样上画布会让所有卡片叠在原点。
  *
  * 整份草稿（画布原本为空）直接自动排版；

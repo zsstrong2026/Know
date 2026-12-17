@@ -24,12 +24,24 @@
             >
               {{ $t('sop.settings.statKb') }} · {{ kbName }}
             </button>
-            <span
-              class="sop-chip sop-chip--ghost"
-              :title="$t('sop.items.defaultSop', { name: defaultTemplateName })"
+            <!-- 默认 SOP chip 可点：未配置（含模板已失效）时提示并直达项目配置选择 -->
+            <button
+              type="button"
+              class="sop-chip sop-chip--act sop-chip--ghost"
+              :class="{ 'is-warn': !defaultTemplateReady }"
+              :title="
+                defaultTemplateReady
+                  ? $t('sop.items.defaultSop', { name: defaultTemplateName })
+                  : $t('sop.items.defaultSopUnsetHint')
+              "
+              @click="openProjectDefaultSopSettings"
             >
-              {{ $t('sop.items.defaultSop', { name: defaultTemplateName }) }}
-            </span>
+              {{
+                defaultTemplateReady
+                  ? $t('sop.items.defaultSop', { name: defaultTemplateName })
+                  : $t('sop.items.defaultSopUnset')
+              }}
+            </button>
           </div>
         </div>
 
@@ -596,11 +608,20 @@ function openProjectKbSettings() {
   void router.push({ name: 'sopProjectSettings', query: { tab: 'kb' } });
 }
 
-const defaultTemplateName = computed(() => {
+/** 默认 SOP 模板：项目配置里选了且能匹配到模板才算已配置，匹配不到不再把 id 当名称展示。 */
+const defaultTemplate = computed(() => {
   const id = store.currentProject?.default_template_id;
-  if (!id) return t('sop.items.templateUnbound');
-  return store.templates.find((tpl) => tpl.id === id)?.name || id;
+  return id ? store.templates.find((tpl) => tpl.id === id) || null : null;
 });
+
+const defaultTemplateReady = computed(() => !!defaultTemplate.value);
+
+const defaultTemplateName = computed(() => defaultTemplate.value?.name || '');
+
+/** 点「默认 SOP 未配置」直达项目配置的基础信息页签选择默认模板。 */
+function openProjectDefaultSopSettings() {
+  void router.push({ name: 'sopProjectSettings', query: { tab: 'basic' } });
+}
 
 const allSelected = computed(
   () => store.items.length > 0 && store.items.every((item) => selected.value.has(item.id)),

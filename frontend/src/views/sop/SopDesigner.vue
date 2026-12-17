@@ -55,7 +55,7 @@
         <t-button size="small" variant="outline" :loading="saving" :disabled="readonly" @click="saveDraft">
           {{ $t('sop.designer.saveDraft') }}
         </t-button>
-        <t-button size="small" theme="primary" :loading="publishing" :disabled="readonly" @click="publish">
+        <t-button size="small" theme="primary" :loading="publishing" :disabled="readonly" @click="startPublish">
           {{ $t('sop.designer.publish') }}
         </t-button>
       </div>
@@ -105,6 +105,8 @@
           :delete-key-code="null"
           @node-drag-stop="onNodeDragStop"
           @node-click="onNodeClick"
+          @edge-click="onEdgeClick"
+          @pane-click="onPaneClick"
           @connect="onConnect"
           @connect-start="onConnectStart"
           @connect-end="onConnectEnd"
@@ -206,6 +208,17 @@
         @auto-consumed="onAutoConsumed"
       />
     </div>
+
+    <!-- 发布范围选择：项目级 / 全局级 -->
+    <SopPublishDialog
+      v-if="template"
+      v-model:visible="publishOpen"
+      :template-name="template.name"
+      :initial-scope="template.project_id ? 'project' : 'global'"
+      :can-project="Boolean(template.project_id || sopStore.currentProjectId)"
+      :publishing="publishing"
+      @confirm="publish"
+    />
   </div>
 </template>
 
@@ -229,6 +242,7 @@ import {
   listCredentials,
   publishTemplate,
   updateTemplate,
+  validateTemplate,
   type CLICredentialMasked,
   type CLIStatus,
   type SopDefinition,
@@ -242,6 +256,7 @@ import { useSopStore } from '@/stores/sop';
 import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
 import SopNodeCard from './components/SopNodeCard.vue';
+import SopPublishDialog from './components/SopPublishDialog.vue';
 import SopRejectEdge from './components/SopRejectEdge.vue';
 import SopCanvasToolbar from './components/SopCanvasToolbar.vue';
 import StarBorderButton from './components/StarBorderButton.vue';
@@ -250,7 +265,7 @@ import SopAiPanel from './components/SopAiPanel.vue';
 import { inspectorDefaults } from './inspector/defaults';
 import { isInspectorNodeType } from './inspector/nodeTypes';
 import { SnapshotHistory } from './canvas/history';
-import { autoLayout, isCollapsedLayout, stripCycleEdges } from './canvas/layout';
+import { autoLayout, isCollapsedLayout, isTightLayout, stripCycleEdges } from './canvas/layout';
 import {
   minimapTransform,
   unionRect,
@@ -325,11 +340,14 @@ const definition = shallowRef<SopDefinition>({ nodes: [], edges: [], input_schem
 const history = new SnapshotHistory<SopDefinition>(50);
 const saving = ref(false);
 const publishing = ref(false);
+const publishOpen = ref(false);
 const zoom = ref(1);
 const minimap = ref(false);
 const pendingSource = ref<{ nodeId: string; kind: 'success' | 'reject' } | null>(null);
 const dragType = ref('');
 const selectedNodeId = ref('');
+/** 当前选中的连线 id（成功边与打回边共用；与节点选中互斥，按 Delete/Backspace 删除）。 */
+const selectedEdgeId = ref('');
 const sidePanel = ref<'inspector' | 'ai'>('inspector');
 /**
  * 新建模板时带入的 AI 编排提示词（列表页通过路由 query 传入）。
@@ -423,14 +441,19 @@ const flowNodes = computed<Node[]>(() =>
   })),
 );
 
-/** 正交连线需要 pathOptions，但基础 Edge 类型未声明，这里补一个扩展类型。 */
-type FlowEdge = Edge & { pathOptions?: { borderRadius?: number; offset?: number } };
+/** 正交连线需要 pathOptions、选中态需要 selected/selectable，基础 Edge 类型未完整声明，这里补扩展类型。 */
+type FlowEdge = Edge & {
+  pathOptions?: { borderRadius?: number; offset?: number };
+  selected?: boolean;
+  selectable?: boolean;
+};
 
 const flowEdges = computed<Edge[]>(() => {
   const edges: FlowEdge[] = [];
   for (const edge of definition.value.edges || []) {
+    const id = edge.id || `${edge.source}->${edge.target}`;
     edges.push({
-      id: edge.id || `${edge.source}->${edge.target}`,
+      id,
       source: edge.source,
       target: edge.target,
       sourceHandle: 'success',
@@ -438,7 +461,10 @@ const flowEdges = computed<Edge[]>(() => {
       // 正交折线比贝塞尔更贴合「右出左入」，也更容易读出不交叉的走向
       type: 'smoothstep',
       pathOptions: { borderRadius: 10, offset: 24 },
-      animated: false,
+      // 选中时用流动虚线标出方向：从源节点流向目标节点
+      animated: id === selectedEdgeId.value,
+      selectable: !readonly.value,
+      selected: id === selectedEdgeId.value,
     });
   }
   // 打回关系不是 edges 表里的行（后端写 node.reject_to），单独画红色虚线
@@ -446,8 +472,9 @@ const flowEdges = computed<Edge[]>(() => {
   for (const node of definition.value.nodes || []) {
     if (!node.reject_to) continue;
     if (!(definition.value.nodes || []).some((n) => n.id === node.reject_to)) continue;
+    const id = `reject:${node.id}->${node.reject_to}`;
     rejects.push({
-      id: `reject:${node.id}->${node.reject_to}`,
+      id,
       source: node.id,
       target: node.reject_to,
       sourceHandle: 'reject',
@@ -455,7 +482,9 @@ const flowEdges = computed<Edge[]>(() => {
       // 自定义回边：统一从卡片下方车道绕回，多条线按序号错开避免重叠
       type: 'sop-reject',
       style: { stroke: 'var(--td-error-color)', strokeDasharray: '4 4' },
-      animated: false,
+      animated: id === selectedEdgeId.value,
+      selectable: !readonly.value,
+      selected: id === selectedEdgeId.value,
     });
   }
   rejects.forEach((edge, laneIndex) => {
@@ -597,6 +626,7 @@ function addNode(type: string, position?: { x: number; y: number }) {
   });
   // 新增（拖入或点击）后默认选中该节点，右侧直接展示它的配置
   selectedNodeId.value = node.id;
+  selectedEdgeId.value = '';
   sidePanel.value = 'inspector';
 }
 
@@ -702,11 +732,25 @@ function onConnectEnd(event?: MouseEvent) {
 
 /** 有待连接的出口时，点目标节点即完成连线；否则选中节点交给检查器。 */
 function onNodeClick(event: { node: Node }) {
+  selectedEdgeId.value = '';
   if (pendingSource.value) {
     connectToTarget(event.node.id);
     return;
   }
   selectedNodeId.value = event.node.id;
+}
+
+/** 点击连线：选中该连线并取消节点选中（两类选中互斥），供 Delete/Backspace 删除。 */
+function onEdgeClick(event: { edge: Edge }) {
+  if (readonly.value) return;
+  selectedEdgeId.value = event.edge.id;
+  selectedNodeId.value = '';
+  pendingSource.value = null;
+}
+
+/** 点击画布空白：取消连线选中。 */
+function onPaneClick() {
+  selectedEdgeId.value = '';
 }
 
 /**
@@ -719,22 +763,55 @@ function deleteNode(nodeId: string) {
   if (!(definition.value.nodes || []).some((node) => node.id === nodeId)) return;
   commit(applyNodeOps(definition.value, [{ op: 'remove_node', node_id: nodeId }]));
   selectedNodeId.value = '';
+  selectedEdgeId.value = '';
   pendingSource.value = null;
 }
 
 /**
- * Backspace / Delete 删除选中节点。
+ * 删除连线：成功边从 edges 表移除；打回边复用 node.reject_to，清空源节点的指向。
+ * 连线的 id 与画布展示口径一致，避免依赖 Vue Flow 内部状态。
+ */
+function deleteEdge(edgeId: string) {
+  if (readonly.value || !edgeId) return;
+  const rejectSource = (definition.value.nodes || []).find(
+    (node) => node.reject_to && `reject:${node.id}->${node.reject_to}` === edgeId,
+  );
+  if (rejectSource) {
+    commit({
+      ...definition.value,
+      nodes: definition.value.nodes.map((node) =>
+        node.id === rejectSource.id ? { ...node, reject_to: '' } : node,
+      ),
+    });
+  } else {
+    const before = definition.value.edges || [];
+    const edges = before.filter((edge) => (edge.id || `${edge.source}->${edge.target}`) !== edgeId);
+    if (edges.length === before.length) return;
+    commit({ ...definition.value, edges });
+  }
+  selectedEdgeId.value = '';
+}
+
+/**
+ * Backspace / Delete 删除当前选中的连线或节点（两者单选互斥）。
  * 输入框、文本域、下拉等可编辑元素里按键时不拦截，避免影响正常输入。
  */
 function onKeydownDelete(event: KeyboardEvent) {
   if (event.key !== 'Backspace' && event.key !== 'Delete') return;
-  if (!selectedNodeId.value) return;
+  if (readonly.value) return;
+  const edgeId = selectedEdgeId.value;
+  const nodeId = selectedNodeId.value;
+  if (!edgeId && !nodeId) return;
   const el = event.target as HTMLElement | null;
   const tag = (el?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return;
   if (el?.closest?.('.t-input, .t-textarea, .t-select, [contenteditable="true"]')) return;
   event.preventDefault();
-  deleteNode(selectedNodeId.value);
+  if (edgeId) {
+    deleteEdge(edgeId);
+    return;
+  }
+  deleteNode(nodeId);
 }
 
 /** AI 面板消费完自动提示词：清状态并抹掉 URL 上的 ai 参数，避免刷新时重复编排。 */
@@ -774,6 +851,7 @@ function onAiApply(next: SopDefinition) {
   const changedShape = (next.nodes || []).some((node) => !before.has(node.id))
     || before.size !== (next.nodes || []).length;
   commit(next);
+  selectedEdgeId.value = '';
   // 草稿可能删掉了当前选中的节点，右侧检查器随之收起
   if (!(next.nodes || []).some((node) => node.id === selectedNodeId.value)) selectedNodeId.value = '';
   // 节点增删后整图可能被重排（如 AI 草稿补排版），把视角拉回全图；单字段改动不打扰当前视角
@@ -792,13 +870,17 @@ function undo() {
   const snap = history.undo();
   if (snap) {
     definition.value = snap;
+    selectedEdgeId.value = '';
     if (!snap.nodes.some((node) => node.id === selectedNodeId.value)) selectedNodeId.value = '';
   }
 }
 
 function redo() {
   const snap = history.redo();
-  if (snap) definition.value = snap;
+  if (snap) {
+    definition.value = snap;
+    selectedEdgeId.value = '';
+  }
 }
 
 /** 缩放围绕画布中心进行：旧实现 setViewport({x:0,y:0}) 会把视角直接跳回原点。 */
@@ -824,12 +906,13 @@ async function load() {
     const tpl = await getTemplate(id);
     template.value = tpl;
     const loaded = JSON.parse(JSON.stringify(tpl.definition)) as SopDefinition;
-    // 历史 AI 草稿可能把节点叠成一团且带成环回边：打开时自动修复，避免用户看到重叠画布
-    definition.value = !tpl.is_builtin && isCollapsedLayout(loaded)
-      ? autoLayout(stripCycleEdges(loaded).definition)
-      : loaded;
+    // 内置模板与过紧/叠在一起的布局在打开时自动重排（仅视图层，不改服务端定义）：
+    // 避免用户看到卡片贴靠或重叠的不可读画布
+    const needsLayout = tpl.is_builtin || isCollapsedLayout(loaded) || isTightLayout(loaded);
+    definition.value = needsLayout ? autoLayout(stripCycleEdges(loaded).definition) : loaded;
     history.reset();
     history.push(definition.value);
+    selectedEdgeId.value = '';
     // 新建模板时填了 AI 提示词：加载完定义后切到 AI 面板自动编排一次
     const ai = String(route.query.ai || '').trim();
     if (ai && !readonly.value) {
@@ -855,15 +938,49 @@ async function saveDraft() {
   }
 }
 
-async function publish() {
+/**
+ * 点击发布：先用当前草稿跑流程校验（不保存脏草稿），通过后才弹出范围选择；
+ * 校验失败直接列出逐条原因，不进入发布范围弹窗。
+ */
+async function startPublish() {
+  if (!template.value || publishing.value) return;
+  publishing.value = true;
+  try {
+    const errors = await validateTemplate(template.value.id, definition.value);
+    if (errors.length) {
+      MessagePlugin.error(errors.join('；'));
+      return;
+    }
+    publishOpen.value = true;
+  } catch (error: any) {
+    const details = error?.details;
+    const list = Array.isArray(details) ? details.map((d: any) => String(d?.message || d)) : [];
+    MessagePlugin.error(list.length ? list.join('；') : error?.message || t('sop.tpl.publishFailed'));
+  } finally {
+    publishing.value = false;
+  }
+}
+
+/**
+ * 确认发布（已通过流程校验）：scope=global 发布为租户内所有项目可用的全局模板，
+ * scope=project 归属当前项目；范围变化时随发布一起提交。
+ */
+async function publish(scope: 'project' | 'global') {
   if (!template.value) return;
   publishing.value = true;
   try {
+    const targetProjectId =
+      scope === 'global' ? '' : template.value.project_id || sopStore.currentProjectId || '';
     await updateTemplate(template.value.id, { definition: definition.value });
-    await publishTemplate(template.value.id);
+    await publishTemplate(
+      template.value.id,
+      targetProjectId === (template.value.project_id || '') ? undefined : targetProjectId,
+    );
+    publishOpen.value = false;
     MessagePlugin.success(t('sop.designer.published'));
     await load();
   } catch (error: any) {
+    publishOpen.value = false;
     const details = error?.details;
     const list = Array.isArray(details) ? details.map((d: any) => String(d?.message || d)) : [];
     MessagePlugin.error(list.length ? list.join('；') : error?.message || t('sop.tpl.publishFailed'));
