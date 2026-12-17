@@ -41,9 +41,16 @@
 
       <!-- 工具条：方案 / 最近生成 切换，右侧新建 -->
       <div class="paper-toolbar">
-        <div class="seg seg--text" role="group" :aria-label="t('workbench.summaries.plans')">
+        <div
+          class="seg seg--text"
+          :class="{ 'is-recent': plansTab === 'history' }"
+          role="tablist"
+          :aria-label="t('workbench.summaries.plans')"
+        >
           <button
             type="button"
+            role="tab"
+            :aria-selected="plansTab === 'plans'"
             :class="{ 'is-on': plansTab === 'plans' }"
             @click="plansTab = 'plans'"
           >
@@ -51,6 +58,8 @@
           </button>
           <button
             type="button"
+            role="tab"
+            :aria-selected="plansTab === 'history'"
             :class="{ 'is-on': plansTab === 'history' }"
             @click="plansTab = 'history'"
           >
@@ -1454,33 +1463,81 @@ function formatTime(value: string): string {
   background: var(--sop-moss-bright);
 }
 
-/* 方案 / 最近生成：文字分段，与纸感工具条同高 */
+/* 方案 / 最近生成：浅底凹槽 + 选中项白底滑块，切换时平滑过渡 */
 .sum-page.wb-paper .seg.seg--text {
+  position: relative;
   display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 2px;
   overflow: hidden;
   border: 1px solid var(--sop-line);
   border-radius: var(--app-radius-md);
+  background: var(--sop-surface-soft);
+}
+
+/* 滑块：宽度按两段均分，is-recent 时平移一格 */
+.sum-page.wb-paper .seg--text::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: calc(var(--app-radius-md) - 2px);
   background: var(--sop-card);
+  box-shadow:
+    0 1px 2px rgba(22, 29, 24, 0.1),
+    inset 0 0 0 1px color-mix(in srgb, var(--sop-moss) 18%, transparent);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sum-page.wb-paper .seg--text.is-recent::before {
+  transform: translateX(100%);
 }
 
 .sum-page.wb-paper .seg--text button {
+  position: relative;
+  z-index: 1;
   width: auto;
   min-width: 84px;
-  height: 30px;
+  height: 26px;
   padding: 0 12px;
   border: 0;
+  border-radius: calc(var(--app-radius-md) - 2px);
   background: transparent;
+  font-family: inherit;
   font-size: var(--app-text-xs);
+  font-weight: 500;
   color: var(--sop-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--app-motion-fast);
 }
 
 .sum-page.wb-paper .seg--text button + button {
-  border-left: 1px solid var(--sop-line);
+  border-left: 0;
 }
 
-.sum-page.wb-paper .seg--text button.is-on {
-  background: var(--sop-moss-tint);
+.sum-page.wb-paper .seg--text button:hover {
+  color: var(--sop-ink);
+}
+
+.sum-page.wb-paper .seg--text button.is-on,
+.sum-page.wb-paper .seg--text button.is-on:hover {
   color: var(--sop-moss);
+  font-weight: 600;
+}
+
+.sum-page.wb-paper .seg--text button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--sop-moss) 45%, transparent);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sum-page.wb-paper .seg--text::before {
+    transition: none;
+  }
 }
 
 /* 最近生成：行列表，发丝分隔 */
