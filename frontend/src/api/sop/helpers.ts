@@ -640,6 +640,9 @@ const TRIGGER_SOURCE_LABELS: Record<string, string> = {
   schedule: 'SOP 任务',
   // 事项级定时（定时事项列表里的频率自动派发），与项目级批量触发区分开。
   item_schedule: '定时',
+  // 已下线的独立触发任务产生的历史运行：保留记录便于审计，明确标注来源。
+  trigger_task: '触发任务（已下线）',
+  webhook: 'Webhook（已下线）',
   api: 'API',
   child_run: '子流程',
 };

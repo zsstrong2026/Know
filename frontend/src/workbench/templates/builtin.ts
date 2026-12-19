@@ -1,7 +1,7 @@
 /**
  * 内置文档模板（§9.16.3）。
  *
- * 8 个中文高频模板，内容是 8 份 Y.Doc 快照。快照通过 `new URL(..., import.meta.url)`
+ * 15 个中文高频模板，内容是 15 份 Y.Doc 快照。快照通过 `new URL(..., import.meta.url)`
  * 交给 Vite 处理成独立资源 URL —— 只在用户真的选中某个模板时才 fetch，
  * 普通打开文档不会下载任何 .ydoc。
  *
@@ -22,7 +22,7 @@ export interface BuiltinTemplate {
   assetUrl: string
 }
 
-/** 8 个内置模板；顺序即选择器里的展示顺序。 */
+/** 15 个内置模板；顺序即选择器里的展示顺序（按分类分组）。 */
 export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [
   {
     id: 'meeting-notes',
@@ -55,6 +55,18 @@ export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [
     assetUrl: new URL('./assets/weekly-report.ydoc', import.meta.url).href,
   },
   {
+    id: 'retrospective',
+    category: 'work',
+    recommended: false,
+    assetUrl: new URL('./assets/retrospective.ydoc', import.meta.url).href,
+  },
+  {
+    id: 'year-end-report',
+    category: 'work',
+    recommended: false,
+    assetUrl: new URL('./assets/year-end-report.ydoc', import.meta.url).href,
+  },
+  {
     id: 'interview-notes',
     category: 'record',
     recommended: false,
@@ -67,10 +79,40 @@ export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [
     assetUrl: new URL('./assets/reading-notes.ydoc', import.meta.url).href,
   },
   {
+    id: 'movie-notes',
+    category: 'record',
+    recommended: false,
+    assetUrl: new URL('./assets/movie-notes.ydoc', import.meta.url).href,
+  },
+  {
+    id: 'daily-journal',
+    category: 'record',
+    recommended: false,
+    assetUrl: new URL('./assets/daily-journal.ydoc', import.meta.url).href,
+  },
+  {
     id: 'article-draft',
     category: 'writing',
     recommended: false,
     assetUrl: new URL('./assets/article-draft.ydoc', import.meta.url).href,
+  },
+  {
+    id: 'character-profile',
+    category: 'writing',
+    recommended: false,
+    assetUrl: new URL('./assets/character-profile.ydoc', import.meta.url).href,
+  },
+  {
+    id: 'prose-outline',
+    category: 'writing',
+    recommended: false,
+    assetUrl: new URL('./assets/prose-outline.ydoc', import.meta.url).href,
+  },
+  {
+    id: 'ai-comic-outline',
+    category: 'writing',
+    recommended: false,
+    assetUrl: new URL('./assets/ai-comic-outline.ydoc', import.meta.url).href,
   },
 ]
 

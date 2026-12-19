@@ -31,6 +31,7 @@ type SubmitResult struct {
 	GateResult string // pass|rework|fail|human
 	GateReason string // 白话理由（rework/fail/human 必填）
 	Output     string // 交给下游的结论正文（可空，空则沿用模型最终正文）
+	Route      string // 条件路由标签（可选，出边 when=route:<标签> 据此选择分支）
 }
 
 // ReasonsRequiringReason 是必须写理由的结论：只说「打回」不说差在哪，下一步没法干活。
@@ -63,7 +64,32 @@ func ParseSubmitArgs(args map[string]any) (SubmitResult, error) {
 		return SubmitResult{}, fmt.Errorf("result=%s 必须带 reason：用一句话说清楚依据或差在哪", verdict)
 	}
 	output, _ := args["output"].(string)
-	return SubmitResult{GateResult: verdict, GateReason: reason, Output: strings.TrimSpace(output)}, nil
+	route := parseSubmitRoute(args["route"])
+	return SubmitResult{
+		GateResult: verdict, GateReason: reason, Output: strings.TrimSpace(output), Route: route,
+	}, nil
+}
+
+// parseSubmitRoute 容忍字符串或字符串数组写法（数组取第一个非空值），并压缩长度。
+func parseSubmitRoute(raw any) string {
+	pick := ""
+	switch v := raw.(type) {
+	case string:
+		pick = strings.TrimSpace(v)
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				if s = strings.TrimSpace(s); s != "" {
+					pick = s
+					break
+				}
+			}
+		}
+	}
+	if rs := []rune(pick); len(rs) > 100 {
+		pick = string(rs[:100])
+	}
+	return pick
 }
 
 // ResultSlots 是执行器与工具之间的进程内结果槽：键是「运行/节点/尝试」。
@@ -250,7 +276,8 @@ func (t *SubmitTool) Parameters() json.RawMessage {
     "result": {"type": "string", "enum": ["pass", "rework", "fail", "human"],
       "description": "pass 完成 / rework 需返工 / fail 失败 / human 转人工"},
     "reason": {"type": "string", "description": "一句话依据；rework、fail、human 必填"},
-    "output": {"type": "string", "description": "交给下游步骤的结论正文，可空"}
+    "output": {"type": "string", "description": "交给下游步骤的结论正文，可空"},
+    "route": {"type": "string", "description": "可选：条件路由标签，需与后续连线配置的分支标签一致"}
   },
   "required": ["result"]
 }`)
@@ -405,7 +432,7 @@ func writeGateResultFile(root, nodeID string, attempt int, res SubmitResult) err
 	}
 	payload, err := json.Marshal(map[string]any{
 		"result": res.GateResult, "reason": res.GateReason, "output": res.Output,
-		"at": time.Now().UTC().Format(time.RFC3339Nano),
+		"route": res.Route, "at": time.Now().UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		return fmt.Errorf("结果序列化失败：%w", err)

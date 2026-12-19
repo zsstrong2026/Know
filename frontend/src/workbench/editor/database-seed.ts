@@ -56,7 +56,7 @@ export interface DatabaseSeedLabels {
   sourceOptions: [string, string, string]
   /** 数据库块标题：上游默认渲染英文 “Untitled”，这里跟条目名保持一致 */
   databaseTitle: string
-  /** 状态列的两个选项；顺序固定为 待开始 → 已完成（设计稿只保留两态）。 */
+  /** 状态列的两个选项；顺序固定为 进行中 → 已完成（设计稿只保留两态）。 */
   statusOptions: [string, string]
   /**
    * 三个视图的名字。上游默认名是英文（Table View / Kanban View / Calendar View），
@@ -326,10 +326,10 @@ export function removeObsoleteWorkbenchColumns(store: BsStore): boolean {
  * 清理识别事项时被自动建出来的「待办」状态选项（幂等）。
  *
  * 背景：早期识别写入直接采用模型返回的 status；不在选项表里的值会被写入层
- * 自动补成新选项，于是看板多出一列「待办」，与「待开始」语义重复。
- * 这里把该选项下的行迁回「待开始」，再从状态列里删掉选项。
+ * 自动补成新选项，于是看板多出一列「待办」，与「进行中」语义重复。
+ * 这里把该选项下的行迁回内置待办档，再从状态列里删掉选项。
  *
- * 只在内置「待开始」选项还在时处理：选项被用户删过就跳过，不凭空造状态。
+ * 只在内置待办选项还在时处理：选项被用户删过就跳过，不凭空造状态。
  */
 const LEGACY_TODO_STATUS_LABELS = new Set([
   '待办',
@@ -380,10 +380,10 @@ export function removeLegacyTodoStatusOption(store: BsStore): boolean {
 }
 
 /**
- * 把历史「进行中」并入「待开始」，并删掉该选项（幂等）。
+ * 把历史的独立「进行中」选项并入内置待办档，并删掉该选项（幂等）。
  *
- * 设计变更：To-do 状态收敛为两态（待开始 / 已完成），完成与否由行首勾选表达，
- * 不再有中间态；老库里的「进行中」行迁回「待开始」，否则看板会多出一列无法再选的组。
+ * 设计变更：To-do 状态收敛为两态（进行中 / 已完成），完成与否由行首勾选表达，
+ * 不再有中间态；老库里独立的 doing 选项行迁回内置待办档，否则看板会多出一列无法再选的组。
  */
 export function mergeDoingStatusIntoPending(store: BsStore): boolean {
   const databaseId = findDatabaseId(store)
@@ -410,6 +410,44 @@ export function mergeDoingStatusIntoPending(store: BsStore): boolean {
       ...data,
       options: options.filter((option) => option.id !== 'wb-opt-doing'),
     })
+  })
+  return true
+}
+
+/** 旧版「待开始」状态文案：各语言建库时可能写进过 Y.Doc，需要统一迁到当前语言的「进行中」。 */
+const LEGACY_PENDING_STATUS_LABELS = new Set([
+  '待开始',
+  '待開始',
+  'To do',
+  '未着手',
+  '시작 전',
+  'Не начато',
+])
+
+/**
+ * 把内置待办档的状态文案统一成「进行中」（幂等）。
+ *
+ * 选项 id 是稳定契约（wb-opt-todo），值只是建库时的本地化文案；
+ * 只改已知旧文案，用户自定义改过的不覆盖。调用顺序要在合并 doing 选项之后。
+ */
+export function renamePendingStatusLabel(store: BsStore, labels: DatabaseSeedLabels): boolean {
+  const databaseId = findDatabaseId(store)
+  const model = databaseId ? store.getModelById(databaseId) : null
+  if (!model) return false
+  const dataSource = new DatabaseBlockDataSource(model)
+  const data = dataSource.propertyDataGet(WORKBENCH_DB_COLUMNS.status) as
+    | { options?: Array<{ id: string; value: string }> }
+    | undefined
+  const options = Array.isArray(data?.options) ? data.options : []
+  const pending = options.find((option) => option.id === 'wb-opt-todo')
+  if (!pending) return false
+  const next = labels.statusOptions[0]
+  if (pending.value === next || !LEGACY_PENDING_STATUS_LABELS.has(pending.value.trim())) return false
+  dataSource.propertyDataSet(WORKBENCH_DB_COLUMNS.status, {
+    ...data,
+    options: options.map((option) =>
+      option.id === pending.id ? { ...option, value: next } : option,
+    ),
   })
   return true
 }

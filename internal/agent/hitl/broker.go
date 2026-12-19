@@ -139,6 +139,15 @@ type Broker struct {
 	// runHooks finish the message of a run Resolve takes over from an owner
 	// that stopped renewing its lease; see SetRunHooks.
 	runHooks RunHooks
+	// promptCreated 是提示落库并成功发出后回调（用于 IM 推送等外部通知）；可为 nil。
+	promptCreated func(ctx context.Context, prompt *types.AgentPrompt)
+}
+
+// SetPromptCreatedHook 安装「提示创建」回调。实现方必须自行吞掉错误，且尽快返回。
+func (b *Broker) SetPromptCreatedHook(fn func(ctx context.Context, prompt *types.AgentPrompt)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.promptCreated = fn
 }
 
 // SetRunHooks installs the hooks Resolve uses when it suspends a prompt on
@@ -317,6 +326,21 @@ func (b *Broker) Await(ctx context.Context, spec Spec) (out Outcome, err error) 
 			b.closeAsOwner(dbCtx, p.ID, owner, types.AgentPromptCanceled, "prompt could not be delivered")
 			return Outcome{}, fmt.Errorf("emit agent prompt: %w", err)
 		}
+	}
+	b.mu.Lock()
+	hook := b.promptCreated
+	b.mu.Unlock()
+	if hook != nil {
+		// 回调异步执行：推送可能访问外部 IM 平台，不能阻塞等待答复的主链路。
+		snapshot := *p
+		go func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					logger.GetLogger(ctx).Warnf("prompt created hook panic: %v", rec)
+				}
+			}()
+			hook(context.WithoutCancel(ctx), &snapshot)
+		}()
 	}
 
 	timer := time.NewTimer(spec.Timeout)

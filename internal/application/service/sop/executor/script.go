@@ -179,13 +179,16 @@ func (p *ScriptProvider) Execute(ctx context.Context, tb TaskBook, opts ExecOpti
 		}
 	}()
 
+	waitErr := cmd.Wait()
+	stopWatch()
+	// 必须在进程退出后再等读取协程收尾：进程还在跑时关闭读端会让脚本后续
+	// stdout 写入触发 EPIPE（Python 表现为退出码 120 且丢失结尾输出）。
+	// 主进程退出后写端随子进程关闭，最多再给读取协程 2s 排空残余输出；
+	// 孙进程仍握着管道时到点强制关闭读端，避免节点永不结束。
 	if !collected.wait(scriptDrainGrace) {
 		collected.close()
 		collected.wait(scriptDrainGrace)
 	}
-
-	waitErr := cmd.Wait()
-	stopWatch()
 	collected.close()
 	output := collected.output()
 

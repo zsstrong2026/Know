@@ -89,6 +89,67 @@ func TestSopAIOrchestrateFlowReturnsDraft(t *testing.T) {
 	require.Len(t, resp.Data.Definition.Nodes, 1)
 }
 
+// 生成前评审：有待确认问题时 ready 必须为 false，并回传会话 id 供多轮确认。
+func TestSopAIReviewFlowReturnsQuestions(t *testing.T) {
+	r, runner := newSOPAITestRouter(t,
+		`{"ready":true,"summary":"报销审批流程","steps":[{"name":"单据核对","type":"agent","deliverable":"核对表"}],
+		 "questions":[{"question":"是否需要财务复核？","guess":"需要"}],
+		 "issues":[{"level":"warn","title":"脚本不能读附件","detail":"首步改用 agent","suggestion":"改为智能体步骤"}]}`)
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/ai/review-flow",
+		`{"instruction":"设计一条报销审批流程"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var resp struct {
+		Data sop.FlowReview
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.False(t, resp.Data.Ready, "存在待确认问题时不允许直接生成")
+	require.Equal(t, "sess-ai", resp.Data.SessionID)
+	require.Len(t, resp.Data.Questions, 1)
+	require.Equal(t, "agent", resp.Data.Steps[0].Type)
+	require.NotEmpty(t, runner.calls)
+	require.Contains(t, runner.calls[0].Prompt, "设计一条报销审批流程")
+
+	// 缺需求描述 400。
+	require.Equal(t, http.StatusBadRequest,
+		sopDoJSON(t, r, "POST", "/api/v1/sop/ai/review-flow", `{"instruction":"  "}`).Code)
+}
+
+// 生成前评审：没有待确认问题且无阻断问题时 ready=true；会话 id 透传给模型以复用上下文。
+func TestSopAIReviewFlowReadyAndReusesSession(t *testing.T) {
+	r, runner := newSOPAITestRouter(t,
+		`{"ready":true,"summary":"内容发布流程","steps":[{"name":"选题策划","type":"agent"}],"questions":[],"issues":[]}`)
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/ai/review-flow",
+		`{"instruction":"采用建议并确认","session_id":"sess-prev"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var resp struct {
+		Data sop.FlowReview
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.True(t, resp.Data.Ready)
+	require.Empty(t, resp.Data.Questions)
+	require.Equal(t, "sess-ai", resp.Data.SessionID)
+	require.Equal(t, "sess-prev", runner.calls[0].SessionID, "多轮确认要复用评审会话")
+}
+
+// 评审结果带阻断问题时 ready 必须为 false，即使模型自报 true。
+func TestSopAIReviewFlowBlockIssueBlocksReady(t *testing.T) {
+	r, _ := newSOPAITestRouter(t,
+		`{"ready":true,"summary":"自动审批流程","issues":[{"level":"block","title":"不支持条件分流","suggestion":"改为人工关口"}]}`)
+	w := sopDoJSON(t, r, "POST", "/api/v1/sop/ai/review-flow",
+		`{"instruction":"按金额自动分流到两级审批"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var resp struct {
+		Data sop.FlowReview
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.False(t, resp.Data.Ready)
+	require.Len(t, resp.Data.Issues, 1)
+	require.Equal(t, sop.ReviewIssueBlock, resp.Data.Issues[0].Level)
+}
+
 // node 模式：清单外的执行角色被跳过并回传原因。
 func TestSopAIOrchestrateNodeValidatesInventory(t *testing.T) {
 	r, _ := newSOPAITestRouter(t, `{"ops":[

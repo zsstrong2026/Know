@@ -690,7 +690,7 @@ export class DatabaseToolbarController {
   }
 
   /**
-   * 新行补默认状态「待开始」。
+   * 新行补默认状态「进行中」。
    *
    * 状态是看板的分组列：没有状态的行会落进上游的「未分组」桶，
    * 而该桶在工作台看板里是隐藏的，行会直接从看板上消失。
@@ -941,6 +941,57 @@ export class DatabaseToolbarController {
     )
   }
 
+  /** 单元格原始值 → 纯文本（富文本是 Y.Text，直接 String 会得到 [object Object]）。 */
+  private rawCellText(rowId: string, columnId: string): string {
+    const raw = this.dataSource.cellValueGet(rowId, columnId)
+    if (raw == null) return ''
+    return (typeof raw?.toString === 'function' ? String(raw.toString()) : String(raw)).trim()
+  }
+
+  /** 行详情「所属目标」当前值。 */
+  todoGoalValue(rowId: string): string {
+    if (!this.ensureBound()) return ''
+    return this.rawCellText(rowId, WORKBENCH_DB_COLUMNS.goal)
+  }
+
+  /**
+   * 行详情「所属目标」的下拉候选：没有所属目标的 to-do 标题（排除当前行）。
+   *
+   * 目标与普通 to-do 同表存放；已有归属的 to-do 不再进入候选，
+   * 因此只能把事项挂到「顶层」事项上，不会出现多层归属。
+   */
+  todoGoalOptions(rowId: string): string[] {
+    if (!this.ensureBound()) return []
+    const columns = columnsFromModel(this.dbModel, this.dataSource)
+    if (!columns.some((column) => column.id === WORKBENCH_DB_COLUMNS.goal)) return []
+    const rows: string[] = this.dataSource.rows$.value ?? []
+    const titles: string[] = []
+    for (const id of rows) {
+      if (!id || id === rowId) continue
+      if (this.rawCellText(id, WORKBENCH_DB_COLUMNS.goal)) continue
+      const title = this.rawCellText(id, WORKBENCH_DB_COLUMNS.title)
+      if (title) titles.push(title)
+    }
+    return titles
+  }
+
+  /**
+   * 写入「所属目标」。
+   *
+   * 只接受空值（清空）或当前候选里的标题，保证与下拉选项口径一致；
+   * 底层仍是富文本列，AI 新建目标与表格展示不受影响。
+   */
+  setTodoGoal(rowId: string, goal: string): boolean {
+    if (!this.ensureBound() || this.state.readonly) return false
+    const columns = columnsFromModel(this.dbModel, this.dataSource)
+    if (!columns.some((column) => column.id === WORKBENCH_DB_COLUMNS.goal)) return false
+    const next = goal.trim()
+    if (next && !this.todoGoalOptions(rowId).includes(next)) return false
+    if (this.todoGoalValue(rowId) === next) return true
+    this.setCell(rowId, WORKBENCH_DB_COLUMNS.goal, next)
+    return true
+  }
+
   /**
    * 按视图模式切换当前视图（工作台自绘视图切换用）。
    * 找不到对应模式的视图时返回 false，由调用方决定是否提示。
@@ -996,7 +1047,7 @@ export class DatabaseToolbarController {
       for (const [columnId, value] of Object.entries(row.cells)) {
         this.setCell(rowId, columnId, value)
       }
-      // CSV 没给状态时补「待开始」，否则该行会落进看板的「未分组」桶（已隐藏）而不可见。
+      // CSV 没给状态时补「进行中」，否则该行会落进看板的「未分组」桶（已隐藏）而不可见。
       if (row.cells[WORKBENCH_DB_COLUMNS.status] == null) this.applyDefaultStatus(rowId)
       for (const [name, value] of Object.entries(row.extra)) {
         const columnId = createdIds.get(name)
@@ -1063,7 +1114,7 @@ export class DatabaseToolbarController {
   /**
    * 事项表的写入配置：列 id / 列名 / 关键选项文案。
    *
-   * 选项文案必须从真实列数据里反查：建库语言不同，「待开始」「文档归档」的文案也不同，
+   * 选项文案必须从真实列数据里反查：建库语言不同，「进行中」「文档归档」的文案也不同，
    * 硬编码会把中文写进英文界面用户的事项表。
    */
   itemWriteSchema(sourceDocTitle?: string): ItemWriteSchema | null {

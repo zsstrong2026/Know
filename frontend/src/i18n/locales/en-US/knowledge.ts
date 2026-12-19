@@ -1293,6 +1293,7 @@ export default {
       globalIssuesEmpty: 'No pending content issues',
       issuePagePrefix: 'Page: ',
       issueGoFix: 'Go to fix',
+      issueTargetMissing: 'The page for this issue no longer exists or has been deleted',
       issueFixSuggestions: 'Content Optimization Suggestions ({count})',
       issueFixSingle: 'Fix',
       issueFixPromptSingle: 'Fix this Wiki issue: {description}',

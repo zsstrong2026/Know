@@ -15,11 +15,11 @@ func TestReleaseRunRemovesOnlyOwnEndpoints(t *testing.T) {
 	p, db := newTestProvisioner(t)
 	ctx := context.Background()
 
-	_, _, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", nil)
+	_, _, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", nil, false)
 	require.NoError(t, err)
-	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-1", "n2", nil)
+	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-1", "n2", nil, false)
 	require.NoError(t, err)
-	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-2", "n1", nil)
+	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-2", "n1", nil, false)
 	require.NoError(t, err)
 	// 用户自建端点（非 sop: 前缀）不得被误删。
 	require.NoError(t, db.Create(&types.MCPEndpoint{
@@ -43,9 +43,9 @@ func TestReleaseRunPrefixIsExact(t *testing.T) {
 	p, db := newTestProvisioner(t)
 	ctx := context.Background()
 
-	_, _, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", nil)
+	_, _, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", nil, false)
 	require.NoError(t, err)
-	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-10", "n1", nil)
+	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-10", "n1", nil, false)
 	require.NoError(t, err)
 
 	require.NoError(t, p.ReleaseRun(ctx, 1, "run-1"))

@@ -24,6 +24,7 @@ import {
   migrateLegacyTextColumns,
   removeLegacyTodoStatusOption,
   removeObsoleteWorkbenchColumns,
+  renamePendingStatusLabel,
   seedWorkbenchDatabase,
   type DatabaseSeedLabels,
 } from './database-seed'
@@ -369,10 +370,11 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
       ensureWorkbenchStartColumn(editor.value.store, seedLabels)
       // 「备注」是新建事项弹窗用的后加列：老条目补齐后才能写入备注。
       ensureWorkbenchNoteColumn(editor.value.store, seedLabels)
-      // 识别事项早期写入自动建出的「待办」状态选项：迁回「待开始」并删掉。
+      // 识别事项早期写入自动建出的「待办」状态选项：迁回内置待办档并删掉。
       removeLegacyTodoStatusOption(editor.value.store)
-      // 状态收敛两态：历史「进行中」并入「待开始」，选项一并移除。
+      // 状态收敛两态：历史独立的「进行中」选项并入内置待办档，再统一改名为「进行中」。
       mergeDoingStatusIntoPending(editor.value.store)
+      renamePendingStatusLabel(editor.value.store, seedLabels)
     }
 
     // 模板路径：快照来自内存 override，服务端仍是 version 0，而 BlockSuite 用快照

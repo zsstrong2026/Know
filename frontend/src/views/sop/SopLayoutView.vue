@@ -202,6 +202,15 @@ function onProjectCreated() {
   }
 }
 
+.sop-tab-legacy {
+  padding: 0 4px;
+  border-radius: var(--app-radius-xs);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-placeholder);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
 .sop-tab {
   position: relative;
   flex: 0 0 auto;

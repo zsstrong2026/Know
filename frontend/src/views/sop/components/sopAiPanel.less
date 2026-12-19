@@ -392,3 +392,128 @@
   line-height: 1.5;
   white-space: pre-wrap;
 }
+
+// 流程检查反馈卡：先展示拟定步骤、流程问题与待确认项，确认后再生成到画布
+.sop-ai-review {
+  margin-bottom: var(--app-space-2);
+  padding: var(--app-space-2);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-secondarycontainer);
+  font-size: var(--app-text-sm);
+  line-height: 1.6;
+
+  &.is-ready {
+    border-color: var(--td-success-color);
+  }
+}
+
+.sop-ai-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  margin-bottom: 4px;
+
+  b {
+    color: var(--td-text-color-primary);
+  }
+}
+
+.sop-ai-review-state {
+  padding: 0 6px;
+  border-radius: var(--app-radius-xs);
+  background: var(--td-warning-color-1);
+  color: var(--td-warning-color);
+  font-size: var(--app-text-2xs);
+}
+
+.sop-ai-review.is-ready .sop-ai-review-state {
+  background: var(--td-success-color-1);
+  color: var(--td-success-color);
+}
+
+.sop-ai-review-summary {
+  margin: 0 0 var(--app-space-2);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+}
+
+.sop-ai-review-block {
+  margin-top: var(--app-space-2);
+
+  > b {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--td-text-color-primary);
+    font-size: var(--app-text-xs);
+  }
+
+  ol,
+  ul {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--td-text-color-secondary);
+    font-size: var(--app-text-xs);
+  }
+
+  li {
+    margin-bottom: 4px;
+  }
+}
+
+.sop-ai-review-block .type,
+.sop-ai-review-block .deliverable {
+  margin-left: 6px;
+  color: var(--td-text-color-placeholder);
+}
+
+.sop-ai-review-block .type {
+  padding: 0 4px;
+  border-radius: var(--app-radius-xs);
+  background: var(--td-bg-color-container);
+}
+
+.sop-ai-review-block.is-issues li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.sop-ai-review-block.is-issues .tag {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: var(--app-radius-xs);
+  background: var(--td-warning-color-1);
+  color: var(--td-warning-color);
+  font-size: var(--app-text-2xs);
+}
+
+.sop-ai-review-block.is-issues li.lv-block .tag {
+  background: var(--td-error-color-1);
+  color: var(--td-error-color);
+}
+
+.sop-ai-review-block.is-issues .title {
+  color: var(--td-text-color-primary);
+}
+
+.sop-ai-review-block.is-issues .detail,
+.sop-ai-review-block.is-issues .suggestion,
+.sop-ai-review-block.is-questions .guess {
+  color: var(--td-text-color-placeholder);
+}
+
+.sop-ai-review-hint {
+  margin: var(--app-space-2) 0 0;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-2xs);
+}
+
+.sop-ai-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
+  margin-top: var(--app-space-2);
+}

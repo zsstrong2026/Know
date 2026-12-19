@@ -21,12 +21,78 @@
         <PmMarkdown v-if="msg.role === 'assistant'" :content="msg.text" />
         <p v-else>{{ msg.text }}</p>
       </div>
-      <div v-if="!messages.length" class="sop-ai-empty">{{ $t('sop.ai.empty') }}</div>
-      <!-- 等待提示：编排请求返回前占位，避免面板看起来没反应 -->
+      <div v-if="!messages.length && !review" class="sop-ai-empty">{{ $t('sop.ai.empty') }}</div>
+      <!-- 等待提示：评审/生成请求返回前占位，避免面板看起来没反应 -->
       <div v-if="streaming" class="sop-ai-msg is-assistant is-waiting" role="status" aria-live="polite">
         <span class="sop-ai-typing" aria-hidden="true"><i /><i /><i /></span>
-        <span class="sop-ai-waiting-text">{{ $t('sop.ai.thinking') }}</span>
+        <span class="sop-ai-waiting-text">{{ waitingText }}</span>
       </div>
+      <!-- 流程检查反馈：先反馈问题与待确认项，用户确认后才把草稿生成到画布 -->
+      <section v-if="review" class="sop-ai-review" :class="{ 'is-ready': review.ready }" aria-live="polite">
+        <div class="sop-ai-review-head">
+          <b>{{ $t('sop.ai.review.title') }}</b>
+          <span class="sop-ai-review-state">
+            {{ review.ready ? $t('sop.ai.review.ready') : $t('sop.ai.review.pending') }}
+          </span>
+        </div>
+        <p v-if="review.summary" class="sop-ai-review-summary">{{ review.summary }}</p>
+        <div v-if="review.steps?.length" class="sop-ai-review-block">
+          <b>{{ $t('sop.ai.review.steps') }}</b>
+          <ol>
+            <li v-for="(step, index) in review.steps" :key="index">
+              <span class="name">{{ step.name }}</span>
+              <span class="type">{{ step.type }}</span>
+              <span v-if="step.deliverable" class="deliverable">{{ step.deliverable }}</span>
+            </li>
+          </ol>
+        </div>
+        <div v-if="review.issues?.length" class="sop-ai-review-block is-issues">
+          <b>{{ $t('sop.ai.review.issues') }}</b>
+          <ul>
+            <li v-for="(issue, index) in review.issues" :key="index" :class="`lv-${issue.level || 'warn'}`">
+              <span class="tag">
+                {{ issue.level === 'block' ? $t('sop.ai.review.block') : $t('sop.ai.review.warn') }}
+              </span>
+              <span class="title">{{ issue.title }}</span>
+              <span v-if="issue.detail" class="detail">{{ issue.detail }}</span>
+              <span v-if="issue.suggestion" class="suggestion">
+                {{ $t('sop.ai.review.suggestion') }}：{{ issue.suggestion }}
+              </span>
+            </li>
+          </ul>
+        </div>
+        <div v-if="review.questions?.length" class="sop-ai-review-block is-questions">
+          <b>{{ $t('sop.ai.review.questions') }}</b>
+          <ul>
+            <li v-for="(question, index) in review.questions" :key="index">
+              <div>{{ question.question }}</div>
+              <div v-if="question.guess" class="guess">
+                {{ $t('sop.ai.review.guess') }}：{{ question.guess }}
+              </div>
+            </li>
+          </ul>
+        </div>
+        <p v-if="!review.ready" class="sop-ai-review-hint">{{ $t('sop.ai.review.hint') }}</p>
+        <div class="sop-ai-review-actions">
+          <t-button
+            v-if="!review.ready && review.questions?.length"
+            size="small"
+            variant="outline"
+            :disabled="streaming"
+            @click="adoptGuesses"
+          >
+            {{ $t('sop.ai.review.adoptGuesses') }}
+          </t-button>
+          <t-button
+            size="small"
+            theme="primary"
+            :disabled="streaming || !review.ready"
+            @click="confirmGenerate"
+          >
+            {{ $t('sop.ai.review.confirmGenerate') }}
+          </t-button>
+        </div>
+      </section>
     </div>
 
     <div v-if="cards.length" class="sop-diffs">
@@ -74,7 +140,7 @@
         class="sop-ai-input"
         :disabled="streaming"
         :autosize="{ minRows: 3, maxRows: 8 }"
-        :placeholder="$t('sop.ai.placeholder')"
+        :placeholder="inputPlaceholder"
         @keydown="onInputKeydown"
       />
       <div class="sop-ai-actions">
@@ -137,6 +203,7 @@ import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import {
   orchestrate,
+  reviewFlow,
   type SopApplyOpsResult,
   type SopDefinition,
 } from '@/api/sop';
@@ -182,12 +249,27 @@ const session = computed(() => aiStore.sessions[sessionKey.value] || fallbackSes
 const messages = computed(() => session.value.messages);
 const pendingDefinition = computed(() => session.value.pendingDefinition);
 const skipped = computed(() => session.value.skipped);
+/** 流程生成前的评审结果：非空时展示评审卡，先确认再生成。 */
+const review = computed(() => session.value.review);
+/** 当前进行中的动作：决定等待文案（评审中 / 生成中）。 */
+const pendingAction = ref<'review' | 'generate'>('review');
 // 出现能力缺口/技能/MCP 相关提示时，给出技能管理与 MCP 配置入口（只引导，不自动安装）
 const showsCapabilityLinks = computed(() =>
   skipped.value.some((item) => /能力缺口|技能|MCP/.test(item.reason)),
 );
 
 const nodeMode = computed(() => !!props.nodeId);
+
+/** 等待文案：评审与生成阶段分别提示，避免用户以为 AI 在直接改画布。 */
+const waitingText = computed(() => {
+  if (nodeMode.value) return t('sop.ai.thinking');
+  return pendingAction.value === 'generate' ? t('sop.ai.review.generating') : t('sop.ai.review.checking');
+});
+
+/** 输入框占位：评审中出现时提示用户回答问题或补充调整。 */
+const inputPlaceholder = computed(() =>
+  review.value && !nodeMode.value ? t('sop.ai.review.placeholder') : t('sop.ai.placeholder'),
+);
 
 const examplesOpen = ref(false);
 const selectedExample = ref<SopAiPromptExampleKey | ''>('');
@@ -221,6 +303,8 @@ watch(
     if (!text || !text.trim()) return;
     instruction.value = text;
     emit('auto-consumed');
+    // 新建模板的自动编排同样先走评审：先反馈问题，确认后再生成到画布
+    if (!nodeMode.value) clearReview();
     void send();
   },
   { immediate: true },
@@ -269,52 +353,155 @@ function onInputKeydown(_value: unknown, ctx: { e: KeyboardEvent }) {
   send();
 }
 
+/** 发送主入口：node 模式沿用直接编排；flow 模式先评审、再确认生成。 */
 async function send() {
   const text = instruction.value.trim();
   if (!text || streaming.value) return;
   instruction.value = '';
-  streaming.value = true;
-  messages.value.push({ role: 'user', text });
-  await scrollToBottom();
+  if (nodeMode.value) {
+    await sendNodeInstruction(text);
+    return;
+  }
+  // flow 模式：还没有评审结果 → 首轮评审；已有评审结果 → 本轮是用户的回答/调整
+  const initial = !session.value.review;
+  await startReviewRound(text, initial);
+}
 
+/** 一轮评审：首轮带完整需求，后续轮带 session_id 复用会话；不修改画布。 */
+async function startReviewRound(text: string, initial: boolean) {
+  if (streaming.value) return;
+  messages.value.push({ role: 'user', text });
+  pendingAction.value = 'review';
+  streaming.value = true;
+  await scrollToBottom();
+  try {
+    const result = await reviewFlow({
+      instruction: text,
+      session_id: initial ? undefined : session.value.review?.session_id || undefined,
+      inventory: {},
+    });
+    session.value.review = result;
+    if (initial) {
+      session.value.reviewPrompt = text;
+      session.value.reviewReplies = [];
+      // 一轮新需求开始时清掉上一版生成的遗留提醒，避免与当前评审混淆
+      session.value.skipped = [];
+    } else {
+      session.value.reviewReplies.push(text);
+    }
+  } catch (error: any) {
+    const message = error?.message || t('sop.ai.failed');
+    messages.value.push({ role: 'assistant', text: message });
+    MessagePlugin.error(message);
+  } finally {
+    streaming.value = false;
+    await scrollToBottom();
+  }
+}
+
+/** 节点模式：直接产出 ops 与差异卡，确认应用后再改画布（原有行为）。 */
+async function sendNodeInstruction(text: string) {
+  messages.value.push({ role: 'user', text });
+  pendingAction.value = 'review';
+  streaming.value = true;
+  await scrollToBottom();
   try {
     const result = await orchestrate({
       template_id: props.templateId,
-      mode: nodeMode.value ? 'node' : 'flow',
+      mode: 'node',
       instruction: text,
       node_id: props.nodeId,
       definition: props.def,
       inventory: {},
     });
-    if ('applied' in result) {
-      // node 模式：返回 applied/skipped + 合并后的草稿
-      absorbResult(result as SopApplyOpsResult);
-      messages.value.push({ role: 'assistant', text: t('sop.ai.nodeReady') });
-    } else {
-      // flow 模式：整份定义草稿（warnings=待修问题，notes=已代做的修正）；
-      // 先清理模型多写的成环反向边，再统一整份自动排版，避免重叠与环依赖阻塞
-      const draft = result as { definition: SopDefinition; warnings?: string[]; notes?: string[] };
-      const { definition: acyclic, removed } = stripCycleEdges(draft.definition);
-      const cycleWarning = /循环依赖|环依赖/;
-      session.value.skipped = (draft.warnings || [])
-        .filter((reason) => !(removed.length && cycleWarning.test(reason)))
-        .map((reason) => ({ op: 'flow', reason }));
-      emit('apply-definition', autoLayout(acyclic));
-      // 代做的修正（如自动串联连线、清理成环回边）写进对话，让用户知道画布为什么变了
-      const extraNotes = removed.length ? [t('sop.ai.cycleEdgesRemoved', { n: removed.length })] : [];
-      const notes = [...(draft.notes || []), ...extraNotes].map((note) => `· ${note}`).join('\n');
-      messages.value.push({
-        role: 'assistant',
-        text: notes ? `${t('sop.ai.flowApplied')}\n\n${notes}` : t('sop.ai.flowApplied'),
-      });
-    }
+    absorbResult(result as SopApplyOpsResult);
+    messages.value.push({ role: 'assistant', text: t('sop.ai.nodeReady') });
   } catch (error: any) {
-    messages.value.push({ role: 'assistant', text: error?.message || t('sop.ai.failed') });
-    MessagePlugin.error(error?.message || t('sop.ai.failed'));
+    const message = error?.message || t('sop.ai.failed');
+    messages.value.push({ role: 'assistant', text: message });
+    MessagePlugin.error(message);
   } finally {
     streaming.value = false;
     await scrollToBottom();
   }
+}
+
+/** 把评审阶段确认过的原始需求与补充答复拼成最终生成指令。 */
+function buildFlowInstruction(): string {
+  const parts = [session.value.reviewPrompt.trim()];
+  if (session.value.reviewReplies.length) {
+    parts.push(
+      `${t('sop.ai.review.confirmedNotes')}\n` +
+        session.value.reviewReplies.map((reply, index) => `${index + 1}. ${reply}`).join('\n'),
+    );
+  }
+  parts.push(t('sop.ai.review.confirmedSuffix'));
+  return parts.filter(Boolean).join('\n\n');
+}
+
+/** 评审问题一键采用建议答案：当作一轮用户答复再让 AI 复核。 */
+async function adoptGuesses() {
+  const questions = session.value.review?.questions || [];
+  if (!questions.length || streaming.value) return;
+  const lines = questions.map(
+    (question, index) => `${index + 1}. ${question.question}${question.guess ? ` → ${question.guess}` : ''}`,
+  );
+  const text = `${t('sop.ai.review.adoptPrefix')}\n${lines.join('\n')}`;
+  await startReviewRound(text, false);
+}
+
+/** 评审通过且用户点击「确认并生成」后才调用 flow 编排并把草稿放到画布。 */
+async function confirmGenerate() {
+  if (streaming.value || !session.value.review?.ready) return;
+  pendingAction.value = 'generate';
+  streaming.value = true;
+  await scrollToBottom();
+  try {
+    const result = await orchestrate({
+      template_id: props.templateId,
+      mode: 'flow',
+      instruction: buildFlowInstruction(),
+      session_id: session.value.review?.session_id || undefined,
+      definition: props.def,
+      inventory: {},
+    });
+    applyFlowDraft(result as { definition: SopDefinition; warnings?: string[]; notes?: string[] });
+    // 生成成功后收起评审卡，避免同一版结论被重复生成
+    clearReview();
+  } catch (error: any) {
+    const message = error?.message || t('sop.ai.failed');
+    messages.value.push({ role: 'assistant', text: message });
+    MessagePlugin.error(message);
+  } finally {
+    streaming.value = false;
+    await scrollToBottom();
+  }
+}
+
+/** flow 模式草稿落地：清理成环反向边 → 整份自动排版 → 写入画布（不发消息由调用方处理）。 */
+function applyFlowDraft(draft: { definition: SopDefinition; warnings?: string[]; notes?: string[] }) {
+  // 整份定义草稿（warnings=待修问题，notes=已代做的修正）；
+  // 先清理模型多写的成环反向边，再统一整份自动排版，避免重叠与环依赖阻塞
+  const { definition: acyclic, removed } = stripCycleEdges(draft.definition);
+  const cycleWarning = /循环依赖|环依赖/;
+  session.value.skipped = (draft.warnings || [])
+    .filter((reason) => !(removed.length && cycleWarning.test(reason)))
+    .map((reason) => ({ op: 'flow', reason }));
+  emit('apply-definition', autoLayout(acyclic));
+  // 代做的修正（如自动串联连线、清理成环回边）写进对话，让用户知道画布为什么变了
+  const extraNotes = removed.length ? [t('sop.ai.cycleEdgesRemoved', { n: removed.length })] : [];
+  const notes = [...(draft.notes || []), ...extraNotes].map((note) => `· ${note}`).join('\n');
+  messages.value.push({
+    role: 'assistant',
+    text: notes ? `${t('sop.ai.flowApplied')}\n\n${notes}` : t('sop.ai.flowApplied'),
+  });
+}
+
+/** 清空当前评审状态：开始新一轮需求或生成成功后调用。 */
+function clearReview() {
+  session.value.review = null;
+  session.value.reviewPrompt = '';
+  session.value.reviewReplies = [];
 }
 
 /** 零输入「生成配置」：node 模式推断该节点的字段。 */

@@ -38,6 +38,8 @@ type PushLogEntry struct {
 	OwnerID   string
 	Platform  string
 	IMUserID  string
+	// ChannelID 实际发送所用的 IM 渠道 id（按绑定渠道精确路由时记录，便于排查走错机器人）。
+	ChannelID string
 	Kind      string
 	Outcome   string
 	Detail    string

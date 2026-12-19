@@ -73,6 +73,8 @@ type AutomationService struct {
 	grants   interfaces.AgentGrantRepository
 	notices  *NotificationService
 	models   interfaces.ModelService
+	// approvalPush 可选：自动化进入待审批时给负责人补一条微信推送（未注入时只发站内通知）。
+	approvalPush ApprovalPusher
 
 	sessions interfaces.SessionService
 	broker   *hitl.Broker
@@ -92,6 +94,19 @@ type AutomationService struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
+}
+
+// ApprovalPusher 是自动化待审批通知需要的窄接口（真实实现 = im.PushService）。
+type ApprovalPusher interface {
+	PushApprovalToUser(ctx context.Context, tenantID uint64, userID, text string, ref types.PushRef) error
+}
+
+// WithApprovalPusher 注入待审批微信推送；未注入时保持仅站内通知。
+func (s *AutomationService) WithApprovalPusher(p ApprovalPusher) *AutomationService {
+	if s != nil {
+		s.approvalPush = p
+	}
+	return s
 }
 
 // NewAutomationService builds the service. Bind it before Start.

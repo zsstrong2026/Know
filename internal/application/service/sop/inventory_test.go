@@ -166,7 +166,7 @@ func TestFallbackCapabilityGaps(t *testing.T) {
 	}}}
 	require.Empty(t, FallbackCapabilityGaps(internal, inv, nil))
 
-	// 已有技能或有外部 MCP 时不补
+	// 已有技能、外部 MCP 或开启联网搜索时不补
 	hasSkill := &types.SopDefinition{Nodes: []types.SopNode{{
 		ID: "n1", Type: types.SopNodeTypeAgent, Skills: []string{"gzh-design"},
 		TaskPrompt: "抓取 GitHub 榜单", MCP: []string{"know-kb"},
@@ -176,6 +176,11 @@ func TestFallbackCapabilityGaps(t *testing.T) {
 		ID: "n1", Type: types.SopNodeTypeAgent, TaskPrompt: "抓取 GitHub 榜单", MCP: []string{"github"},
 	}}}
 	require.Empty(t, FallbackCapabilityGaps(hasMCP, inv, nil))
+	hasWebSearch := &types.SopDefinition{Nodes: []types.SopNode{{
+		ID: "n1", Type: types.SopNodeTypeAgent, TaskPrompt: "抓取 GitHub 榜单",
+		MCP: []string{"know-kb"}, WebSearchEnabled: true,
+	}}}
+	require.Empty(t, FallbackCapabilityGaps(hasWebSearch, inv, nil))
 
 	// 模型已报该节点「联网/外部能力」相关缺口时不重复补
 	require.Empty(t, FallbackCapabilityGaps(external, inv,

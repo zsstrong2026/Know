@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/service/sop/engine"
@@ -99,13 +100,28 @@ func (s *RunService) Create(
 	}
 	if strings.TrimSpace(tpl.PublishedRevisionID) == "" ||
 		tpl.Status != types.SopTemplateStatusPublished {
-		return nil, ErrSopTemplateUnpublished
+		// 内置模板是全局只读蓝图（tenant_id=0，无租户级 revision）：直接用其冻结定义作为快照。
+		if !tpl.IsBuiltin {
+			return nil, ErrSopTemplateUnpublished
+		}
 	}
-	rev, err := s.templates.GetRevision(ctx, tenantID, tpl.PublishedRevisionID)
-	if err != nil {
-		return nil, fmt.Errorf("读取发布版本失败：%w", err)
+	var def types.SopDefinition
+	revisionID := tpl.PublishedRevisionID
+	if tpl.IsBuiltin && strings.TrimSpace(tpl.PublishedRevisionID) == "" {
+		def, err = cloneDefinition(tpl.Definition)
+	} else {
+		rev, rerr := s.templates.GetRevision(ctx, tenantID, tpl.PublishedRevisionID)
+		if rerr != nil {
+			if tpl.IsBuiltin {
+				// 内置模板的发布快照按租户隔离，取不到时退回模板定义（全局只读蓝图）。
+				def, err = cloneDefinition(tpl.Definition)
+			} else {
+				return nil, fmt.Errorf("读取发布版本失败：%w", rerr)
+			}
+		} else {
+			def, err = cloneDefinition(rev.Definition)
+		}
 	}
-	def, err := cloneDefinition(rev.Definition)
 	if err != nil {
 		return nil, err
 	}
@@ -158,14 +174,17 @@ func (s *RunService) Create(
 	if item != nil {
 		satisfied = itemInputKeys
 	}
-	if err := validateRunInput(def.InputSchema, in.Input, satisfied); err != nil {
+	// 运行输入解析：按模板 input_params 补默认值/校验类型与必填，同时兼容旧 input_schema。
+	// 解析结果冻结进 run.Input 快照——后续模板改默认值不影响这一轮运行。
+	resolvedInput, err := ResolveRunInput(&def, in.Input, satisfied)
+	if err != nil {
 		return nil, err
 	}
 
 	run := &types.SopRun{
 		TenantID:         tenantID,
 		TemplateID:       tpl.ID,
-		RevisionID:       rev.ID,
+		RevisionID:       revisionID,
 		WorkflowSnapshot: def,
 		ProjectID:        tpl.ProjectID,
 		ItemID:           itemID,
@@ -173,9 +192,7 @@ func (s *RunService) Create(
 		TriggerRefID:     in.TriggerRefID,
 		Status:           types.SopRunQueued,
 		CreatedBy:        userID,
-	}
-	if in.Input != nil {
-		run.Input = in.Input
+		Input:            resolvedInput,
 	}
 	if item != nil {
 		if run.ProjectID == "" {
@@ -226,6 +243,113 @@ func validateRunInput(schema []string, input map[string]any, satisfied map[strin
 		return fmt.Errorf("%w：%s", ErrSopRunInputMissing, strings.Join(missing, "、"))
 	}
 	return nil
+}
+
+// ResolveRunInput 解析运行输入快照：合并 input_params 默认值、校验必填/类型，
+// 同时兼容只声明了旧 input_schema（字符串键列表）的模板。
+//
+// 返回新的 map（不修改入参）；缺失必填项按旧口径返回 ErrSopRunInputMissing。
+func ResolveRunInput(
+	def *types.SopDefinition, input map[string]any, satisfied map[string]bool,
+) (map[string]any, error) {
+	if def == nil {
+		def = &types.SopDefinition{}
+	}
+	resolved := make(map[string]any, len(input)+len(def.InputParams))
+	for k, v := range input {
+		resolved[k] = v
+	}
+	declared := map[string]bool{}
+	var missing []string
+	for _, p := range def.InputParams {
+		key := strings.TrimSpace(p.Key)
+		if key == "" {
+			continue
+		}
+		declared[key] = true
+		if satisfied[key] {
+			continue
+		}
+		val, ok := resolved[key]
+		if !ok || isBlankInputValue(val) {
+			if defVal := strings.TrimSpace(p.Default); defVal != "" {
+				if coerced, ok := coerceInputValue(defVal, p.Type); ok {
+					resolved[key] = coerced
+				}
+			}
+			// input_params 只用于占位符渲染：缺必填不再阻塞事项运行（Q4 口径），
+			// 有默认值则补默认，没有就留空传给脚本/动作。
+			continue
+		}
+		coerced, ok := coerceInputValue(val, p.Type)
+		if !ok {
+			return nil, fmt.Errorf("%w：%s 应为 %s 类型", ErrSopRunInputMissing, key, p.Type)
+		}
+		resolved[key] = coerced
+	}
+	// 旧 input_schema：未出现在 input_params 的键按必填校验（保持旧模板行为）。
+	for _, rawKey := range def.InputSchema {
+		key := strings.TrimSpace(rawKey)
+		if key == "" || declared[key] || satisfied[key] {
+			continue
+		}
+		val, ok := resolved[key]
+		if !ok || isBlankInputValue(val) {
+			missing = append(missing, key)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%w：%s", ErrSopRunInputMissing, strings.Join(missing, "、"))
+	}
+	return resolved, nil
+}
+
+// isBlankInputValue 空字符串/空白字符串/空 map 视为未填（数字 0、false 不算空）。
+func isBlankInputValue(v any) bool {
+	switch val := v.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(val) == ""
+	default:
+		return false
+	}
+}
+
+// coerceInputValue 按参数类型把输入值归一成目标类型（空类型按原值透传）。
+func coerceInputValue(v any, typ string) (any, bool) {
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "number":
+		switch n := v.(type) {
+		case float64, float32, int, int64:
+			return n, true
+		case string:
+			f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+			if err == nil {
+				return f, true
+			}
+			return nil, false
+		default:
+			return nil, false
+		}
+	case "boolean":
+		switch b := v.(type) {
+		case bool:
+			return b, true
+		case string:
+			switch strings.ToLower(strings.TrimSpace(b)) {
+			case "true", "1", "yes", "是":
+				return true, true
+			case "false", "0", "no", "否":
+				return false, true
+			}
+			return nil, false
+		default:
+			return nil, false
+		}
+	default:
+		return v, true
+	}
 }
 
 // Get 取运行详情。

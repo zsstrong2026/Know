@@ -213,6 +213,15 @@ type SopRunRepository interface {
 	StatsSummary(ctx context.Context, tenantID uint64, projectID string) (*types.SopRunStats, error)
 }
 
+// SopConnectionCredentialRepository 连接凭据仓储（实现：repository.SopConnectionCredentialRepo）。
+type SopConnectionCredentialRepository interface {
+	Create(ctx context.Context, c *types.SopConnectionCredential) error
+	Update(ctx context.Context, c *types.SopConnectionCredential) error
+	GetByID(ctx context.Context, tenantID uint64, id string) (*types.SopConnectionCredential, error)
+	ListByTenant(ctx context.Context, tenantID uint64) ([]types.SopConnectionCredential, error)
+	Delete(ctx context.Context, tenantID uint64, id string) error
+}
+
 // SopTemplateRepository 流程模板与发布 revision 仓储（实现：repository.SopTemplateRepo）。
 //
 // 不可变发布：Publish 把当前草稿冻成一条新 revision 并回写

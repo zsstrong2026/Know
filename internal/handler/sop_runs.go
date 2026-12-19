@@ -445,9 +445,44 @@ func (h *SOPHandler) runOpReady(c *gin.Context) bool {
 
 // ---- 节点级人工操作 ----
 
+// sopApprovalActorAllowed 校验当前用户能否处理该审批节点：
+// 节点配置了 approver_user_ids 时，只有指定审批人或空间管理员/所有者可操作；
+// 未配置时保持原有行为（任何可访问该运行的成员均可处理）。
+func (h *SOPHandler) sopApprovalActorAllowed(c *gin.Context) bool {
+	if h.runs2 == nil {
+		return true
+	}
+	run, err := h.runs2.Get(c.Request.Context(), sopTenantID(c), c.Param("id"))
+	if err != nil || run == nil {
+		return true // 交给引擎按「运行不存在」报错
+	}
+	nodeID := strings.TrimSpace(c.Param("nid"))
+	var node *types.SopNode
+	for i := range run.WorkflowSnapshot.Nodes {
+		if run.WorkflowSnapshot.Nodes[i].ID == nodeID {
+			node = &run.WorkflowSnapshot.Nodes[i]
+			break
+		}
+	}
+	if node == nil || len(node.ApproverUserIDs) == 0 {
+		return true
+	}
+	uid := strings.TrimSpace(sopUserID(c))
+	for _, allowed := range node.ApproverUserIDs {
+		if strings.TrimSpace(allowed) == uid && uid != "" {
+			return true
+		}
+	}
+	if types.TenantRoleFromContext(c.Request.Context()).HasPermission(types.TenantRoleAdmin) {
+		return true
+	}
+	sopAbort(c, sopClientf("该步骤仅指定审批人或空间管理员可处理"))
+	return false
+}
+
 // ApproveNode 审批通过。
 func (h *SOPHandler) ApproveNode(c *gin.Context) {
-	if !h.runOpReady(c) {
+	if !h.runOpReady(c) || !h.sopApprovalActorAllowed(c) {
 		return
 	}
 	var req struct {
@@ -466,7 +501,7 @@ func (h *SOPHandler) ApproveNode(c *gin.Context) {
 
 // RejectNode 打回（目标可空：按节点模板的 reject_to）。
 func (h *SOPHandler) RejectNode(c *gin.Context) {
-	if !h.runOpReady(c) {
+	if !h.runOpReady(c) || !h.sopApprovalActorAllowed(c) {
 		return
 	}
 	var req struct {
@@ -486,7 +521,7 @@ func (h *SOPHandler) RejectNode(c *gin.Context) {
 
 // ReworkNode 补充信息重跑当前节点。
 func (h *SOPHandler) ReworkNode(c *gin.Context) {
-	if !h.runOpReady(c) {
+	if !h.runOpReady(c) || !h.sopApprovalActorAllowed(c) {
 		return
 	}
 	var req struct {
@@ -505,7 +540,7 @@ func (h *SOPHandler) ReworkNode(c *gin.Context) {
 
 // TerminateNode 终止运行（节点失败 + 运行收口）。
 func (h *SOPHandler) TerminateNode(c *gin.Context) {
-	if !h.runOpReady(c) {
+	if !h.runOpReady(c) || !h.sopApprovalActorAllowed(c) {
 		return
 	}
 	var req struct {

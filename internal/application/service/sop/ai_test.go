@@ -152,6 +152,26 @@ func TestApplyNodeOpsRespectsNodeType(t *testing.T) {
 	require.Empty(t, preview.Executor.Kind, "预览构建不挂智能体执行器")
 }
 
+// 联网搜索只允许 agent 节点写入；其他类型忽略。
+func TestApplyNodeOpsWebSearchAgentOnly(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	def := types.SopDefinition{
+		Nodes: []types.SopNode{
+			{ID: "n0", Name: "检索", Type: types.SopNodeTypeAgent},
+			{ID: "n1", Name: "验收", Type: types.SopNodeTypeApproval},
+		},
+		Edges: []types.SopEdge{{ID: "e1", Source: "n0", Target: "n1"}},
+	}
+	ops := `{"ops":[
+		{"op":"set","node_id":"n0","fields":{"web_search_enabled":true}},
+		{"op":"set","node_id":"n1","fields":{"web_search_enabled":true}}
+	]}`
+	res, err := svc.ApplyNodeOps(context.Background(), def, ops, Inventory{})
+	require.NoError(t, err)
+	require.True(t, res.Definition.Nodes[0].WebSearchEnabled)
+	require.False(t, res.Definition.Nodes[1].WebSearchEnabled)
+}
+
 // 增删节点/连线。
 func TestApplyNodeOpsGraphEdits(t *testing.T) {
 	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
@@ -641,4 +661,49 @@ func TestOrchestrateModeValidation(t *testing.T) {
 func TestExtractJSONToleratesMarkdown(t *testing.T) {
 	require.JSONEq(t, `{"a":1}`, extractJSON("好的，如下：\n```json\n{\"a\":1}\n```\n希望有帮助"))
 	require.JSONEq(t, `[{"b":2}]`, extractJSON("结果：[{\"b\":2}] 以上"))
+}
+
+// 生成前评审：ready 以「无待确认问题且无阻断问题」为准，不信任模型自相矛盾的 ready。
+func TestNormalizeFlowReviewTightensReady(t *testing.T) {
+	withQuestion := &FlowReview{
+		Ready:     true,
+		Summary:   "  流程  ",
+		Steps:     []FlowReviewStep{{Name: " 分析 ", Type: "AGENT"}, {Name: "  ", Type: "script"}, {Name: "校验", Type: "weird"}},
+		Questions: []FlowReviewQuestion{{Question: " 要审批吗？ ", Guess: " 需要 "}, {Question: "  "}},
+	}
+	normalizeFlowReview(withQuestion)
+	require.False(t, withQuestion.Ready, "有待确认问题时不允许 ready")
+	require.Equal(t, "流程", withQuestion.Summary)
+	require.Len(t, withQuestion.Steps, 2)
+	require.Equal(t, "agent", withQuestion.Steps[0].Type)
+	require.Equal(t, "agent", withQuestion.Steps[1].Type, "未知类型归一为 agent")
+	require.Len(t, withQuestion.Questions, 1)
+	require.Equal(t, "要审批吗？", withQuestion.Questions[0].Question)
+	require.Equal(t, "需要", withQuestion.Questions[0].Guess)
+
+	withBlock := &FlowReview{
+		Ready:  true,
+		Issues: []FlowReviewIssue{{Level: "ERROR", Title: "条件分流不支持", Detail: "引擎不能按金额分支"}},
+	}
+	normalizeFlowReview(withBlock)
+	require.False(t, withBlock.Ready, "有阻断问题时不允许 ready")
+	require.Equal(t, ReviewIssueBlock, withBlock.Issues[0].Level)
+
+	withWarn := &FlowReview{
+		Ready:  true,
+		Issues: []FlowReviewIssue{{Level: "", Title: "提示", Detail: "非阻断"}},
+	}
+	normalizeFlowReview(withWarn)
+	require.True(t, withWarn.Ready, "只有提醒类问题可生成")
+	require.Equal(t, ReviewIssueWarn, withWarn.Issues[0].Level)
+}
+
+// 评审系统提示必须明确「只评审不生成」以及核心检查口径。
+func TestOrchestrateReviewPromptCoversChecks(t *testing.T) {
+	prompt := OrchestrateReviewPrompt()
+	require.Contains(t, prompt, "不要生成流程定义 JSON")
+	require.Contains(t, prompt, "questions")
+	require.Contains(t, prompt, "block")
+	require.Contains(t, prompt, "script")
+	require.Contains(t, prompt, "会话")
 }

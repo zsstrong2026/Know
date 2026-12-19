@@ -243,10 +243,16 @@ func TestDeletePageDropsRevisionHistory(t *testing.T) {
 func TestDeletePageCascadesIssues(t *testing.T) {
 	ctx, h, db := newWikiRevisionTestService(t)
 	const kb = "kb-del-issue"
+	seedWikiTestKnowledgeBase(t, db, kb, 1)
 
 	_, err := h.svc.CreatePage(ctx, &types.WikiPage{
 		KnowledgeBaseID: kb, TenantID: 1, Slug: "concept/doomed",
 		Title: "Doomed", PageType: types.WikiPageTypeConcept, Content: "v1", Summary: "s",
+	})
+	require.NoError(t, err)
+	_, err = h.svc.CreatePage(ctx, &types.WikiPage{
+		KnowledgeBaseID: kb, TenantID: 1, Slug: "concept/keeper",
+		Title: "Keeper", PageType: types.WikiPageTypeConcept, Content: "v1", Summary: "s",
 	})
 	require.NoError(t, err)
 	_, err = h.svc.CreateIssue(ctx, &types.WikiPageIssue{

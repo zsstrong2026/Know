@@ -1782,6 +1782,26 @@ func (s *Service) GetChannelAdapter(channelID string) (Adapter, *IMChannel, bool
 	return cs.Adapter, cs.Channel, true
 }
 
+// ChannelAdapterByID returns the live adapter for an exact channel id. It lets
+// PushService route a push through the channel the user actually bound to
+// instead of picking an arbitrary channel of the same platform.
+func (s *Service) ChannelAdapterByID(_ context.Context, tenantID uint64, channelID string) (Adapter, bool) {
+	channelID = strings.TrimSpace(channelID)
+	if channelID == "" {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	st, ok := s.channels[channelID]
+	if !ok || st == nil || st.Channel == nil || st.Adapter == nil {
+		return nil, false
+	}
+	if st.Channel.TenantID != tenantID {
+		return nil, false
+	}
+	return st.Adapter, true
+}
+
 // ChannelAdapter returns a live adapter for one (tenant, platform) channel, if
 // any. It is the narrow lookup PushService uses to reach an IM platform without
 // depending on the whole Service (or on channel IDs, which a scheduled push does

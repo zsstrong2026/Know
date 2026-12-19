@@ -7,19 +7,20 @@ package sop
 
 import (
 	"context"
-	"os"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
-// IM 推送的三种事件类型（与引擎 Notify 回调的 kind 同名）。
+// IM 推送的事件类型（与引擎 Notify 回调的 kind 同名）。
 const (
-	notifyKindRunFinished = "sop_run_finished"
-	notifyKindRunFailed   = "sop_run_failed"
-	notifyKindApproval    = "sop_approval"
+	notifyKindRunFinished      = "sop_run_finished"
+	notifyKindRunFailed        = "sop_run_failed"
+	notifyKindApproval         = "sop_approval"
+	notifyKindApprovalEscalate = "sop_approval_escalation"
 )
 
 // IPusher 是 IM 主动推送的窄接口（正式实现为 im.PushService）。
@@ -60,8 +61,8 @@ func NotifyIM(ctx context.Context, pushes IPusher, bindings interfaces.IMBinding
 	}
 	ref := types.PushRef{SourceType: "sop_run", SourceID: in.RefID}
 	push := pushes.PushProgressWithRef
-	if in.Kind == notifyKindApproval {
-		// 审批必须能穿透夜间免打扰：用户不处理，运行会一直卡着。
+	if in.Kind == notifyKindApproval || in.Kind == notifyKindApprovalEscalate {
+		// 审批（含超时升级）必须能穿透夜间免打扰：用户不处理，运行会一直卡着。
 		push = pushes.PushApprovalWithRef
 	}
 	if perr := push(ctx, in.TenantID, b.Platform, b.IMUserID, text, ref); perr != nil {
@@ -80,24 +81,19 @@ func notifyIMText(kind, title, body, refID string) (string, bool) {
 		}
 		return "❌ SOP 运行失败：" + title + "（" + body + "）", true
 	case notifyKindApproval:
-		text := "⏳ SOP 待审批：" + title + "，请在网页处理"
-		if link := sopRunWebLink(refID); link != "" {
+		return approvalnotice.SOPApprovalText(title, refID), true
+	case notifyKindApprovalEscalate:
+		return approvalnotice.SOPEscalationText(title, refID), true
+	case "sop_action":
+		text := "🔔 " + title
+		if body = strings.TrimSpace(body); body != "" {
+			text += "：" + body
+		}
+		if link := approvalnotice.WebLink("/platform/sop/runs/" + refID); refID != "" && link != "" {
 			text += "：" + link
 		}
 		return text, true
 	default:
 		return "", false
 	}
-}
-
-// sopRunWebLink 用 APP_EXTERNAL_URL 拼运行详情页深链；未配置时返回空串（调用方省略链接）。
-func sopRunWebLink(refID string) string {
-	if refID == "" {
-		return ""
-	}
-	base := strings.TrimRight(strings.TrimSpace(os.Getenv("APP_EXTERNAL_URL")), "/")
-	if base == "" {
-		return ""
-	}
-	return base + "/platform/sop/runs/" + refID
 }

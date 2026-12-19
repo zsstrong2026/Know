@@ -66,6 +66,57 @@
     </div>
 
     <section class="sop-cli-extra">
+      <!-- 连接凭据：action 节点 HTTP 动作的租户级鉴权配置 -->
+      <div class="sop-card is-wide">
+        <h4>外部动作连接凭据</h4>
+        <p class="sop-hint">供模板中「外部动作」节点的 HTTP 请求使用；密钥加密保存，列表仅显示尾号。</p>
+        <div v-for="cred in connCreds" :key="cred.id" class="sop-conn-row">
+          <div>
+            <b>{{ cred.name }}</b>
+            <span class="sop-hint"> · {{ cred.kind }} · 尾号 {{ cred.secret_tail || '—' }}</span>
+          </div>
+          <div class="sop-conn-acts">
+            <t-button size="small" variant="text" @click="editConnCred(cred)">编辑</t-button>
+            <t-button size="small" variant="text" theme="danger" @click="removeConnCred(cred)">删除</t-button>
+          </div>
+        </div>
+        <div v-if="!connCreds.length" class="sop-hint">还没有连接凭据。</div>
+        <div class="sop-conn-form">
+          <div class="sop-conn-grid">
+            <label class="sop-field">
+              <span>名称</span>
+              <t-input v-model="connForm.name" placeholder="例如：巡检系统 API" />
+            </label>
+            <label class="sop-field">
+              <span>类型</span>
+              <t-select v-model="connForm.kind" :options="connKindOptions" />
+            </label>
+            <label v-if="connForm.kind === 'api_key'" class="sop-field">
+              <span>Header 名（默认 X-API-Key）</span>
+              <t-input v-model="connForm.header_name" placeholder="X-API-Key" />
+            </label>
+            <label v-if="connForm.kind === 'basic'" class="sop-field">
+              <span>用户名</span>
+              <t-input v-model="connForm.username" />
+            </label>
+            <label class="sop-field">
+              <span>密钥{{ connForm.id ? '（留空沿用旧值）' : '' }}</span>
+              <t-input v-model="connForm.secret" type="password" placeholder="token / password" />
+            </label>
+            <label class="sop-field">
+              <span>Base URL（可选）</span>
+              <t-input v-model="connForm.base_url" placeholder="https://api.example.com" />
+            </label>
+          </div>
+          <div class="sop-conn-acts">
+            <t-button v-if="connForm.id" size="small" variant="outline" @click="resetConnForm">取消编辑</t-button>
+            <t-button size="small" theme="primary" :loading="connSaving" @click="saveConnCred">
+              {{ connForm.id ? '保存修改' : '新增凭据' }}
+            </t-button>
+          </div>
+        </div>
+      </div>
+
       <div class="sop-card">
         <h4>{{ $t('sop.cli.workspaceTitle') }}</h4>
         <div class="sop-kv">
@@ -129,12 +180,17 @@ import { storeToRefs } from 'pinia';
 import { MessagePlugin } from 'tdesign-vue-next';
 import {
   cliStatus,
+  createConnectionCredential,
+  deleteConnectionCredential,
   deleteCredential,
   installCLI,
+  listConnectionCredentials,
   listCredentials,
   saveCredential,
+  updateConnectionCredential,
   type CLICredentialMasked,
   type CLIStatus,
+  type SopConnectionCredential,
 } from '@/api/sop';
 import { useSopStore } from '@/stores/sop';
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
@@ -270,7 +326,90 @@ function openProjectSettings() {
   void router.push({ name: 'sopProjectSettings' });
 }
 
-onMounted(refresh);
+// ---- 外部动作连接凭据（HTTP 动作鉴权） ----
+const connCreds = ref<SopConnectionCredential[]>([]);
+const connSaving = ref(false);
+const connForm = reactive({ id: '', name: '', kind: 'bearer', header_name: '', username: '', base_url: '', secret: '' });
+const connKindOptions = [
+  { value: 'bearer', label: 'Bearer Token' },
+  { value: 'api_key', label: 'API Key（自定义 Header）' },
+  { value: 'basic', label: 'Basic 用户名密码' },
+];
+
+async function loadConnCreds() {
+  try {
+    connCreds.value = await listConnectionCredentials();
+  } catch {
+    connCreds.value = [];
+  }
+}
+
+function resetConnForm() {
+  Object.assign(connForm, { id: '', name: '', kind: 'bearer', header_name: '', username: '', base_url: '', secret: '' });
+}
+
+function editConnCred(cred: SopConnectionCredential) {
+  Object.assign(connForm, {
+    id: cred.id,
+    name: cred.name,
+    kind: cred.kind,
+    header_name: cred.header_name || '',
+    username: cred.username || '',
+    base_url: cred.base_url || '',
+    secret: '',
+  });
+}
+
+async function saveConnCred() {
+  if (!connForm.name.trim()) {
+    MessagePlugin.warning('请填写凭据名称');
+    return;
+  }
+  if (!connForm.id && !connForm.secret.trim()) {
+    MessagePlugin.warning('请填写凭据密钥');
+    return;
+  }
+  connSaving.value = true;
+  try {
+    const payload = {
+      name: connForm.name.trim(),
+      kind: connForm.kind,
+      header_name: connForm.header_name.trim(),
+      username: connForm.username.trim(),
+      base_url: connForm.base_url.trim(),
+      secret: connForm.secret.trim(),
+    };
+    if (connForm.id) {
+      await updateConnectionCredential(connForm.id, payload);
+      MessagePlugin.success('连接凭据已更新');
+    } else {
+      await createConnectionCredential(payload);
+      MessagePlugin.success('连接凭据已新增');
+    }
+    resetConnForm();
+    await loadConnCreds();
+  } catch {
+    // 错误提示由请求拦截器统一弹出
+  } finally {
+    connSaving.value = false;
+  }
+}
+
+async function removeConnCred(cred: SopConnectionCredential) {
+  if (!window.confirm(`确定删除连接凭据「${cred.name}」？使用它的 HTTP 动作将无法鉴权。`)) return;
+  try {
+    await deleteConnectionCredential(cred.id);
+    MessagePlugin.success('连接凭据已删除');
+    await loadConnCreds();
+  } catch {
+    // 统一错误提示
+  }
+}
+
+onMounted(() => {
+  void refresh();
+  void loadConnCreds();
+});
 </script>
 
 <style lang="less" scoped src="./sopSettings.less"></style>

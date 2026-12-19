@@ -259,6 +259,7 @@ const checkingId = ref('');
 const MIX_TYPES = [
   { type: 'agent', labelKey: 'sop.designer.typeAgent' },
   { type: 'script', labelKey: 'sop.designer.typeScript' },
+  { type: 'action', labelKey: 'sop.designer.typeAction' },
   { type: 'approval', labelKey: 'sop.designer.typeApproval' },
   { type: 'sop', labelKey: 'sop.designer.typeSop' },
   { type: 'preview', labelKey: 'sop.designer.typePreview' },

@@ -43,6 +43,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/agent/hitl"
 	"github.com/Tencent/WeKnora/internal/agent/operations"
 	"github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	dorisRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/doris"
 	elasticsearchRepoV7 "github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v7"
@@ -276,6 +277,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	}))
 	must(container.Provide(func(db *gorm.DB) interfaces.SopTriggerRepository {
 		return repository.NewSopTriggerRepo(db)
+	}))
+	must(container.Provide(func(db *gorm.DB) interfaces.SopConnectionCredentialRepository {
+		return repository.NewSopConnectionCredentialRepo(db)
 	}))
 	must(container.Provide(func(db *gorm.DB) interfaces.SopProjectNoteRepository {
 		return repository.NewSopProjectNoteRepo(db)
@@ -1397,6 +1401,23 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(creds interfaces.SopCredentialRepository) *sop.CredentialService {
 		return sop.NewCredentialService(creds)
 	}))
+	// 连接凭据与 action 节点执行器（阶段一通用自动化）。
+	must(container.Provide(func(
+		conns interfaces.SopConnectionCredentialRepository,
+	) *sop.ConnectionCredentialService {
+		return sop.NewConnectionCredentialService(conns)
+	}))
+	must(container.Provide(func(
+		conns interfaces.SopConnectionCredentialRepository,
+		notices *service.NotificationService, pushSvc *imPkg.PushService,
+		bindings interfaces.IMBindingRepository, knowledge interfaces.KnowledgeService,
+		items interfaces.SopItemRepository, projects interfaces.SopProjectRepository,
+	) *sop.ActionService {
+		return sop.NewActionService(sop.ActionDeps{
+			Connections: conns, Notify: notices, Push: pushSvc, Bindings: bindings,
+			Knowledge: knowledge, Items: items, Projects: projects,
+		})
+	}))
 	must(container.Provide(func(
 		triggers interfaces.SopTriggerRepository, items interfaces.SopItemRepository,
 		runSvc *sop.RunService, templates interfaces.SopTemplateRepository,
@@ -1517,6 +1538,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		contentJudge *sop.ContentJudgeService, itemSchedule *sop.ItemScheduleService,
 		// IM 回传（子项目 C）：终态/待审批在站内通知之后补一条 IM 消息。
 		pushSvc *imPkg.PushService, bindings interfaces.IMBindingRepository,
+		// action 节点执行器（HTTP / 通知 / 知识库写入）。
+		actionExec *sop.ActionService,
 	) *sopengine.Engine {
 		return sopengine.NewEngine(sopengine.Deps{
 			Runs: runs, Templates: templates, Projects: projects, Items: items,
@@ -1543,6 +1566,27 @@ func BuildContainer(container *dig.Container) *dig.Container {
 					Kind: kind, Title: title, Body: body, RefID: refID,
 				})
 			},
+			// 指定审批人/超时提醒/升级通知：逐个收件人落站内通知并补 IM，空 id 跳过，绝不广播。
+			NotifyUsers: func(
+				ctx context.Context, tenantID uint64, userIDs []string, kind, title, body, refID string,
+			) {
+				seen := make(map[string]bool, len(userIDs))
+				for _, raw := range userIDs {
+					userID := strings.TrimSpace(raw)
+					if userID == "" || seen[userID] {
+						continue
+					}
+					seen[userID] = true
+					notices.Notify(ctx, &types.Notification{
+						TenantID: tenantID, UserID: userID, Kind: kind, Title: title, Body: body,
+						SourceType: "sop", SourceID: refID, Link: "/platform/sop/runs/" + refID,
+					})
+					sop.NotifyIM(ctx, pushSvc, bindings, sop.NotifyInput{
+						TenantID: tenantID, CreatorID: userID,
+						Kind: kind, Title: title, Body: body, RefID: refID,
+					})
+				}
+			},
 			Prompts:           sop.NewPromptBridge(broker),
 			SuspensionPrompts: sop.NewPromptBridge(broker),
 			// 节点流事件与状态变更推到 SSE 订阅方（同一进程内的 EventHub）。
@@ -1563,6 +1607,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Notes:         notesRepo,
 			// 交付物内容的 AI 校验：异常一律在引擎侧放行，不会卡住运行。
 			ContentJudge: contentJudge.Judge,
+			// action 节点：HTTP 请求 / 站内+IM 通知 / 知识库写入。
+			Action: actionExec,
 			// 运行收口后写一条项目黑板摘要（失败只记日志，不影响运行结论）。
 			OnRunFinal: func(ctx context.Context, run *types.SopRun) {
 				if err := notesSvc.RecordRunFinal(ctx, run); err != nil {
@@ -1583,6 +1629,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Prompts: sop.NewOpenPromptLister(db), Automations: sop.NewAutomationApprovalLister(db),
 		})
 	}))
+	// 审批中心待办巡检：事件推送漏发时按未发送审计补发微信提醒。
+	must(container.Provide(func(
+		db *gorm.DB, pushSvc *imPkg.PushService, pushLog *repository.PushLogRepository,
+	) *sop.ApprovalReminderService {
+		return sop.NewApprovalReminderService(sop.ApprovalReminderDeps{
+			DB: db, Pusher: pushSvc, Sent: pushLog,
+		})
+	}))
 	must(container.Provide(func(
 		projects interfaces.SopProjectRepository, runs interfaces.SopRunRepository,
 		items *sop.ItemService, templates *sop.TemplateService,
@@ -1594,12 +1648,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		ingest *sop.ArchiveService, notes *sop.NotesService, brief *sop.BriefService,
 		kbSvc interfaces.KnowledgeBaseService, modelSvc interfaces.ModelService,
 		agentSvc interfaces.CustomAgentService, inv *sop.RealInventory,
+		connCreds *sop.ConnectionCredentialService,
 	) *handler.SOPHandler {
 		return handler.NewSOPHandler(handler.SOPHandlerDeps{
 			Projects: projects, Runs: runs, Items: items, Templates: templates,
 			RunSvc: runSvc, Engine: eng, Hub: hub, AIService: ai, AIRunner: aiRunner,
 			Approvals: approvals, Triggers: triggers, Creds: creds, CredSvc: credSvc,
 			Trigger: trigger, Schedule: itemSchedule, Ingest: ingest,
+			ConnCreds: connCreds,
 			Notes: notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
 			Inventory: inv,
 			CredDelete: func(ctx context.Context, tenantID uint64, id string) error {
@@ -1621,6 +1677,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		must(container.Invoke(startSOPEngine))
 		must(container.Invoke(startSOPTriggerScheduler))
 		must(container.Invoke(startSOPItemScheduleScheduler))
+		must(container.Invoke(startSOPApprovalReminder))
 	} else {
 		logger.Infof(ctx,
 			"[SOPEngine] disabled: this process does not consume background tasks; "+
@@ -1634,6 +1691,17 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		if srv != nil {
 			srv.RegisterSOPTools(mcpserver.SOPToolDeps{
 				Templates: templates, Runs: runs, RunSvc: runSvc, Engine: eng,
+			})
+		}
+	}))
+	// MCP web_search 工具：复用租户默认搜索服务商（供外部 MCP 客户端与 SOP CLI 节点使用）。
+	must(container.Invoke(func(
+		srv *mcpserver.Server, webSearch interfaces.WebSearchService,
+		providers interfaces.WebSearchProviderRepository,
+	) {
+		if srv != nil {
+			srv.RegisterWebSearchTools(mcpserver.WebSearchToolDeps{
+				Service: webSearch, Providers: providers,
 			})
 		}
 	}))
@@ -3009,10 +3077,18 @@ func registerIMService(
 	bindings interfaces.IMBindingRepository,
 	todoRepo interfaces.WorkbenchTodoRepository,
 	cfg *config.Config,
+	automationSvc *service.AutomationService,
+	broker *hitl.Broker,
+	db *gorm.DB,
 ) {
 	// Identity binding + memory extraction hooks. Both are optional at the
 	// service level (nil-safe), but the container always supplies them.
 	imService.WithBindingService(binding).WithMemoryService(mem)
+	// 自动化待审批与智能体挂起接入微信审批推送。
+	if automationSvc != nil && pushSvc != nil {
+		automationSvc.WithApprovalPusher(pushSvc)
+	}
+	wireAgentPromptApprovalPush(broker, pushSvc, db)
 
 	// 待办识别（T4/T5）与反馈（T7）的门面：适配器负责把工作的丰富签名收敛成
 	// im 包的两个窄接口，im 包因此不 import workbench。
@@ -3299,6 +3375,19 @@ func startSOPItemScheduleScheduler(sched *sop.ItemScheduleScheduler, cleaner int
 	})
 }
 
+// startSOPApprovalReminder 启动审批中心待办巡检（1 分钟一轮，按推送审计去重）。
+func startSOPApprovalReminder(svc *sop.ApprovalReminderService, cleaner interfaces.ResourceCleaner) {
+	if svc == nil {
+		return
+	}
+	runner := scheduler.NewRunner(scheduler.NewJob("sop-approval-reminder", time.Minute, svc.RunOnce))
+	runner.Start(context.Background())
+	cleaner.RegisterWithName("SOPApprovalReminder", func() error {
+		runner.Stop()
+		return nil
+	})
+}
+
 // startSOPEngine 启动 SOP 推进引擎（ticker + 每条运行的推进协程），
 // 并把 Stop 挂到资源清理器上：停机时先取消推进协程，残留运行由租约在下次启动时回收。
 func startSOPEngine(eng *sopengine.Engine, cleaner interfaces.ResourceCleaner) {
@@ -3381,6 +3470,46 @@ const (
 	// 模型/推送频控压满。
 	todoReminderInterval = 5 * time.Minute
 )
+
+// wireAgentPromptApprovalPush 把智能体挂起提示（ask_user / 工具审批等）接入微信推送。
+// 自动化会话与 SOP 节点会话的待办由各自链路推送，这里跳过避免重复打扰。
+func wireAgentPromptApprovalPush(broker *hitl.Broker, pushSvc *imPkg.PushService, db *gorm.DB) {
+	if broker == nil || pushSvc == nil {
+		return
+	}
+	broker.SetPromptCreatedHook(func(ctx context.Context, prompt *types.AgentPrompt) {
+		if prompt == nil {
+			return
+		}
+		if principal, ok := types.PrincipalFromContext(ctx); ok &&
+			strings.HasPrefix(strings.TrimSpace(principal.ActingVia), "automation:") {
+			return
+		}
+		if db != nil && strings.TrimSpace(prompt.SessionID) != "" {
+			var row struct {
+				Kind        string `gorm:"column:kind"`
+				Description string `gorm:"column:description"`
+			}
+			if err := db.WithContext(context.WithoutCancel(ctx)).Table("sessions").
+				Select("kind, description").
+				Where("id = ?", prompt.SessionID).Take(&row).Error; err == nil {
+				if row.Kind == types.SessionKindAutomation ||
+					strings.HasPrefix(strings.TrimSpace(row.Description), strings.TrimSpace(types.SOPSessionMarker)) {
+					return
+				}
+			}
+		}
+		userID := approvalnotice.UserIDFromPrompt(prompt.UserID)
+		if userID == "" {
+			return
+		}
+		text := approvalnotice.AgentPromptApprovalText(prompt)
+		ref := types.PushRef{SourceType: "agent_prompt", SourceID: prompt.ID}
+		if err := pushSvc.PushApprovalToUser(ctx, prompt.TenantID, userID, text, ref); err != nil {
+			logger.Warnf(ctx, "[IM] 智能体挂起微信通知失败：prompt=%s err=%v", prompt.ID, err)
+		}
+	})
+}
 
 // startBackgroundJobs 启动进程内周期任务调度（IM 主动触发的统一入口）。
 //

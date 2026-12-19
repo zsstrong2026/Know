@@ -26,10 +26,10 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-test('内置模板元数据：8 个、id 唯一、推荐 4 个', () => {
-  assert.equal(BUILTIN_TEMPLATES.length, 8)
+test('内置模板元数据：15 个、id 唯一、推荐 4 个', () => {
+  assert.equal(BUILTIN_TEMPLATES.length, 15)
   const ids = new Set(BUILTIN_TEMPLATES.map((tpl) => tpl.id))
-  assert.equal(ids.size, 8, 'id 不能重复')
+  assert.equal(ids.size, 15, 'id 不能重复')
   assert.deepEqual(
     BUILTIN_TEMPLATES.filter((tpl) => tpl.recommended).map((tpl) => tpl.id).sort(),
     ['meeting-notes', 'project-brief', 'reading-notes', 'weekly-plan'],

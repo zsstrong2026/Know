@@ -62,7 +62,13 @@ export function normalizeTodoPatch<T extends { ops: unknown[] }>(patch: T, colum
     const matched = options.find(
       (option) => normalizeStatus(option.id, option.value) === wanted,
     )
-    return matched ? matched.value : null
+    if (matched) return matched.value
+    // 状态已收敛为两态（进行中 / 已完成）：后端遗留的 doing / todo 都落到内置待办档。
+    if (wanted === 'doing' || wanted === 'todo') {
+      const pending = options.find((option) => option.id === 'wb-opt-todo')
+      return pending ? pending.value : null
+    }
+    return null
   }
 
   const ops = patch.ops.map((raw) => {

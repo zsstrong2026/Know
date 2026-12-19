@@ -58,6 +58,9 @@ func decisionLabel(decision string) string {
 // systemReminderSource 是审批超时提醒的去重标记来源（HumanContext.Source）。
 const systemReminderSource = "system_reminder"
 
+// systemEscalationSource 是审批超时升级的去重标记来源（HumanContext.Source）。
+const systemEscalationSource = "system_escalation"
+
 // ---- 审批三操作 + 终止 ----
 
 // errNodeAlreadyResolved 是并发审批的落败文案：另一个审批人已把节点改走。
@@ -300,8 +303,11 @@ func (e *Engine) Terminate(
 
 // ---- 运行级操作 ----
 
-// Retry 整体重试一次已失败/已取消的运行：failed/cancelled 节点重置为 pending、
-// 自动重试预算归零，运行回到 queued 由调度器重新认领。
+// Retry 整体重试一次已失败/已取消的运行：未成功节点（failed/cancelled/skipped/pending）
+// 全部重置为 pending、自动重试预算归零，运行回到 queued 由调度器重新认领。
+//
+// 失败收口时会把未开始的节点标成 skipped；重试必须把它们一并拉回 pending，
+// 否则下游节点永远停在 skipped，运行会被误判成全流程成功。
 func (e *Engine) Retry(ctx context.Context, tenantID uint64, runID string) error {
 	run, err := e.loadRun(ctx, tenantID, runID)
 	if err != nil {
@@ -316,10 +322,11 @@ func (e *Engine) Retry(ctx context.Context, tenantID uint64, runID string) error
 	}
 	var ids []string
 	for i := range nrs {
-		switch nrs[i].Status {
-		case types.SopNodeFailed, types.SopNodeCancelled:
-			ids = append(ids, nrs[i].NodeID)
+		// 已成功的节点保留结果，其余节点（含失败收口产生的 skipped）全部重跑。
+		if nrs[i].Status == types.SopNodeSucceeded {
+			continue
 		}
+		ids = append(ids, nrs[i].NodeID)
 	}
 	if err := e.deps.Runs.ResetRunForRetry(ctx, run.TenantID, run.ID, ids); err != nil {
 		return fmt.Errorf("重置运行失败：%w", err)
@@ -481,17 +488,26 @@ func (e *Engine) sweepApprovalTimeouts(ctx context.Context) {
 				continue
 			}
 			hours := time.Duration(node.ApprovalTimeoutHours) * time.Hour
-			if now.Before(nr.UpdatedAt.Add(hours)) {
+			deadline := nr.UpdatedAt.Add(hours)
+			if now.Before(deadline) {
 				continue
 			}
 			if node.ApprovalTimeoutAction == "fail" {
+				// 自动失败前先补提醒与升级通知，让审批人和升级对象知道为何失败；
+				// 随后沿用 Terminate 留痕并把运行收口为失败（绝不自动通过）。
+				e.remindApprovalTimeout(ctx, run, node, nr)
+				e.escalateApprovalTimeout(ctx, run, node, nr)
 				comment := fmt.Sprintf("审批超时（超过 %d 小时无人处理）", node.ApprovalTimeoutHours)
 				if err := e.Terminate(ctx, run.TenantID, run.ID, nr.NodeID, comment, "system"); err != nil {
 					log.Printf("[sop-engine] 运行 %s 审批超时自动终止失败：%v", run.ID, err)
 				}
 				break // 运行已失败，剩余节点不必再看
 			}
+			// 默认策略：到点先提醒；再等一个同样的超时周期仍未处理，才一级升级通知。
 			e.remindApprovalTimeout(ctx, run, node, nr)
+			if !now.Before(deadline.Add(hours)) {
+				e.escalateApprovalTimeout(ctx, run, node, nr)
+			}
 		}
 	}
 }
@@ -518,9 +534,87 @@ func (e *Engine) remindApprovalTimeout(
 		// 已有别的路径提醒过，或本轮 CAS 落败：交给下一轮重新读取后判断。
 		return
 	}
-	if e.deps.Notify != nil {
-		e.deps.Notify(ctx, run.TenantID, "sop_approval", firstNonEmpty(node.Name, node.ID), entry.Text, run.ID)
+	recipients := e.approvalRecipients(ctx, run, node, false)
+	e.notifyApprovalRecipients(ctx, run, recipients, "sop_approval", firstNonEmpty(node.Name, node.ID), entry.Text)
+}
+
+// escalateApprovalTimeout 一级升级：超时提醒后仍未处理时，再通知节点配置的升级对象。
+// 只通知、不代批、不自动通过；去重标记与提醒独立（Source=system_escalation）。
+func (e *Engine) escalateApprovalTimeout(
+	ctx context.Context, run *types.SopRun, node *types.SopNode, nr *types.SopNodeRun,
+) {
+	recipients := e.approvalRecipients(ctx, run, node, true)
+	if len(recipients) == 0 {
+		return
 	}
+	entry := types.SopHumanContextEntry{
+		At:     time.Now(),
+		Source: systemEscalationSource,
+		NodeID: nr.NodeID,
+		Text:   fmt.Sprintf("审批已等待超过 %d 小时仍未处理，已升级通知", node.ApprovalTimeoutHours),
+	}
+	won, err := e.deps.Runs.AppendHumanContextOnce(ctx, run.TenantID, run.ID, entry)
+	if err != nil {
+		log.Printf("[sop-engine] 运行 %s 审批升级标记写入失败：%v", run.ID, err)
+		return
+	}
+	if !won {
+		return
+	}
+	e.notifyApprovalRecipients(ctx, run, recipients, "sop_approval_escalation", firstNonEmpty(node.Name, node.ID), entry.Text)
+}
+
+// approvalRecipients 解析审批提醒/升级收件人：
+//   - 升级（escalation=true）只发给节点配置的 escalate_to；
+//   - 提醒优先发给指定审批人，未配置时退回运行创建者 → 事项定时负责人/负责人。
+func (e *Engine) approvalRecipients(
+	ctx context.Context, run *types.SopRun, node *types.SopNode, escalation bool,
+) []string {
+	if escalation {
+		return compactUserIDs(node.EscalateTo)
+	}
+	if ids := compactUserIDs(node.ApproverUserIDs); len(ids) > 0 {
+		return ids
+	}
+	candidates := make([]string, 0, 3)
+	if cb := strings.TrimSpace(run.CreatedBy); cb != "" && cb != "system" {
+		candidates = append(candidates, cb)
+	}
+	if e.deps.Items != nil && strings.TrimSpace(run.ItemID) != "" {
+		if item, err := e.deps.Items.GetByID(ctx, run.TenantID, run.ItemID); err == nil && item != nil {
+			candidates = append(candidates, item.ScheduleOwner, item.Owner)
+		}
+	}
+	return compactUserIDs(candidates)
+}
+
+// notifyApprovalRecipients 把审批提醒/升级通知发给解析出的收件人；
+// 没有指定收件人或未注入 NotifyUsers 时退回通用 Notify（容器按运行创建者兜底）。
+func (e *Engine) notifyApprovalRecipients(
+	ctx context.Context, run *types.SopRun, userIDs []string, kind, title, body string,
+) {
+	if len(userIDs) > 0 && e.deps.NotifyUsers != nil {
+		e.deps.NotifyUsers(ctx, run.TenantID, userIDs, kind, title, body, run.ID)
+		return
+	}
+	if e.deps.Notify != nil {
+		e.deps.Notify(ctx, run.TenantID, kind, title, body, run.ID)
+	}
+}
+
+// compactUserIDs 去空白、去重并保持顺序。
+func compactUserIDs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
 }
 
 // ---- 内部辅助 ----

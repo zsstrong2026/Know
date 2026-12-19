@@ -17,9 +17,9 @@ export interface ItemCandidate {
   /**
    * 模型给出的状态，仅用于展示。
    *
-   * 写入时不采用：识别出来的都是还没做的事，状态一律「待开始」。
+   * 写入时不采用：识别出来的都是还没做完的事，状态一律「进行中」。
    * 若原样写入，不在选项表里的值（例如「待办」）会被写入层自动建成新选项，
-   * 看板就会多出一列与「待开始」重复的分组。
+   * 看板就会多出一列与「进行中」重复的分组。
    */
   status?: string
   owner?: string
@@ -34,7 +34,7 @@ export interface ItemCandidate {
   evidence?: string
   /** 0–1 的置信度；缺省按 1 处理 */
   confidence?: number
-  /** 规则路径专用：正文待办已勾选，写入时用「已完成」而不是「待开始」 */
+  /** 规则路径专用：正文待办已勾选，写入时用「已完成」而不是「进行中」 */
   done?: boolean
   /** 所属目标：AI 新建目标时子事项记录的目标事项标题 */
   goal?: string
@@ -112,7 +112,7 @@ export function buildExistingFingerprints(
 export interface ItemWriteSchema {
   statusColumnId: string
   statusColumnName: string
-  /** 「待开始」选项文案；空表示不写状态列 */
+  /** 「进行中」选项文案；空表示不写状态列 */
   statusTodo?: string
   /** 「已完成」选项文案：正文待办已勾选时用它 */
   statusDone?: string
@@ -143,7 +143,7 @@ export interface ItemWriteSchema {
 /**
  * 候选 → 写入补丁。
  *
- * 状态只写内置两态：识别出来的都是还没做的事，统一落「待开始」；
+ * 状态只写内置两态：识别出来的都是还没做完的事，统一落「进行中」；
  * 正文待办已勾选时才落「已完成」。忽略模型返回的 status，避免自由发挥出
  * 「待办」这类选项（写入层会为未知选项自动建选项，看板因此多出一列）。
  * 其余字段只写有值的那几项，空值交给用户在表里补，不臆造负责人或日期。

@@ -104,6 +104,35 @@ func TestAgentProviderBuildsQARequest(t *testing.T) {
 	require.Equal(t, []string{"search_knowledge"}, role.Config.AllowedTools)
 }
 
+// 节点级联网搜索开关：透传到 QARequest，并覆盖角色自带的联网配置（不改共享角色对象）。
+func TestAgentProviderWebSearchFollowsNodeSwitch(t *testing.T) {
+	roleOff := &types.CustomAgent{Config: types.CustomAgentConfig{WebSearchEnabled: false}}
+	qa := &stubQA{}
+	p := NewAgentProvider(AgentDeps{QA: qa, Sessions: &stubSessions{}, Messages: &stubMessages{}})
+	tb := TaskBook{
+		RunID: "r1", NodeRunID: "nr1", NodeID: "n1", NodeName: "检索", Prompt: "p",
+		Role: roleOff, Attempt: 1, WebSearchEnabled: true,
+	}
+	_, err := p.Execute(context.Background(), tb, ExecOptions{})
+	require.NoError(t, err)
+	require.True(t, qa.gotReq.WebSearchEnabled, "请求开关应透传")
+	require.True(t, qa.gotReq.CustomAgent.Config.WebSearchEnabled, "节点开启应覆盖角色配置")
+	require.False(t, roleOff.Config.WebSearchEnabled, "不得改写共享角色对象")
+
+	roleOn := &types.CustomAgent{Config: types.CustomAgentConfig{WebSearchEnabled: true}}
+	qa2 := &stubQA{}
+	p2 := NewAgentProvider(AgentDeps{QA: qa2, Sessions: &stubSessions{}, Messages: &stubMessages{}})
+	tb2 := TaskBook{
+		RunID: "r2", NodeRunID: "nr2", NodeID: "n2", NodeName: "分析", Prompt: "p",
+		Role: roleOn, Attempt: 1,
+	}
+	_, err = p2.Execute(context.Background(), tb2, ExecOptions{})
+	require.NoError(t, err)
+	require.False(t, qa2.gotReq.WebSearchEnabled, "节点关闭时请求开关应为 false")
+	require.False(t, qa2.gotReq.CustomAgent.Config.WebSearchEnabled, "节点关闭时角色配置也应关闭")
+	require.True(t, roleOn.Config.WebSearchEnabled, "不得改写共享角色对象")
+}
+
 func TestAgentProviderSessionDescriptionCarriesMarker(t *testing.T) {
 	sessions := &stubSessions{}
 	p := NewAgentProvider(AgentDeps{QA: &stubQA{}, Sessions: sessions, Messages: &stubMessages{}})

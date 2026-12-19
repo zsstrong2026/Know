@@ -13,7 +13,7 @@ import {
 const SCHEMA: ItemWriteSchema = {
   statusColumnId: 'c-status',
   statusColumnName: '状态',
-  statusTodo: '待开始',
+  statusTodo: '进行中',
   statusDone: '已完成',
   priorityColumnId: 'c-priority',
   priorityColumnName: '优先级',
@@ -69,20 +69,20 @@ test('dedupeCandidates：批内去重 + 与已有行去重 + 丢弃空标题', (
   assert.equal(skipped, 4)
 })
 
-test('buildItemPatch：状态缺省补待开始，空字段不写', () => {
+test('buildItemPatch：状态缺省补进行中，空字段不写', () => {
   const patch = buildItemPatch([{ title: '补充部署文档' }, { title: '完成评审', done: true }], SCHEMA)
   assert.equal(patch.ops.length, 2)
   const [first, second] = patch.ops
   assert.ok(first.kind === 'add_row' && second.kind === 'add_row')
   const status = (op: typeof first) =>
     op.kind === 'add_row' ? op.cells.find((cell) => cell.columnId === 'c-status')?.value : undefined
-  assert.equal(status(first), '待开始')
+  assert.equal(status(first), '进行中')
   assert.equal(status(second), '已完成', '正文待办已勾选时用已完成')
   // 没有负责人 / 截止日时不产生空单元格
   assert.equal(first.cells.some((cell) => cell.columnId === 'c-owner'), false)
 })
 
-test('buildItemPatch：忽略模型返回的 status，统一待开始', () => {
+test('buildItemPatch：忽略模型返回的 status，统一进行中', () => {
   const patch = buildItemPatch(
     [
       { title: '补充部署文档', status: '待办' },
@@ -96,8 +96,8 @@ test('buildItemPatch：忽略模型返回的 status，统一待开始', () => {
       ? op.cells.find((cell) => cell.columnId === 'c-status')?.value
       : undefined
   }
-  assert.equal(status(0), '待开始', '模型给的「待办」不写入，避免自动建出多余选项')
-  assert.equal(status(1), '待开始')
+  assert.equal(status(0), '进行中', '模型给的「待办」不写入，避免自动建出多余选项')
+  assert.equal(status(1), '进行中')
 })
 
 test('buildItemPatch：写入来源与来源文档', () => {

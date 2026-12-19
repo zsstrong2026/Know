@@ -36,18 +36,21 @@
         />
       </label>
 
-      <label class="stc-field">
+      <!-- 不能沿用 label 包裹：内部有多个按钮，点 label 空白处会转发点击到第一个按钮，导致示例被误选中 -->
+      <div class="stc-field">
         <span class="stc-label">
           {{ t('sop.tpl.aiLabel') }}
           <span class="stc-optional">{{ t('sop.tpl.aiOptional') }}</span>
         </span>
         <!-- 行业示例：点选即整段填入下方输入框，用户再按自己的业务改 -->
-        <div class="stc-examples">
+        <div class="stc-examples" role="radiogroup" :aria-label="t('sop.tpl.aiExamples')">
           <span class="stc-examples-label">{{ t('sop.tpl.aiExamples') }}</span>
           <button
             v-for="example in examples"
             :key="example.key"
             type="button"
+            role="radio"
+            :aria-checked="activeExample === example.key"
             class="stc-example"
             :class="{ on: activeExample === example.key }"
             :disabled="creating"
@@ -64,7 +67,7 @@
           :placeholder="t('sop.tpl.aiPlaceholder')"
         />
         <span class="stc-hint">{{ t('sop.tpl.aiHint') }}</span>
-      </label>
+      </div>
     </div>
   </t-dialog>
 </template>
@@ -105,19 +108,31 @@ const name = ref('');
 const description = ref('');
 const aiPrompt = ref('');
 
-/** 当前选中的行业示例（仅用于高亮，不参与提交）；默认不选中任何示例。 */
-const activeExample = ref('');
-
 /** 行业示例清单：key 对应 i18n 的 sop.tpl.aiPromptExamples.<key>。 */
 const examples = computed(() =>
-  SOP_AI_PROMPT_EXAMPLES.map((example) => ({ key: example.key, label: t(example.labelKey) })),
+  SOP_AI_PROMPT_EXAMPLES.map((example) => ({
+    key: example.key,
+    label: t(example.labelKey),
+    prompt: t(example.promptKey),
+  })),
 );
 
-/** 点示例：整段填入输入框（覆盖当前内容），用户再按自己业务改写。 */
+/**
+ * 当前选中的行业示例：由提示词内容反推，保证与输入框一致。
+ * 默认未填提示词 → 不选中；用户手改或清空后匹配不到示例 → 高亮自动取消。
+ */
+const activeExample = computed(() => {
+  const current = aiPrompt.value.trim();
+  if (!current) return '';
+  return examples.value.find((example) => example.prompt.trim() === current)?.key || '';
+});
+
+/** 单选切换：选中则整段填入（覆盖当前内容）；再点已选中的示例则取消选中并清空提示词。 */
 function pickExample(key: string) {
   if (props.creating) return;
-  activeExample.value = key;
-  aiPrompt.value = t(`sop.tpl.aiPromptExamples.${key}`);
+  const example = examples.value.find((item) => item.key === key);
+  if (!example) return;
+  aiPrompt.value = activeExample.value === key ? '' : example.prompt;
 }
 
 const canSubmit = computed(() => name.value.trim().length > 0);
@@ -128,7 +143,6 @@ watch(
     if (!open) return;
     name.value = '';
     description.value = '';
-    activeExample.value = '';
     aiPrompt.value = '';
   },
   { immediate: true },

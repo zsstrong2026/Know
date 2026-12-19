@@ -17,6 +17,7 @@ type pushLog struct {
 	OwnerID    string    `gorm:"column:owner_id;type:varchar(36);not null;default:'';index:idx_im_push_log_owner,priority:2"`
 	Platform   string    `gorm:"column:platform;type:varchar(20);not null;default:''"`
 	IMUserID   string    `gorm:"column:im_user_id;type:varchar(128);not null;default:''"`
+	ChannelID  string    `gorm:"column:channel_id;type:varchar(36);not null;default:''"`
 	Kind       string    `gorm:"column:kind;type:varchar(16);not null;default:''"`
 	Outcome    string    `gorm:"column:outcome;type:varchar(24);not null;default:''"`
 	Detail     string    `gorm:"column:detail;type:varchar(200);not null;default:''"`
@@ -49,6 +50,7 @@ func (r *PushLogRepository) WritePushLog(ctx context.Context, e types.PushLogEnt
 		OwnerID:    e.OwnerID,
 		Platform:   e.Platform,
 		IMUserID:   e.IMUserID,
+		ChannelID:  e.ChannelID,
 		Kind:       e.Kind,
 		Outcome:    e.Outcome,
 		Detail:     e.Detail,
@@ -70,10 +72,27 @@ type PushLogView struct {
 	ID         string    `json:"id"`
 	Kind       string    `json:"kind"`
 	Outcome    string    `json:"outcome"`
+	ChannelID  string    `json:"channel_id,omitempty"`
 	Text       string    `json:"text"`
 	SourceType string    `json:"source_type"`
 	SourceID   string    `json:"source_id"`
 	CreatedAt  time.Time `json:"created_at"`
+}
+
+// HasSentApproval 判断某来源是否已成功推送过同一审批文案（审批中心巡检兜底用）。
+// 以文案区分同一运行内的不同审批阶段，避免新阶段被旧阶段的已发送记录挡住。
+func (r *PushLogRepository) HasSentApproval(
+	ctx context.Context, tenantID uint64, ownerID, sourceType, sourceID, text string,
+) (bool, error) {
+	if r == nil || r.db == nil {
+		return false, nil
+	}
+	var count int64
+	err := r.db.WithContext(ctx).Model(&pushLog{}).
+		Where("tenant_id = ? AND owner_id = ? AND kind = ? AND source_type = ? AND source_id = ? AND outcome = ? AND text = ?",
+			tenantID, ownerID, "approval", sourceType, sourceID, types.PushOutcomeSent, text).
+		Limit(1).Count(&count).Error
+	return count > 0, err
 }
 
 // ListByOwner 读该用户最近 days 天的推送审计，新→旧。
@@ -102,7 +121,7 @@ func (r *PushLogRepository) ListByOwner(
 	out := make([]PushLogView, 0, len(rows))
 	for _, x := range rows {
 		out = append(out, PushLogView{
-			ID: x.ID, Kind: x.Kind, Outcome: x.Outcome, Text: x.Text,
+			ID: x.ID, Kind: x.Kind, Outcome: x.Outcome, ChannelID: x.ChannelID, Text: x.Text,
 			SourceType: x.SourceType, SourceID: x.SourceID, CreatedAt: x.CreatedAt,
 		})
 	}

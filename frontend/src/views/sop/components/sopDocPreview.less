@@ -1,23 +1,6 @@
-// 产物预览大弹窗：宽 min(1200px, 94vw)，固定高度占满视口（上下各留 24px），正文内部滚动
-.sop-doc-preview-dialog :deep(.t-dialog) {
-  max-width: min(1200px, 94vw);
-  height: calc(100vh - 48px);
-  max-height: calc(100vh - 48px);
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.sop-doc-preview-dialog :deep(.t-dialog__body) {
-  flex: 1;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  display: flex;
-}
-
-/* 头部/正文/提示条同一列布局：正文撑满剩余高度并单独滚动 */
+/* 头部/正文/提示条同一列布局：正文撑满剩余高度并单独滚动
+   弹窗壳（固定高度/内部滚动）见 SopDocPreview.vue 的全局样式块：
+   TDesign 通过 Teleport 渲染 .t-dialog，scoped 的 :deep() 打不到它。 */
 .sop-doc {
   flex: 1;
   min-height: 0;

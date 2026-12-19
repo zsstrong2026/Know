@@ -769,6 +769,7 @@ export default {
       globalIssuesEmpty: '보류 중인 콘텐츠 문제가 없습니다',
       issuePagePrefix: '페이지: ',
       issueGoFix: '수정하러 가기',
+      issueTargetMissing: '이 문제의 대상 페이지가 존재하지 않거나 삭제되었습니다',
       issueFixSuggestions: '콘텐츠 최적화 제안 ({count})',
       issueFixSingle: '수정',
       issueFixPromptSingle: '이 Wiki 문제를 수정해 줘: {description}',

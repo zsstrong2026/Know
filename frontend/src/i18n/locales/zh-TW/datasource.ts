@@ -516,6 +516,8 @@ export default {
         list_documentsDesc: '分頁列出某個知識庫下的文件',
         read_document: '閱讀文件',
         read_documentDesc: '按順序讀取文件的元資訊和切塊內容',
+        web_search: '聯網搜尋',
+        web_searchDesc: '使用工作區預設搜尋引擎檢索公開網頁，返回標題、連結與摘要',
         ask: '問答',
         askDesc: '運行端點設定的預設 Agent，返回帶引用的完整回答，支援多輪續聊',
         wiki_search: '搜尋 Wiki',

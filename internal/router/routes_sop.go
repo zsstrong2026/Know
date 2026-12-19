@@ -180,7 +180,22 @@ func RegisterSOPAIRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGuar
 	ai.POST("/ai/breakdown", g.Contributor(), h.BreakdownItems)
 	ai.POST("/ai/analyze-item", g.Contributor(), h.AnalyzeSopItem)
 	ai.POST("/ai/clarify-generate", g.Contributor(), h.GenerateItemClarifications)
+	ai.POST("/ai/review-flow", g.Contributor(), h.ReviewSopFlow)
 	ai.POST("/ai/orchestrate", g.Contributor(), h.OrchestrateSop)
+}
+
+// RegisterSOPConnectionCredentialRoutes 挂外部动作连接凭据组（HTTP 动作鉴权用）。
+//
+// 读路由声明 read_sop；凭据增删改声明 manage_sop。
+func RegisterSOPConnectionCredentialRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGuards) {
+	sopGroup := v1.Group("/sop")
+	read := g.apiKeyGroup(sopGroup, apiKeyReadSOP(apiKeyFullAccess()))
+	manage := g.apiKeyGroup(sopGroup, apiKeyManageSOP(apiKeyFullAccess()))
+
+	read.GET("/connection-credentials", g.Viewer(), h.ListConnectionCredentials)
+	manage.POST("/connection-credentials", g.Contributor(), h.CreateConnectionCredential)
+	manage.PUT("/connection-credentials/:id", g.Contributor(), h.UpdateConnectionCredential)
+	manage.DELETE("/connection-credentials/:id", g.Contributor(), h.DeleteConnectionCredential)
 }
 
 // RegisterSOPAdminRoutes 挂管理组：审批中心聚合、触发配置与历史、CLI 凭据。

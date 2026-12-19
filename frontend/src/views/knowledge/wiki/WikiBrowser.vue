@@ -1151,10 +1151,16 @@ watch(showGlobalIssuesDrawer, (val) => {
 async function navigateToSlugAndFix(slug: string) {
   showGlobalIssuesDrawer.value = false
   if (props.view === 'graph') {
-    handleGraphSearchSelect(slug)
+    const opened = await handleGraphSearchSelect(slug)
+    if (!opened) void loadStats()
   } else {
-    await navigateToSlug(slug)
-    showIssuesBox.value = true
+    const ok = await navigateToSlug(slug)
+    if (ok) {
+      showIssuesBox.value = true
+    } else {
+      MessagePlugin.warning(t('knowledgeEditor.wikiBrowser.issueTargetMissing'))
+      void loadStats()
+    }
   }
 }
 
@@ -1726,13 +1732,16 @@ function renderMarkdown(content: string): string {
   return sanitizeMarkdownHTML(html)
 }
 
-async function openGraphDrawer(slug: string) {
+async function openGraphDrawer(slug: string): Promise<boolean> {
   try {
     const res = await getWikiPage(props.knowledgeBaseId, slug)
     graphDrawerPage.value = (res as any).data || res as any
     graphDrawerVisible.value = true
+    return true
   } catch (e) {
     console.error(`Failed to load page ${slug}:`, e)
+    MessagePlugin.warning(t('knowledgeEditor.wikiBrowser.issueTargetMissing'))
+    return false
   }
 }
 
@@ -3828,7 +3837,7 @@ async function selectPage(page: WikiPage) {
   }
 }
 
-async function navigateToSlug(slug: string) {
+async function navigateToSlug(slug: string): Promise<boolean> {
   try {
     if (selectedPage.value && selectedPage.value.slug !== slug) {
       navHistory.value.push(selectedPage.value)
@@ -3842,8 +3851,10 @@ async function navigateToSlug(slug: string) {
     const res = await getWikiPage(props.knowledgeBaseId, slug)
     selectedPage.value = (res as any).data || res as any
     await loadPageIssues(slug)
+    return true
   } catch (e) {
     console.error(`Failed to navigate to ${slug}:`, e)
+    return false
   }
 }
 
@@ -5294,8 +5305,8 @@ let graphAdjacencyRef = new Map<string, Set<string>>()
 // and drawer flow once the new render is ready. This guarantees any
 // navigable link can actually reach its destination regardless of where
 // the target sits in the link_count ranking.
-async function handleGraphSearchSelect(value: string) {
-  if (!value) return
+async function handleGraphSearchSelect(value: string): Promise<boolean> {
+  if (!value) return false
   // A search result must remain reachable even when its shelf was collapsed.
   const revealUnlinked = !showUnlinkedNodes.value && graphUnlinkedSlugs.value.has(value)
   if (revealUnlinked) showUnlinkedNodes.value = true
@@ -5326,11 +5337,10 @@ async function handleGraphSearchSelect(value: string) {
     if (!node) {
       // The slug truly does not exist in the KB (e.g. stale URL, deleted
       // page). loadEgoGraph will have surfaced the backend error in the
-      // console; still open the drawer so the user sees the not-found
-      // page body rather than a silent no-op.
-      openGraphDrawer(value)
+      // console; still try to open the drawer and report the failure.
+      const opened = await openGraphDrawer(value)
       setTimeout(() => { graphSearchValue.value = '' }, 300)
-      return
+      return opened
     }
   }
 
@@ -5360,10 +5370,11 @@ async function handleGraphSearchSelect(value: string) {
   }
 
   // Open drawer automatically when searching
-  openGraphDrawer(value)
+  const opened = await openGraphDrawer(value)
 
   // Clear search input after selection to be ready for next search
   setTimeout(() => { graphSearchValue.value = '' }, 300)
+  return opened
 }
 
 async function handleGraphSearchEnter(context: { inputValue: string }) {

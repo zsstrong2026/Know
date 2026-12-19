@@ -89,6 +89,11 @@ type TaskBook struct {
 	// LoopMaxIterations 是节点的单轮迭代上限（T17 用它覆盖角色 MaxIterations）；
 	// 0 表示未设置，沿用角色配置。
 	LoopMaxIterations int
+	// WebSearchEnabled 是节点级联网搜索开关：平台智能体执行器据此开启
+	// web_search/web_fetch 工具，并覆盖角色自带的联网配置。
+	WebSearchEnabled bool
+	// RouteFile 是 script/preview 节点写入条件路由的文件路径（SOP_ROUTE_FILE 环境变量同值）。
+	RouteFile string
 }
 
 // KnowMCPEndpoint 是 T37 MCPProvisioner 为 CLI 节点签发的受限检索端点。
@@ -128,6 +133,7 @@ type ExecResult struct {
 	Output          string         // 进下游 {{upstream}} 的摘要正文
 	GateResult      string         // pass|rework|fail|human；空=缺失（交门禁裁定）
 	GateReason      string         // 门禁自评理由
+	Route           string         // 条件路由标签（成功时上报，空=不分支）
 	Artifacts       []ArtifactFile // 本轮产出文件
 	Usage           types.SopUsage // 本轮模型用量
 	SessionID       string         // 本轮会话 id

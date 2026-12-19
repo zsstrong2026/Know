@@ -33,7 +33,9 @@ export default {
       "tabTemplates": "Templates",
       "tabRuns": "Runs",
       "tabApprovals": "Approvals",
+      "tabTriggerTasks": "Triggers",
       "tabTasks": "Scheduled",
+      "tabLegacy": "Legacy",
       "executorSettings": "Executor settings",
       "loadProjectsFailed": "Failed to load projects, please try again later"
     },
@@ -422,20 +424,20 @@ export default {
       "aiExampleContent": "Content",
       "aiExampleSecurity": "Security",
       "aiPromptExamples": {
-        "product": "Design a product solution delivery workflow:\n1. Requirements analysis: clarify background, goals and acceptance criteria\n2. Solution writing: produce a deliverable product solution document\n3. Implementation: deliver according to the solution\n4. Acceptance: manual sign-off, rejected work goes back to implementation\nPick a suitable node type (agent / script / approval / sub-flow / preview build) for each step, and fill in artifacts and failure policies.",
-        "software": "Design a software development workflow:\n1. Requirement breakdown: split requirements into buildable tasks and estimate effort\n2. Implementation: write the code and commit it\n3. Code review: manual review, rejected changes go back to implementation\n4. Automated testing: run unit and integration tests, failures go back to implementation\n5. Release: generate release notes and archive them\nUse script nodes for deterministic checks in coding and testing, and an approval node for review.",
-        "marketing": "Design a marketing campaign workflow:\n1. Goal and audience analysis: define goals, target audience and budget\n2. Content planning: produce campaign copy and an asset list\n3. Channel rollout: configure channels and schedule\n4. Data collection and retro: summarize key metrics and output conclusions with improvements\nThe retro conclusion needs manual sign-off before archiving.",
-        "finance": "Design an expense reimbursement approval workflow:\n1. Invoice and document validation: use a script to check amounts, invoice numbers and attachment completeness\n2. Compliance check: verify budget category and reimbursement limits\n3. Manager approval: manual approval, over-budget items go back to the requester\n4. Finance review: second confirmation and ledger entry\nEscalate to the next level when the amount exceeds the threshold.",
-        "hr": "Design a hiring and onboarding workflow:\n1. Resume screening: screen against the role profile and output a candidate list\n2. Interview scheduling: generate invitations and interviewer slots\n3. Overall assessment: consolidate interview feedback and reach a conclusion\n4. Offer: manual confirmation of salary and start date\n5. Onboarding: generate the onboarding checklist and archive it\nThe offer step is an approval gate; if rejected, the workflow ends.",
-        "research": "Design a technology evaluation workflow:\n1. Problem breakdown: define goals, constraints and evaluation dimensions\n2. Multi-source search: collect technical materials and case studies for candidates\n3. Cross-validation: verify key data and flag uncertainties\n4. Conclusion: provide a recommendation, risks and a follow-up validation plan\nThe conclusion needs manual review before being archived to the knowledge base.",
-        "support": "Design a customer issue handling workflow:\n1. Intake: identify issue type, severity and impact scope\n2. Knowledge base search: look up existing solutions\n3. Draft reply: generate the response and handling steps\n4. Customer confirmation: manual follow-up to confirm resolution\n5. Retro and archive: capture new issues and solutions into the knowledge base\nEscalate to second-line support when unresolved.",
-        "manufacture": "Design a production quality inspection workflow:\n1. Incoming inspection: use a script to check batch, specs and sampling ratio\n2. In-process patrol: sample key parameters per process step\n3. Anomaly judgment: route out-of-tolerance cases to manual handling\n4. Rework and re-inspection: re-inspect after rework, scrap if still failing\n5. Quality archive: generate a batch quality report and store it\nInspection standards and tolerance ranges are the basis for the script node.",
-        "legal": "Design a contract review workflow:\n1. Clause extraction: identify parties, amounts, terms and key clauses\n2. Risk clause scan: compare against the risk checklist and flag high-risk clauses\n3. Legal review: manual confirmation of risks with suggested amendments\n4. Revision and re-check: re-check after both parties revise; unresolved disputes go to manual negotiation\n5. Execution and archive: generate the review opinion and archive it\nUse a script node for checklist comparison and an approval node for substantive judgment.",
-        "procurement": "Design a procurement and tendering workflow:\n1. Demand consolidation: aggregate purchase requests and budgets across teams\n2. Supplier screening: shortlist by qualifications and past performance\n3. Quotation and bid evaluation: consolidate quotes and proposals into a recommendation\n4. Award approval: manual approval; re-quote when over budget\n5. Contract signing and archive: capture contract highlights and store them\nUse a script node for price comparison and an approval node for award.",
-        "data": "Design a business data analysis workflow:\n1. Metric alignment: confirm analysis scope, metric definitions and data sources\n2. Data extraction and cleaning: pull data and validate quality with a script\n3. Multi-dimensional analysis: break down by business dimension to locate anomalies and opportunities\n4. Conclusion review: manual confirmation that conclusions match business reality\n5. Report output and archive: generate the analysis report and store it\nUse a script node for data validation and an approval node for conclusion review.",
-        "education": "Design a training course development workflow:\n1. Training needs analysis: clarify audience, skill gaps and learning objectives\n2. Curriculum design: split into modules and sessions with matching teaching methods\n3. Material production: produce handouts, cases and exercises\n4. Dry-run review: manual review of the dry run; failing goes back to material production\n5. Launch and archive: publish the course and capture it into the knowledge base\nThe dry-run review is an approval gate.",
-        "content": "Design a content creation and publishing workflow:\n1. Topic planning: define the topic, target readers and key points\n2. Material collection: search references and organize citations\n3. First draft: produce a complete draft\n4. Editorial review: manual review of facts, compliance and tone; failing goes back to revision\n5. Publish and archive: publish, record the link and plan data collection\nThe editorial review is an approval gate.",
-        "security": "Design a security incident response workflow:\n1. Alert and triage: use a script to assign severity by rules\n2. Initial assessment: analyze impact scope and likely root cause\n3. Response: execute isolation, blocking and other containment actions\n4. Manual confirmation: verify containment is complete; continue if not\n5. Retro and archive: output the incident report and improvements, then store them\nUse a script node for triage and an approval node for containment confirmation."
+        "product": "Design a product solution delivery workflow:\n1. Requirements analysis: clarify background, goals, scope and acceptance criteria\n2. Solution writing: produce a deliverable product solution document\n3. Implementation: deliver according to the solution and write a delivery note\n4. Acceptance: manual sign-off; rejected work goes back to implementation\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "software": "Design a software development workflow:\n1. Requirement breakdown: split requirements into buildable tasks and estimate effort\n2. Implementation: complete development and produce the code and a change summary\n3. Code review: manual review; rejected changes go back to implementation\n4. Test verification: use a script to check the implementation artifacts for file completeness and key content; failures go back to implementation\n5. Release notes and archive: generate release notes and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "marketing": "Design a marketing campaign workflow:\n1. Goal and audience analysis: define goals, target audience and budget\n2. Content planning: produce campaign copy and an asset list\n3. Channel rollout plan: output channel configuration and a schedule list\n4. Data collection and retro: summarize key metrics and output conclusions with improvements\n5. Retro confirmation: manual confirmation of the retro conclusion; rejected conclusions go back to data collection and retro\n6. Archive: generate a retro document from the confirmed conclusion and archive it to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "finance": "Design an expense reimbursement approval workflow:\n1. Document check: extract amounts and invoice numbers from the expense form and attachments, and flag missing items or anomalies\n2. Compliance check: verify budget category, reimbursement limits and amount thresholds, and route by threshold (route: over_threshold / normal)\n3. Branch approval: normal goes to manager approval, over_threshold goes to second-level approval; join both branches before finance review (join node uses none_failed_min_one_success)\n4. Finance review: manual second confirmation by finance; rejected items go back to document check\n5. Ledger archive: generate a reimbursement ledger record and archive it to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "hr": "Design a hiring and onboarding workflow:\n1. Resume screening: screen against the role profile and output a candidate list\n2. Interview scheduling: generate invitations and interviewer slots\n3. Overall assessment: consolidate interview feedback and reach a conclusion\n4. Offer: manual confirmation of salary and start date; rejected offers go back to overall assessment\n5. Onboarding: generate the onboarding checklist and archive it to the knowledge base\nThe offer step is an approval gate; when rejected, the approver chooses to send it back or terminate the run. Fill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "research": "Design a technology evaluation workflow:\n1. Problem breakdown: define goals, constraints and evaluation dimensions\n2. Multi-source search: collect technical materials and case studies for candidates\n3. Cross-validation: verify key data and flag uncertainties\n4. Conclusion: provide a recommendation, risks and a follow-up validation plan\n5. Manual review: manual review of the recommendation; rejected conclusions go back to cross-validation\n6. Archive: finalize and archive to the knowledge base according to the review comments\nSteps that need to search public web pages can enable web search. Fill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "support": "Design a customer issue handling workflow:\n1. Intake: identify issue type, severity and impact scope\n2. Knowledge base search: look up existing solutions and similar tickets\n3. Draft reply: generate the response and handling steps\n4. Customer confirmation: manual follow-up to confirm resolution; unresolved issues go back to draft reply\n5. Retro and archive: document new issues and solutions and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "manufacture": "Design a production quality inspection workflow:\n1. Incoming inspection: check batch, specs and sampling ratio, and record results and anomalies\n2. In-process patrol: collect and record key parameters per process step\n3. Inspection judgment: judge each item against inspection standards and tolerance ranges, and route by tolerance (route: ok / out_of_tolerance)\n4. Branch handling: ok goes straight to quality archive; out_of_tolerance goes to manual quality review with reject back to inspection judgment; join both branches before archive (join node uses none_failed_min_one_success)\n5. Quality archive: re-check per review comments, generate a batch quality report and archive it to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "legal": "Design a contract review workflow:\n1. Clause extraction: identify parties, amounts, terms and key clauses\n2. Risk clause scan: compare against common contract risk points (parties, amounts, terms, liability, dispute resolution, etc.) and route by risk level (route: high_risk / normal)\n3. Branch review: high_risk goes to manual legal review with suggested amendments; normal can generate the review opinion directly; join both branches before revision re-check (join node uses none_failed_min_one_success)\n4. Revision re-check: generate a revision comparison and re-check conclusion per the review comments; rejected reviews go back to risk clause scan\n5. Execution and archive: generate a review opinion and archive it to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "procurement": "Design a procurement and tendering workflow:\n1. Demand consolidation: aggregate purchase requests and budgets across teams\n2. Supplier screening: shortlist by qualifications and past performance\n3. Quotation and bid evaluation: consolidate quotes and proposals into a comparison table and evaluation recommendation, and route by budget (route: within_budget / over_budget)\n4. Branch handling: within_budget goes to award approval; over_budget goes to re-quote and manual confirmation; join both branches before contract highlights (join node uses none_failed_min_one_success)\n5. Contract highlights and archive: generate procurement contract highlights and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "data": "Design a business data analysis workflow:\n1. Metric alignment: confirm analysis scope, metric definitions and data sources\n2. Data preparation and validation: organize analysis data from user-provided data or knowledge base materials, and route by data quality (route: ok / needs_manual)\n3. Branch handling: ok goes to multi-dimensional analysis; needs_manual goes to manual data completion; join both branches before conclusion review (join node uses none_failed_min_one_success)\n4. Conclusion review: manual confirmation that conclusions match business reality; rejected conclusions go back to multi-dimensional analysis\n5. Report output and archive: generate the analysis report and archive it to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "education": "Design a training course development workflow:\n1. Training needs analysis: clarify audience, skill gaps and learning objectives\n2. Curriculum design: split into modules and sessions with matching teaching methods\n3. Material production: produce handouts, cases and exercises\n4. Dry-run review: manual review of the dry run; rejected reviews go back to material production\n5. Launch and archive: organize course launch materials and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "content": "Design a content creation and publishing workflow:\n1. Topic planning: define the topic, target readers and key points\n2. Material collection: search references and organize citations\n3. First draft: produce a complete draft\n4. Editorial review: manual review of facts, compliance and tone; rejected drafts go back to first draft\n5. Publish preparation and archive: generate a publishing checklist, record the publish link and data collection plan, and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "security": "Design a security incident response workflow:\n1. Incident intake: consolidate alert information and identify incident type, impact scope and severity basis\n2. Initial assessment: analyze likely root cause and impact, separating confirmed facts from inferences, and route by severity (route: critical / normal)\n3. Branch response: critical goes to urgent response plan; normal goes to standard response plan; join both branches before response confirmation (join node uses none_failed_min_one_success)\n4. Response confirmation: manual confirmation of the response plan and execution; rejected plans go back to response plan\n5. Retro and archive: output the incident report, response timeline and improvements, and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges)."
       },
       "newName": "Untitled flow",
       "empty": "No templates yet",
@@ -860,6 +862,9 @@ export default {
       "typeApproval": "Approval",
       "typeSop": "Sub-flow",
       "typePreview": "Preview build",
+      "typeAction": "External action",
+      "paletteAction": "Call HTTP / send notification / write to knowledge base",
+      "badgeAction": "Deterministic action",
       "execAgent": "Platform agent",
       "execCli": "Local CLI",
       "badgeScript": "Shell script",
@@ -925,6 +930,14 @@ export default {
       "confirmWhat": "What needs confirming (optional)",
       "confirmWhatPlaceholder": "e.g. Check the MR scope and test results, then confirm it can ship",
       "approvalPolicy": "Send-back & timeout",
+      "approverUsers": "Approvers (optional)",
+      "approverAll": "All members",
+      "approverNone": "Not specified (any member can act)",
+      "approverUsersHint": "When set, only these approvers or tenant admins can approve, send back, rerun with input, or terminate; leave empty to keep the current behavior.",
+      "escalateTo": "Timeout escalation recipients (optional)",
+      "escalateNone": "No escalation",
+      "escalateToHint": "After the wait limit the approvers are reminded first; if still unhandled for another period, these members are notified. Notifications only — never auto-approved.",
+      "memberUnavailable": "{id} (member unavailable)",
       "defaultRejectTo": "Default send-back target when rejected",
       "defaultRejectToNone": "Not set (pick at confirmation time)",
       "defaultRejectToHint": "Leave empty and the approver picks a step at confirmation time; the run page can also terminate or rerun with more context.",
@@ -974,6 +987,8 @@ export default {
       "mcp": "MCP servers",
       "mcpAll": "All MCP servers",
       "mcpNone": "No MCP",
+      "webSearch": "Web search",
+      "webSearchTip": "When on, this step can search the public web: platform agents use built-in web_search / web_fetch, and local CLI nodes use the Know MCP web_search tool. Searches use the workspace's default search engine, so a working engine must be configured in system settings.",
       "step4": "Outputs and checks",
       "step4Tip": "Fill in only the name and format; the system first confirms the file exists, then lets AI check the content against your acceptance criteria.",
       "reportStatus": "Report completion first",
@@ -1040,6 +1055,27 @@ export default {
         "release": "Build a release retro flow: gather records → analyse → list improvements → human confirm.",
         "research": "Build a tech research flow: break down → multi-source search → cross-check → conclusions.",
         "custom": "Design a custom flow: start with three steps, then add checks."
+      },
+      "review": {
+        "title": "Flow check",
+        "ready": "Ready to generate",
+        "pending": "Needs confirmation",
+        "steps": "Planned steps",
+        "issues": "Issues found",
+        "questions": "Needs your confirmation",
+        "guess": "Suggestion",
+        "suggestion": "Suggested fix",
+        "block": "Blocking",
+        "warn": "Warning",
+        "hint": "Answer the questions or add adjustments below; generate the flow once everything looks right.",
+        "adoptGuesses": "Adopt suggestions & recheck",
+        "confirmGenerate": "Confirm & generate",
+        "placeholder": "Answer the questions above, or describe your adjustments…",
+        "checking": "AI is checking your flow requirements…",
+        "generating": "AI is generating the flow draft…",
+        "adoptPrefix": "Adopt suggestions and confirm:",
+        "confirmedNotes": "Additional notes confirmed with AI:",
+        "confirmedSuffix": "The requirements above are confirmed. Generate a complete, runnable flow based on them."
       }
     },
     "doc": {
@@ -1777,7 +1813,14 @@ export default {
         "okr": "OKR",
         "readingNotes": "Reading notes",
         "interviewNotes": "Interview notes",
-        "articleDraft": "Article draft"
+        "articleDraft": "Article draft",
+        "retrospective": "Retrospective",
+        "yearEndReport": "Year-end review",
+        "movieNotes": "Movie notes",
+        "dailyJournal": "Daily journal",
+        "characterProfile": "Character profile",
+        "proseOutline": "Prose outline",
+        "aiComicOutline": "AI comic drama outline"
       },
       "preset": {
         "dailyName": "Daily work report",
@@ -2576,9 +2619,10 @@ export default {
         "calendar": "Calendar"
       },
       "status": {
-        "todo": "To do",
+        "todo": "In progress",
         "done": "Done"
       },
+      "goalUnset": "Not set",
       "kanban": {
         "ungrouped": "No status",
         "overdue": "Overdue"
@@ -3492,35 +3536,63 @@ export default {
       "builtin": {
         "meeting-notes": {
           "name": "Meeting notes",
-          "description": "Meeting info, agenda, decisions and action items"
+          "description": "Decision-first: pre-read goals, timeboxed agenda, decision list, action items with acceptance criteria"
         },
         "project-brief": {
           "name": "Project brief",
-          "description": "Background, goals, scope, milestones and risks"
+          "description": "Problem, SMART goals, scope and non-goals, stakeholders, milestones, risks"
         },
         "weekly-plan": {
           "name": "Weekly plan",
-          "description": "Goals, daily plan, priorities and Friday review"
+          "description": "Weekly theme, top 3 priorities, daily plan, waiting-on list and GTD weekly review"
         },
         "okr": {
           "name": "OKR",
-          "description": "One objective with three key results and confidence"
+          "description": "Objective with 3–5 measurable KRs, baseline to target, initiatives, confidence and 0–1 scoring"
         },
         "weekly-report": {
           "name": "Weekly report",
-          "description": "What shipped, metrics, issues and next week"
+          "description": "Overall status, wins, key metrics, blockers with asks, and next week's focus"
+        },
+        "retrospective": {
+          "name": "Retrospective",
+          "description": "Review goals, evaluate results, analyze causes, capture lessons and next actions"
+        },
+        "year-end-report": {
+          "name": "Year-end review",
+          "description": "Annual overview, goal attainment, STAR highlights, gaps, growth and next-year plan"
         },
         "interview-notes": {
           "name": "Interview notes",
-          "description": "Interviewee, questions, insights and follow-ups"
+          "description": "Anonymized profile, hypotheses, current workflow, verbatim quotes, evidence and follow-ups"
         },
         "reading-notes": {
           "name": "Reading notes",
-          "description": "Book, key points, quotes and your thoughts"
+          "description": "Cornell-style: book info, one-line summary, key arguments, quotes, reflections and action cards"
+        },
+        "movie-notes": {
+          "name": "Movie notes",
+          "description": "Film info, one-line review, story and characters, visuals and sound, quotes, rating"
+        },
+        "daily-journal": {
+          "name": "Daily journal",
+          "description": "Mood and energy, morning intention, three things, gratitude, reflection and tomorrow's focus"
         },
         "article-draft": {
           "name": "Article draft",
-          "description": "Lead, outline, body and publish checklist"
+          "description": "Audience and core message, title options, SCQA lead, outline, body and publish checklist"
+        },
+        "character-profile": {
+          "name": "Character profile",
+          "description": "Identity, voice, backstory and wound, wants and needs, relationships, arc and secrets"
+        },
+        "prose-outline": {
+          "name": "Prose outline",
+          "description": "Theme and tone, explicit and implicit threads, scene-by-scene structure, details and draft checklist"
+        },
+        "ai-comic-outline": {
+          "name": "AI comic drama outline",
+          "description": "Positioning, style and audience, characters, episode outlines, shot list and AI prompts"
         }
       }
     }

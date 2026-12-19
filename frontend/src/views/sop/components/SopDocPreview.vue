@@ -317,3 +317,29 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="less" scoped src="./sopDocPreview.less"></style>
+
+<!-- 弹窗壳必须用全局样式：TDesign 通过 Teleport 渲染 .t-dialog，scoped 的 :deep() 打不到它，
+     这里用弹窗自己的 class 收口，不影响其他弹窗。 -->
+<style lang="less">
+.sop-doc-preview-dialog {
+  .t-dialog {
+    display: flex;
+    flex-direction: column;
+    max-width: min(1200px, 94vw);
+    // 与 TDesign .t-dialog__position 的上下 48px 留白对齐，避免外层出现第二层滚动条
+    height: calc(100vh - 96px);
+    max-height: calc(100vh - 96px);
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--app-radius-xl);
+  }
+
+  .t-dialog__body {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+  }
+}
+</style>

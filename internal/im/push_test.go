@@ -36,12 +36,18 @@ func (s *stubAdapter) HandleURLVerification(*gin.Context) bool              { re
 // stubChannels answers ChannelAdapter with a fixed adapter, decoupled from any
 // running *im.Service.
 type stubChannels struct {
-	a  Adapter
-	ok bool
+	a       Adapter
+	ok      bool
+	byID    map[string]Adapter
 }
 
 func (c stubChannels) ChannelAdapter(context.Context, uint64, string) (Adapter, bool) {
 	return c.a, c.ok
+}
+
+func (c stubChannels) ChannelAdapterByID(_ context.Context, _ uint64, channelID string) (Adapter, bool) {
+	a, ok := c.byID[channelID]
+	return a, ok
 }
 
 func boundPushService(t *testing.T, a *stubAdapter) *PushService {
@@ -191,6 +197,53 @@ func TestPushDedupeSameRefOnce(t *testing.T) {
 	require.NoError(t, ps.PushProgressWithRef(context.Background(), 1, "wechat", "wx-1", "进展 30%",
 		types.PushRef{SourceType: "todo_mirror", SourceID: "m2"}))
 	require.Equal(t, []string{"进展 30%", "进展 60%", "进展 30%"}, a.sent)
+}
+
+func TestPushRoutesByBindingChannelID(t *testing.T) {
+	preferred, fallback := &stubAdapter{}, &stubAdapter{}
+	repo := newFakeRepo()
+	require.NoError(t, repo.CreateBinding(context.Background(), &types.IMUserBinding{
+		ID: "b1", TenantID: 1, Platform: "wechat", IMUserID: "wx-1", UserID: "u1",
+		ChannelID: "ch-2", Status: types.IMBindingStatusActive,
+	}))
+	ps := NewPushService(repo, stubChannels{
+		a: fallback, ok: true, byID: map[string]Adapter{"ch-2": preferred},
+	})
+	ps.clock = func() time.Time { return time.Date(2026, 12, 9, 14, 0, 0, 0, time.Local) }
+	audit := &recordingAudit{}
+	ps.WithAudit(audit)
+
+	require.NoError(t, ps.PushApproval(context.Background(), 1, "wechat", "wx-1", "待审批"))
+	require.Equal(t, []string{"待审批"}, preferred.sent)
+	require.Empty(t, fallback.sent, "命中绑定渠道时不得走平台默认渠道")
+	require.Len(t, audit.entries, 1)
+	require.Equal(t, "ch-2", audit.entries[0].ChannelID)
+}
+
+func TestPushFallsBackWhenBindingChannelOffline(t *testing.T) {
+	fallback := &stubAdapter{}
+	repo := newFakeRepo()
+	require.NoError(t, repo.CreateBinding(context.Background(), &types.IMUserBinding{
+		ID: "b1", TenantID: 1, Platform: "wechat", IMUserID: "wx-1", UserID: "u1",
+		ChannelID: "ch-offline", Status: types.IMBindingStatusActive,
+	}))
+	ps := NewPushService(repo, stubChannels{a: fallback, ok: true})
+	ps.clock = func() time.Time { return time.Date(2026, 12, 9, 14, 0, 0, 0, time.Local) }
+
+	require.NoError(t, ps.PushApproval(context.Background(), 1, "wechat", "wx-1", "待审批"))
+	require.Equal(t, []string{"待审批"}, fallback.sent)
+}
+
+func TestPushApprovalToUserLooksUpActiveBinding(t *testing.T) {
+	a := &stubAdapter{}
+	ps := boundPushService(t, a)
+
+	require.NoError(t, ps.PushApprovalToUser(context.Background(), 1, "u1", "审批待办", types.PushRef{}))
+	require.Equal(t, []string{"审批待办"}, a.sent)
+
+	// 未绑定用户静默跳过。
+	require.NoError(t, ps.PushApprovalToUser(context.Background(), 1, "nobody", "审批待办", types.PushRef{}))
+	require.Equal(t, []string{"审批待办"}, a.sent)
 }
 
 // TestPushDedupeReleasesOnSendError 验证发送失败会归还占位，下一轮还能重试。

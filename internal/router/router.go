@@ -385,6 +385,7 @@ func NewRouter(params RouterParams) *gin.Engine {
 		RegisterSOPTemplateRoutes(v1, params.SOPHandler, rbacGuards)
 		RegisterSOPRunRoutes(v1, params.SOPHandler, rbacGuards)
 		RegisterSOPAIRoutes(v1, params.SOPHandler, rbacGuards)
+		RegisterSOPConnectionCredentialRoutes(v1, params.SOPHandler, rbacGuards)
 		RegisterSOPAdminRoutes(v1, params.SOPHandler, rbacGuards)
 		RegisterSOPNoteRoutes(v1, params.SOPHandler, rbacGuards)
 		RegisterUserFavoriteRoutes(v1, params.UserFavoriteHandler, rbacGuards)

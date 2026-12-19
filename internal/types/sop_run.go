@@ -48,8 +48,13 @@ const (
 	SopRunTriggerManual       = "manual"
 	SopRunTriggerSchedule     = "schedule"
 	SopRunTriggerItemSchedule = "item_schedule"
-	SopRunTriggerAPI          = "api"
-	SopRunTriggerChildRun     = "child_run"
+	// SopRunTriggerTriggerTask 新版独立触发任务手动/定时发起（trigger_ref_id=触发任务 id）；
+	// 与项目级旧触发（schedule）和事项级旧定时（item_schedule）并存，互不混淆。
+	SopRunTriggerTriggerTask = "trigger_task"
+	// SopRunTriggerWebhook 触发任务的 Webhook 入口发起（trigger_ref_id=触发任务 id）。
+	SopRunTriggerWebhook = "webhook"
+	SopRunTriggerAPI     = "api"
+	SopRunTriggerChildRun = "child_run"
 )
 
 // SOPSessionMarker 标记 SOP 节点执行会话：会话描述带此前缀（后接 run=… node=…），
@@ -172,6 +177,21 @@ func (r *SopRun) BeforeCreate(_ *gorm.DB) error {
 	return nil
 }
 
+// SopNodeEvidence 是节点执行的结构化证据（当前用于 action 动作节点；第二阶段也会记录 route）。
+//
+// 只存可审计的脱敏摘要：不存 Authorization / 密钥 / 完整响应体；正文摘录按 rune 截断。
+// 与文件产物（sop_artifacts）互补：文件是交付凭证，evidence 是「这次外部动作到底做了什么」。
+type SopNodeEvidence struct {
+	Type            string    `json:"type"`                       // http_request | notify | kb_ingest
+	Summary         string    `json:"summary,omitempty"`          // 脱敏后的动作摘要（如 POST https://...）
+	Status          string    `json:"status,omitempty"`           // succeeded | failed
+	Reason          string    `json:"reason,omitempty"`           // 失败/成功说明
+	ResponseExcerpt string    `json:"response_excerpt,omitempty"` // 响应正文摘录（截断）
+	ExternalID      string    `json:"external_id,omitempty"`      // 外部单号/消息 id/知识文档 id
+	Route           string    `json:"route,omitempty"`            // 留作阶段二 route 标签
+	At              time.Time `json:"at,omitempty"`
+}
+
 // SopNodeRun 节点运行记录：一次 run 内每个节点一行（(run_id, node_id) 唯一）。
 // 无软删：运行历史不可变，重跑走 ResetNodes 更新状态。
 type SopNodeRun struct {
@@ -179,24 +199,27 @@ type SopNodeRun struct {
 	TenantID uint64 `gorm:"index" json:"tenant_id"`
 	// (run_id, node_id) 唯一由迁移里的 ux_sop_node_runs_run_node 约束（GORM tag 不镜像
 	// 唯一索引，与 sop_items 的迁移口径一致）。
-	RunID           string     `gorm:"type:varchar(36);index" json:"run_id"`
-	NodeID          string     `gorm:"type:varchar(36)" json:"node_id"`
-	Status          string     `gorm:"type:varchar(24);default:pending" json:"status"`
-	Attempt         int        `gorm:"default:0" json:"attempt"`
-	ReworkCount     int        `gorm:"default:0" json:"rework_count"`
-	Output          string     `gorm:"type:text" json:"output"`
-	Error           string     `gorm:"type:text" json:"error"`
-	Feedback        string     `gorm:"type:text" json:"feedback"`
-	GateResult      string     `gorm:"type:varchar(16)" json:"gate_result"`
-	GateReason      string     `gorm:"type:text" json:"gate_reason"`
-	SessionID       string     `gorm:"type:varchar(36)" json:"session_id"`
-	ResumeSessionID string     `gorm:"type:varchar(128)" json:"resume_session_id"`
-	ChildRunID      string     `gorm:"type:varchar(36)" json:"child_run_id"`
-	Usage           SopUsage   `gorm:"serializer:json" json:"usage"`
-	StartedAt       *time.Time `json:"started_at"`
-	FinishedAt      *time.Time `json:"finished_at"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	RunID           string           `gorm:"type:varchar(36);index" json:"run_id"`
+	NodeID          string           `gorm:"type:varchar(36)" json:"node_id"`
+	Status          string           `gorm:"type:varchar(24);default:pending" json:"status"`
+	Attempt         int              `gorm:"default:0" json:"attempt"`
+	ReworkCount     int              `gorm:"default:0" json:"rework_count"`
+	Output          string           `gorm:"type:text" json:"output"`
+	Error           string           `gorm:"type:text" json:"error"`
+	Feedback        string           `gorm:"type:text" json:"feedback"`
+	GateResult      string           `gorm:"type:varchar(16)" json:"gate_result"`
+	GateReason      string           `gorm:"type:text" json:"gate_reason"`
+	SessionID       string           `gorm:"type:varchar(36)" json:"session_id"`
+	ResumeSessionID string           `gorm:"type:varchar(128)" json:"resume_session_id"`
+	ChildRunID      string           `gorm:"type:varchar(36)" json:"child_run_id"`
+	// Route 条件路由标签：节点成功时上报给调用方，供出边 when=route:<标签> 选择分支。
+	Route           string           `gorm:"type:varchar(100)" json:"route,omitempty"`
+	Evidence        *SopNodeEvidence `gorm:"serializer:json" json:"evidence,omitempty"`
+	Usage           SopUsage         `gorm:"serializer:json" json:"usage"`
+	StartedAt       *time.Time       `json:"started_at"`
+	FinishedAt      *time.Time       `json:"finished_at"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
 }
 
 func (SopNodeRun) TableName() string { return "sop_node_runs" }

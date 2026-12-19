@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/automation"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -518,6 +519,14 @@ func (s *AutomationService) notify(
 		n.Link += "?run=" + run.ID
 	}
 	s.notices.Notify(ctx, n)
+	// 待审批必须让负责人立刻知道：站内通知之外补一条微信审批推送（不可静默丢失）。
+	if kind == types.NotificationAutomationAwaitingApproval && run != nil && s.approvalPush != nil {
+		ref := types.PushRef{SourceType: "automation_run", SourceID: run.ID}
+		text := approvalnotice.AutomationApprovalText(a.Name, a.ID, run.ID)
+		if err := s.approvalPush.PushApprovalToUser(ctx, a.TenantID, a.OwnerUserID, text, ref); err != nil {
+			logger.Warnf(ctx, "[Automation] 待审批微信推送失败：automation=%s run=%s err=%v", a.ID, run.ID, err)
+		}
+	}
 }
 
 // prune keeps the newest runs of each automation and drops the runs, and

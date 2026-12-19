@@ -34,6 +34,23 @@ import (
 // 超时按未通过（打回）处理，避免一个挂死的检查卡住整个运行。
 const gateScriptTimeout = 60 * time.Second
 
+// cliWebSearchSystemHint 是 CLI 节点开启联网搜索时追加到系统提示的说明：
+// 该能力以 know-kb MCP 的 web_search 工具形式注入，需要明确告诉模型有这个工具。
+const cliWebSearchSystemHint = "\n\n## 联网搜索\n\n本步骤已开启联网搜索：可调用 know-kb MCP 服务提供的 `web_search` 工具检索公开网页" +
+	"（query 必填，count 可选）。涉及最新信息或知识库中没有的内容时，先检索再作答。"
+
+// agentSystemPromptForNode 渲染节点系统提示；CLI 节点开启联网搜索时补充搜索工具说明。
+func agentSystemPromptForNode(node *types.SopNode, resolved ResolvedNode) string {
+	if node == nil {
+		return RenderAgentSystem(resolved.Role, resolved.Skills, "", "")
+	}
+	system := RenderAgentSystem(resolved.Role, resolved.Skills, node.ExtraRules, "")
+	if node.Executor.Kind == types.SopExecutorCLI && node.WebSearchEnabled {
+		system += cliWebSearchSystemHint
+	}
+	return system
+}
+
 // ---- 就绪计算 ----
 
 // readyNodes 返回本轮可执行节点（纯函数，不读库）。
@@ -46,24 +63,13 @@ func readyNodes(def *types.SopDefinition, nrs map[string]*types.SopNodeRun) []ty
 	}
 	var ready []types.SopNode
 	seenGroup := map[string]bool{}
-	for _, n := range def.Nodes {
+	for i := range def.Nodes {
+		n := def.Nodes[i]
 		nr := nrs[n.ID]
 		if nr == nil || nr.Status != types.SopNodePending {
 			continue
 		}
-		ok := true
-		for _, up := range Upstreams(def, n.ID) {
-			upNR := nrs[up]
-			if upNR == nil {
-				ok = false
-				break
-			}
-			if upNR.Status != types.SopNodeSucceeded && upNR.Status != types.SopNodeSkipped {
-				ok = false
-				break
-			}
-		}
-		if !ok {
+		if !nodeReadyByRouting(def, &n, nrs) {
 			continue
 		}
 		if n.SerialGroup != "" {
@@ -119,6 +125,18 @@ func (e *Engine) Advance(ctx context.Context, runID string) (bool, error) {
 	}
 	if childMoved {
 		return true, nil
+	}
+
+	// 条件路由：未选中的分支与 all_success 汇合节点先标记 skipped（反复传播到稳定）。
+	if skipped := propagateRoutingSkips(&run.WorkflowSnapshot, nrs, byID); len(skipped) > 0 {
+		for _, id := range skipped {
+			if nr := byID[id]; nr != nil {
+				if err := e.deps.Runs.UpdateNodeRun(ctx, nr); err != nil {
+					return true, err
+				}
+				e.publishNodeStatus(run.ID, nr)
+			}
+		}
 	}
 
 	ready := readyNodes(&run.WorkflowSnapshot, byID)
@@ -430,6 +448,12 @@ func (e *Engine) executeNode(
 	// 「正在执行」状态能立刻显示出来。
 	e.publishNodeStatus(run.ID, nr)
 
+	// action 节点走确定性动作执行器：不读任务书/角色，只物化上游产物并调用外部动作，
+	// 结果写 evidence 后走统一门禁与失败策略。
+	if node.Type == types.SopNodeTypeAction {
+		return e.executeActionNode(ctx, run, node, nr, ws)
+	}
+
 	resolved := ResolvedNode{}
 	if e.deps.Resolver != nil {
 		r, err := e.deps.Resolver.Resolve(ctx, run, node)
@@ -522,6 +546,20 @@ func (e *Engine) executeNode(
 	if model == "" {
 		model = node.Executor.Model
 	}
+	// 条件路由文件：脚本/CLI 通过环境变量 SOP_ROUTE_FILE 写入本次分支标签（空=不分支）。
+	routeFile := prepareRouteFile(ws, node.ID)
+	if routeFile != "" {
+		if tbEnv := mergeScriptEnv(node.CredentialEnv, run); tbEnv != nil {
+			tbEnv["SOP_ROUTE_FILE"] = routeFile
+			nodeEnv := make(map[string]string, len(tbEnv))
+			for k, v := range tbEnv {
+				nodeEnv[k] = v
+			}
+			node.CredentialEnv = nodeEnv
+		} else {
+			node.CredentialEnv = map[string]string{"SOP_ROUTE_FILE": routeFile}
+		}
+	}
 	tb := executor.TaskBook{
 		RunID:             run.ID,
 		TenantID:          run.TenantID,
@@ -529,7 +567,7 @@ func (e *Engine) executeNode(
 		NodeID:            node.ID,
 		NodeName:          node.Name,
 		Prompt:            prompt,
-		SystemPrompt:      RenderAgentSystem(resolved.Role, resolved.Skills, node.ExtraRules, ""),
+		SystemPrompt:      agentSystemPromptForNode(node, resolved),
 		WorkspaceRoot:     ws.Root,
 		// 物化后的上游产物落在 inputs/<upstream>/ 下，这里给运行级 inputs 根，
 		// 沙箱桥才能按目录结构整体推进沙箱（模板按 inputs/<upstream>/<file> 读取）。
@@ -539,7 +577,8 @@ func (e *Engine) executeNode(
 		Attempt:           nr.Attempt,
 		ResumeSessionID:   nr.ResumeSessionID,
 		Timeout:           nodeTimeout(node),
-		Env:               node.CredentialEnv,
+		Env:               mergeScriptEnv(node.CredentialEnv, run),
+		RouteFile:         routeFile,
 		Script:            node.Script,
 		Model:             model,
 		Credential:        resolved.Credential,
@@ -548,6 +587,7 @@ func (e *Engine) executeNode(
 		Skills:            resolved.Skills,
 		KBIDs:             resolved.KBIDs,
 		LoopMaxIterations: node.LoopMaxIterations,
+		WebSearchEnabled:  node.WebSearchEnabled,
 	}
 
 	// CLI 节点：签发受限 Know MCP 端点（检索 + 工作区读写）。
@@ -557,7 +597,8 @@ func (e *Engine) executeNode(
 		if node.Executor.KBScope == "all" {
 			kbIDs = nil // 空=全部自有 KB（服务端语义）
 		}
-		url, token, mcpErr := e.deps.MCP.EnsureNodeEndpoint(ctx, run.TenantID, run.ID, node.ID, kbIDs)
+		url, token, mcpErr := e.deps.MCP.EnsureNodeEndpoint(
+			ctx, run.TenantID, run.ID, node.ID, kbIDs, node.WebSearchEnabled)
 		if mcpErr != nil {
 			return e.executionError(ctx, run, node, nr, "无法生成 Know MCP 凭据："+mcpErr.Error(), ws)
 		}
@@ -619,6 +660,10 @@ func (e *Engine) executeNode(
 			return ctx.Err()
 		}
 		return e.executionError(ctx, run, node, nr, err.Error(), ws)
+	}
+	// 脚本未通过结果通道上报 route 时，从 SOP_ROUTE_FILE 读取（JSON {"route":"x"} 或纯文本）。
+	if strings.TrimSpace(res.Route) == "" && routeFile != "" {
+		res.Route = readRouteFile(routeFile)
 	}
 	nr.Usage.InputTokens += res.Usage.InputTokens
 	nr.Usage.OutputTokens += res.Usage.OutputTokens
@@ -733,6 +778,113 @@ func (e *Engine) executionError(
 	e.markRunStatus(ctx, run, types.SopRunWaiting)
 	e.notifyApproval(ctx, run, node, "执行失败："+reason)
 	ws.CheckpointBestEffort(ctx, fmt.Sprintf("node %s attempt %d error", node.ID, nr.Attempt))
+	return nil
+}
+
+// mergeScriptEnv 合并节点声明 env 与运行输入参数 env：
+//   - SOP_RUN_INPUT_JSON = 本次运行输入快照（JSON）；
+//   - SOP_INPUT_<大写键名> = 每个输入参数的值（脚本节点可直接引用，无需额外传参）。
+//
+// 节点声明 env 优先（同名覆盖），空 key/值里的 NUL 做了清洗，避免注入非法环境变量。
+func mergeScriptEnv(extra map[string]string, run *types.SopRun) map[string]string {
+	out := make(map[string]string, len(extra)+len(run.Input)+1)
+	if run != nil && len(run.Input) > 0 {
+		if raw, err := json.Marshal(run.Input); err == nil {
+			out["SOP_RUN_INPUT_JSON"] = string(raw)
+		}
+		for k, v := range run.Input {
+			if v == nil {
+				continue
+			}
+			key := normalizeEnvKey(k)
+			if key == "" {
+				continue
+			}
+			val := strings.ReplaceAll(formatAny(v), "\x00", "")
+			out["SOP_INPUT_"+key] = val
+		}
+	}
+	for k, v := range extra {
+		if k == "" || strings.ContainsRune(k, '=') || strings.ContainsRune(k, 0) {
+			continue
+		}
+		out[k] = strings.ReplaceAll(v, "\x00", "")
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// normalizeEnvKey 把输入参数键名压成合法环境变量片段（大写，非字母数字替换为下划线）。
+func normalizeEnvKey(key string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(key)) {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	s := strings.Trim(b.String(), "_")
+	if len(s) > 64 {
+		s = s[:64]
+	}
+	return s
+}
+
+// executeActionNode 执行 action 节点：物化上游产物到 inputs/<节点> → 调动作执行器 →
+// 写结构化 evidence → 走统一门禁（成功/返工由失败策略处理）。
+func (e *Engine) executeActionNode(
+	ctx context.Context, run *types.SopRun, node *types.SopNode, nr *types.SopNodeRun, ws *Workspace,
+) error {
+	if e.deps.Action == nil {
+		return e.executionError(ctx, run, node, nr, "动作执行器未就绪：请检查部署装配", ws)
+	}
+	// 与普通节点同口径：把直接上游的最新产物物化到 inputs/<本节点id>/，供 kb_ingest 读取。
+	arts, err := e.deps.Runs.ListArtifacts(ctx, run.TenantID, run.ID)
+	if err != nil {
+		return err
+	}
+	upstreamSet := map[string]bool{}
+	for _, up := range Upstreams(&run.WorkflowSnapshot, node.ID) {
+		upstreamSet[up] = true
+	}
+	var inputs []types.SopArtifact
+	for _, a := range arts {
+		if upstreamSet[a.NodeID] {
+			inputs = append(inputs, a)
+		}
+	}
+	if err := MaterializeInputs(ws, latestArtifacts(inputs), ws.Root); err != nil {
+		return e.executionError(ctx, run, node, nr, err.Error(), ws)
+	}
+	outcome, err := e.deps.Action.ExecuteAction(ctx, ActionRequest{
+		Run: run, Node: node, WorkspaceRoot: ws.Root,
+		InputsDir: ws.InputsDir,
+	})
+	nr.Evidence = outcome.Evidence
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return e.executionError(ctx, run, node, nr, err.Error(), ws)
+	}
+	res := executor.ExecResult{
+		Output: outcome.Output, GateResult: outcome.GateResult, GateReason: outcome.GateReason,
+		Route: outcome.Route,
+	}
+	if res.GateResult == "" {
+		res.GateResult = types.SopGatePass
+	}
+	if nr.Evidence != nil && res.Route != "" {
+		nr.Evidence.Route = clipRoute(res.Route)
+	}
+	if err := e.applyGateOutcome(ctx, run, node, nr, res, ws); err != nil {
+		return err
+	}
+	ws.CheckpointBestEffort(ctx, fmt.Sprintf("node %s attempt %d action %s", node.ID, nr.Attempt, res.GateResult))
 	return nil
 }
 
@@ -856,7 +1008,22 @@ func (e *Engine) applyGateOutcome(
 	// 通过但内容未校验（无判据/模型异常）时保留说明，便于运行详情解释「为什么放行」。
 	reason = GateReasonWithNote(verdict, reason, ev.ContentNote)
 	nr.GateResult, nr.GateReason = verdict, reason
+	nr.Route = clipRoute(res.Route)
 	now := time.Now()
+	// 分支出口契约：出边全是条件边（无默认/无条件边）时，route 必须命中一条，否则节点失败。
+	if verdict == types.SopGatePass {
+		if msg := routeValidationError(&run.WorkflowSnapshot, firstNonEmpty(node.Name, node.ID), node.ID, nr.Route); msg != "" {
+			verdict = types.SopGateFail
+			nr.GateResult, nr.GateReason = verdict, msg
+			nr.Status, nr.Error = types.SopNodeFailed, msg
+			nr.FinishedAt = &now
+			if err := e.deps.Runs.UpdateNodeRun(ctx, nr); err != nil {
+				return err
+			}
+			e.markRunFailed(ctx, run, msg)
+			return nil
+		}
+	}
 	switch verdict {
 	case types.SopGatePass:
 		nr.Status, nr.Output = types.SopNodeSucceeded, res.Output
@@ -1038,6 +1205,7 @@ func (e *Engine) handleFailure(
 		}
 		nr.Status = types.SopNodePending
 		nr.Feedback = reason
+		nr.Route = ""
 		if !node.CarryOver {
 			nr.SessionID, nr.ResumeSessionID = "", ""
 		}
@@ -1172,10 +1340,10 @@ func (e *Engine) answeredClarifications(ctx context.Context, run *types.SopRun) 
 
 // notifyApproval 发「需要人工处理」通知并留审计（事项为空时只发通知）。
 func (e *Engine) notifyApproval(ctx context.Context, run *types.SopRun, node *types.SopNode, reason string) {
-	if e.deps.Notify != nil {
-		title := firstNonEmpty(node.Name, node.ID, "步骤需要人工处理")
-		e.deps.Notify(ctx, run.TenantID, "sop_approval", title, reason, run.ID)
-	}
+	// 节点配置了指定审批人时优先通知他们；未配置则走通用 Notify（容器默认通知运行创建者）。
+	recipients := compactUserIDs(node.ApproverUserIDs)
+	e.notifyApprovalRecipients(ctx, run, recipients, "sop_approval",
+		firstNonEmpty(node.Name, node.ID, "步骤需要人工处理"), reason)
 	e.audit(ctx, run, "等待人工处理", firstNonEmpty(nodeDisplayName(run, node.ID), node.ID)+"："+reason)
 }
 

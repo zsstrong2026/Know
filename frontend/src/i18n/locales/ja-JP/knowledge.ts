@@ -1293,6 +1293,7 @@ export default {
       globalIssuesEmpty: '未処理のコンテンツ問題はありません',
       issuePagePrefix: 'ページ: ',
       issueGoFix: '修正に移動',
+      issueTargetMissing: 'この問題に対応するページは存在しないか、削除されています',
       issueFixSuggestions: 'コンテンツ最適化の提案（{count}）',
       issueFixSingle: '修正',
       issueFixPromptSingle: 'この Wiki の問題を修正して：{description}',

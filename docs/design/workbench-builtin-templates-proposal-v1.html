@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>墨匣 · 内置模板调研与改版提案</title>
+<style>
+  :root {
+    --paper: #f4efe4;
+    --paper-2: #fbf8f1;
+    --card: rgba(255, 253, 248, 0.82);
+    --ink: #211e19;
+    --ink-2: #5c564b;
+    --ink-3: #8f8778;
+    --line: #d8cfbf;
+    --line-soft: #e8e1d4;
+    --moss: #4d6044;
+    --moss-soft: #e6ebdf;
+    --blue: #3d5a78;
+    --blue-soft: #e3eaf1;
+    --red: #9a4a35;
+    --red-soft: #f3e5df;
+    --gold: #a8864a;
+    --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+    --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.6;
+    background:
+      radial-gradient(1200px 500px at 12% -10%, rgba(77, 96, 68, 0.10), transparent 60%),
+      radial-gradient(900px 400px at 95% 0%, rgba(168, 134, 74, 0.12), transparent 55%),
+      var(--paper);
+  }
+  a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 28px; }
+
+  /* ── 顶部简报 ── */
+  .hero { padding: 52px 0 30px; }
+  .eyebrow {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 11px; letter-spacing: 0.16em; color: var(--moss);
+    text-transform: uppercase;
+  }
+  .eyebrow .pulse {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--moss);
+    box-shadow: 0 0 0 3px rgba(77, 96, 68, 0.16);
+  }
+  .hero h1 {
+    margin: 14px 0 12px;
+    font-family: var(--serif);
+    font-size: clamp(30px, 4.2vw, 46px);
+    line-height: 1.22;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .hero h1 em { font-style: normal; color: var(--moss); }
+  .hero-sub { max-width: 820px; margin: 0; color: var(--ink-2); font-size: 15px; line-height: 1.85; }
+  .stats {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px; margin-top: 26px;
+  }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: 4px;
+    padding: 14px 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.8);
+  }
+  .stat-k { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); letter-spacing: 0.06em; }
+  .stat-k i { width: 5px; height: 5px; border-radius: 50%; background: var(--moss); display: inline-block; }
+  .stat-v { font-family: var(--serif); font-size: 26px; line-height: 1.2; margin-top: 4px; }
+  .stat-v small { font-size: 12px; color: var(--ink-3); font-family: var(--sans); margin-left: 4px; }
+
+  /* ── 诊断卡片 ── */
+  .diagnosis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 8px 0 30px; }
+  .diag {
+    background: var(--card); border: 1px solid var(--line); border-radius: 4px;
+    padding: 16px 18px; position: relative;
+  }
+  .diag::before {
+    content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px;
+    background: var(--moss); border-radius: 2px;
+  }
+  .diag.is-old::before { background: var(--red); }
+  .diag.is-impl::before { background: var(--gold); }
+  .diag h3 { margin: 0 0 6px 8px; font-family: var(--serif); font-size: 15px; }
+  .diag p { margin: 0 0 0 8px; color: var(--ink-2); font-size: 13px; line-height: 1.75; }
+
+  /* ── 主工作区 ── */
+  .workspace { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 22px; align-items: start; }
+  .rail {
+    position: sticky; top: 18px; max-height: calc(100vh - 36px); overflow-y: auto;
+    background: var(--card); border: 1px solid var(--line); border-radius: 4px;
+    padding: 10px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.8);
+  }
+  .rail-title {
+    padding: 6px 10px 10px; font-size: 11px; letter-spacing: 0.14em;
+    color: var(--ink-3); border-bottom: 1px solid var(--line-soft); margin-bottom: 6px;
+  }
+  .nav-group-title {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 10px 4px; font-size: 10.5px; letter-spacing: 0.14em;
+    color: var(--ink-3);
+  }
+  .nav-group-title span { letter-spacing: 0; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 9px 10px; margin: 2px 0; border: 0; border-radius: 3px;
+    background: transparent; color: var(--ink); cursor: pointer; text-align: left;
+    font-family: var(--sans); font-size: 13.5px; line-height: 1.4;
+    transition: background 0.15s ease;
+  }
+  .nav-item:hover { background: rgba(77, 96, 68, 0.07); }
+  .nav-item.is-active { background: var(--moss); color: #fbf8f1; }
+  .nav-no {
+    font-family: var(--serif); font-size: 12px; width: 20px; flex: none;
+    color: var(--ink-3);
+  }
+  .nav-item.is-active .nav-no { color: rgba(251, 248, 241, 0.7); }
+  .nav-name { flex: 1; }
+  .nav-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--gold); flex: none; }
+  .nav-item.is-active .nav-dot { background: #f0d9a8; }
+
+  /* ── 舞台 ── */
+  .stage { min-width: 0; }
+  .stage-head {
+    background: var(--card); border: 1px solid var(--line); border-radius: 4px;
+    padding: 20px 22px; margin-bottom: 14px;
+  }
+  .stage-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .stage-title { margin: 0; font-family: var(--serif); font-size: 24px; line-height: 1.3; }
+  .stage-id { margin-left: 8px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: var(--ink-3); font-weight: 400; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; padding: 3px 8px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--ink-2); background: var(--paper-2);
+    white-space: nowrap;
+  }
+  .chip.is-work { background: var(--moss-soft); border-color: transparent; color: var(--moss); }
+  .chip.is-record { background: var(--blue-soft); border-color: transparent; color: var(--blue); }
+  .chip.is-writing { background: #f1e7d4; border-color: transparent; color: #7d5d2a; }
+  .chip.is-rec { background: rgba(168, 134, 74, 0.12); border-color: transparent; color: var(--gold); }
+  .stage-summary { margin: 12px 0 10px; color: var(--ink-2); font-size: 13.5px; line-height: 1.8; }
+  .changes { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+  .changes li { padding-left: 16px; position: relative; color: var(--ink-2); font-size: 13px; line-height: 1.7; }
+  .changes li::before { content: "→"; position: absolute; left: 0; color: var(--moss); }
+  .sources { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .sources-label { font-size: 11px; color: var(--ink-3); letter-spacing: 0.08em; flex: none; }
+  .source-link {
+    font-size: 11.5px; color: var(--blue); text-decoration: none;
+    border-bottom: 1px solid rgba(61, 90, 120, 0.28); padding-bottom: 1px;
+  }
+  .source-link:hover { border-bottom-color: var(--blue); }
+  .desc-line { margin-top: 10px; font-size: 12px; color: var(--ink-3); }
+  .desc-line b { color: var(--ink-2); font-weight: 600; }
+
+  /* ── 对比区 ── */
+  .compare { display: grid; grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr); gap: 14px; align-items: start; }
+  .doc-card {
+    background: var(--paper-2); border: 1px solid var(--line); border-radius: 4px;
+    overflow: hidden;
+  }
+  .doc-card.is-old { background: #f0ebe1; }
+  .doc-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 16px; border-bottom: 1px solid var(--line);
+    font-size: 11.5px; letter-spacing: 0.06em; color: var(--ink-3);
+    background: rgba(255, 255, 255, 0.45);
+  }
+  .doc-head b { color: var(--ink-2); font-weight: 600; letter-spacing: 0.02em; }
+  .doc-card.is-old .doc-head b { color: var(--red); }
+  .doc-card.is-new .doc-head b { color: var(--moss); }
+  .doc-body { padding: 20px 22px 24px; max-height: 72vh; overflow-y: auto; }
+  .doc-body::-webkit-scrollbar { width: 8px; }
+  .doc-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
+  /* 文档排版 */
+  .doc-body h1 {
+    font-family: var(--serif); font-size: 22px; line-height: 1.35; margin: 0 0 14px;
+    padding-bottom: 10px; border-bottom: 2px solid var(--ink);
+  }
+  .doc-body h2 {
+    display: flex; align-items: center; gap: 7px;
+    font-family: var(--serif); font-size: 15px; line-height: 1.45;
+    margin: 20px 0 8px; color: var(--ink);
+  }
+  .doc-body h2::before {
+    content: ""; width: 3px; height: 13px; background: var(--moss); border-radius: 1px; flex: none;
+  }
+  .doc-body h3 {
+    font-size: 13px; font-weight: 600; margin: 14px 0 4px; color: var(--ink-2);
+  }
+  .doc-body p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.8; }
+  .doc-body ul { margin: 0 0 8px; padding-left: 20px; }
+  .doc-body li { margin: 4px 0; font-size: 13.5px; line-height: 1.75; }
+  .doc-body ul.todos { list-style: none; padding-left: 0; }
+  .doc-body ul.todos li { position: relative; padding-left: 23px; margin: 6px 0; }
+  .doc-body ul.todos li::before {
+    content: ""; position: absolute; left: 0; top: 5px; width: 12px; height: 12px;
+    border: 1.5px solid var(--ink-3); border-radius: 2px; background: #fff;
+  }
+  .doc-body p.callout {
+    background: var(--moss-soft); border-left: 3px solid var(--moss);
+    padding: 8px 12px; border-radius: 0 3px 3px 0; color: var(--ink-2);
+    font-size: 12.5px; line-height: 1.7;
+  }
+  /* 现状文档：压灰、缩小留白，突出“空” */
+  .doc-card.is-old .doc-body { padding: 16px 18px 20px; }
+  .doc-card.is-old h1 { font-size: 18px; border-bottom-width: 1px; color: var(--ink-2); }
+  .doc-card.is-old h2 { font-size: 13.5px; margin: 16px 0 6px; color: var(--ink-2); }
+  .doc-card.is-old h2::before { background: var(--line); }
+  .doc-card.is-old h3 { font-size: 12.5px; color: var(--ink-3); }
+  .doc-card.is-old p, .doc-card.is-old li { font-size: 12.5px; color: var(--ink-3); }
+  .doc-card.is-old ul.todos li::before { border-color: var(--line); }
+
+  /* ── 下一步 ── */
+  .next {
+    margin: 34px 0 44px; padding: 22px 24px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 4px;
+  }
+  .next h2 { margin: 0 0 12px; font-family: var(--serif); font-size: 20px; }
+  .next ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--ink-2); font-size: 13.5px; line-height: 1.8; }
+  .next b { color: var(--ink); }
+  .next-note { margin-top: 14px; font-size: 12px; color: var(--ink-3); }
+  .footer { padding: 0 0 36px; text-align: center; font-size: 11px; color: var(--ink-3); letter-spacing: 0.08em; }
+
+  @media (max-width: 1040px) {
+    .workspace { grid-template-columns: 1fr; }
+    .rail { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
+    .rail-title { width: 100%; border-bottom: 0; margin: 0; padding-bottom: 4px; }
+    .nav-item { width: auto; flex: none; padding: 7px 10px; margin: 0; }
+    .nav-item.is-active { border-radius: 3px; }
+    .nav-dot { display: none; }
+  }
+  @media (max-width: 820px) {
+    .stats, .diagnosis { grid-template-columns: 1fr 1fr; }
+    .compare { grid-template-columns: 1fr; }
+    .doc-body { max-height: none; }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding: 0 16px; }
+    .hero { padding-top: 34px; }
+    .stats, .diagnosis { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero wrap">
+  <div class="eyebrow"><span class="pulse"></span><span>TEMPLATES · 内置模板调研提案</span></div>
+  <h1>把骨架，换成<em>真正能写起来</em>的模板</h1>
+  <p class="hero-sub">
+    对照 Atlassian、Google re:Work、PMI、Amazon Working Backwards、The Mom Test、康奈尔笔记法等公开方法，对墨匣现有 8 个系统模板做内容升级，并按分类新增 7 个高频模板：工作类补「复盘、年终汇报」，写作类补「人物画像、散文大纲、AI 漫剧大纲」，记录类补「观影笔记、生活日记」。保留原有 ID、分类与推荐位，不改渲染协议。
+  </p>
+  <div class="stats">
+    <div class="stat"><div class="stat-k"><i></i>覆盖模板</div><div class="stat-v">15<small>套（8 升级 + 7 新增）</small></div></div>
+    <div class="stat"><div class="stat-k"><i></i>方法来源</div><div class="stat-v">37<small>条公开来源</small></div></div>
+    <div class="stat"><div class="stat-k"><i></i>分类结构</div><div class="stat-v">3<small>类：工作 / 记录 / 写作</small></div></div>
+    <div class="stat"><div class="stat-k"><i></i>结构改动</div><div class="stat-v">0<small>项协议变更</small></div></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="diagnosis" aria-label="现状与改版原则">
+    <article class="diag is-old">
+      <h3>现状：只有骨架，没有写法</h3>
+      <p>原有 8 个模板平均仅约 18 行，多数是「议题一：」「结论一：」这类空占位。用户仍需自己想清楚字段和写法，模板只省了打标题的时间。</p>
+    </article>
+    <article class="diag">
+      <h3>改版：每个模板都有方法出处</h3>
+      <p>原有模板补齐方法论：GTD 周回顾、0–1.0 OKR、The Mom Test、康奈尔笔记法；新增模板同样有出处：复盘用联想四步法，年终汇报用「目标—结果—行动—价值」，其余沿用成熟写作与记录框架。</p>
+    </article>
+    <article class="diag is-impl">
+      <h3>实现：沿用现有模板引擎</h3>
+      <p>新内容仍由 h1–h3、正文、项目符号、待办组成，直接写入 template-docs.ts 后重跑 gen-templates.mjs 生成 .ydoc 快照即可，无需改数据结构。</p>
+    </article>
+  </section>
+
+  <section class="workspace" aria-label="模板对比">
+    <aside class="rail" aria-label="模板目录">
+      <div class="rail-title">15 个系统模板 · 按分类</div>
+      <div id="nav"></div>
+    </aside>
+
+    <section class="stage">
+      <div class="stage-head" id="stageHead"></div>
+      <div class="compare">
+        <article class="doc-card is-old">
+          <div class="doc-head"><b id="oldLabel">现状 · v0</b><span id="oldCount"></span></div>
+          <div class="doc-body" id="oldDoc"></div>
+        </article>
+        <article class="doc-card is-new">
+          <div class="doc-head"><b>改版提案 · v1</b><span id="newCount"></span></div>
+          <div class="doc-body" id="newDoc"></div>
+        </article>
+      </div>
+    </section>
+  </section>
+
+  <section class="next" aria-label="下一步">
+    <h2>确认后怎么落地</h2>
+    <ol>
+      <li><b>你先圈定范围：</b>确认 15 个模板（8 个升级 + 7 个新增）是否全部采用，并指出需要增删字段或调整分类推荐位的条目。</li>
+      <li><b>写入源数据：</b>更新 <code>frontend/src/workbench/templates/template-docs.ts</code> 与 <code>builtin.ts</code>，同步调整六种语言的 <code>workbench.templates.builtin.*</code> 文案与选择器单测。</li>
+      <li><b>重生成快照：</b>运行 <code>node scripts/gen-templates.mjs</code> 覆盖对应 <code>.ydoc</code> 资产，再做前端构建与模板选择器回归验证。</li>
+    </ol>
+    <div class="next-note">说明：本页仅用于评审模板内容与结构，未改动任何代码或模板资产；卡片中的行数为按非空内容行统计。</div>
+  </section>
+</main>
+
+<footer class="footer">MOXIA · WORKBENCH TEMPLATES · PROPOSAL V1</footer>
+
+<script>
+const CATEGORY_LABEL = { work: '工作', record: '记录', writing: '写作' };
+
+const TEMPLATES = [
+  {
+    id: 'meeting-notes',
+    name: '会议纪要',
+    category: 'work',
+    recommended: true,
+    desc: '结论先行：会前目标、时间盒议程、决策清单、行动项与验收标准',
+    summary: '把「讨论记录」升级为「决策与行动工具」：会前先写清本次要做的决定，会中按时间盒推进，会后每条行动项都带负责人、截止时间与验收标准，未决问题单独留痕。',
+    changes: [
+      '新增「一句话结论」与「会前准备（目标 + 必读材料）」',
+      '议程改为时间盒写法，讨论区按「事实 / 分歧 / 结论」分层',
+      '行动项从纯文字改为待办，必带负责人、截止时间、验收标准',
+      '单独增加「未决问题与风险」，避免讨论无果就散会',
+    ],
+    sources: [
+      { label: 'Atlassian · 会议纪要与议程实践', url: 'https://www.atlassian.com/work-management/project-collaboration/team-meetings/meeting-notes-agendas' },
+      { label: '飞书 · 会议全记录模板', url: 'https://www.feishu.cn/template/meeting-records' },
+    ],
+    oldDoc: `# 会议纪要
+## 会议信息
+时间：
+地点：
+参会人：
+主持：
+## 议题
+- 议题一：
+- 议题二：
+## 讨论与结论
+- 结论一：
+- 结论二：
+## 行动项
+- 负责人 / 截止时间 / 交付物
+- 负责人 / 截止时间 / 交付物
+## 下次会议
+时间与议题待定。`,
+    newDoc: `# 会议纪要
+一句话结论：本次会议最重要的决定或结论是什么？
+## 一、会议信息
+- 时间：YYYY-MM-DD HH:MM–HH:MM
+- 地点 / 线上链接：
+- 主持：　记录：
+- 参会人：　缺席人：
+## 二、会前准备
+- 会议目标：本次会议需要做出的 1–3 个决定
+- 必读材料：文档链接 / 上次纪要
+## 三、议程（时间盒）
+- 议题一（10 分钟）— 主讲：
+- 议题二（15 分钟）— 主讲：
+- 议题三（10 分钟）— 主讲：
+## 四、讨论与决策
+### 议题一
+- 事实与数据：
+- 分歧与顾虑：
+- 结论：
+### 议题二
+- 事实与数据：
+- 分歧与顾虑：
+- 结论：
+## 五、决策清单
+- 决策一：做什么 / 不做什么（依据：；决策人：；生效时间：）
+- 决策二：
+## 六、行动项
+- [ ] 完成什么任务（负责人：；截止：；验收标准：）
+- [ ] 
+- [ ] 
+## 七、未决问题与风险
+- 问题：影响 / 需要谁决策 / 期限
+- 风险：
+## 八、下次会议
+- 时间：
+- 议题：
+> 填写提醒：结论先行；每条行动项必须有且只有一个负责人和一个截止时间；做不到这两点的讨论，记入「未决问题」。`,
+  },
+  {
+    id: 'project-brief',
+    name: '项目简报',
+    category: 'work',
+    recommended: true,
+    desc: '背景与问题、SMART 目标、范围与非目标、干系人、里程碑、风险',
+    summary: '参考 PMI 项目章程与 Amazon Working Backwards 的 PR/FAQ 思路：先讲清为什么做、成功长什么样、不做什么，再落里程碑、干系人与风险，让项目在启动前就对齐预期。',
+    changes: [
+      '把「背景 / 目标」细化为「问题证据 + 不做的代价 + SMART 指标」',
+      '范围区新增「非目标、关键假设、约束」',
+      '新增「方案取舍」「干系人与职责（含审批人）」「资源与预算」',
+      '末尾增加审批签署区，可作为立项凭据',
+    ],
+    sources: [
+      { label: 'PMI · Project Charter 指南', url: 'https://www.pmi.org/es-es/pmiheadless/home/blog/blog-posts/2026/09/17/17/19/project-charter' },
+      { label: 'Working Backwards · PR/FAQ 方法', url: 'https://www.workingbackwards.com/concepts/working-backwards-pr-faq-process/' },
+      { label: 'ProjectManager · 项目章程模板', url: 'https://www.projectmanager.com/templates/project-charter-template' },
+    ],
+    oldDoc: `# 项目简报
+## 背景
+为什么要做这件事，当前痛点是什么。
+## 目标
+- 目标一（可度量）
+- 目标二（可度量）
+## 范围
+包含：
+不包含：
+## 里程碑
+- 里程碑一：日期 / 交付物
+- 里程碑二：日期 / 交付物
+## 风险与应对
+- 风险一：影响 / 应对
+- 风险二：影响 / 应对`,
+    newDoc: `# 项目简报
+一句话说明：为谁解决什么问题，交付什么结果。
+## 一、背景与问题
+- 现状：今天是怎么做的，哪里卡住了？
+- 痛点证据：数据、客户反馈或事实
+- 不做的代价：维持现状会损失什么？
+## 二、目标与成功标准
+- 项目目标：一句可检验的结果
+- 成功指标：指标 / 基线 / 目标值 / 衡量方式 / 统计周期
+- 非目标：本项目明确不追求什么
+## 三、范围与边界
+- 包含（In scope）：
+- 不包含（Out of scope）：
+- 关键假设：假设不成立时需要重新评估
+- 约束：预算 / 时间 / 人力 / 合规
+## 四、方案概要
+- 核心思路：2–3 句话
+- 备选方案与取舍：考虑过但未选择的原因
+## 五、干系人与职责
+- 发起人 / 审批人：
+- 项目负责人：
+- 核心成员：姓名 / 角色 / 投入比例
+- 受影响方与沟通方式：
+## 六、里程碑与交付物
+- 里程碑一：日期 / 交付物 / 验收人 / 状态
+- 里程碑二：日期 / 交付物 / 验收人 / 状态
+## 七、资源与预算
+- 人力：
+- 预算 / 采购：
+- 外部依赖：
+## 八、风险与应对
+- 风险一：概率与影响 / 应对措施 / 负责人
+- 风险二：概率与影响 / 应对措施 / 负责人
+## 九、审批
+发起人签字：____________　日期：____________`,
+  },
+  {
+    id: 'weekly-plan',
+    name: '周计划',
+    category: 'work',
+    recommended: true,
+    desc: '本周主线、Top 3 关键任务、每日安排、等待清单、GTD 周回顾',
+    summary: '以「Top 3 关键任务（MIT）+ 时间块」安排一周，周五用 GTD 周回顾（清空收件箱 → 核对日历 → 复盘调整）收尾，避免周计划写成流水账待办。',
+    changes: [
+      '开头增加「本周主线」与「上周遗留回收」',
+      '本周目标收敛为 Top 3 关键任务，每条带期望结果与截止时间',
+      '每日安排保留待办，新增「重要日程 / 深度工作时间块」和「等待与依赖」',
+      '周五复盘改为 GTD 三步：Get Clear / Get Current / Get Creative',
+    ],
+    sources: [
+      { label: 'Todoist · The Weekly Review', url: 'https://www.todoist.com/tr/productivity-methods/weekly-review' },
+      { label: 'Super Productivity · GTD 周回顾清单', url: 'https://super-productivity.com/blog/gtd-weekly-review-guide/' },
+    ],
+    oldDoc: `# 周计划
+## 本周目标
+- 目标一
+- 目标二
+## 每日安排
+### 周一
+- [ ] 待办
+### 周二
+- [ ] 待办
+### 周三
+- [ ] 待办
+### 周四
+- [ ] 待办
+### 周五
+- [ ] 待办
+## 优先级
+P0：
+P1：
+P2：
+## 周五复盘
+完成了什么、卡在哪里、下周调整。`,
+    newDoc: `# 周计划（YYYY-MM-DD ~ YYYY-MM-DD）
+## 一、本周主线
+一句话：如果本周只完成一件事，应该是什么？
+## 二、上周遗留
+- [ ] 未完成事项（原截止：；新截止：；未完成原因：）
+## 三、本周 Top 3 关键任务
+- [ ] 关键任务一（期望结果：；截止：；关联目标：）
+- [ ] 关键任务二（期望结果：；截止：；关联目标：）
+- [ ] 关键任务三（期望结果：；截止：；关联目标：）
+## 四、每日安排
+### 周一
+- [ ] 
+### 周二
+- [ ] 
+### 周三
+- [ ] 
+### 周四
+- [ ] 
+### 周五
+- [ ] 
+## 五、重要日程与时间块
+- 会议：日期 / 时间 / 会议 / 需提前准备
+- 深度工作：日期 / 时段 / 主题
+## 六、其他待办
+- P0 必须做：
+- P1 应该做：
+- P2 可以做：
+## 七、等待与依赖
+- 等待谁 / 什么事 / 期望日期
+## 八、周五复盘（GTD 周回顾）
+- 清空收件箱：未归档的邮件、消息、笔记是否处理完？
+- 核对日历：过去 2 周有无遗漏跟进？未来 2–3 周要准备什么？
+- 本周亮点：3 件完成或推进的事
+- 未完成原因：计划问题 / 资源问题 / 优先级变化
+- 下周调整：停止做什么 / 继续做什么 / 开始做什么`,
+  },
+  {
+    id: 'okr',
+    name: 'OKR',
+    category: 'work',
+    recommended: false,
+    desc: 'O + 3–5 条可度量 KR、基线到目标、支撑行动、信心指数与 0–1 评分',
+    summary: '对齐 Google re:Work 的 OKR 口径：O 定性有方向感，KR 必须可用 0–1.0 打分；补上基线、目标值、负责人与信心指数，并单列承诺型 / 挑战型与季度复盘，避免 OKR 退化成任务清单。',
+    changes: [
+      '新增周期、对齐上级目标与公开范围',
+      'KR 采用「基线 → 目标 + 衡量方式 + 负责人 + 置信度」写法',
+      '行动区改为待办并关联到对应 KR',
+      '新增类型（承诺型 / 挑战型）、周检查与 0–1.0 评分复盘',
+    ],
+    sources: [
+      { label: 'Google re:Work · Set goals with OKRs', url: 'https://rework.withgoogle.com/intl/en/guides/set-goals-with-okrs' },
+    ],
+    oldDoc: `# OKR
+## 目标（O）
+用一句话描述本季度最重要的方向。
+## 关键结果（KR）
+- KR1：从 X 到 Y（可度量）
+- KR2：从 X 到 Y（可度量）
+- KR3：从 X 到 Y（可度量）
+## 信心指数
+当前信心：5 / 10；理由：
+## 行动
+- [ ] 支撑 KR1 的行动
+- [ ] 支撑 KR2 的行动
+- [ ] 支撑 KR3 的行动`,
+    newDoc: `# OKR · 2026 Q4
+## 一、周期与对齐
+- 周期：2026 Q4（起止日期）
+- 对齐上级目标：
+- 公开范围：团队 / 部门
+## 二、Objective
+O：一句话写出鼓舞人心、有方向感的定性目标。
+## 三、Key Results
+- KR1：从 [基线] 到 [目标]（衡量方式：；负责人：；置信度：5/10）
+- KR2：从 [基线] 到 [目标]（衡量方式：；负责人：；置信度：5/10）
+- KR3：从 [基线] 到 [目标]（衡量方式：；负责人：；置信度：5/10）
+## 四、支撑行动（Initiatives）
+- [ ] 行动一（支撑 KR：；负责人：；截止：；状态：未开始）
+- [ ] 
+- [ ] 
+## 五、类型与检查节奏
+- 类型：承诺型 / 挑战型
+- 检查节奏：每周更新进展与信心指数
+- 本周进展：
+- 主要障碍：
+## 六、季度评分与复盘
+- 评分规则：0–1.0 分；挑战型目标落在 0.6–0.7 属健康区间
+- KR1 得分：___ / 1.0；证据：
+- KR2 得分：___ / 1.0；证据：
+- 总体反思：哪些有效、哪些无效、下季度如何调整
+> 提醒：OKR 用于对齐方向与学习，不直接等同于绩效考核。`,
+  },
+  {
+    id: 'weekly-report',
+    name: '周报',
+    category: 'work',
+    recommended: false,
+    desc: '整体状态、本周成果、关键数据、阻塞项与决策请求、下周重点',
+    summary: '参考 Atlassian 周报的「Wins / Needs Input / Focus」三段式：先说结论状态，再给成果和数据，把阻塞写成「什么被卡住 + 需要什么决策」，最后落到下周 Top 3。',
+    changes: [
+      '开头新增「整体状态」一句话判断（正常 / 有风险 / 阻塞）',
+      '「本周完成」改为 Wins，要求写出影响而非流水账',
+      '阻塞项按「被卡住的事 / 卡点 / 需要的支持 / 负责人」四段式',
+      '新增「需要协助」与「下周 Focus Top 3」',
+    ],
+    sources: [
+      { label: 'Atlassian · Weekly Project Updates', url: 'https://www.atlassian.com/team-playbook/plays/weekly-project-updates' },
+      { label: 'Atlassian · Project Status Report', url: 'https://www.atlassian.com/agile/project-management/status-report' },
+    ],
+    oldDoc: `# 周报
+## 本周完成
+- 事项一：结果与影响
+- 事项二：结果与影响
+## 数据
+- 指标一：数值 / 环比
+- 指标二：数值 / 环比
+## 问题与风险
+- 问题一：影响 / 需要的支持
+## 下周计划
+- 计划一
+- 计划二`,
+    newDoc: `# 周报（YYYY-MM-DD ~ YYYY-MM-DD）
+本周整体状态：正常 / 有风险 / 阻塞（一句话说明原因）
+## 一、本周成果（Wins）
+- 成果一：做成了什么 / 带来了什么影响（尽量量化）
+- 成果二：
+## 二、进行中事项
+- 事项：当前进度 ___% / 预计完成日期 / 状态（正常、延期）
+- 事项：
+## 三、关键数据
+- 指标：本周值 / 上周值 / 环比变化 / 说明
+- 指标：
+## 四、问题与风险（Blockers）
+- 被卡住的事：　被谁 / 什么卡住：　需要什么决策或支持：　负责人：
+- 
+## 五、下周重点（Focus）
+- [ ] 重点一（期望结果：；截止：）
+- [ ] 重点二（期望结果：；截止：）
+- [ ] 重点三（期望结果：；截止：）
+## 六、需要协助
+- 需要的决策 / 资源 / 跨团队协作（说明期望时间）`,
+  },
+  {
+    id: 'interview-notes',
+    name: '访谈记录',
+    category: 'record',
+    recommended: false,
+    desc: '脱敏信息、验证假设、受访者现状、原话记录、洞察证据与跟进',
+    summary: '结合 The Mom Test 与用户研究记录规范：不记假设和客套，只记受访者过去真实发生的行为、原话和替代方案；每条洞察都要能追溯到证据，并明确下一步验证动作。',
+    changes: [
+      '受访者信息改为脱敏编号 + 角色背景，新增访谈目标与待验证假设',
+      '新增「受访者现状」（现有做法、替代方案、付出成本）',
+      '问题区区分「原话」与「行为证据」，贯彻只问过去的原则',
+      '洞察必须附证据原话与置信度；末尾增加记录提醒',
+    ],
+    sources: [
+      { label: 'The Mom Test · 访谈原则', url: 'https://resources.founderlabs.io/The-Mom-Test' },
+      { label: 'Trippi · User Interview Notes Template', url: 'https://gettrippi.app/notes/en/templates/user-interview/' },
+      { label: '腾讯新闻 · B 端用户访谈模板', url: 'https://new.qq.com/rain/a/20221209A07XMX00' },
+    ],
+    oldDoc: `# 访谈记录
+## 受访者
+姓名 / 角色 / 背景
+## 访谈背景
+为什么找他、想验证什么。
+## 问题与回答
+### 问题一
+原话摘录：
+### 问题二
+原话摘录：
+## 洞察
+- 洞察一
+- 洞察二
+## 跟进
+- [ ] 跟进事项`,
+    newDoc: `# 访谈记录 · 受访者编号 P__
+## 一、访谈信息
+- 受访者编号：（脱敏，不写真名）/ 角色与背景：
+- 时间 / 方式：YYYY-MM-DD / 线上或线下
+- 访谈人 / 记录人：
+- 使用场景与频率：
+## 二、访谈目标
+- 想验证的假设一：
+- 想验证的假设二：
+## 三、受访者现状
+- 现在怎么解决这个问题：
+- 用过的工具 / 替代方案：
+- 为之付出的成本（时间 / 金钱 / 精力）：
+## 四、问题与回答（记录原话）
+### 问题一：请回忆最近一次遇到这个问题的经过
+- 原话：
+- 追问：当时怎么处理？为什么这样做？
+### 问题二：最让你困扰的是什么？
+- 原话：
+- 行为证据：实际做过什么、花了多久、花过多少钱
+## 五、关键洞察
+- 洞察一（证据原话：；置信度：高 / 中 / 低）
+- 洞察二（证据原话：；置信度：高 / 中 / 低）
+## 六、机会与下一步
+- [ ] 下一步验证动作（负责人：；截止：）
+- 是否愿意后续回访 / 可转介绍的对象：
+## 七、记录提醒
+> 只记录受访者过去真实发生的行为和原话；不要记录假设、客套和「如果……我会……」。`,
+  },
+  {
+    id: 'reading-notes',
+    name: '阅读笔记',
+    category: 'record',
+    recommended: true,
+    desc: '康奈尔结构：书籍信息、一句话总结、核心论点、摘录、思考与行动卡片',
+    summary: '融合康奈尔笔记法（笔记区 / 提示栏 / 总结）与卡片盒文献笔记：先一句话说清全书，再记论点和带页码的摘录，思考区区分赞同、质疑与联想，最后落成可复用的永久卡片或行动。',
+    changes: [
+      '新增「阅读目的」与「一句话总结」',
+      '新增「作者想回答的核心问题」，核心论点按「论据 / 我的理解」记录',
+      '摘录必须附页码与划线原因；思考区按赞同 / 质疑 / 联想拆分',
+      '行动区新增「可拆成的永久卡片」，与卡片盒方法衔接',
+    ],
+    sources: [
+      { label: 'Stanford · The Cornell Method', url: 'https://studentlearning.stanford.edu/cornell-method-taking-notes' },
+      { label: '光明网 · 人民日报读书笔记方法', url: 'https://m.gmw.cn/2023-08/25/content_1303493714.htm' },
+    ],
+    oldDoc: `# 阅读笔记
+## 书目
+书名 / 作者 / 版本
+## 核心观点
+- 观点一
+- 观点二
+## 摘录
+页码与原文。
+## 我的思考
+与我已有的认知哪里一致、哪里冲突。
+## 可以怎么用
+- [ ] 落地行动`,
+    newDoc: `# 阅读笔记：《书名》
+## 一、书籍信息
+- 书名 / 作者 / 版本：
+- 阅读时间：YYYY-MM-DD ~ YYYY-MM-DD
+- 阅读目的：为什么读这本书、想解决什么问题？
+## 二、一句话总结
+用一句话向朋友解释这本书在讲什么。
+## 三、作者想回答的核心问题
+- 核心问题一：
+- 作者的答案：
+## 四、核心论点（笔记区）
+### 论点一
+- 论据 / 案例：
+- 我的理解：
+### 论点二
+- 论据 / 案例：
+- 我的理解：
+## 五、关键摘录
+- “原文……”（页码：___）— 划线原因：
+- “原文……”（页码：___）— 划线原因：
+## 六、我的思考（提示栏）
+- 我赞同什么 / 质疑什么：
+- 联想到的经历、其他书或观点：
+- 与我原有认知冲突的地方：
+## 七、转化与行动
+- [ ] 可以立刻用在生活或工作中的事（截止：）
+- 可以拆成的永久卡片（一张卡片只写一个观点）：
+- 可以推荐给谁 / 写一篇读书笔记：`,
+  },
+  {
+    id: 'article-draft',
+    name: '文章草稿',
+    category: 'writing',
+    recommended: false,
+    desc: '读者与核心观点、标题候选、SCQA 导语、大纲、正文与发布检查',
+    summary: '写前先做一份内容简报（目标读者 / 核心观点 / 读者行动），导语采用 SCQA（情境—冲突—疑问—答案），大纲要求每部分一句话论点，最后用发布检查清单兜底。',
+    changes: [
+      '开头新增「文章简报」：读者、核心观点、读者行动、渠道与篇幅',
+      '新增 3 个标题候选与 100 字内摘要',
+      '导语按 SCQA 四段拆解，大纲每部分要求写出一句话论点',
+      '发布检查覆盖事实来源、匿名化、标题摘要、配图链接',
+    ],
+    sources: [
+      { label: 'ContentBrief · 5 段式内容简报框架', url: 'https://www.contentbrief.io/blog/content-brief-structure-5-section-framework' },
+      { label: 'Content Brief Template · 示例', url: 'https://contentengine.pro/wp-content/uploads/2026/10/content-brief-template.pdf' },
+    ],
+    oldDoc: `# 文章草稿
+## 导语
+一句话说明读者为什么要读下去。
+## 大纲
+- 第一部分
+- 第二部分
+- 第三部分
+## 正文
+在这里展开。
+## 发布检查
+- [ ] 事实与数据核对
+- [ ] 标题与摘要打磨
+- [ ] 配图与链接检查`,
+    newDoc: `# 文章草稿
+## 一、文章简报
+- 目标读者：谁最需要读？他们已经知道什么、关心什么？
+- 核心观点：读者读完只记住哪一句？
+- 读者行动：读完后希望他们做什么？
+- 发布渠道与篇幅：
+## 二、标题候选
+- 标题一：
+- 标题二：
+- 标题三：
+## 三、摘要（100 字以内）
+## 四、导语（SCQA）
+- 情境 S：读者熟悉的背景
+- 冲突 C：发生了什么变化或问题
+- 疑问 Q：读者心中的问题
+- 答案 A：本文的核心观点
+## 五、大纲
+- 第一部分：一句话论点
+- 第二部分：一句话论点
+- 第三部分：一句话论点
+## 六、正文草稿
+### 第一部分
+每段只讲一个观点：论点 + 论据（数据 / 案例 / 引用）+ 回应反驳。
+## 七、结尾
+回扣核心观点，给出明确行动号召。
+## 八、发布检查
+- [ ] 事实、数据与引用已核对来源
+- [ ] 标题与摘要已打磨
+- [ ] 案例与匿名化处理已完成
+- [ ] 配图、链接与格式检查完毕`,
+  },
+  {
+    id: 'retrospective',
+    name: '复盘',
+    category: 'work',
+    recommended: false,
+    desc: '回顾目标、评估结果、分析原因、总结规律与下一步改进',
+    summary: '采用联想四步复盘法（回顾目标 → 评估结果 → 分析原因 → 总结规律）：用当时的目标对照实际结果，用 5 Why 把原因追到可控因素，最后把经验固化成可复用方法与带负责人的改进项。',
+    changes: [
+      '按「目标 → 结果 → 原因 → 规律 → 行动」五段展开',
+      '评估结果强制区分亮点与差距，并附数据或事实',
+      '原因分析区分主观 / 客观，并用 5 Why 追到根因',
+      '经验必须落成待办改进项，带负责人与验收标准',
+    ],
+    sources: [
+      { label: '36氪 · 不懂复盘，再努力都是低水平勤奋', url: 'https://www.36kr.com/p/1189629971466757' },
+      { label: 'ProcessOn · 4 步高效复盘法', url: 'https://www.processon.com/knowledge/fupan' },
+      { label: '禅道 · 团队复盘落地指南', url: 'https://www.zentao.net/blog/retrospective-accumulation-86579.html' },
+    ],
+    isNew: true,
+    oldDoc: `> 本次新增模板，没有旧版对照。`,
+    newDoc: `# 项目复盘 · 项目名称
+一句话结论：这次项目最值得保留的一条经验是什么？
+## 一、复盘信息
+- 复盘对象 / 周期：
+- 参与人：
+- 复盘日期：
+## 二、回顾目标
+- 原定目标：按当初的口径写，不用现在的结果倒推
+- 成功标准：可量化的验收条件
+- 关键里程碑：计划 vs 实际
+## 三、评估结果
+- 目标达成率：___%
+- 亮点：超出预期的 1–3 件事（附数据或事实）
+- 差距：未达标或差点出问题的 1–3 件事（附事实）
+## 四、分析原因
+- 主观原因：目标设定 / 计划 / 执行 / 协作 / 能力
+- 客观原因：环境 / 资源 / 依赖 / 政策
+- 关键根因（5 Why）：为什么？→ 为什么？→ 为什么？直到落在可控因素上
+## 五、总结规律
+- 可复用经验：下次遇到同类情况，这样做：
+- 应避免的坑：下次不要再：
+- 需要固化的动作：文档 / 流程 / 模板 / 检查清单
+## 六、下一步行动
+- [ ] 改进项一（负责人：；截止：；验收标准：）
+- [ ] 改进项二（负责人：；截止：；验收标准：）
+## 七、待验证假设
+- 假设：　验证方式：　验证时间：
+> 复盘原则：对事不对人；用事实与数据说话；原因分析写到「自己能改变的部分」为止。`,
+  },
+  {
+    id: 'year-end-report',
+    name: '年终汇报',
+    category: 'work',
+    recommended: false,
+    desc: '年度概览、目标达成、STAR 亮点、不足改进、能力成长与明年规划',
+    summary: '参考「目标 — 结果 — 行动 — 价值」的年终述职框架：先用关键数字给结论，再用 STAR 复盘 2–3 个亮点项目，诚实写不足与能力成长，最后落到 SMART 的明年规划与所需支持。',
+    changes: [
+      '新增「年度概览」：一句话贡献 + 3–5 个关键数字',
+      '目标完成情况按「年初目标 / 实际 / 达成率 / 说明」逐条对照',
+      '亮点项目采用 STAR，并强制写出可量化的业务价值',
+      '新增「不足与改进」「能力成长」「明年规划（SMART）」',
+    ],
+    sources: [
+      { label: '光明网 · 手把手教你写好年终总结', url: 'http://m.toutiao.com/group/7041797434128728590/' },
+      { label: '36氪 · 年度总结怎样写得有价值', url: 'https://36kr.com/p/4080637041267590' },
+      { label: 'Tosea · Year-End Review Framework', url: 'https://tosea.ai/blog/year-end-review-presentation-ai-guide' },
+    ],
+    isNew: true,
+    oldDoc: `> 本次新增模板，没有旧版对照。`,
+    newDoc: `# 年终汇报 · 2026
+## 一、年度概览
+- 一句话总结：今年我最核心的贡献是什么？
+- 关键数字：3–5 个最能说明结果的指标（目标 / 实际 / 完成率）
+## 二、年度目标完成情况
+- 目标一：年初目标 → 实际结果 → 达成率 → 说明
+- 目标二：年初目标 → 实际结果 → 达成率 → 说明
+- 目标三：年初目标 → 实际结果 → 达成率 → 说明
+## 三、亮点项目（STAR）
+### 项目一：名称
+- 背景与目标（S/T）：当时面对什么问题、目标是什么
+- 我的行动（A）：我做了哪些关键决策或推进
+- 结果与价值（R）：用数字说明业务结果与长期价值
+- 可复用沉淀：方法 / 文档 / 机制
+### 项目二：名称
+- 背景与目标（S/T）：
+- 我的行动（A）：
+- 结果与价值（R）：
+## 四、不足与改进
+- 不足一：发生了什么 / 根因 / 已采取的改进 / 需要什么支持
+- 不足二：
+## 五、能力成长
+- 专业能力：
+- 协作与影响力：
+- 学习与沉淀：课程 / 证书 / 分享 / 作品
+## 六、明年规划
+- 重点方向一（SMART：具体目标 / 衡量标准 / 截止时间）：
+- 重点方向二：
+- 重点方向三：
+- 上半年里程碑：
+- 需要的资源与支持：
+## 七、对公司或团队的建议
+- 建议一：问题 / 建议 / 预期收益
+> 汇报提醒：每页标题先写结论；亮点项目用「目标 — 结果 — 行动 — 价值」四段式；不足要配改进行动，明年规划要可衡量。`,
+  },
+  {
+    id: 'character-profile',
+    name: '人物画像',
+    category: 'writing',
+    recommended: false,
+    desc: '角色档案：基本信息、性格语言、背景创伤、动机目标、关系网与人物弧光',
+    summary: '参考 Reedsy / Squibler 的人物档案与角色圣经写法：不只写外貌，而是把「想要什么、为什么想要、害怕什么、会怎么改变」写清楚，并补上关系网、秘密伏笔与标志性语言，方便直接用于小说、剧本或漫剧。',
+    changes: [
+      '基本信息中新增「一句话人设」与标志性外貌细节',
+      '新增「性格与说话方式」，可直接指导对白写作',
+      '背景区聚焦「塑造性格的关键事件」与由此形成的信念误区',
+      '区分外在目标与内在需求，并单列人物弧光、秘密伏笔',
+    ],
+    sources: [
+      { label: 'Reedsy · Ultimate Character Template', url: 'https://reedsy.com/studio/templates/character-profile/' },
+      { label: 'Squibler · Character Profile Template', url: 'https://www.squibler.io/learn/writing/novel-writing/character-profile-template/' },
+      { label: 'Kanonara · Character Profile Template', url: 'https://www.kanonara.com/learn/character-profile-template' },
+    ],
+    isNew: true,
+    oldDoc: `> 本次新增模板，没有旧版对照。`,
+    newDoc: `# 人物画像 · 角色名
+## 一、基本信息
+- 姓名 / 昵称 / 年龄 / 性别：
+- 身份与职业：
+- 外貌特征：身形、穿着、标志性细节
+- 一句话人设：用一句话让读者记住他 / 她
+## 二、性格与说话方式
+- 性格关键词（3–5 个）：
+- 优点 / 缺点：
+- 口头禅与说话节奏：
+- 面对压力时的反应：
+## 三、背景与形成经历
+- 出生与成长环境：
+- 塑造性格的关键事件（创伤 / 高光）：
+- 这段经历让他 / 她形成了什么信念或误区：
+## 四、动机与目标
+- 外在目标（想要什么）：具体、当下就能行动
+- 内在需求（真正需要什么）：
+- 动机来源：
+- 最害怕失去 / 逃避什么：
+## 五、关系网
+- 与主角 / 对手的关系：
+- 重要家人、朋友、恋人：
+- 在故事中的功能：盟友 / 阻碍 / 镜像 / 引路人
+## 六、人物弧光
+- 起点状态：
+- 转折事件：
+- 终点状态：变成了什么样 / 或拒绝改变
+## 七、秘密与伏笔
+- 不为人知的秘密：
+- 可埋设的伏笔：
+- 标志性物件 / 动作 / 台词：`,
+  },
+  {
+    id: 'prose-outline',
+    name: '散文大纲',
+    category: 'writing',
+    recommended: false,
+    desc: '立意基调、明暗线索、起承转合段落安排、素材细节与初稿检查',
+    summary: '围绕「形散神不散」搭建散文骨架：先定核心情感与题眼，再分清明线与暗线，按「开头—展开—高潮—结尾」安排画面与细节，让每一段材料都服务于同一条情感线索。',
+    changes: [
+      '新增「立意与基调」「题眼 / 意象」',
+      '明确区分明线（事件 / 物件 / 空间）与暗线（情感 / 认知变化）',
+      '结构按「开头—展开一—展开二—高潮—结尾」逐段给画面与细节提示',
+      '新增素材细节区与初稿检查清单',
+    ],
+    sources: [
+      { label: '石家庄日报 · 散文写作与问题分析', url: 'http://sjzrb.sjzdaily.com.cn/sjzrbpaper/pad/content/202106/09/content_45893.html' },
+      { label: '作家网 · 论如何写好散文', url: 'http://hj.zuojiawang.com/pinglun/75516.html' },
+    ],
+    isNew: true,
+    oldDoc: `> 本次新增模板，没有旧版对照。`,
+    newDoc: `# 散文大纲 · 题目
+## 一、立意与基调
+- 核心情感 / 主旨（一句话）：
+- 题眼 / 核心意象：
+- 情感基调：温暖 / 怀旧 / 清冷 / 思辨……
+## 二、线索
+- 明线（事件 / 物件 / 空间）：
+- 暗线（情感 / 认知变化）：
+- 贯穿全文的意象：
+## 三、结构与段落安排
+### 开头（点题 / 起兴）
+- 场景或细节：
+- 想埋下的情绪或疑问：
+### 展开一
+- 画面 / 事件：
+- 细节与感官描写：
+- 情感推进：
+### 展开二
+- 联想 / 插叙 / 对比：
+- 与暗线的呼应：
+### 高潮（情感爆发点）
+- 转折或顿悟：
+- 关键细节：
+### 结尾（收束 / 升华）
+- 回扣开头与意象：
+- 留白或余味：
+## 四、素材与细节
+- 可用细节 / 画面：
+- 想引用的诗句 / 典故：
+## 五、初稿检查
+- [ ] 是否有一条贯穿全文的核心意象或线索
+- [ ] 是否有具体可感的细节，而不是空泛抒情
+- [ ] 结尾是否回扣开头与题眼
+> 写法提醒：形散神不散——材料可以自由，但每个片段都要被同一条情感或意象的线系住。`,
+  },
+  {
+    id: 'ai-comic-outline',
+    name: 'AI 漫剧大纲',
+    category: 'writing',
+    recommended: false,
+    desc: '项目定位、画风与受众、角色设定、分集大纲、单集分镜与提示词',
+    summary: '按 AI 漫剧的工业化流程组织：先定类型、时长、画风与核心爽点，再写一句话故事、世界观和角色一致性设定，随后按集写钩子与反转，最后给出可直接生产的单集分镜字段（画面、台词、音效、运镜、AI 提示词）。',
+    changes: [
+      '新增「项目定位」：题材、单集时长、集数、画风定义与核心爽点',
+      '角色设定包含「一致性提示词」，方便 AI 画面保持统一',
+      '分集大纲要求每集写清开场钩子、反转与结尾悬念',
+      '新增单集分镜模板，覆盖画面、台词、音效、运镜与提示词',
+      '补充制作约束：前 3 秒给冲突、单集只保留 1 个主角与 1 个对手',
+    ],
+    sources: [
+      { label: '匠人学院 · AI 漫剧从 0 到成片实操手册', url: 'https://jiangren.com.au/ebooks/ai-manga-drama-production-handbook-2026/AI%20%E6%BC%AB%E5%89%A7%E4%BB%8E%200%20%E5%88%B0%E6%88%90%E7%89%87%E5%AE%9E%E6%93%8D%E6%89%8B%E5%86%8C%20-%20%E5%8C%A0%E4%BA%BA%E5%AD%A6%E9%99%A2.pdf' },
+      { label: '掘金 · AI 漫剧创作工具链与工业化生产', url: 'https://juejin.cn/post/7636487637814132736' },
+      { label: 'gugu · AI 漫剧剧本生成完整教程', url: 'https://gugu.style/zh-CN/blog/ai-manhua-script-tutorial' },
+    ],
+    isNew: true,
+    oldDoc: `> 本次新增模板，没有旧版对照。`,
+    newDoc: `# AI 漫剧大纲 · 剧名
+## 一、项目定位
+- 类型 / 题材：逆袭 / 悬疑 / 校园 / 古风 / 科幻……
+- 目标受众与平台：
+- 单集时长与集数：如 60 秒 × 12 集
+- 画风定义：日系赛璐璐 / 美式厚涂 / 中式古风 / 3D 国漫
+- 核心爽点 / 卖点：
+## 二、一句话故事
+主角 + 目标 + 阻碍 + 反转：
+## 三、世界观与场景
+- 世界规则 / 时代背景：
+- 主要场景：
+- 视觉母题与色彩基调：
+## 四、角色设定
+### 主角：姓名
+- 身份 / 年龄 / 外貌特征：
+- 性格与口头禅：
+- 目标与软肋：
+- 角色成长线：
+- 一致性提示词：固定发型 / 服装 / 配色 / 画风
+### 对手：姓名
+- 身份 / 动机 / 与主角的冲突：
+- 外形与标志性动作：
+## 五、分集大纲
+### 第 1 集：标题
+- 开场钩子（前 3 秒）：
+- 剧情梗概：
+- 反转 / 爽点：
+- 结尾悬念：
+### 第 2 集：标题
+- 开场钩子（前 3 秒）：
+- 剧情梗概：
+- 反转 / 爽点：
+- 结尾悬念：
+## 六、单集分镜（每集复制一份）
+### 第 __ 集 · 镜号 __
+- 时长 / 景别：
+- 画面与人物动作：
+- 台词 / 旁白：
+- 音效 / 配乐：
+- 运镜与字幕：
+- AI 画面提示词：画风 + 角色特征 + 场景 + 光线 + 情绪
+## 七、制作约束
+> 每集只保留 1 个主角与 1 个主要对手；前 3 秒给冲突，10 秒内交代主角立场，结尾 5 秒留悬念；台词像日常说话，不使用真实品牌、名人或未授权 IP。`,
+  },
+  {
+    id: 'movie-notes',
+    name: '观影笔记',
+    category: 'record',
+    recommended: false,
+    desc: '影片信息、一句话影评、剧情人物、视听语言、台词摘录、评分与推荐',
+    summary: '把影评拆成可复用的观影档案：先记录影片信息与一句话直观感受，再从剧情、人物表演、视听语言、主题表达四个维度分析，摘录台词并写下个人联想，最后给出分项评分与重看建议。',
+    changes: [
+      '影片信息补齐导演、编剧、片长、观看平台与是否二刷',
+      '新增「一句话影评」与「最打动我的转折」',
+      '分析维度拆为剧情结构、人物表演、视听语言、主题表达',
+      '台词摘录要求注明场景与记住它的原因',
+      '末尾提供分项 10 分制评分与推荐对象',
+    ],
+    sources: [
+      { label: '河南省阳光高考 · 编导影评模板', url: 'https://gaokao.haedu.cn/152/594/600/2016/1118/111547.html' },
+      { label: '问卷星 · 观影后电影评分量化簿', url: 'https://www.wjx.cn/xz/296131581.aspx' },
+      { label: 'Hama Films · Movie Journal & Review', url: 'https://hamafilms.com/movie-book-cara-membuat-jurnal-film-dan-menulis-review/' },
+    ],
+    isNew: true,
+    oldDoc: `> 本次新增模板，没有旧版对照。`,
+    newDoc: `# 观影笔记 ·《片名》
+## 一、影片信息
+- 片名 / 原名：
+- 导演 / 编剧 / 主演：
+- 上映年份 / 片长 / 类型：
+- 观看时间 / 平台或影院：
+- 是否二刷：
+## 二、一句话影评
+用一句话写下最直接的感受（不剧透版）。
+## 三、剧情与结构
+- 故事梗概（三句话以内）：
+- 叙事结构与节奏：
+- 最打动我的转折：
+## 四、人物与表演
+- 主要角色：动机 / 弧光 / 表演亮点
+- 印象最深的配角或一场戏：
+## 五、视听语言
+- 画面与构图：最喜欢的一个镜头，为什么？
+- 配乐与音效：
+- 色彩 / 光线 / 剪辑：
+## 六、主题与表达
+- 导演想讨论什么：
+- 意象 / 隐喻 / 符号：
+- 我的理解与不同观点：
+## 七、台词摘录
+- “……”（场景：___）— 为什么记住它：
+- “……”（场景：___）— 为什么记住它：
+## 八、个人感受与联想
+- 让我想到的经历 / 其他作品：
+- 我会推荐给谁 / 适合什么心情看：
+## 九、评分
+- 剧情：__/10　表演：__/10　视听：__/10　情感共鸣：__/10
+- 综合：__/10　是否值得重看：是 / 否`,
+  },
+  {
+    id: 'daily-journal',
+    name: '生活日记',
+    category: 'record',
+    recommended: false,
+    desc: '心情精力、晨间意图、今日三件事、感恩、情绪反思、自由记录与明日重点',
+    summary: '参考 Notion 与 Luma 的每日反思日记结构：早晚各花几分钟即可填写——早上写今日意图，晚上记录三件事、感恩与情绪反思，再给明天留 1–3 件最重要的事，既轻量又能持续。',
+    changes: [
+      '新增「今日速览」：天气、心情 1–5 分、精力 1–10 分',
+      '区分晨间意图与晚间记录，早晚都能用同一份模板',
+      '「今日三件事」包含做得好、值得记住的小事、没做到也没关系',
+      '新增感恩、情绪与反思、自由记录区，明日只写 1–3 件重点',
+    ],
+    sources: [
+      { label: 'Notion · Daily Reflection Journal', url: 'https://www.notion.com/id/templates/journal-for-daily-reflection' },
+      { label: 'Luma · Daily Journal Template', url: 'https://www.lumanote.org/templates/daily-journal' },
+      { label: 'Mindspace · 5-Minute Morning Journal', url: 'https://getmindspace.app/five-minute-journal/' },
+    ],
+    isNew: true,
+    oldDoc: `> 本次新增模板，没有旧版对照。`,
+    newDoc: `# 生活日记 · YYYY-MM-DD
+## 一、今日速览
+- 天气 / 地点：
+- 今日心情（1–5 分 / 关键词）：
+- 精力状态（1–10）：
+## 二、晨间意图（早上填写）
+- 今天最重要的一件事：
+- 今天想保持的状态：
+## 三、今日三件事
+- 一件做得好的事：
+- 一件值得记住的小事（画面 / 声音 / 气味 / 对话）：
+- 一件没做到但没关系的事：
+## 四、感恩
+- 感谢的人 / 事 / 自己：
+## 五、情绪与反思
+- 今天情绪起伏最大的时刻：发生了什么 / 我当时的想法：
+- 如果重来一次，我会怎么做：
+- 今天我对自己有了什么新发现：
+## 六、自由记录（可选）
+- 读书 / 观影 / 播客一句摘录：
+- 闪现的念头 / 灵感：
+## 七、明天
+- 只写 1–3 件最重要的事：
+- 明天想对自己说的一句话：`,
+  },
+];
+
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function renderDoc(src) {
+  const lines = src.trim().split('\n');
+  let html = '';
+  let list = null;
+  const closeList = () => {
+    if (list) { html += '</ul>'; list = null; }
+  };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith('- [ ] ')) {
+      if (list !== 'todo') { closeList(); html += '<ul class="todos">'; list = 'todo'; }
+      html += '<li>' + esc(line.slice(6)) + '</li>';
+      continue;
+    }
+    if (line === '- [ ]') {
+      if (list !== 'todo') { closeList(); html += '<ul class="todos">'; list = 'todo'; }
+      html += '<li>&nbsp;</li>';
+      continue;
+    }
+    if (line.startsWith('- ')) {
+      if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; }
+      html += '<li>' + esc(line.slice(2)) + '</li>';
+      continue;
+    }
+    closeList();
+    if (line.startsWith('### ')) html += '<h3>' + esc(line.slice(4)) + '</h3>';
+    else if (line.startsWith('## ')) html += '<h2>' + esc(line.slice(3)) + '</h2>';
+    else if (line.startsWith('# ')) html += '<h1>' + esc(line.slice(2)) + '</h1>';
+    else if (line.startsWith('> ')) html += '<p class="callout">' + esc(line.slice(2)) + '</p>';
+    else html += '<p>' + esc(line) + '</p>';
+  }
+  closeList();
+  return html;
+}
+
+function lineCount(src) {
+  return src.trim().split('\n').filter((l) => l.trim()).length;
+}
+
+let activeId = TEMPLATES[0].id;
+const CATEGORY_ORDER = ['work', 'record', 'writing'];
+
+function orderedTemplates() {
+  return CATEGORY_ORDER.flatMap((cat) => TEMPLATES.filter((tpl) => tpl.category === cat));
+}
+
+function renderNav() {
+  const nav = document.getElementById('nav');
+  const ordered = orderedTemplates();
+  nav.innerHTML = CATEGORY_ORDER.map((cat) => {
+    const items = ordered.filter((tpl) => tpl.category === cat);
+    return `
+      <div class="nav-group-title">${CATEGORY_LABEL[cat]}<span>${items.length}</span></div>
+      ${items.map((tpl) => {
+        const index = ordered.indexOf(tpl);
+        return `
+          <button type="button" class="nav-item ${tpl.id === activeId ? 'is-active' : ''}" data-id="${tpl.id}">
+            <span class="nav-no">${String(index + 1).padStart(2, '0')}</span>
+            <span class="nav-name">${esc(tpl.name)}</span>
+            ${tpl.recommended ? '<span class="nav-dot" title="推荐位"></span>' : ''}
+          </button>
+        `;
+      }).join('')}
+    `;
+  }).join('');
+  nav.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeId = btn.dataset.id;
+      renderNav();
+      renderStage();
+    });
+  });
+}
+
+function renderStage() {
+  const tpl = TEMPLATES.find((item) => item.id === activeId) || TEMPLATES[0];
+
+  document.getElementById('stageHead').innerHTML = `
+    <div class="stage-top">
+      <h2 class="stage-title">${esc(tpl.name)}<span class="stage-id">${esc(tpl.id)}</span></h2>
+      <div class="chips">
+        <span class="chip is-${tpl.category}">${CATEGORY_LABEL[tpl.category]}</span>
+        ${tpl.recommended ? '<span class="chip is-rec">推荐位</span>' : '<span class="chip">普通位</span>'}
+      </div>
+    </div>
+    <p class="stage-summary">${esc(tpl.summary)}</p>
+    <ul class="changes">${tpl.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+    <div class="sources">
+      <span class="sources-label">方法参考</span>
+      ${tpl.sources.map((s) => `<a class="source-link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.label)} ↗</a>`).join('')}
+    </div>
+    <div class="desc-line">模板描述建议（i18n）：<b>${esc(tpl.desc)}</b></div>
+  `;
+
+  document.getElementById('oldLabel').textContent = tpl.isNew ? '新增模板' : '现状 · v0';
+  document.getElementById('oldDoc').innerHTML = renderDoc(tpl.oldDoc);
+  document.getElementById('newDoc').innerHTML = renderDoc(tpl.newDoc);
+  document.getElementById('oldCount').textContent = tpl.isNew ? '无旧版' : lineCount(tpl.oldDoc) + ' 行';
+  document.getElementById('newCount').textContent = lineCount(tpl.newDoc) + ' 行';
+}
+
+renderNav();
+renderStage();
+</script>
+</body>
+</html>

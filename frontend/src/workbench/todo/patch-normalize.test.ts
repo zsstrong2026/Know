@@ -20,8 +20,7 @@ const columns: NormalizeColumn[] = [
     name: '状态',
     type: 'select',
     options: [
-      { id: 'wb-opt-todo', value: '待开始' },
-      { id: 'wb-opt-doing', value: '进行中' },
+      { id: 'wb-opt-todo', value: '进行中' },
       { id: 'wb-opt-done', value: '已完成' },
     ],
   },

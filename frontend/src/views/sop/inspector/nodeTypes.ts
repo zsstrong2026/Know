@@ -10,7 +10,7 @@
 // 画布、检查器、默认值都以本表为准，避免各类型继续沿用智能体式的字段组合。
 import type { SopNode } from '@/api/sop';
 
-export type InspectorNodeType = 'agent' | 'script' | 'approval' | 'sop' | 'preview';
+export type InspectorNodeType = 'agent' | 'script' | 'action' | 'approval' | 'sop' | 'preview';
 
 /** 检查器里的配置分区；顺序即同一类型内的展示顺序。 */
 export type NodeSectionId =
@@ -18,6 +18,7 @@ export type NodeSectionId =
   | 'task'           // 这一步做什么（agent）
   | 'capabilities'   // 规则 / 技能 / MCP（agent）
   | 'script'         // 脚本正文（script）
+  | 'action'         // 确定性外部动作配置（action）
   | 'previewBuild'   // 构建命令与入口页（preview）
   | 'confirm'        // 需要确认什么（approval）
   | 'approvalPolicy' // 默认打回与超时（approval）
@@ -66,6 +67,17 @@ export const SOP_NODE_TYPE_SPECS: Record<InspectorNodeType, SopNodeTypeSpec> = {
     defaultOnFailure: 'loop',
     defaultExecutorKind: 'script',
   },
+  action: {
+    type: 'action',
+    labelKey: 'sop.designer.typeAction',
+    paletteHintKey: 'sop.designer.paletteAction',
+    // 确定性外部动作：只配置动作类型/参数与失败策略，不挂执行器也不写任务书。
+    sections: ['action', 'failure'],
+    artifactMode: 'none',
+    failureOptions: ['loop', 'reject', 'fail', 'human'],
+    defaultOnFailure: 'loop',
+    defaultExecutorKind: '',
+  },
   approval: {
     type: 'approval',
     labelKey: 'sop.designer.typeApproval',
@@ -102,8 +114,8 @@ export const SOP_NODE_TYPE_SPECS: Record<InspectorNodeType, SopNodeTypeSpec> = {
 
 /** 未知类型按 agent 兜底（历史数据可能缺 type）。 */
 export function isInspectorNodeType(value: string): value is InspectorNodeType {
-  return value === 'agent' || value === 'script' || value === 'approval' ||
-    value === 'sop' || value === 'preview';
+  return value === 'agent' || value === 'script' || value === 'action' ||
+    value === 'approval' || value === 'sop' || value === 'preview';
 }
 
 export function nodeTypeSpec(type: string): SopNodeTypeSpec {

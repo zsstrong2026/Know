@@ -355,6 +355,8 @@ func humanContextSourceLabel(source string) string {
 	switch source {
 	case "system_reminder":
 		return "系统提醒"
+	case "system_escalation":
+		return "审批升级"
 	case "approval":
 		return "审批意见"
 	default:
@@ -422,7 +424,7 @@ func writeSubmit(b *strings.Builder, in TaskBookInput) {
 		writeSubmitValues(b)
 		b.WriteString("没有写这个文件的话，系统会再问你一次，所以要如实汇报。\n\n")
 	case types.SopExecutorPlatformAgent:
-		b.WriteString("做完后调用 submit_node_result 汇报本步骤结果（result + reason，必要时附 output 结论正文）。\n\n")
+		b.WriteString("做完后调用 submit_node_result 汇报本步骤结果（result + reason，必要时附 output 结论正文；若下一步按分支路由，用 route 填分支标签）。\n\n")
 		b.WriteString("result 只能是下面四种之一：\n\n")
 		writeSubmitValues(b)
 		b.WriteString("忘了汇报的话，系统会在同一个会话里再问你一次，所以要如实汇报。\n\n")

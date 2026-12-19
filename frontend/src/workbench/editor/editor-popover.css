@@ -1543,6 +1543,40 @@ body center-peek .field-content.empty::before {
   color: var(--sop-line-2);
 }
 
+/* 行详情「所属目标」：只读下拉，替换上游富文本输入（WorkbenchItemView 注入） */
+body center-peek .field-content.wb-goal-cell {
+  padding: 0;
+  cursor: default;
+}
+
+body center-peek .field-content.wb-goal-cell::before {
+  content: none !important;
+}
+
+body center-peek .wb-goal-select {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink);
+  cursor: pointer;
+  outline: none;
+}
+
+body center-peek .wb-goal-select:hover {
+  border-color: var(--sop-line);
+  background: var(--sop-surface-soft);
+}
+
+body center-peek .wb-goal-select:focus-visible {
+  border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sop-moss) 14%, transparent);
+}
+
 body center-peek .add-property {
   display: none;
 }
@@ -1627,7 +1661,7 @@ affine-edgeless-note.wb-doc-note
  * 上面的视觉是按浅色原型写的：行悬停近白、看板列浅灰、状态胶囊浅底、
  * 头像浅绿底……放到深色主题下就是一块块刺眼的白斑，文字也失去对比。
  * 这里不改浅色取值，只补一组暗色覆盖：底面回落到容器 / 次级容器，
- * 语义色（待开始 / 进行中 / 已完成 / 逾期）改为低透明度深底 + 提亮文字。
+ * 语义色（进行中 / 已完成 / 逾期）改为低透明度深底 + 提亮文字。
  */
 :root[theme-mode='dark'] {
   /* 选项标签底色：浅色是糖果色，深色改为同色相的半透明底，避免整块发亮 */

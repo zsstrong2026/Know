@@ -11,7 +11,7 @@ func TestNormalizeSopDefinitionDefaults(t *testing.T) {
 		Executor: SopNodeExecutor{Kind: "platform_agent", AgentID: "a1"}}}}
 	NormalizeSopDefinition(def)
 	n := def.Nodes[0]
-	if n.MaxAttempts != 3 || n.MaxReworks != 2 || n.LoopMaxIterations != 3 || n.TimeoutMinutes != 60 {
+	if n.MaxAttempts != 3 || n.MaxReworks != 2 || n.LoopMaxIterations != 20 || n.TimeoutMinutes != 60 {
 		t.Fatalf("budget defaults wrong: %+v", n)
 	}
 	if !n.CarryOver || n.OnFailure != "loop" {
@@ -96,6 +96,22 @@ func TestAcceptanceCriteriaAgentOnly(t *testing.T) {
 	}
 	if def.Nodes[2].AcceptanceCriteria == nil {
 		t.Fatal("验收标准应补为空数组而非 nil")
+	}
+}
+
+// 联网搜索只属于智能体节点：其他类型即使带了 true 也会被关闭。
+func TestWebSearchAgentOnly(t *testing.T) {
+	def := &SopDefinition{Nodes: []SopNode{
+		{ID: "a", Type: SopNodeTypeAgent, WebSearchEnabled: true},
+		{ID: "s", Type: SopNodeTypeScript, WebSearchEnabled: true},
+		{ID: "p", Type: SopNodeTypeApproval, WebSearchEnabled: true},
+	}}
+	NormalizeSopDefinition(def)
+	if !def.Nodes[0].WebSearchEnabled {
+		t.Fatal("agent 节点的联网搜索开关被误关闭")
+	}
+	if def.Nodes[1].WebSearchEnabled || def.Nodes[2].WebSearchEnabled {
+		t.Fatal("非智能体节点的联网搜索开关应清空")
 	}
 }
 

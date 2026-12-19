@@ -95,6 +95,7 @@ func newTestEngine(t *testing.T) (*Engine, *stubItemStatus, *gorm.DB) {
 	db := newSopEngineTestDB(t)
 	reg := executor.NewRegistry()
 	reg.Register(&fakeProvider{kind: "platform_agent", out: "done"})
+	reg.Register(executor.NewScriptProvider())
 	st := &stubItemStatus{}
 	e := NewEngine(Deps{
 		Runs: repository.NewSopRunRepo(db), Templates: repository.NewSopTemplateRepo(db),

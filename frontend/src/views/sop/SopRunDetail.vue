@@ -183,6 +183,35 @@
               </button>
             </div>
 
+            <!-- 动作证据 / 分支标签：action 节点的脱敏执行记录与条件路由结果 -->
+            <div v-if="selected.nr?.evidence || selected.nr?.route" class="sop-evidence">
+              <div class="sop-evidence-head">
+                <b>{{ selected.nr?.evidence ? '动作证据' : '分支路由' }}</b>
+                <span
+                  v-if="selected.nr?.evidence"
+                  class="sop-evidence-status"
+                  :class="`is-${selected.nr.evidence.status || 'unknown'}`"
+                >
+                  {{ selected.nr.evidence.status === 'succeeded' ? '成功' : selected.nr.evidence.status === 'failed' ? '失败' : selected.nr.evidence.status || '—' }}
+                </span>
+              </div>
+              <div v-if="selected.nr?.route || selected.nr?.evidence?.route" class="sop-evidence-row">
+                <span>分支标签</span><b>{{ selected.nr.route || selected.nr.evidence?.route }}</b>
+              </div>
+              <div v-if="selected.nr.evidence?.summary" class="sop-evidence-row">
+                <span>摘要</span><b>{{ selected.nr.evidence.summary }}</b>
+              </div>
+              <div v-if="selected.nr.evidence?.reason" class="sop-evidence-row">
+                <span>说明</span><b>{{ selected.nr.evidence.reason }}</b>
+              </div>
+              <div v-if="selected.nr.evidence?.external_id" class="sop-evidence-row">
+                <span>外部单号</span><b>{{ selected.nr.evidence.external_id }}</b>
+              </div>
+              <div v-if="selected.nr.evidence?.response_excerpt" class="sop-evidence-row">
+                <span>响应摘录</span><b class="mono">{{ selected.nr.evidence?.response_excerpt }}</b>
+              </div>
+            </div>
+
             <div v-if="nodeTab === 'taskbook'" class="sop-node-body">
               <div class="sop-fields">
                 <div class="sop-fld is-wide">
@@ -696,7 +725,8 @@ async function ensureItem(itemId: string) {
 
 const itemTitle = computed(() => {
   const itemId = runDetail.value?.run.item_id;
-  if (!itemId) return '—';
+  // 独立触发任务发起的运行没有关联事项：用模板名做标题，避免页面顶栏只剩一个破折号。
+  if (!itemId) return templateLabel.value || '—';
   const item = store.items.find((entry) => entry.id === itemId) || itemDetail.value;
   return item ? `${item.no || ''} ${item.title}`.trim() : itemId;
 });
@@ -917,6 +947,10 @@ function findNodeRun(nodeId: string): SopNodeRun | undefined {
 }
 
 function executorSummary(node: SopNode): string {
+  if (node.type === 'action') {
+    const map: Record<string, string> = { http_request: 'HTTP 请求', notify: '发送通知', kb_ingest: '写入知识库' };
+    return map[node.action?.type || ''] || '外部动作';
+  }
   const executor = node.executor || { kind: 'platform_agent' };
   if (executor.kind === 'cli') {
     const cli = (executor.cli_kind || '').trim();

@@ -33,6 +33,31 @@ type ItemStatusUpdater interface {
 	UpdateStatus(ctx context.Context, tenantID uint64, id, to string) error
 }
 
+// ActionExecutor 确定性外部动作执行器（action 节点；真实实现 = service/sop.ActionService）。
+//
+// 由引擎负责节点状态、上游产物物化、门禁与重试；动作执行器只做「真正把外部动作做了」
+// 并返回脱敏证据（evidence）。失败尽量通过 GateResult=rework 返回，让节点失败策略生效。
+type ActionExecutor interface {
+	ExecuteAction(ctx context.Context, req ActionRequest) (ActionOutcome, error)
+}
+
+// ActionRequest 一次动作执行所需上下文。
+type ActionRequest struct {
+	Run           *types.SopRun
+	Node          *types.SopNode
+	WorkspaceRoot string
+	InputsDir     string // 上游产物物化目录 inputs/<本节点id>
+}
+
+// ActionOutcome 动作执行结果。
+type ActionOutcome struct {
+	Output     string
+	GateResult string // pass|rework|human；空=pass
+	GateReason string
+	Route      string // 条件路由标签（动作配置 route_on_success / route_on_failure）
+	Evidence   *types.SopNodeEvidence
+}
+
 // ResolvedNode 节点执行上下文解析结果（真实实现=T16 service/sop/context.go；
 // nil Resolver=空解析，供脚本/测试）。
 //
@@ -66,6 +91,8 @@ type Deps struct {
 	MaxParallel       int                                                                         // 默认 2
 	DisableRunLoop    bool                                                                        // true=startQueued 不启动 runLoop，测试同步驱动 Advance（E2E 用 false）
 	Notify            func(ctx context.Context, tenantID uint64, kind, title, body, refID string) // 可 nil；kind=sop_approval|sop_run_finished|sop_run_failed
+	// NotifyUsers 给指定用户列表发通知（指定审批人/超时提醒/升级用）；可 nil=退回 Notify。
+	NotifyUsers       func(ctx context.Context, tenantID uint64, userIDs []string, kind, title, body, refID string)
 	Prompts           PromptAnswerer                                                              // 可 nil；答复写入挂起提示（hitl Broker 适配，T21 接线）
 	SuspensionPrompts PromptSuspensionLocator                                                     // 可 nil；按会话定位待答复的挂起提示
 	// EventSink 把节点流事件与状态变更推给 SSE 订阅方（可 nil；T24 接线）。
@@ -90,12 +117,14 @@ type Deps struct {
 	Notes interfaces.SopProjectNoteRepository
 	// ContentJudge 交付物内容的 AI 校验（可 nil=不校验）。异常一律放行，只记说明。
 	ContentJudge ContentJudgeFunc
+	// Action 执行 action 节点（HTTP/通知/知识库写入）；nil 时遇到 action 节点报未就绪。
+	Action ActionExecutor
 }
 
 // MCPEndpointProvisioner 签发「运行 × 节点」的受限 MCP 端点。
 type MCPEndpointProvisioner interface {
 	EnsureNodeEndpoint(
-		ctx context.Context, tenantID uint64, runID, nodeID string, kbIDs []string,
+		ctx context.Context, tenantID uint64, runID, nodeID string, kbIDs []string, webSearch bool,
 	) (url, token string, err error)
 }
 

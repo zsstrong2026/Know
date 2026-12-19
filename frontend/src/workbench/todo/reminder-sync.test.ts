@@ -69,7 +69,7 @@ test('组装镜像行：空标题跳过，无截止日不带 remind_at', () => {
     {
       rowId: 'r1',
       title: '交周报',
-      statusId: 'wb-opt-doing',
+      statusId: 'wb-opt-todo',
       statusLabel: '进行中',
       priorityLabel: 'P1',
       dueDate: '2026-10-30',
@@ -78,7 +78,7 @@ test('组装镜像行：空标题跳过，无截止日不带 remind_at', () => {
       rowId: 'r2',
       title: '   ',
       statusId: 'wb-opt-todo',
-      statusLabel: '待开始',
+      statusLabel: '进行中',
       priorityLabel: '',
       dueDate: '',
     },
@@ -98,7 +98,7 @@ test('组装镜像行：空标题跳过，无截止日不带 remind_at', () => {
     {
       row_id: 'r1',
       title: '交周报',
-      status: 'doing',
+      status: 'todo',
       priority: 'P1',
       due_date: '2026-10-30',
       remind_at: 'string',

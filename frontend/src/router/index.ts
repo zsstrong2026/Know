@@ -217,6 +217,11 @@ const router = createRouter({
               meta: { requiresInit: true, requiresAuth: true, sopTab: "templates" },
             },
             {
+              // 旧链接兼容：独立触发任务已下线，统一回到「定时事项」
+              path: "trigger-tasks",
+              redirect: { name: "sopTasks" },
+            },
+            {
               path: "runs",
               name: "sopRuns",
               component: () => import("../views/sop/SopRunList.vue"),

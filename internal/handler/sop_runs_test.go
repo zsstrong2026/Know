@@ -85,6 +85,47 @@ func TestCreateRunRequiresPublishedTemplate(t *testing.T) {
 	require.Contains(t, w.Body.String(), "尚未发布")
 }
 
+// 配置了指定审批人的节点：仅指定审批人或空间管理员可操作，其他人被拒；未配置则放开。
+func TestApprovalNodeActorRestrictedWhenApproversConfigured(t *testing.T) {
+	db := newSOPHandlerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&types.SopTemplate{}, &types.SopTemplateRevision{}))
+	repo := repository.NewSopRunRepo(db)
+	ctx := context.Background()
+	run := &types.SopRun{
+		TenantID: 1, Status: types.SopRunWaiting,
+		WorkflowSnapshot: types.SopDefinition{Nodes: []types.SopNode{
+			{ID: "n1", Type: "approval", ApproverUserIDs: []string{"u-approver"}},
+			{ID: "n2", Type: "approval"},
+		}},
+	}
+	require.NoError(t, repo.CreateRun(ctx, run))
+	h := NewSOPHandler(SOPHandlerDeps{
+		Runs: repo,
+		RunSvc: sop.NewRunService(repository.NewSopTemplateRepo(db), repo,
+			repository.NewSopProjectRepo(db), repository.NewSopItemRepo(db)),
+	})
+	check := func(nodeID, userID string, role types.TenantRole) bool {
+		gin.SetMode(gin.TestMode)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/sop/runs/"+run.ID+"/nodes/"+nodeID+"/approve", nil)
+		reqCtx := context.WithValue(req.Context(), types.TenantIDContextKey, uint64(1))
+		reqCtx = context.WithValue(reqCtx, types.UserIDContextKey, userID)
+		if role != "" {
+			reqCtx = context.WithValue(reqCtx, types.TenantRoleContextKey, role)
+		}
+		c.Request = req.WithContext(reqCtx)
+		c.Params = gin.Params{{Key: "id", Value: run.ID}, {Key: "nid", Value: nodeID}}
+		return h.sopApprovalActorAllowed(c)
+	}
+	require.True(t, check("n1", "u-approver", types.TenantRoleViewer))
+	require.True(t, check("n1", "u-admin", types.TenantRoleAdmin))
+	require.True(t, check("n1", "u-owner", types.TenantRoleOwner))
+	require.False(t, check("n1", "u-other", types.TenantRoleContributor))
+	require.False(t, check("n1", "u-other", types.TenantRoleViewer))
+	require.True(t, check("n2", "u-other", types.TenantRoleViewer), "未配置审批人时维持原有行为")
+}
+
 func TestCreateRunSnapshotsRevision(t *testing.T) {
 	r, db, _ := newSOPRunTestRouter(t)
 	tpl := seedRunTemplate(t, db, nil)

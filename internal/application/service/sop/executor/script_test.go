@@ -97,6 +97,26 @@ func TestScriptOutputIsTailSummary(t *testing.T) {
 	require.Contains(t, res.Output, "line-400", "保留尾部")
 }
 
+// 长于排空宽限（2s）的脚本，末尾输出仍必须被完整收集且正常退出；
+// 不能在进程退出前关闭读端，否则脚本写 stdout 会触发 EPIPE（Python 退出码 120）。
+func TestScriptLongRunningOutputNotLost(t *testing.T) {
+	p := NewScriptProvider()
+	tb := TaskBook{
+		NodeID: "n1", WorkspaceRoot: t.TempDir(), Timeout: 30 * time.Second,
+		Script: "sleep 3; echo late-output",
+	}
+	var got []string
+	res, err := p.Execute(context.Background(), tb, ExecOptions{Emit: func(e StreamEvent) {
+		if e.Type == StreamEventTextDelta {
+			got = append(got, e.Text)
+		}
+	}})
+	require.NoError(t, err)
+	require.Equal(t, types.SopGatePass, res.GateResult)
+	require.Contains(t, res.Output, "late-output")
+	require.Contains(t, strings.Join(got, ""), "late-output")
+}
+
 func TestScriptPrepareIsNoop(t *testing.T) {
 	p := NewScriptProvider()
 	require.NoError(t, p.Prepare(context.Background(), &types.SopNode{}, t.TempDir()))

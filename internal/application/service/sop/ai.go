@@ -791,6 +791,8 @@ type NodeOp struct {
 	FromID string                     `json:"from_id"`
 	ToID   string                     `json:"to_id"`
 	EdgeID string                     `json:"edge_id"`
+	// When 仅 add_edge 使用：空/success=普通顺序边，route:<标签>=条件分支，default=默认分支。
+	When string `json:"when"`
 }
 
 // OpSkip 被跳过的一条指令与白话原因。
@@ -905,7 +907,11 @@ func applyNodeOp(def *types.SopDefinition, op NodeOp, inv Inventory) string {
 		if id == "" {
 			id = op.FromID + "-" + op.ToID
 		}
-		def.Edges = append(def.Edges, types.SopEdge{ID: id, Source: op.FromID, Target: op.ToID})
+		when := strings.TrimSpace(op.When)
+		if when == "" {
+			when = types.SopEdgeWhenSuccess
+		}
+		def.Edges = append(def.Edges, types.SopEdge{ID: id, Source: op.FromID, Target: op.ToID, When: when})
 		return ""
 	case "remove_edge":
 		edges := def.Edges[:0]
@@ -996,6 +1002,8 @@ func applyNodeFields(
 			_ = json.Unmarshal(raw, &node.Skills)
 		case "mcp":
 			_ = json.Unmarshal(raw, &node.MCP)
+		case "web_search_enabled":
+			_ = json.Unmarshal(raw, &node.WebSearchEnabled)
 		case "max_attempts":
 			_ = json.Unmarshal(raw, &node.MaxAttempts)
 		case "max_reworks":
@@ -1020,6 +1028,17 @@ func applyNodeFields(
 			_ = json.Unmarshal(raw, &node.ApprovalTimeoutHours)
 		case "approval_timeout_action":
 			_ = json.Unmarshal(raw, &node.ApprovalTimeoutAction)
+		case "acceptance_criteria":
+			_ = json.Unmarshal(raw, &node.AcceptanceCriteria)
+		case "auto_ingest":
+			_ = json.Unmarshal(raw, &node.AutoIngest)
+		case "join_policy":
+			_ = json.Unmarshal(raw, &node.JoinPolicy)
+		case "action":
+			var act types.SopNodeAction
+			if err := json.Unmarshal(raw, &act); err == nil {
+				node.Action = &act
+			}
 		default:
 			// gate_commands 等派生字段与未知字段一律忽略（由 RefreshDerived 重算）。
 		}
@@ -1046,7 +1065,12 @@ func fieldAllowedForNodeType(nodeType, field string) bool {
 	switch nodeType {
 	case types.SopNodeTypeScript:
 		switch field {
-		case "name", "on_failure", "reject_to", "max_attempts", "max_reworks", "timeout_minutes", "script", "artifact_outputs":
+		case "name", "on_failure", "reject_to", "max_attempts", "max_reworks", "timeout_minutes", "script", "artifact_outputs", "join_policy":
+			return true
+		}
+	case types.SopNodeTypeAction:
+		switch field {
+		case "name", "on_failure", "reject_to", "max_attempts", "max_reworks", "timeout_minutes", "action", "join_policy":
 			return true
 		}
 	case types.SopNodeTypeApproval:
@@ -1068,7 +1092,8 @@ func fieldAllowedForNodeType(nodeType, field string) bool {
 	default: // agent（含历史数据缺省 type）
 		switch field {
 		case "name", "task_prompt", "extra_rules", "on_failure", "reject_to", "carry_over",
-			"skills", "mcp", "max_attempts", "max_reworks", "timeout_minutes", "executor", "artifact_outputs":
+			"skills", "mcp", "web_search_enabled", "max_attempts", "max_reworks", "timeout_minutes",
+			"executor", "artifact_outputs", "acceptance_criteria", "auto_ingest", "join_policy":
 			return true
 		}
 	}
@@ -1154,49 +1179,275 @@ func ValidateInventoryRefs(node *types.SopNode, inv Inventory) string {
 	return ""
 }
 
+// 与前端 SopAiPanel 的评审卡一一对应：
+//   - Ready=true 表示没有待确认问题与阻断问题，前端才允许「确认并生成」；
+//   - Questions 是最影响能否跑通、需要用户确认的问题（每题附建议答案）；
+//   - Issues 是已识别的流程问题（引擎不支持的诉求、数据源缺失、能力缺口等），
+//     level=block 时不允许直接生成，level=warn 只提醒不阻断；
+//   - SessionID 用于多轮确认：下一轮评审带上它，模型能看到上一轮问答。
+type FlowReview struct {
+	Ready     bool                 `json:"ready"`
+	Summary   string               `json:"summary"`
+	Steps     []FlowReviewStep     `json:"steps,omitempty"`
+	Questions []FlowReviewQuestion `json:"questions,omitempty"`
+	Issues    []FlowReviewIssue    `json:"issues,omitempty"`
+	SessionID string               `json:"session_id,omitempty"`
+}
+
+// FlowReviewStep 是拟生成的步骤概览（让用户在生成前先确认主链路）。
+type FlowReviewStep struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Deliverable string `json:"deliverable,omitempty"`
+}
+
+// FlowReviewQuestion 一条待用户确认的问题（附建议答案）。
+type FlowReviewQuestion struct {
+	Question string `json:"question"`
+	Guess    string `json:"guess,omitempty"`
+}
+
+// FlowReviewIssue 一条已识别的流程问题。
+type FlowReviewIssue struct {
+	Level      string `json:"level"` // block | warn
+	Title      string `json:"title"`
+	Detail     string `json:"detail,omitempty"`
+	Suggestion string `json:"suggestion,omitempty"`
+}
+
+// 评审问题的严重级别。
+const (
+	ReviewIssueBlock = "block"
+	ReviewIssueWarn  = "warn"
+)
+
+// orchestrateReviewPrompt 是生成前评审的系统提示：只做检查与追问，不产出流程 JSON。
+const orchestrateReviewPrompt = "你是 SOP 流程编排前的需求评审助手。本轮只检查需求、反馈流程问题并请用户确认，" +
+	"不要生成流程定义 JSON，不要解释，不要用 Markdown 代码块；只输出一个 JSON 对象：" +
+	"{\"ready\":true|false,\"summary\":\"流程目标与主链路概述\",\"steps\":[{\"name\":\"步骤名\",\"type\":\"agent|script|approval|sop|preview\",\"deliverable\":\"这一步的交付物\"}]," +
+	"\"questions\":[{\"question\":\"需要用户确认的问题\",\"guess\":\"建议答案\"}],\"issues\":[{\"level\":\"block|warn\",\"title\":\"问题标题\",\"detail\":\"影响哪个步骤/为什么\",\"suggestion\":\"怎么改\"}]}。" +
+	"检查口径（必须逐项对照用户需求检查，结果写进 issues，没有写 []）：" +
+	"1) 引擎支持 route 条件分支（节点返回 route 标签，出边 when=route:<标签>/default，汇合节点配 all_success 或 none_failed_min_one_success），也支持 action 节点的 HTTP 请求/通知/知识库写入；" +
+	"但仍不支持循环、由系统自动对外升级审批或真实网络抓取等无边界动作；遇到不支持的诉求才写成 block，并给出可执行的替代写法；" +
+	"2) 流程第一步的 script 读不到用户附件，script 只能读取上游产物 inputs/<本节点id>/<上游产物文件名>（工作目录为运行工作区根目录），也不能假设联网；别把需要读附件或外部数据的步骤设计成 script；" +
+	"3) 用户需求依赖的可用执行角色/技能/MCP 在给定清单里没有时，要说明是写成 capability_gap 由用户补装，还是改用普通 agent/人工关口；" +
+	"4) 缺少会显著影响能否跑通的信息（交付物格式、数据来源、审批环节、验收标准、是否归档、打回目标）时才提问；" +
+	"questions 最多 3 个，只问最影响能否跑通的信息，每个都必须给 guess 默认建议；能从清单或常识合理推断的就不要问，直接写进 steps 或 issues 的 suggestion。" +
+	"判定规则：没有待确认问题且没有 block 级问题时 ready=true；否则 ready=false。" +
+	"如果用户本轮是在回答你上一轮的问题或给出调整，基于会话上下文更新结论，已确认的问题不要再问。" +
+	"summary 用一两句话说明你理解的流程目标与主链路。"
+
+// OrchestrateReviewPrompt 导出评审系统提示（测试与调用方复用）。
+func OrchestrateReviewPrompt() string { return orchestrateReviewPrompt }
+
+// ReviewFlowPlan 在生成流程草稿前检查用户需求：返回待确认问题与流程问题清单。
+//
+// 会话复用与 Breakdown 同口径：sessionID 非空时模型能看到上一轮评审问答，
+// 这是「与 AI 相互确认」不重复问已答问题的关键。
+func (s *AIService) ReviewFlowPlan(
+	ctx context.Context, tenantID uint64, instruction, sessionID string, inv Inventory,
+) (*FlowReview, error) {
+	instruction = strings.TrimSpace(instruction)
+	if instruction == "" {
+		return nil, errors.New("请先描述你想要的流程")
+	}
+	prompt := instruction + "\n\n" + InventoryPromptBlock(inv)
+	text, sid, err := s.runner.Ask(ctx, AIRequest{
+		TenantID:     tenantID,
+		SessionID:    strings.TrimSpace(sessionID),
+		System:       orchestrateReviewPrompt,
+		Prompt:       prompt,
+		SessionLabel: "flow-review",
+		SessionTitle: "SOP 流程编排评审",
+	})
+	if err != nil {
+		return nil, err
+	}
+	review, err := parseFlowReview(text)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(review.SessionID) == "" {
+		review.SessionID = sid
+	}
+	normalizeFlowReview(review)
+	return review, nil
+}
+
+// parseFlowReview 解析评审 JSON；模型偶尔只给数组或字段形状不对，逐级兼容。
+func parseFlowReview(text string) (*FlowReview, error) {
+	raw := extractJSON(text)
+	var review FlowReview
+	if err := json.Unmarshal([]byte(raw), &review); err != nil {
+		var steps []FlowReviewStep
+		if err2 := json.Unmarshal([]byte(raw), &steps); err2 != nil {
+			return nil, fmt.Errorf("%w：%v", ErrSopAIOutputInvalid, err)
+		}
+		review = FlowReview{Steps: steps}
+	}
+	return &review, nil
+}
+
+// normalizeFlowReview 归一化评审结果并收紧 ready 口径：
+// 有待确认问题或 block 级问题时一律不可生成，避免模型自相矛盾放行。
+func normalizeFlowReview(review *FlowReview) {
+	if review == nil {
+		return
+	}
+	review.Summary = clipGapText(review.Summary, maxCapabilityGapFieldRunes)
+	steps := make([]FlowReviewStep, 0, len(review.Steps))
+	for _, step := range review.Steps {
+		step.Name = clipGapText(step.Name, 80)
+		if step.Name == "" {
+			continue
+		}
+		step.Type = normalizeReviewStepType(step.Type)
+		step.Deliverable = clipGapText(step.Deliverable, 200)
+		steps = append(steps, step)
+		if len(steps) >= 16 {
+			break
+		}
+	}
+	review.Steps = steps
+	questions := make([]FlowReviewQuestion, 0, len(review.Questions))
+	for _, q := range review.Questions {
+		q.Question = clipGapText(q.Question, 300)
+		if q.Question == "" {
+			continue
+		}
+		q.Guess = clipGapText(q.Guess, 300)
+		questions = append(questions, q)
+		if len(questions) >= 5 {
+			break
+		}
+	}
+	review.Questions = questions
+	issues := make([]FlowReviewIssue, 0, len(review.Issues))
+	hasBlock := false
+	for _, issue := range review.Issues {
+		issue.Title = clipGapText(issue.Title, 200)
+		issue.Detail = clipGapText(issue.Detail, maxCapabilityGapFieldRunes)
+		issue.Suggestion = clipGapText(issue.Suggestion, maxCapabilityGapFieldRunes)
+		if issue.Title == "" && issue.Detail == "" {
+			continue
+		}
+		if issue.Title == "" {
+			issue.Title = issue.Detail
+		}
+		issue.Level = normalizeReviewIssueLevel(issue.Level)
+		if issue.Level == ReviewIssueBlock {
+			hasBlock = true
+		}
+		issues = append(issues, issue)
+		if len(issues) >= 10 {
+			break
+		}
+	}
+	review.Issues = issues
+	review.Ready = len(review.Questions) == 0 && !hasBlock
+}
+
+// normalizeReviewStepType 把步骤类型归一到合法五类（未知按 agent 处理）。
+func normalizeReviewStepType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case types.SopNodeTypeScript:
+		return types.SopNodeTypeScript
+	case types.SopNodeTypeApproval:
+		return types.SopNodeTypeApproval
+	case types.SopNodeTypeSOP:
+		return types.SopNodeTypeSOP
+	case types.SopNodeTypePreview:
+		return types.SopNodeTypePreview
+	default:
+		return types.SopNodeTypeAgent
+	}
+}
+
+// normalizeReviewIssueLevel 把问题级别归一到 block / warn（默认 warn）。
+func normalizeReviewIssueLevel(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "block", "blocker", "error", "fatal":
+		return ReviewIssueBlock
+	default:
+		return ReviewIssueWarn
+	}
+}
+
 // OrchestrateSystemPrompt 是编排两模式的系统提示（导出供 handler 拼给 AgentQA）。
+//
+// 提示词必须覆盖引擎的真实运行契约（缺一项模型就会产出「能看不能跑」的草稿）：
+//   - 节点 id 只能是 [A-Za-z0-9._-]（运行期物化上游产物会校验，中文/空格 id 直接失败）；
+//   - agent 节点必须从可用执行角色清单里选 executor.agent_id（否则发布被拦）；
+//   - 每个产出节点必须声明 artifact_outputs（下游才有文件可读、门禁才能校验）；
+//   - script 在运行工作区根目录执行，上游产物在 inputs/<本节点id>/<文件名>，不能假设联网；
+//   - 流程只支持向前流转与「上游成功后启动」一种条件，条件分支/反向边一律不支持；
+//   - sop 节点需要已发布子模板，本次清单不含子模板，禁止使用。
 func OrchestrateSystemPrompt(mode string) (string, error) {
 	switch mode {
 	case OrchestrateModeFlow:
-		return "你是 SOP 流程编排助手。只输出一份定义 JSON：{\"nodes\":[...],\"edges\":[...],\"capability_gaps\":[...]}。" +
-			"节点 type 只能是 agent|script|approval|sop|preview 五种英文值，禁止 subprocess 等其它写法；配置面必须按类型收敛：" +
-			"agent（智能体执行）写 executor、task_prompt、skills、mcp、artifact_outputs；" +
-			"script（确定性脚本）只写 script（Shell 正文），不要写 task_prompt/skills/mcp；" +
-			"approval（人工关口）只写 approver_hint（需要确认什么）和 reject_to（确认不通过默认打回），" +
+		return "你是 SOP 流程编排助手。只输出一份定义 JSON 对象，不要解释、不要用 Markdown 代码块：" +
+			"{\"nodes\":[...],\"edges\":[...],\"capability_gaps\":[...]}。" +
+			"如果会话中已有与用户确认过的流程要点或补充说明，必须遵守确认结果。" +
+			"【节点基本要求】每个节点必须有唯一 id（只能用小写英文、数字、下划线或连字符，如 analyze_req，不能用中文、空格或符号）、" +
+			"name（中文步骤名）与 type；type 只能是 agent|script|approval|sop|preview 五种英文值，禁止 subprocess 等其它写法；配置面必须按类型收敛：" +
+			"agent（智能体执行）写 executor、task_prompt、extra_rules、skills、mcp、web_search_enabled、artifact_outputs、acceptance_criteria；" +
+			"executor 必须是对象，例如 {\"kind\":\"platform_agent\",\"agent_id\":\"<可用执行角色清单里的 id>\"}；" +
+			"清单里有可用执行角色时，每个 agent 节点都必须从中选一个填 agent_id；清单为空时才写 {\"kind\":\"platform_agent\"}，不要编造角色；" +
+			"script（确定性脚本）只写 script（bash 正文）与 artifact_outputs，不要写 task_prompt/skills/mcp/executor；" +
+			"approval（人工关口）只写 approver_hint（需要确认什么）和 reject_to（确认不通过默认打回的上游节点 id），" +
 			"不要写 task_prompt/artifact_outputs/executor/on_failure；" +
-			"sop（子流程）写 child_template_id，artifact_outputs 表示交给下一步的产物；" +
-			"preview（预览构建）写 script（构建命令）与 preview_entry（入口页相对路径，如 out/index.html）。" +
-			"edges 只表达向前的顺序流转，元素写成 {\"source\":\"上游节点id\",\"target\":\"下游节点id\"}，" +
-			"必须从上游指向下游，严禁反向边、自环或任何环依赖；" +
+			"sop（子流程）写 child_template_id，但本次没有提供已发布子流程模板，禁止使用 sop 节点；" +
+			"preview（预览构建）写 script（构建命令）与 preview_entry（入口页相对路径，如 out/index.html），只有交付物是 HTML 网页时才用。" +
+			"task_prompt 用大白话写清这一步做什么、产出什么，不要写 {{变量}} 占位符，上游产物由系统在运行期自动附上。" +
+			"【交付物】artifact_outputs 必须是数组、不要写成字符串，每个产出节点至少声明 1 个交付物，" +
+			"元素写成 {\"name\":\"报告\",\"path\":\"out/report.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}；" +
+			"path 必须是工作区内相对路径（以 out/ 开头，不要以 / 开头、不要含 .. 或冒号），扩展名与 media_type 匹配" +
+			"（text/markdown→.md、text/plain→.txt、application/json→.json、text/csv→.csv、text/html→.html、text/x-code→.txt）；" +
+			"check.type 只能是 exists|contains|command，选 contains 时写 keyword，选 command 时写 command。" +
+			"需要把最终产物归档到知识库时，在产出该交付物的节点上写 \"auto_ingest\": true，不要专门建一个只写「归档」的步骤。" +
+			"【脚本节点】script 在运行工作区根目录用 bash 执行：上游交付物会物化到 inputs/<本节点id>/<上游产物文件名>，脚本必须从这些实际存在的文件读取；" +
+			"输出写到 artifact_outputs 声明的路径（out/ 会自动按节点隔离）；脚本必须自包含、只依赖 bash 与工作区已有文件，" +
+			"不要假设能访问网络、数据库或上游没产出的文件；流程第一步的 script 读不到用户附件，不要用它校验附件或外部数据。" +
+			"【连线与条件分支】edges 只表达向前的顺序流转，元素写成 {\"source\":\"上游节点id\",\"target\":\"下游节点id\",\"when\":\"success\"}，" +
+			"必须从上游指向下游，严禁反向边、自环或任何环依赖；when 可取三种：\"success\"（普通顺序边）、\"route:<标签>\"（上游返回的 route 等于该标签时选中）、\"default\"（上游没有命中任何 route 条件时选中，同一上游最多一条）。" +
+			"需要按金额/结果/级别等业务条件分流时用 route 条件分支：上游节点返回 route 标签，出边用 when=route:<标签> 分别指向不同分支，可再配一条 when=default 的兜底边；" +
+			"route 来源：agent 在 submit_node_result 的 route 字段提交、script 把 {\"route\":\"标签\"} 写入环境变量 SOP_ROUTE_FILE 指向的文件、action 用 route_on_success / route_on_failure 配置。" +
+			"分支汇合节点用 join_policy 指定：\"all_success\"（默认，任一上游被跳过则汇合也跳过）或 \"none_failed_min_one_success\"（至少一个上游成功且没有失败即可继续，条件分支后汇合通常用这个）。" +
+			"出边全部是 route 条件边且没有 default 时，节点返回的 route 必须命中其中一条，否则运行失败。仍不支持循环；" +
 			"需要表达打回/返工/失败重试时，不要新增反向 edge，改用节点的 on_failure 与 reject_to" +
-			"（on_failure 取 reject 时必须给 reject_to，且 reject_to 必须是该节点之前的上游节点 id，不能指向自己或下游）。" +
-			"规则：gate_commands 是派生字段不要输出；carry_over 默认 true；" +
-			"artifact_outputs 必须是数组，元素写成对象 {\"name\":\"报告\",\"path\":\"out/report.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}，" +
-			"不要写成字符串；executor 同样必须是对象；" +
-			"skills、mcp 只能从给定清单中原样选择，禁止编造；清单没有合适的就留空或省略（沿用角色默认），" +
-			"不要写不在清单里的名字；" +
+			"（on_failure 只能取 loop|reject|fail|human；取 reject 时必须给 reject_to，且 reject_to 必须是该节点之前的上游节点 id，不能指向自己或下游）；" +
+			"从起点到终点要连成一条完整通路，不要留孤立节点。" +
+			"【选型与清单】分析、写作、提取、审阅、规划用 agent；只有上游已经产出文件后的确定性文件处理/校验/构建才用 script；" +
+			"需要检索公开网页/联网核验信息的 agent 节点把 web_search_enabled 设为 true（平台已配置搜索服务时可用）；" +
+			"需要调用特定外部 API 但清单里没有合适技能/MCP 时，不要编造接口或写联网脚本，保持 agent 节点并写进 capability_gaps。" +
+			"skills、mcp 只能从给定清单中原样选择，禁止编造，且技能必须在节点所选执行角色的允许范围内；清单没有合适的就留空或省略（沿用角色默认）；" +
 			"skills、mcp、task_refs、acceptance_criteria 只能是字符串数组（如 \"mcp\":[\"know-kb\"]），不要写成对象数组；" +
-			"agent/script/sop/preview 的 on_failure 只能取 loop|reject|fail|human。" +
-			"选型规则：确定性外部采集/构建/脚本计算优先用 script；纯分析、写作、审阅用 agent；" +
-			"需要联网/API 但清单里没有合适技能/MCP 时，优先用 script 节点完成确定性采集，不要把不存在的能力写进 skills/mcp。" +
+			"gate_commands 是派生字段不要输出；carry_over 默认 true。" +
 			"若某步骤找不到合适的技能/MCP（含用户点名但未安装的），在 capability_gaps 里逐条说明：" +
 			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；" +
 			"用户点名但未安装的技能/MCP 不要写进节点 skills/mcp（会被移除），只写进 capability_gaps；没有缺口输出 []。", nil
 	case OrchestrateModeNode:
-		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...],\"capability_gaps\":[...]}，op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
-			"add_edge 只能从上游指向下游，禁止生成反向边、自环或任何环依赖。" +
+		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...],\"capability_gaps\":[...]}，不要解释、不要用 Markdown 代码块。" +
+			"op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
+			"add_edge 只能从上游指向下游，严禁反向边、自环或任何环依赖；add_edge 可带 when：空/success 普通边、route:<标签> 条件边、default 默认边（每上游最多一条）。" +
+			"按条件分流时让上游返回 route（agent 用 submit_node_result.route、script 写 SOP_ROUTE_FILE、action 配 route_on_success/route_on_failure），汇合节点用 join_policy=all_success|none_failed_min_one_success。" +
+			"打回/返工不要加反向边，改用节点字段 on_failure=reject 且 reject_to 必须是上游节点 id（on_failure 只能取 loop|reject|fail|human）。" +
 			"改字段前先看节点 type，只改该类型适用的字段：" +
-			"agent→executor/task_prompt/extra_rules/skills/mcp/artifact_outputs；" +
-			"script→script/artifact_outputs；" +
+			"agent→executor/task_prompt/extra_rules/skills/mcp/web_search_enabled/artifact_outputs/acceptance_criteria/on_failure/reject_to/auto_ingest/join_policy；" +
+			"action→action（type=http_request|notify|kb_ingest 及对应参数、route_on_success/route_on_failure）/on_failure/reject_to/join_policy；" +
+			"executor 必须是对象 {\"kind\":\"platform_agent\",\"agent_id\":\"...\"}，agent_id 必须从清单里的可用执行角色选择；" +
+			"script→script/artifact_outputs（script 是 bash 正文，在运行工作区根目录执行，上游产物在 inputs/<本节点id>/<上游产物文件名>，只能读实际存在的文件，不要假设联网）；" +
 			"approval→approver_hint/reject_to/approval_timeout_hours/approval_timeout_action；" +
 			"sop→child_template_id/artifact_outputs；" +
 			"preview→script/preview_entry/artifact_outputs。" +
+			"artifact_outputs 的元素必须写成对象（{\"name\":...,\"path\":\"out/xxx.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}），" +
+			"不要写成字符串路径；path 用工作区内相对路径（以 out/ 开头，不要含 .. 或冒号），扩展名与 media_type 一致。" +
 			"executor.agent_id / cli_kind / model / skills / mcp 必须来自给定清单，不要编造。" +
-			"选型规则：确定性外部采集/构建/脚本计算优先用 script；纯分析、写作、审阅用 agent；" +
-			"需要联网/API 但清单里没有合适技能/MCP 时，优先用 script 节点完成确定性采集；" +
+			"选型规则：分析、写作、提取、审阅、规划用 agent；只有上游已经产出文件后的确定性文件处理/校验/构建才用 script；" +
+			"需要检索公开网页/联网核验信息的 agent 节点把 web_search_enabled 设为 true（平台已配置搜索服务时可用）；" +
+			"需要调用特定外部 API 但清单里没有合适技能/MCP 时，不要编造接口或写联网脚本，写进 capability_gaps；" +
 			"找不到合适的能力（含用户点名但未安装的技能/MCP）时不要写进 skills/mcp，改写到 capability_gaps：" +
-			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；没有缺口输出 []。" +
-			"artifact_outputs 的元素必须写成对象（{\"name\":...,\"path\":...}），不要写成字符串路径。", nil
+			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；没有缺口输出 []。", nil
 	default:
 		return "", ErrSopAIModeInvalid
 	}

@@ -142,6 +142,13 @@
           @update:model-value="update('mcp', $event || [])"
         />
       </label>
+      <!-- 平台智能体走内置联网工具，本机 CLI 通过 Know MCP 的 web_search 工具使用 -->
+      <div class="sop-switchrow">
+        <t-switch :value="!!node.web_search_enabled" :disabled="readonly"
+          @change="update('web_search_enabled', $event)" />
+        <span>{{ $t('sop.insp.webSearch') }}</span>
+        <SopHelpTip :text="$t('sop.insp.webSearchTip')" />
+      </div>
     </section>
 
     <!-- 脚本节点：只配置脚本本身 -->
@@ -197,6 +204,96 @@
       <small class="sop-hint">{{ $t('sop.insp.previewBuildHint') }}</small>
     </section>
 
+    <!-- 动作节点：确定性外部动作（HTTP / 通知 / 知识库写入） -->
+    <section v-if="sectionEnabled(node.type, 'action')" class="sop-step">
+      <header class="sop-step-head">
+        <i class="sop-step-no">{{ stepNo('action') }}</i>
+        <b>动作配置</b>
+      </header>
+      <label class="sop-field">
+        <span>动作类型</span>
+        <t-select :model-value="actionType" :options="actionTypeOptions" :disabled="readonly"
+          @update:model-value="setActionType($event)" />
+      </label>
+      <template v-if="actionType === 'http_request'">
+        <div class="sop-cols2">
+          <label class="sop-field">
+            <span>请求方法</span>
+            <t-select :model-value="node.action?.http?.method || 'GET'" :options="httpMethodOptions"
+              :disabled="readonly" @update:model-value="updateActionHttp('method', $event)" />
+          </label>
+          <label class="sop-field">
+            <span>连接凭据</span>
+            <t-select :model-value="node.action?.credential_id || ''" :options="credentialOptions" clearable
+              :disabled="readonly" @update:model-value="updateAction('credential_id', $event || '')" />
+          </label>
+        </div>
+        <label class="sop-field">
+          <span>请求地址（支持 input.xxx 占位符）</span>
+          <t-input :model-value="node.action?.http?.url || ''" :disabled="readonly"
+            placeholder="https://api.example.com/notify" @update:model-value="updateActionHttp('url', $event)" />
+        </label>
+        <label class="sop-field">
+          <span>请求体</span>
+          <textarea class="sop-textarea mono" rows="4" :value="node.action?.http?.body || ''" :readonly="readonly"
+            @input="updateActionHttp('body', textValue($event))" />
+        </label>
+      </template>
+      <template v-else-if="actionType === 'notify'">
+        <label class="sop-field">
+          <span>通知标题</span>
+          <t-input :model-value="node.action?.notify?.title || ''" :disabled="readonly"
+            placeholder="例如：周度巡检已完成" @update:model-value="updateActionNotify('title', $event)" />
+        </label>
+        <label class="sop-field">
+          <span>通知正文（支持 input.xxx 占位符）</span>
+          <textarea class="sop-textarea" rows="3" :value="node.action?.notify?.body || ''" :readonly="readonly"
+            @input="updateActionNotify('body', textValue($event))" />
+        </label>
+        <label class="sop-field">
+          <span>发送渠道</span>
+          <t-select :model-value="node.action?.notify?.channel || 'both'" :options="notifyChannelOptions"
+            :disabled="readonly" @update:model-value="updateActionNotify('channel', $event)" />
+        </label>
+        <small class="sop-hint">收件人留空时默认通知运行创建者；系统定时轮次会回落到事项负责人。</small>
+      </template>
+      <template v-else-if="actionType === 'kb_ingest'">
+        <label class="sop-field">
+          <span>目标知识库 ID（支持 input.kb_id）</span>
+          <t-input :model-value="node.action?.kb_ingest?.kb_id || ''" :disabled="readonly"
+            placeholder="知识库 ID，或占位符 input 参数" @update:model-value="updateActionKBIngest('kb_id', $event)" />
+        </label>
+        <label class="sop-field">
+          <span>文档标题</span>
+          <t-input :model-value="node.action?.kb_ingest?.title || ''" :disabled="readonly"
+            placeholder="例如：周度项目巡检报告" @update:model-value="updateActionKBIngest('title', $event)" />
+        </label>
+        <label class="sop-field">
+          <span>上游文件名（与正文二选一）</span>
+          <t-input :model-value="node.action?.kb_ingest?.file || ''" :disabled="readonly"
+            placeholder="例如：weekly-inspection.md" @update:model-value="updateActionKBIngest('file', $event)" />
+        </label>
+        <label class="sop-field">
+          <span>正文（可选）</span>
+          <textarea class="sop-textarea" rows="3" :value="node.action?.kb_ingest?.content || ''" :readonly="readonly"
+            @input="updateActionKBIngest('content', textValue($event))" />
+        </label>
+      </template>
+      <div class="sop-cols2">
+        <label class="sop-field">
+          <span>成功分支标签（route）</span>
+          <t-input :model-value="node.action?.route_on_success || ''" :disabled="readonly"
+            placeholder="可选，如 ok" @update:model-value="updateAction('route_on_success', $event)" />
+        </label>
+        <label class="sop-field">
+          <span>失败分支标签（route）</span>
+          <t-input :model-value="node.action?.route_on_failure || ''" :disabled="readonly"
+            placeholder="可选，如 failed" @update:model-value="updateAction('route_on_failure', $event)" />
+        </label>
+      </div>
+      <small class="sop-hint">动作节点是确定性步骤：不调用模型，按配置执行并把结果写入运行证据；配置分支标签后可在出边按条件路由。</small>
+    </section>
+
     <!-- 人工关口：需要确认什么 -->
     <section v-if="sectionEnabled(node.type, 'confirm')" class="sop-step">
       <header class="sop-step-head">
@@ -223,6 +320,28 @@
         <i class="sop-step-no">{{ stepNo('approvalPolicy') }}</i>
         <b>{{ $t('sop.insp.approvalPolicy') }}</b>
       </header>
+      <label class="sop-field">
+        <span>{{ $t('sop.insp.approverUsers') }}</span>
+        <SopMultiSelect
+          :options="memberOptions"
+          :model-value="node.approver_user_ids || []"
+          :all-label="$t('sop.insp.approverAll')"
+          :placeholder="$t('sop.insp.approverNone')"
+          @update:model-value="update('approver_user_ids', $event || [])"
+        />
+      </label>
+      <small class="sop-hint">{{ $t('sop.insp.approverUsersHint') }}</small>
+      <label class="sop-field">
+        <span>{{ $t('sop.insp.escalateTo') }}</span>
+        <SopMultiSelect
+          :options="memberOptions"
+          :model-value="node.escalate_to || []"
+          :all-label="$t('sop.insp.approverAll')"
+          :placeholder="$t('sop.insp.escalateNone')"
+          @update:model-value="update('escalate_to', $event || [])"
+        />
+      </label>
+      <small class="sop-hint">{{ $t('sop.insp.escalateToHint') }}</small>
       <label class="sop-field">
         <span>{{ $t('sop.insp.defaultRejectTo') }}</span>
         <t-select :model-value="node.reject_to || ''" :options="rejectTargetOptions" clearable :disabled="readonly"
@@ -339,6 +458,20 @@
       </template>
     </section>
 
+    <!-- 汇合策略：条件分支后的汇聚节点如何启动 -->
+    <section v-if="sectionEnabled(node.type, 'failure') && incomingCount > 1" class="sop-step">
+      <header class="sop-step-head">
+        <i class="sop-step-no">·</i>
+        <b>汇合策略</b>
+      </header>
+      <label class="sop-field">
+        <span>多个上游分支汇合时</span>
+        <t-select :model-value="node.join_policy || 'all_success'" :options="joinPolicyOptions" :disabled="readonly"
+          @update:model-value="update('join_policy', $event)" />
+      </label>
+      <small class="sop-hint">条件分支后的汇合节点建议选「至少一个成功且没有失败」，否则未选中分支被跳过时汇合节点也会被跳过。</small>
+    </section>
+
     <!-- 失败后：人工关口不适用（由确认人当场决定） -->
     <section v-if="sectionEnabled(node.type, 'failure')" class="sop-step">
       <header class="sop-step-head">
@@ -400,7 +533,10 @@
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
-import type { SopArtifactOutput, SopDefinition, SopNode } from '@/api/sop';
+import type { SopArtifactOutput, SopDefinition, SopNode, SopNodeAction } from '@/api/sop';
+import { listConnectionCredentials, type SopConnectionCredential } from '@/api/sop';
+import { fetchAllTenantMembers, type TenantMember } from '@/api/tenant/members';
+import { useAuthStore } from '@/stores/auth';
 import { useSopStore } from '@/stores/sop';
 import SopHelpTip from './SopHelpTip.vue';
 import SopMultiSelect from './SopMultiSelect.vue';
@@ -433,13 +569,106 @@ const emit = defineEmits<{ change: [Partial<SopNode>]; 'ai-configure': [string] 
 
 const { t } = useI18n();
 const store = useSopStore();
+const auth = useAuthStore();
 const { templates } = storeToRefs(store);
 const customKbIds = ref<string[]>(props.node.executor?.kb_ids || []);
 
 // 子流程下拉需要模板清单：直接打开设计器时列表页可能还没拉过。
 onMounted(() => {
   if (!templates.value.length) void store.loadTemplates();
+  void loadCredentialOptions();
+  void loadMemberOptions();
 });
+
+// 审批人/升级对象下拉：取租户成员（user_id 为准）；拉取失败时保留已配置 id 回显。
+const tenantMembers = ref<TenantMember[]>([]);
+async function loadMemberOptions() {
+  const tenantId = Number(auth.currentTenantId);
+  if (!Number.isFinite(tenantId) || tenantId <= 0) return;
+  try {
+    const members = await fetchAllTenantMembers(tenantId);
+    tenantMembers.value = members.filter((member) => member.status !== 'suspended');
+  } catch {
+    tenantMembers.value = [];
+  }
+}
+const memberOptions = computed(() => {
+  const options = tenantMembers.value.map((member) => ({
+    value: member.user_id,
+    label: member.username
+      ? `${member.username}${member.email ? `（${member.email}）` : ''}`
+      : member.email || member.user_id,
+  }));
+  // 已配置但不在成员清单里的 id 也保留回显，避免下拉显示空白导致误以为没配
+  const selected = [...(props.node.approver_user_ids || []), ...(props.node.escalate_to || [])];
+  for (const id of selected) {
+    if (id && !options.some((option) => option.value === id)) {
+      options.push({ value: id, label: t('sop.insp.memberUnavailable', { id }) });
+    }
+  }
+  return options;
+});
+
+const credentials = ref<SopConnectionCredential[]>([]);
+async function loadCredentialOptions() {
+  try {
+    credentials.value = await listConnectionCredentials();
+  } catch {
+    credentials.value = [];
+  }
+}
+const credentialOptions = computed(() => [
+  { value: '', label: '不使用凭据' },
+  ...credentials.value.map((c) => ({ value: c.id, label: `${c.name}（${c.kind}）` })),
+]);
+const actionTypeOptions = [
+  { value: 'http_request', label: 'HTTP 请求' },
+  { value: 'notify', label: '发送通知（站内 + IM）' },
+  { value: 'kb_ingest', label: '写入知识库' },
+];
+const httpMethodOptions = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map((m) => ({ value: m, label: m }));
+const joinPolicyOptions = [
+  { value: 'all_success', label: '所有上游都成功（默认）' },
+  { value: 'none_failed_min_one_success', label: '至少一个成功且没有失败' },
+];
+const incomingCount = computed(() =>
+  (props.def.edges || []).filter((e) => e.target === props.node.id).length,
+);
+const notifyChannelOptions = [
+  { value: 'both', label: '站内 + IM' },
+  { value: 'inapp', label: '仅站内' },
+  { value: 'im', label: '仅 IM' },
+];
+const actionType = computed(() => props.node.action?.type || 'http_request');
+function setActionType(type: string) {
+  if (props.readonly) return;
+  const current = props.node.action || { type: '' };
+  const next: SopNodeAction = { ...current, type };
+  if (type === 'http_request' && !next.http) next.http = { method: 'GET', url: '', body: '' };
+  if (type === 'notify' && !next.notify) next.notify = { title: '', body: '', channel: 'both', user_ids: [] };
+  if (type === 'kb_ingest' && !next.kb_ingest) next.kb_ingest = { kb_id: '', title: '', file: '', content: '' };
+  update('action', next);
+}
+function updateAction<K extends keyof SopNodeAction>(key: K, value: SopNodeAction[K]) {
+  if (props.readonly) return;
+  const current: SopNodeAction = props.node.action || { type: actionType.value };
+  update('action', { ...current, [key]: value });
+}
+function updateActionHttp(key: string, value: unknown) {
+  if (props.readonly) return;
+  const current: SopNodeAction = props.node.action || { type: 'http_request' };
+  update('action', { ...current, http: { ...(current.http || { url: '' }), [key]: value } as any });
+}
+function updateActionNotify(key: string, value: unknown) {
+  if (props.readonly) return;
+  const current: SopNodeAction = props.node.action || { type: 'notify' };
+  update('action', { ...current, notify: { ...(current.notify || { title: '' }), [key]: value } as any });
+}
+function updateActionKBIngest(key: string, value: unknown) {
+  if (props.readonly) return;
+  const current: SopNodeAction = props.node.action || { type: 'kb_ingest' };
+  update('action', { ...current, kb_ingest: { ...(current.kb_ingest || { kb_id: '' }), [key]: value } as any });
+}
 
 /** 当前节点类型定义：决定渲染哪些配置分区。 */
 const spec = computed(() => nodeTypeSpec(props.node.type));

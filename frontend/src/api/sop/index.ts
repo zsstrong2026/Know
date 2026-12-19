@@ -59,7 +59,7 @@ export const CLI_KINDS: CliKind[] = [
 ];
 
 export type TemplateStatus = 'draft' | 'published' | 'archived';
-export type NodeType = 'agent' | 'script' | 'approval' | 'sop' | 'preview';
+export type NodeType = 'agent' | 'script' | 'action' | 'approval' | 'sop' | 'preview';
 export type ExecutorKind = 'platform_agent' | 'cli';
 export type OnFailure = 'loop' | 'reject' | 'fail' | 'human';
 export type ArtifactCheckType = 'exists' | 'contains' | 'command';
@@ -373,6 +373,48 @@ export interface SopArtifactOutput {
   judge?: boolean;
 }
 
+/** 模板自定义输入参数（input_params；旧 input_schema 继续兼容）。 */
+export interface SopInputParam {
+  key: string;
+  label?: string;
+  type?: 'text' | 'textarea' | 'number' | 'boolean' | 'date' | string;
+  required?: boolean;
+  default?: string;
+  options?: string[];
+  description?: string;
+}
+
+/** action 节点动作配置（http_request / notify / kb_ingest）。 */
+export interface SopNodeAction {
+  type: 'http_request' | 'notify' | 'kb_ingest' | string;
+  credential_id?: string;
+  http?: {
+    method?: string;
+    url: string;
+    headers?: Record<string, string>;
+    body?: string;
+    success_status?: number[];
+    timeout_seconds?: number;
+  };
+  notify?: { user_ids?: string[]; title: string; body?: string; channel?: string };
+  kb_ingest?: { kb_id: string; title?: string; content?: string; file?: string };
+  /** 条件路由：动作成功/失败时上报的 route 标签（空=不分支）。 */
+  route_on_success?: string;
+  route_on_failure?: string;
+}
+
+/** 节点运行的结构化证据（action 节点：请求摘要/状态/响应摘录/外部单号）。 */
+export interface SopNodeEvidence {
+  type: string;
+  summary?: string;
+  status?: string;
+  reason?: string;
+  response_excerpt?: string;
+  external_id?: string;
+  route?: string;
+  at?: string;
+}
+
 export interface SopNode {
   id: string;
   name: string;
@@ -383,6 +425,10 @@ export interface SopNode {
   extra_rules: string;
   skills: string[] | null;
   mcp: string[] | null;
+  /** 仅 action 节点：确定性外部动作配置。 */
+  action?: SopNodeAction;
+  /** 联网搜索开关（仅 agent 平台智能体）：允许本步骤调用 web_search / web_fetch。 */
+  web_search_enabled?: boolean;
   artifact_outputs: SopArtifactOutput[];
   gate_commands: string[];
   gate_extra: string;
@@ -390,6 +436,8 @@ export interface SopNode {
   acceptance_criteria?: string[];
   on_failure: OnFailure | string;
   reject_to: string;
+  /** 汇合策略：空/all_success（默认）或 none_failed_min_one_success。 */
+  join_policy?: string;
   max_attempts: number;
   max_reworks: number;
   loop_max_iterations: number;
@@ -403,6 +451,10 @@ export interface SopNode {
   notification?: string;
   approval_timeout_hours?: number;
   approval_timeout_action?: string;
+  /** 仅 approval：指定审批人（租户成员 user id）；为空=不限制处理人。 */
+  approver_user_ids?: string[];
+  /** 仅 approval：超时升级通知对象（租户成员 user id）。 */
+  escalate_to?: string[];
   auto_ingest?: boolean;
   child_template_id?: string;
   /** 预览构建节点的入口页（工作区相对路径，如 out/index.html）。 */
@@ -420,6 +472,8 @@ export interface SopDefinition {
   nodes: SopNode[];
   edges: SopEdge[];
   input_schema: string[];
+  /** 模板声明的运行输入参数（触发任务按它渲染参数表单）。 */
+  input_params?: SopInputParam[];
   on_success_item_status: string;
 }
 
@@ -527,6 +581,9 @@ export interface SopNodeRun {
   session_id: string;
   resume_session_id: string;
   child_run_id: string;
+  /** 条件路由标签（节点成功时上报，出边 when=route:<标签> 据此选择分支）。 */
+  route?: string;
+  evidence?: SopNodeEvidence;
   usage: SopUsage;
   started_at: string | null;
   finished_at: string | null;
@@ -808,8 +865,47 @@ export interface SopOrchestrateInput {
   template_id?: string;
   mode: 'flow' | 'node';
   instruction: string;
+  /** 生成前评审建立的会话：让生成能看到此前与用户确认的要点。 */
+  session_id?: string;
   node_id?: string;
   definition?: SopDefinition;
+  inventory?: SopInventory;
+}
+
+/** 一条拟生成的步骤概览（生成前评审返回）。 */
+export interface SopFlowReviewStep {
+  name: string;
+  type: string;
+  deliverable?: string;
+}
+
+/** 一条需要用户确认的问题（附建议答案）。 */
+export interface SopFlowReviewQuestion {
+  question: string;
+  guess?: string;
+}
+
+/** 一条已识别的流程问题：block 阻断生成，warn 只提醒。 */
+export interface SopFlowReviewIssue {
+  level: 'block' | 'warn' | string;
+  title: string;
+  detail?: string;
+  suggestion?: string;
+}
+
+/** 生成前评审结果：ready 为 true 且用户确认后才允许生成流程草稿。 */
+export interface SopFlowReview {
+  ready: boolean;
+  summary: string;
+  steps?: SopFlowReviewStep[];
+  questions?: SopFlowReviewQuestion[];
+  issues?: SopFlowReviewIssue[];
+  session_id?: string;
+}
+
+export interface SopFlowReviewInput {
+  instruction: string;
+  session_id?: string;
   inventory?: SopInventory;
 }
 
@@ -1397,6 +1493,56 @@ export async function generateClarifications(itemId: string): Promise<SopItemCla
 
 export async function orchestrate(input: SopOrchestrateInput): Promise<SopFlowDraft | SopApplyOpsResult> {
   return post<{ data: SopFlowDraft | SopApplyOpsResult }>(`${SOP_BASE}/ai/orchestrate`, input).then((r) => r.data);
+}
+
+// ---- 连接凭据（外部动作 HTTP 鉴权） ----
+
+export interface SopConnectionCredential {
+  id: string;
+  name: string;
+  kind: 'bearer' | 'api_key' | 'basic' | string;
+  header_name?: string;
+  username?: string;
+  base_url?: string;
+  secret_tail?: string;
+  updated_at?: string;
+}
+
+export interface SopConnectionCredentialInput {
+  name: string;
+  kind: string;
+  header_name?: string;
+  username?: string;
+  base_url?: string;
+  secret?: string;
+}
+
+export async function listConnectionCredentials(): Promise<SopConnectionCredential[]> {
+  return get<{ data: SopConnectionCredential[] }>(`${SOP_BASE}/connection-credentials`).then((r) => r.data || []);
+}
+
+export async function createConnectionCredential(
+  input: SopConnectionCredentialInput,
+): Promise<SopConnectionCredential> {
+  return post<{ data: SopConnectionCredential }>(`${SOP_BASE}/connection-credentials`, input).then((r) => r.data);
+}
+
+export async function updateConnectionCredential(
+  id: string,
+  input: SopConnectionCredentialInput,
+): Promise<SopConnectionCredential> {
+  return put<{ data: SopConnectionCredential }>(`${SOP_BASE}/connection-credentials/${id}`, input).then((r) => r.data);
+}
+
+export async function deleteConnectionCredential(id: string): Promise<void> {
+  await del(`${SOP_BASE}/connection-credentials/${id}`);
+}
+
+/** 生成前评审：只反馈流程问题与待确认项，不产出流程草稿、不改画布。 */
+export async function reviewFlow(input: SopFlowReviewInput): Promise<SopFlowReview> {
+  return post<{ data: SopFlowReview }>(`${SOP_BASE}/ai/review-flow`, input, {
+    timeout: 3 * 60 * 1000,
+  }).then((r) => r.data);
 }
 
 // ---- 管理：审批 / 触发 / 凭据 / 归档 ----

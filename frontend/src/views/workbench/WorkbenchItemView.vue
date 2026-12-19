@@ -528,6 +528,7 @@ import { EMPTY_DATABASE_STATE } from '@/workbench/editor/database-state'
 import { installCalendarEdgeFlip } from '@/workbench/editor/database-calendar'
 import { installDatabaseTextLocale } from '@/workbench/editor/database-text-locale'
 import { installDatabaseCellDecorator } from '@/workbench/editor/database-cell-decorator'
+import { WORKBENCH_DB_COLUMNS } from '@/workbench/editor/database-columns'
 import { applyCanvasPlan, readCanvasSnapshot } from '@/workbench/editor/canvas-ai'
 import {
   type RelationCardState,
@@ -876,6 +877,8 @@ let stopTextLocale: (() => void) | null = null
 let stopCellDecorator: (() => void) | null = null
 /** 上游行详情抽屉（center-peek）删除入口的清理函数。 */
 let stopPeekDelete: (() => void) | null = null
+/** 行详情抽屉「所属目标」只读下拉的清理函数。 */
+let stopPeekGoalSelect: (() => void) | null = null
 /** 文档内容变更订阅：上游抽屉里改了单元格，自绘 to-do / 甘特要跟着刷新。 */
 let stopDbContentWatch: (() => void) | null = null
 /** 内容变更按帧合并，避免一次输入触发多次全量取行。 */
@@ -2658,6 +2661,8 @@ async function setupDatabaseTools(handle: NonNullable<typeof session.editor.valu
   })
   // 行详情统一走上游可编辑抽屉；上游没有删除入口，这里注入。
   stopPeekDelete = installPeekDetailDelete()
+  // 「所属目标」改为只读下拉，只能选择没有所属目标的 to-do。
+  stopPeekGoalSelect = installPeekGoalSelect()
   // 抽屉里改单元格不会触发工具条状态信号，自绘的 to-do / 甘特是快照，
   // 因此订阅文档变更，按帧合并后再取一次行数据。
   stopDbContentWatch = handle.onContentChange(() => {
@@ -2707,7 +2712,7 @@ async function onGoalAIConfirm(payload: {
  * 消费「识别事项」暂存（AI 路径与正文待办路径共用）。
  *
  * 列 id、列名与选项文案全部从控制器读真实配置：建库语言不同，
- * 「待开始 / 文档归档」的文案也不同，硬编码会写错值。任一步不成立就把暂存放回，
+ * 「进行中 / 文档归档」的文案也不同，硬编码会写错值。任一步不成立就把暂存放回，
  * 等下一次状态更新（`onUpdate`）再试，不丢弃用户已确认的事项。
  */
 async function applyPendingCollect(controller: DatabaseToolbarController) {
@@ -3086,6 +3091,99 @@ function installPeekDetailDelete(): () => void {
   return () => observer.disconnect()
 }
 
+/**
+ * 行详情抽屉里的「所属目标」改为只读下拉。
+ *
+ * 上游把富文本列渲染成可自由输入的编辑器，但所属目标必须来自现有事项，
+ * 且只能选「没有所属目标的 to-do」。这里接管控件：阻止原生编辑，换成
+ * <select>，「未设置」= 清空，其余选项由控制器实时计算；写入仍走同一个
+ * dataSource，AI 新建目标与自绘表格的口径保持不变。
+ */
+function installPeekGoalSelect(): () => void {
+  let frame = 0
+
+  function decorate() {
+    frame = 0
+    const controller = dbController.value
+    if (!controller) return
+    document.body
+      .querySelectorAll('center-peek affine-data-view-record-detail')
+      .forEach((node) => {
+        const record = node as HTMLElement & { rowId?: string }
+        const rowId = String(record.rowId ?? '')
+        if (!rowId) return
+        const field = node.querySelector<HTMLElement>(
+          `affine-data-view-record-field[data-column-id="${WORKBENCH_DB_COLUMNS.goal}"]`,
+        )
+        const content = field?.querySelector<HTMLElement>('.field-content')
+        if (!field || !content) return
+
+        const current = controller.todoGoalValue(rowId)
+        const candidates = controller.todoGoalOptions(rowId)
+        const signature = `${rowId}\u0000${current}\u0000${candidates.join('\u0001')}`
+        const onlySelect =
+          content.children.length === 1 &&
+          content.firstElementChild?.classList.contains('wb-goal-select') === true
+        if (content.dataset.wbGoalSig === signature && onlySelect) {
+          // 上游重渲染可能把 classMap 写回原始类名，补齐标记（幂等，不产生循环）。
+          content.classList.add('wb-goal-cell')
+          content.classList.remove('empty')
+          return
+        }
+        content.dataset.wbGoalSig = signature
+        content.classList.add('wb-goal-cell')
+        content.classList.remove('empty')
+
+        const select = document.createElement('select')
+        select.className = 'wb-goal-select'
+        select.setAttribute('aria-label', field.querySelector('.filed-name')?.textContent?.trim() ?? '')
+        const addOption = (value: string, label: string) => {
+          const option = document.createElement('option')
+          option.value = value
+          option.textContent = label
+          select.appendChild(option)
+        }
+        addOption('', t('workbench.database.goalUnset'))
+        // 当前值不在候选里（历史数据/手动写入）时保留展示，避免错显成「未设置」。
+        if (current && !candidates.includes(current)) addOption(current, current)
+        for (const title of candidates) addOption(title, title)
+        select.value = current
+        // 阻止冒泡到上游 .field-content 的 click，否则会切进原生文本编辑态。
+        select.addEventListener('click', (event) => event.stopPropagation())
+        select.addEventListener('mousedown', (event) => event.stopPropagation())
+        select.addEventListener('change', () => {
+          const ok = dbController.value?.setTodoGoal(rowId, select.value) ?? false
+          if (!ok) {
+            select.value = current
+            return
+          }
+          schedule()
+        })
+        content.replaceChildren(select)
+      })
+  }
+
+  function schedule() {
+    if (frame) return
+    frame = requestAnimationFrame(decorate)
+  }
+
+  const observer = new MutationObserver(() => {
+    if (document.body.querySelector('center-peek')) schedule()
+  })
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class'],
+  })
+  schedule()
+  return () => {
+    observer.disconnect()
+    if (frame) cancelAnimationFrame(frame)
+  }
+}
+
 function teardownDatabaseTools() {
   dbGeneration += 1
   stopEdgeFlip?.()
@@ -3102,6 +3200,8 @@ function teardownDatabaseTools() {
   }
   stopPeekDelete?.()
   stopPeekDelete = null
+  stopPeekGoalSelect?.()
+  stopPeekGoalSelect = null
   dbController.value?.destroy()
   dbController.value = null
   dbState.value = EMPTY_DATABASE_STATE

@@ -22,20 +22,104 @@ const (
 // 节点类型即「这一步由谁、以什么方式完成」，配置面按类型收敛（对齐 LoopForge 的五类节点）：
 //   - agent    智能体执行：Executor / TaskPrompt / TaskRefs / ExtraRules / Skills / MCP / ArtifactOutputs；
 //   - script   确定性脚本：Script（Shell 正文）与可选 ArtifactOutputs，不读任务书/技能/MCP；
+//   - action   确定性外部动作：HTTP 请求 / 站内与 IM 通知 / 知识库写入，带独立连接凭据与成功判据；
 //   - approval 人工关口：ApproverHint（需要确认什么）、RejectTo（默认打回）与超时配置，
 //     不产出交付物，不设置 OnFailure（通过/打回/终止由确认人当场决定）；
 //   - sop      子流程：ChildTemplateID 与 ArtifactOutputs（交给下一步的产物），由引擎创建 child run；
 //   - preview  预览构建：Script（构建命令）+ PreviewEntry（入口页相对路径），构建完成后
 //     引擎把入口页登记为 text/html 产物，评审节点可直接在运行详情里打开预览。
 //
-// 前端检查器与 AI 编排都必须以这里为准，不要给 approval/script/sop/preview 套用智能体字段。
+// 前端检查器与 AI 编排都必须以这里为准，不要给 approval/script/action/sop/preview 套用智能体字段。
 const (
 	SopNodeTypeAgent    = "agent"
 	SopNodeTypeScript   = "script"
+	SopNodeTypeAction   = "action"
 	SopNodeTypeApproval = "approval"
 	SopNodeTypeSOP      = "sop"
 	SopNodeTypePreview  = "preview"
 )
+
+// ---- 常量：action 节点内置动作类型 ----
+const (
+	SopActionTypeHTTPRequest = "http_request"
+	SopActionTypeNotify      = "notify"
+	SopActionTypeKBIngest    = "kb_ingest"
+)
+
+// ---- 常量：HTTP 动作成功判据默认 2xx ----
+
+// SopInputParam 模板声明的运行输入参数（新口径；input_schema 旧字段继续兼容）。
+//
+// 触发任务按它渲染表单、运行创建时按它校验必填与类型；默认值在创建运行时填入
+// run.input 快照，保证「这一轮实际用的参数」可追溯。
+type SopInputParam struct {
+	Key         string   `json:"key"`
+	Label       string   `json:"label,omitempty"`
+	Type        string   `json:"type,omitempty"` // text | textarea | number | boolean | date
+	Required    bool     `json:"required,omitempty"`
+	Default     string   `json:"default,omitempty"`
+	Options     []string `json:"options,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+// SopNodeAction 是 action 节点的动作配置（按 Type 使用对应子结构）。
+//
+// 连接凭据只存 ID（sop_connection_credentials），密钥加密落库、永不进模板定义。
+type SopNodeAction struct {
+	Type         string             `json:"type"`
+	CredentialID string             `json:"credential_id,omitempty"`
+	HTTP         *SopActionHTTP     `json:"http,omitempty"`
+	Notify       *SopActionNotify   `json:"notify,omitempty"`
+	KBIngest     *SopActionKBIngest `json:"kb_ingest,omitempty"`
+	// RouteOnSuccess / RouteOnFailure 条件路由标签：动作成功/失败时向引擎上报的 route，
+	// 供出边 when=route:<标签> 选择分支（空=不分支）。
+	RouteOnSuccess string `json:"route_on_success,omitempty"`
+	RouteOnFailure string `json:"route_on_failure,omitempty"`
+}
+
+// 节点汇合策略（条件分支后的多个上游如何触发本节点）。
+const (
+	SopJoinAllSuccess                = "all_success"                   // 默认：所有可达上游都成功
+	SopJoinNoneFailedMinOneSuccess   = "none_failed_min_one_success"   // 至少一个上游成功且没有失败
+)
+
+// 边条件值约定（SopEdge.When）：
+//   - "" / "success"：无条件顺序边
+//   - "route:<标签>"：上游节点返回的 route 等于标签时选中
+//   - "default"：上游没有任何 route 条件匹配时选中
+const (
+	SopEdgeWhenSuccess = "success"
+	SopEdgeWhenDefault = "default"
+	SopEdgeRoutePrefix = "route:"
+)
+
+// SopActionHTTP 一次 HTTP 请求动作：URL/Body/Headers 支持 {{input.xxx}} 占位符。
+type SopActionHTTP struct {
+	Method         string            `json:"method,omitempty"` // 空=GET
+	URL            string            `json:"url"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	Body           string            `json:"body,omitempty"`
+	SuccessStatus  []int             `json:"success_status,omitempty"` // 空=任意 2xx
+	TimeoutSeconds int               `json:"timeout_seconds,omitempty"` // 空=30
+}
+
+// SopActionNotify 一条通知动作：站内 + 按收件人已绑定的 IM 推送。
+type SopActionNotify struct {
+	UserIDs []string `json:"user_ids,omitempty"` // 空=通知运行创建者
+	Title   string   `json:"title"`
+	Body    string   `json:"body,omitempty"`
+	// Channel inapp|im|both（空=both）。
+	Channel string `json:"channel,omitempty"`
+}
+
+// SopActionKBIngest 知识库写入动作：Content 非空用正文；否则读取 File 指向的文件
+// （先按工作区相对路径找，再找 inputs/<本节点id>/<文件名>，即上游物化产物）。
+type SopActionKBIngest struct {
+	KBID    string `json:"kb_id"`
+	Title   string `json:"title,omitempty"`
+	Content string `json:"content,omitempty"`
+	File    string `json:"file,omitempty"`
+}
 
 // SopDefaultPreviewEntry 是预览构建节点的默认入口页（相对运行工作区，out/ 会被改写到
 // out/<node>/，与其它产物路径口径一致）。
@@ -94,7 +178,10 @@ func SopMediaIsText(mediaType string) bool {
 const (
 	SopDefaultMaxAttempts       = 3
 	SopDefaultMaxReworks        = 2
-	SopDefaultLoopMaxIterations = 3
+	// SopDefaultLoopMaxIterations 同时作为平台智能体节点的 ReAct 迭代上限：
+	// 过小会让模型在读完输入前就耗尽轮次、来不及写产物与提交结果，默认与
+	// 平台智能体默认上限（20）对齐。
+	SopDefaultLoopMaxIterations = 20
 	SopDefaultTimeoutMinutes    = 60
 	SopDefaultKBScope           = "project"
 	// SopDefaultMCPServer 新节点默认只挂 Know 知识库 MCP。
@@ -228,14 +315,15 @@ func (a *SopArtifactOutput) UnmarshalJSON(data []byte) error {
 type SopNode struct {
 	ID                string              `json:"id"`
 	Name              string              `json:"name"`
-	Type              string              `json:"type"`             // agent | script | approval | sop | preview
+	Type              string              `json:"type"`             // agent | script | action | approval | sop | preview
 	Executor          SopNodeExecutor     `json:"executor"`         // 仅 agent
 	TaskPrompt        string              `json:"task_prompt"`      // 仅 agent
 	TaskRefs          []string            `json:"task_refs"`        // 仅 agent
 	ExtraRules        string              `json:"extra_rules"`      // 仅 agent
 	Skills            []string            `json:"skills"`           // 仅 agent；nil=角色全部（JSON null）
 	MCP               []string            `json:"mcp"`              // 仅 agent
-	ArtifactOutputs   []SopArtifactOutput `json:"artifact_outputs"` // agent/script/preview 产出；sop 交给下一步；approval 不使用
+	Action            *SopNodeAction      `json:"action,omitempty"` // 仅 action：确定性外部动作配置
+	ArtifactOutputs   []SopArtifactOutput `json:"artifact_outputs"` // agent/script/preview 产出；sop 交给下一步；approval/action 不使用
 	GateCommands      []string            `json:"gate_commands"`    // 派生字段，AI/用户不直写
 	GateExtra         string              `json:"gate_extra"`
 	// AcceptanceCriteria 验收标准（仅 agent）：每条形如「报告需给出至少 3 个可执行建议」，
@@ -243,6 +331,8 @@ type SopNode struct {
 	AcceptanceCriteria []string `json:"acceptance_criteria"`
 	OnFailure         string              `json:"on_failure"` // loop | reject | fail | human；approval 不设置
 	RejectTo          string              `json:"reject_to"`  // reject 打回目标；approval 为默认打回目标
+	// JoinPolicy 汇合策略：空/all_success（所有可达上游成功）或 none_failed_min_one_success。
+	JoinPolicy        string              `json:"join_policy,omitempty"`
 	MaxAttempts       int                 `json:"max_attempts"`
 	MaxReworks        int                 `json:"max_reworks"`
 	LoopMaxIterations int                 `json:"loop_max_iterations"`
@@ -258,6 +348,12 @@ type SopNode struct {
 	ApprovalTimeoutHours int `json:"approval_timeout_hours,omitempty"`
 	// ApprovalTimeoutAction notify（默认，提醒）| fail（自动失败）。
 	ApprovalTimeoutAction string `json:"approval_timeout_action,omitempty"`
+	// ApproverUserIDs 仅 approval：指定审批人（租户成员 user id）。
+	// 为空=不限制处理人；配置后仅这些用户或空间管理员可审批/打回/重跑/终止。
+	ApproverUserIDs []string `json:"approver_user_ids,omitempty"`
+	// EscalateTo 仅 approval：超时升级通知对象（租户成员 user id）。
+	// 一级升级，只通知不代批，绝不自动通过。
+	EscalateTo []string `json:"escalate_to,omitempty"`
 	// AutoIngest 门禁通过后产物自动入绑定 KB（T36）。
 	AutoIngest bool `json:"auto_ingest,omitempty"`
 	// ChildTemplateID 仅 sop：引用的子流程模板。
@@ -267,6 +363,9 @@ type SopNode struct {
 	PreviewEntry string `json:"preview_entry,omitempty"`
 	// ProducesChildItems 门禁通过后读 out/child-items.json 自动建子事项（T63）。
 	ProducesChildItems bool `json:"produces_child_items,omitempty"`
+	// WebSearchEnabled 仅 agent（平台智能体生效）：允许本节点联网搜索与读取网页，
+	// 开启后覆盖角色的联网搜索配置；需平台已配置可用的搜索服务。
+	WebSearchEnabled bool `json:"web_search_enabled,omitempty"`
 }
 
 // sopNodeListFields 是 AI 最容易把形状写错的 ID 列表字段（本应是字符串数组）。
@@ -419,10 +518,11 @@ func (e *SopEdge) UnmarshalJSON(data []byte) error {
 //
 // JSON 字段名是全计划前/后端契约，不得改名。
 type SopDefinition struct {
-	Nodes               []SopNode `json:"nodes"`
-	Edges               []SopEdge `json:"edges"`
-	InputSchema         []string  `json:"input_schema"`
-	OnSuccessItemStatus string    `json:"on_success_item_status"`
+	Nodes               []SopNode       `json:"nodes"`
+	Edges               []SopEdge       `json:"edges"`
+	InputSchema         []string        `json:"input_schema"`
+	InputParams         []SopInputParam `json:"input_params,omitempty"`
+	OnSuccessItemStatus string          `json:"on_success_item_status"`
 }
 
 // SopTemplate 流程模板：definition 是当前草稿，发布产生不可变 revision。
@@ -505,6 +605,9 @@ func EnsureSopDefinitionSlices(def *SopDefinition) {
 	if def.InputSchema == nil {
 		def.InputSchema = []string{}
 	}
+	if def.InputParams == nil {
+		def.InputParams = []SopInputParam{}
+	}
 }
 
 // NormalizeSopDefinition 逐节点补默认值，只补零值、不覆盖显式配置。
@@ -569,6 +672,10 @@ func NormalizeSopDefinition(def *SopDefinition) {
 		// 验收标准只属于智能体节点；其余类型清空，避免脏数据被误判。
 		if n.Type != SopNodeTypeAgent && len(n.AcceptanceCriteria) > 0 {
 			n.AcceptanceCriteria = nil
+		}
+		// 联网搜索只属于智能体节点；其余类型强制关闭，避免无意义脏数据。
+		if n.Type != "" && n.Type != SopNodeTypeAgent {
+			n.WebSearchEnabled = false
 		}
 		if n.AcceptanceCriteria == nil {
 			n.AcceptanceCriteria = []string{}

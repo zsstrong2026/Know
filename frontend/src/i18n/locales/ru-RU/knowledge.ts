@@ -769,6 +769,7 @@ export default {
       globalIssuesEmpty: 'Нет ожидающих проблем содержимого',
       issuePagePrefix: 'Страница: ',
       issueGoFix: 'Исправить',
+      issueTargetMissing: 'Страница для этой проблемы не существует или была удалена',
       issueFixSuggestions: 'Предложения по оптимизации ({count})',
       issueFixSingle: 'Исправить',
       issueFixPromptSingle: 'Исправь эту проблему Wiki: {description}',

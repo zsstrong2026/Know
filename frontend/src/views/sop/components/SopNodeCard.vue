@@ -89,6 +89,20 @@ function onRejectClick() {
 
 const { t } = useI18n();
 
+/** action 节点的动作类型展示（HTTP/通知/知识库写入）。 */
+const actionLabel = computed(() => {
+  switch (props.node.action?.type) {
+    case 'http_request':
+      return 'HTTP 请求';
+    case 'notify':
+      return '发送通知';
+    case 'kb_ingest':
+      return '写入知识库';
+    default:
+      return '外部动作';
+  }
+});
+
 const spec = computed(() => nodeTypeSpec(props.node.type));
 
 const typeLabel = computed(() => t(spec.value.labelKey));
@@ -101,6 +115,8 @@ const executorLabel = computed(() => {
   switch (spec.value.type) {
     case 'script':
       return t('sop.designer.badgeScript');
+    case 'action':
+      return actionLabel.value;
     case 'approval':
       return t('sop.designer.badgeApproval');
     case 'sop':

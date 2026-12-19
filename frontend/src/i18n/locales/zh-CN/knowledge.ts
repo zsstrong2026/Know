@@ -769,6 +769,7 @@ export default {
       globalIssuesEmpty: '暂无待处理的内容问题',
       issuePagePrefix: '页面: ',
       issueGoFix: '去处理',
+      issueTargetMissing: '该问题对应的页面不存在或已被删除',
       issueFixSuggestions: '内容优化建议 ({count})',
       issueFixSingle: '修复',
       issueFixPromptSingle: '修复这个 Wiki 问题：{description}',

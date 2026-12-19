@@ -629,6 +629,13 @@ const builtinOptions = computed(() => {
     'reading-notes': t('workbench.summaries.builtin.readingNotes'),
     'interview-notes': t('workbench.summaries.builtin.interviewNotes'),
     'article-draft': t('workbench.summaries.builtin.articleDraft'),
+    retrospective: t('workbench.summaries.builtin.retrospective'),
+    'year-end-report': t('workbench.summaries.builtin.yearEndReport'),
+    'movie-notes': t('workbench.summaries.builtin.movieNotes'),
+    'daily-journal': t('workbench.summaries.builtin.dailyJournal'),
+    'character-profile': t('workbench.summaries.builtin.characterProfile'),
+    'prose-outline': t('workbench.summaries.builtin.proseOutline'),
+    'ai-comic-outline': t('workbench.summaries.builtin.aiComicOutline'),
   }
   return Object.keys(TEMPLATE_DOCS).map((key) => ({ key, label: labels[key] ?? key }))
 })

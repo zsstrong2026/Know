@@ -34,7 +34,7 @@ test('解析三类 op：新建列、新建行、写单元格', () => {
   const patch: AIPatch = {
     ops: [
       { op: 'add_property', name: '风险等级', type: 'select', options: ['高', '低'] },
-      { op: 'add_row', title: '新需求', cells: { 状态: '待开始', 负责人: '张三' } },
+      { op: 'add_row', title: '新需求', cells: { 状态: '进行中', 负责人: '张三' } },
       { op: 'set_cell', row_id: 'r2', column: '负责人', value: '李四' },
     ],
   }

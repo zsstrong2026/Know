@@ -268,6 +268,7 @@ func (p *AgentProvider) Execute(ctx context.Context, tb TaskBook, opts ExecOptio
 		}
 		if ok {
 			res.GateResult, res.GateReason = submitted.GateResult, submitted.GateReason
+			res.Route = submitted.Route
 			if strings.TrimSpace(submitted.Output) != "" {
 				res.Output = submitted.Output
 			}
@@ -515,8 +516,10 @@ func (p *AgentProvider) buildRequest(
 		CustomAgent:        agentForNode(tb),
 		SummaryModelID:     strings.TrimSpace(tb.Model),
 		KnowledgeBaseIDs:   append([]string(nil), tb.KBIDs...),
-		Mode:               types.RunModeDeferred, // 无人值守可挂起：答复后续跑
-		Suspendable:        true,
+		// 节点级联网搜索开关：AgentQA 需同时满足角色配置与请求开关才注入联网工具。
+		WebSearchEnabled: tb.WebSearchEnabled,
+		Mode:             types.RunModeDeferred, // 无人值守可挂起：答复后续跑
+		Suspendable:      true,
 		RunNote: fmt.Sprintf(
 			"SOP 运行 %s 节点 %s 第 %d 次尝试，无人值守；需要用户输入时挂起等待，不要臆测。",
 			tb.RunID, tb.NodeID, tb.Attempt,
@@ -580,6 +583,9 @@ func agentForNode(tb TaskBook) *types.CustomAgent {
 	if tb.LoopMaxIterations > 0 {
 		cfg.MaxIterations = tb.LoopMaxIterations
 	}
+	// 联网搜索由节点开关统一决定：与 AgentQA 侧「角色配置 && 请求开关」的口径对齐，
+	// 开启时无视角色是否勾选，关闭时也不沿用角色配置，口径同会议室联网总闸。
+	cfg.WebSearchEnabled = tb.WebSearchEnabled
 	cfg.AllowedTools = withSubmitTool(cfg.AllowedTools)
 	clone.Config = cfg
 	return &clone

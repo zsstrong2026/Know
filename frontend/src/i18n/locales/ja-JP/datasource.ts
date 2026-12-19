@@ -739,6 +739,8 @@ export default {
         list_documentsDesc: 'ナレッジベース内のドキュメントをページ単位で一覧します',
         read_document: 'ドキュメントを読む',
         read_documentDesc: 'ドキュメントのメタ情報とチャンクを順に読みます',
+        web_search: 'ウェブ検索',
+        web_searchDesc: 'ワークスペースのデフォルト検索エンジンで公開ウェブを検索し、タイトル・URL・スニペットを返します',
         ask: '質問する',
         askDesc: 'エンドポイントに設定されたエージェントを実行し、引用付きの回答を返します。続きの質問にも対応',
         wiki_search: 'Wiki を検索',

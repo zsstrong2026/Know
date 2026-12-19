@@ -174,10 +174,69 @@ func (h *SOPHandler) GenerateItemClarifications(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": list})
 }
 
+// resolveAIInventory 解析 AI 编排/评审使用的资源清单：技能/MCP 由服务端真实配置决定，
+// 角色列表来自真实角色仓储（未注入或为空时退回前端传入的清单）。
+func (h *SOPHandler) resolveAIInventory(
+	c *gin.Context, tenantID uint64, payload sopInventoryPayload,
+) (sop.Inventory, error) {
+	inv := sop.Inventory{
+		Agents: payload.Agents, CLIs: payload.CLIs, Models: payload.Models,
+	}
+	if h.inventory != nil {
+		real, err := h.inventory.Inventory(c.Request.Context(), tenantID)
+		if err != nil {
+			return sop.Inventory{}, err
+		}
+		inv.Skills, inv.MCPs, inv.Enforce = real.Skills, real.MCPs, true
+		inv.RoleScopes = real.RoleScopes
+		if len(real.Agents) > 0 {
+			inv.Agents = real.Agents
+		}
+	} else {
+		inv.Skills, inv.MCPs = payload.Skills, payload.MCPs
+	}
+	return inv, nil
+}
+
+// ReviewSopFlow 生成前评审：先反馈流程问题与待确认项，不产出流程定义。
+//
+// 「先检查反馈、再确认生成」的第一段：前端把评审卡展示给用户，用户答复/确认且
+// Ready=true 后再带 session_id 调 OrchestrateSop(flow) 生成草稿。
+func (h *SOPHandler) ReviewSopFlow(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 || h.ai == nil {
+		return
+	}
+	var req struct {
+		Instruction string              `json:"instruction"`
+		SessionID   string              `json:"session_id"`
+		Inventory   sopInventoryPayload `json:"inventory"`
+	}
+	if !sopBindJSON(c, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Instruction) == "" {
+		sopAbort(c, sopClientf("请先描述你想要的流程"))
+		return
+	}
+	inv, err := h.resolveAIInventory(c, tenantID, req.Inventory)
+	if err != nil {
+		sopAbort(c, err)
+		return
+	}
+	review, err := h.ai.ReviewFlowPlan(c.Request.Context(), tenantID, req.Instruction, req.SessionID, inv)
+	if err != nil {
+		sopAbort(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": review})
+}
+
 // OrchestrateSop 流程/节点编排：返回草稿（永不落库）。
 //
 // flow 模式产出整份定义草稿 + 警告清单；node 模式把模型给出的 ops 逐条校验后
 // 应用到传入定义副本，返回 applied/skipped 与合并后的草稿。
+// session_id 可选：传入评审阶段建立的会话，让生成时能看到此前与用户确认的要点。
 func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 	tenantID := sopTenantID(c)
 	if tenantID == 0 || h.ai == nil {
@@ -187,6 +246,7 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 		TemplateID  string               `json:"template_id"`
 		Mode        string               `json:"mode"`
 		Instruction string               `json:"instruction"`
+		SessionID   string               `json:"session_id"`
 		NodeID      string               `json:"node_id"`
 		Definition  *types.SopDefinition `json:"definition"`
 		Inventory   sopInventoryPayload  `json:"inventory"`
@@ -211,22 +271,10 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 		def = tpl.Definition
 	}
 	// 清单由服务端从真实配置读取（技能/MCP 不再信任前端传参）。
-	inv := sop.Inventory{
-		Agents: req.Inventory.Agents, CLIs: req.Inventory.CLIs, Models: req.Inventory.Models,
-	}
-	if h.inventory != nil {
-		real, err := h.inventory.Inventory(c.Request.Context(), tenantID)
-		if err != nil {
-			sopAbort(c, err)
-			return
-		}
-		inv.Skills, inv.MCPs, inv.Enforce = real.Skills, real.MCPs, true
-		inv.RoleScopes = real.RoleScopes
-		if len(real.Agents) > 0 {
-			inv.Agents = real.Agents
-		}
-	} else {
-		inv.Skills, inv.MCPs = req.Inventory.Skills, req.Inventory.MCPs
+	inv, err := h.resolveAIInventory(c, tenantID, req.Inventory)
+	if err != nil {
+		sopAbort(c, err)
+		return
 	}
 	// 提示词清单：node 模式按目标节点所选角色的技能范围收窄，AI 只能看到该角色可用的技能；
 	// flow 模式保留全量并附带角色范围说明，由模型按角色约束选择。
@@ -250,7 +298,8 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 		}
 		system, _ := sop.OrchestrateSystemPrompt(sop.OrchestrateModeFlow)
 		text, _, err := runner.Ask(c.Request.Context(), sop.AIRequest{
-			TenantID: tenantID, System: system, Prompt: prompt,
+			TenantID: tenantID, SessionID: strings.TrimSpace(req.SessionID),
+			System: system, Prompt: prompt,
 		})
 		if err != nil {
 			sopAbort(c, sopClientf("AI 生成失败：%v", err))
@@ -273,7 +322,8 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 	}
 	system, _ := sop.OrchestrateSystemPrompt(sop.OrchestrateModeNode)
 	text, _, err := runner.Ask(c.Request.Context(), sop.AIRequest{
-		TenantID: tenantID, System: system, Prompt: prompt,
+		TenantID: tenantID, SessionID: strings.TrimSpace(req.SessionID),
+		System: system, Prompt: prompt,
 	})
 	if err != nil {
 		sopAbort(c, sopClientf("AI 生成失败：%v", err))

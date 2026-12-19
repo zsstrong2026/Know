@@ -1047,6 +1047,13 @@ func TestDeleteIssuesBySlug(t *testing.T) {
 	seed("i-target", "kb-a", "concept/doomed")
 	seed("i-sibling", "kb-a", "concept/keeper")
 	seed("i-other-kb", "kb-b", "concept/doomed")
+	for _, page := range []*types.WikiPage{
+		makeWikiPage("kb-a", "concept/doomed", types.WikiPageTypeConcept, types.WikiPageStatusPublished),
+		makeWikiPage("kb-a", "concept/keeper", types.WikiPageTypeConcept, types.WikiPageStatusPublished),
+		makeWikiPage("kb-b", "concept/doomed", types.WikiPageTypeConcept, types.WikiPageStatusPublished),
+	} {
+		require.NoError(t, db.Create(page).Error)
+	}
 
 	// Empty kbID/slug must not become a table-wide delete.
 	require.NoError(t, repo.DeleteIssuesBySlug(ctx, "", "concept/doomed"))
@@ -1071,6 +1078,34 @@ func TestDeleteIssuesBySlug(t *testing.T) {
 	assert.Equal(t, int64(1), count)
 }
 
+// Issues whose target page has been deleted must not appear in the pending
+// queue: the "go fix" action has nowhere to navigate.
+func TestListIssuesExcludesDeletedPage(t *testing.T) {
+	db := setupWikiPagesTestDB(t)
+	repo := NewWikiPageRepository(db)
+	ctx := context.Background()
+
+	live := makeWikiPage("kb-a", "concept/live", types.WikiPageTypeConcept, types.WikiPageStatusPublished)
+	gone := makeWikiPage("kb-a", "concept/gone", types.WikiPageTypeConcept, types.WikiPageStatusPublished)
+	require.NoError(t, db.Create(live).Error)
+	require.NoError(t, db.Create(gone).Error)
+	require.NoError(t, repo.CreateIssue(ctx, &types.WikiPageIssue{
+		ID: "i-live", TenantID: 1, KnowledgeBaseID: "kb-a", Slug: live.Slug,
+		IssueType: "lint", Description: "live", Status: "pending", ReportedBy: "test",
+	}))
+	require.NoError(t, repo.CreateIssue(ctx, &types.WikiPageIssue{
+		ID: "i-gone", TenantID: 1, KnowledgeBaseID: "kb-a", Slug: gone.Slug,
+		IssueType: "lint", Description: "gone", Status: "pending", ReportedBy: "test",
+	}))
+
+	require.NoError(t, db.Delete(gone).Error)
+
+	issues, err := repo.ListIssues(ctx, "kb-a", "", "pending")
+	require.NoError(t, err)
+	require.Len(t, issues, 1)
+	assert.Equal(t, "i-live", issues[0].ID)
+}
+
 // wiki_rename_page migrates issues to the new slug before removing the old
 // page; the move must stay scoped to the KB and tolerate empty arguments.
 func TestReassignIssuesSlug(t *testing.T) {
@@ -1089,6 +1124,14 @@ func TestReassignIssuesSlug(t *testing.T) {
 	seed("i-move-2", "kb-a", "concept/old")
 	seed("i-stay", "kb-a", "concept/other")
 	seed("i-other-kb", "kb-b", "concept/old")
+	for _, page := range []*types.WikiPage{
+		makeWikiPage("kb-a", "concept/old", types.WikiPageTypeConcept, types.WikiPageStatusPublished),
+		makeWikiPage("kb-a", "concept/new", types.WikiPageTypeConcept, types.WikiPageStatusPublished),
+		makeWikiPage("kb-a", "concept/other", types.WikiPageTypeConcept, types.WikiPageStatusPublished),
+		makeWikiPage("kb-b", "concept/old", types.WikiPageTypeConcept, types.WikiPageStatusPublished),
+	} {
+		require.NoError(t, db.Create(page).Error)
+	}
 
 	// Empty arguments are a no-op.
 	require.NoError(t, repo.ReassignIssuesSlug(ctx, "", "concept/old", "concept/new"))

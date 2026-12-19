@@ -568,7 +568,7 @@ func (r *SopRunRepo) ListNodeRuns(
 var sopNodeRunUpdateColumns = []string{
 	"status", "attempt", "rework_count", "output", "error", "feedback",
 	"gate_result", "gate_reason", "session_id", "resume_session_id", "child_run_id",
-	"usage", "started_at", "finished_at", "updated_at",
+	"route", "evidence", "usage", "started_at", "finished_at", "updated_at",
 }
 
 // UpdateNodeRun 只写节点运行态列白名单，条件强制拼接 tenant_id（未命中返回
@@ -649,7 +649,7 @@ func (r *SopRunRepo) ResetNodes(
 	fresh := &types.SopNodeRun{Status: types.SopNodePending}
 	baseCols := []string{
 		"status", "attempt", "output", "error", "feedback", "gate_result", "gate_reason",
-		"started_at", "usage", "child_run_id", "finished_at", "updated_at",
+		"started_at", "usage", "child_run_id", "finished_at", "updated_at", "route", "evidence",
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if len(keepSession) > 0 {
@@ -706,6 +706,12 @@ func (r *SopRunRepo) ResetRunForRetry(
 		}
 		if len(nodeIDs) == 0 {
 			return nil
+		}
+		// 清掉待重跑节点的旧产物行，避免重跑后同路径产物重复登记。
+		if err := tx.Unscoped().
+			Where("tenant_id = ? AND run_id = ? AND node_id IN ?", tenantID, runID, nodeIDs).
+			Delete(&types.SopArtifact{}).Error; err != nil {
+			return err
 		}
 		return tx.Model(&types.SopNodeRun{}).
 			Where("run_id = ? AND node_id IN ?", runID, nodeIDs).

@@ -27,6 +27,8 @@ var errEmptyPushText = errors.New("im push: empty text")
 // dragging in channel IDs or the full service surface.
 type channelsLoader interface {
 	ChannelAdapter(ctx context.Context, tenantID uint64, platform string) (Adapter, bool)
+	// ChannelAdapterByID 返回指定渠道 id 的在线适配器（按绑定渠道精确路由用）。
+	ChannelAdapterByID(ctx context.Context, tenantID uint64, channelID string) (Adapter, bool)
 }
 
 // PushService sends proactive messages from the server to an IM user, outside
@@ -119,6 +121,28 @@ func (s *PushService) PushApprovalWithRef(ctx context.Context, tenantID uint64, 
 	return s.push(ctx, tenantID, platform, imUserID, PushKindApproval, text, ref)
 }
 
+// PushApprovalToUser 按平台用户 id 查 active IM 绑定并推送审批类消息（穿透免打扰、不占日限额）。
+// 未绑定或用户为空时静默返回 nil；供自动化待审批、智能体挂起与审批中心巡检等复用。
+func (s *PushService) PushApprovalToUser(
+	ctx context.Context, tenantID uint64, userID, text string, ref types.PushRef,
+) error {
+	if s == nil || s.bindings == nil {
+		return nil
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil
+	}
+	binding, err := s.bindings.FindActiveBindingByUser(ctx, tenantID, userID)
+	if err != nil {
+		return err
+	}
+	if binding == nil || strings.TrimSpace(binding.Platform) == "" || strings.TrimSpace(binding.IMUserID) == "" {
+		return nil
+	}
+	return s.PushApprovalWithRef(ctx, tenantID, binding.Platform, binding.IMUserID, text, ref)
+}
+
 // push 是三种入口的共同实现：先过打扰策略与绑定/通道检查，再发送并记账。
 // 每个退出分支都落一条审计（经 s.record），把「为什么没收到」也记下来。
 func (s *PushService) push(
@@ -154,13 +178,16 @@ func (s *PushService) push(
 		return nil
 	}
 	base.OwnerID = binding.UserID
-	adapter, ok := s.channels.ChannelAdapter(ctx, tenantID, platform)
+	// 优先走用户绑定时记录的渠道（同一平台可能有多个机器人/渠道）；绑定渠道
+	// 不在线或未记录时再退回按平台取任意在线渠道，兼容存量绑定。
+	adapter, channelID, ok := s.resolveAdapter(ctx, tenantID, platform, binding.ChannelID)
 	if !ok || adapter == nil {
 		// No live channel on this instance; another replica may own it or the
 		// channel may be stopped. Not an error for a scheduled push.
 		s.record(ctx, base, types.PushOutcomeNoChannel, "")
 		return nil
 	}
+	base.ChannelID = channelID
 
 	// 预算只在确认能送达之后检查，避免白白吃掉用户当天的额度。
 	var budgetKey string
@@ -196,6 +223,19 @@ func (s *PushService) push(
 	}
 	s.record(ctx, base, types.PushOutcomeSent, "")
 	return nil
+}
+
+// resolveAdapter 按绑定渠道精确选适配器，失败时退回按平台选；返回实际渠道 id（回退时为空）。
+func (s *PushService) resolveAdapter(
+	ctx context.Context, tenantID uint64, platform, preferredChannelID string,
+) (Adapter, string, bool) {
+	if id := strings.TrimSpace(preferredChannelID); id != "" {
+		if adapter, ok := s.channels.ChannelAdapterByID(ctx, tenantID, id); ok && adapter != nil {
+			return adapter, id, true
+		}
+	}
+	adapter, ok := s.channels.ChannelAdapter(ctx, tenantID, platform)
+	return adapter, "", ok
 }
 
 // record 落一条审计。audit 为 nil 时跳过；截断正文避免单条日志过大。

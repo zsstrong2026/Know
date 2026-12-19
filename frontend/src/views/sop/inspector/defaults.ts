@@ -25,6 +25,8 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
     skills: [],
     // 只有智能体节点默认挂 Know 知识库 MCP；脚本/人工关口/子流程/预览构建不需要
     mcp: type === 'agent' ? ['know-kb'] : [],
+    // 联网搜索默认关闭，按步骤需要显式开启
+    web_search_enabled: false,
     artifact_outputs: [],
     // 验收标准只属于智能体节点；空数组=只校验文件存在
     acceptance_criteria: [],
@@ -34,7 +36,7 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
     reject_to: '',
     max_attempts: 3,
     max_reworks: 2,
-    loop_max_iterations: 3,
+    loop_max_iterations: 20,
     carry_over: true,
     serial_group: '',
     timeout_minutes: 60,
@@ -50,6 +52,10 @@ export function inspectorDefaults(type: InspectorNodeType): SopNode {
       check: { type: 'exists' },
       judge: false,
     }];
+  }
+  if (type === 'action') {
+    // 外部动作默认给一条 HTTP 配置骨架，用户在检查器里补地址与凭据。
+    node.action = { type: 'http_request', http: { method: 'GET', url: '', body: '' } };
   }
   return node;
 }

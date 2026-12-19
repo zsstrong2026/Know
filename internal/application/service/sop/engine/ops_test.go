@@ -223,6 +223,53 @@ func TestRetryFailedRun(t *testing.T) {
 	require.Equal(t, 0, nr.Attempt)
 }
 
+// 重试必须把失败收口时标成 skipped 的下游节点拉回 pending，并清理待重跑节点的旧产物。
+func TestRetryResetsSkippedNodesAndClearsArtifacts(t *testing.T) {
+	e, _, _ := newTestEngine(t)
+	ctx := context.Background()
+	def := types.SopDefinition{
+		Nodes: []types.SopNode{
+			{ID: "a", Type: "agent"},
+			{ID: "b", Type: "agent"},
+			{ID: "c", Type: "agent"},
+		},
+		Edges: []types.SopEdge{
+			{ID: "e1", Source: "a", Target: "b"},
+			{ID: "e2", Source: "b", Target: "c"},
+		},
+	}
+	run := &types.SopRun{TenantID: 1, Status: types.SopRunFailed, WorkflowSnapshot: def, Error: "boom"}
+	require.NoError(t, e.deps.Runs.CreateRun(ctx, run))
+	for _, nr := range []*types.SopNodeRun{
+		{TenantID: 1, RunID: run.ID, NodeID: "a", Status: types.SopNodeSucceeded, Attempt: 1},
+		{TenantID: 1, RunID: run.ID, NodeID: "b", Status: types.SopNodeFailed, Attempt: 2, Error: "boom"},
+		{TenantID: 1, RunID: run.ID, NodeID: "c", Status: types.SopNodeSkipped},
+	} {
+		require.NoError(t, e.deps.Runs.CreateNodeRun(ctx, nr))
+	}
+	require.NoError(t, e.deps.Runs.CreateArtifact(ctx, &types.SopArtifact{
+		TenantID: 1, RunID: run.ID, NodeID: "a", Name: "上游产物", Path: "out/a/a.md",
+	}))
+	require.NoError(t, e.deps.Runs.CreateArtifact(ctx, &types.SopArtifact{
+		TenantID: 1, RunID: run.ID, NodeID: "b", Name: "失败重试节点旧产物", Path: "out/b/b.md",
+	}))
+
+	require.NoError(t, e.Retry(ctx, 1, run.ID))
+
+	na, _ := e.deps.Runs.GetNodeRun(ctx, 1, run.ID, "a")
+	require.Equal(t, types.SopNodeSucceeded, na.Status, "已成功节点保留结果")
+	nb, _ := e.deps.Runs.GetNodeRun(ctx, 1, run.ID, "b")
+	require.Equal(t, types.SopNodePending, nb.Status)
+	require.Equal(t, 0, nb.Attempt)
+	nc, _ := e.deps.Runs.GetNodeRun(ctx, 1, run.ID, "c")
+	require.Equal(t, types.SopNodePending, nc.Status, "skipped 下游节点必须回到 pending")
+
+	arts, err := e.deps.Runs.ListArtifacts(ctx, 1, run.ID)
+	require.NoError(t, err)
+	require.Len(t, arts, 1, "只保留已成功节点的产物")
+	require.Equal(t, "a", arts[0].NodeID)
+}
+
 func TestRetryRejectsNonTerminalRun(t *testing.T) {
 	e, _, _ := newTestEngine(t)
 	ctx := context.Background()
@@ -336,6 +383,60 @@ func TestApprovalTimeoutNotifyReminderOnce(t *testing.T) {
 	got, _ := e.deps.Runs.GetRun(ctx, 1, run.ID)
 	require.Equal(t, types.SopRunWaiting, got.Status)
 	require.Equal(t, []string{"sop_approval"}, kinds)
+}
+
+// 审批超时：先提醒指定审批人，再等一个同样周期仍未处理才一级升级通知；只通知不代批。
+func TestApprovalTimeoutEscalatesToConfiguredRecipients(t *testing.T) {
+	e, _, db := newTestEngine(t)
+	var kinds []string
+	var recipients [][]string
+	e.deps.Notify = func(_ context.Context, _ uint64, kind, _, _, _ string) { kinds = append(kinds, kind) }
+	e.deps.NotifyUsers = func(_ context.Context, _ uint64, userIDs []string, kind, _, _, _ string) {
+		kinds = append(kinds, kind)
+		recipients = append(recipients, userIDs)
+	}
+	ctx := context.Background()
+	def := types.SopDefinition{Nodes: []types.SopNode{{
+		ID: "n1", Type: "approval", ApprovalTimeoutHours: 1,
+		ApproverUserIDs: []string{"u-approver"}, EscalateTo: []string{"u-boss"},
+	}}}
+	run := waitingRun(t, e, def)
+
+	// 超过一个周期但未超过两个周期：只提醒审批人，不升级
+	fakeNodeUpdatedAt(t, e, db, run.ID, "n1", time.Now().Add(-90*time.Minute))
+	require.NoError(t, e.TickOnce(ctx))
+	require.Equal(t, []string{"sop_approval"}, kinds)
+
+	// 超过两个周期：补发一级升级通知
+	fakeNodeUpdatedAt(t, e, db, run.ID, "n1", time.Now().Add(-3*time.Hour))
+	require.NoError(t, e.TickOnce(ctx))
+	require.NoError(t, e.TickOnce(ctx)) // 第三轮不重复提醒/升级
+	require.Equal(t, []string{"sop_approval", "sop_approval_escalation"}, kinds)
+	require.Equal(t, [][]string{{"u-approver"}, {"u-boss"}}, recipients)
+
+	got, _ := e.deps.Runs.GetRun(ctx, 1, run.ID)
+	require.Equal(t, types.SopRunWaiting, got.Status, "升级只通知，不能自动通过或终止")
+	nr, _ := e.deps.Runs.GetNodeRun(ctx, 1, run.ID, "n1")
+	require.Equal(t, types.SopNodeWaitingApproval, nr.Status)
+}
+
+// 未配置审批人时，超时提醒退回运行创建者（仍走 NotifyUsers 精确投递）。
+func TestApprovalTimeoutReminderFallsBackToCreator(t *testing.T) {
+	e, _, db := newTestEngine(t)
+	var recipients [][]string
+	e.deps.NotifyUsers = func(_ context.Context, _ uint64, userIDs []string, kind, _, _, _ string) {
+		require.Equal(t, "sop_approval", kind)
+		recipients = append(recipients, userIDs)
+	}
+	ctx := context.Background()
+	run := waitingRun(t, e, types.SopDefinition{Nodes: []types.SopNode{{
+		ID: "n1", Type: "approval", ApprovalTimeoutHours: 1,
+	}}})
+	require.NoError(t, db.Model(&types.SopRun{}).
+		Where("id = ?", run.ID).Update("created_by", "u-creator").Error)
+	fakeNodeUpdatedAt(t, e, db, run.ID, "n1", time.Now().Add(-2*time.Hour))
+	require.NoError(t, e.TickOnce(ctx))
+	require.Equal(t, [][]string{{"u-creator"}}, recipients)
 }
 
 // 重启后 waiting 运行必须被接回推进（没人审批的 waiting 不会经 ClaimDue 认领）。

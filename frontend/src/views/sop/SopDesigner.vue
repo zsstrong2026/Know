@@ -194,6 +194,32 @@
         @ai-configure="onAiConfigure"
       />
 
+      <!-- 连线条件：普通边 / route 分支边 / default 默认边 -->
+      <aside v-else-if="sidePanel === 'inspector' && selectedEdge" class="sop-edge-panel">
+        <header class="sop-edge-panel-head">
+          <b>连线条件</b>
+          <span class="sop-edge-panel-path">{{ selectedEdge.source }} → {{ selectedEdge.target }}</span>
+        </header>
+        <label class="sop-field">
+          <span>条件类型</span>
+          <t-select :model-value="edgeConditionKind" :options="edgeConditionOptions" :disabled="readonly"
+            @update:model-value="setEdgeConditionKind" />
+        </label>
+        <label v-if="edgeConditionKind === 'route'" class="sop-field">
+          <span>分支标签（route）</span>
+          <t-input :model-value="edgeRouteLabel" :disabled="readonly" placeholder="如 over_threshold"
+            @update:model-value="setEdgeRouteLabel" />
+        </label>
+        <p class="sop-edge-panel-hint">
+          route：上游节点返回的标签等于此值时走这条线；default：上游没有任何 route 条件匹配时走这条线；success：无条件顺序边。
+        </p>
+        <div class="sop-edge-panel-actions">
+          <t-button size="small" theme="danger" variant="outline" :disabled="readonly" @click="deleteEdge(selectedEdgeId)">
+            删除连线
+          </t-button>
+        </div>
+      </aside>
+
       <!-- 会话与草稿存在 sopAi store（按模板 id），面板卸载不丢记录 -->
       <SopAiPanel
         v-else-if="sidePanel === 'ai'"
@@ -462,9 +488,54 @@ const selectedNode = computed(
   () => (definition.value.nodes || []).find((node) => node.id === selectedNodeId.value) || null,
 );
 
+/** 当前选中的普通连线（打回线不在 edges 表中，返回 null）。 */
+const selectedEdge = computed(() => {
+  const id = selectedEdgeId.value;
+  if (!id || id.startsWith('reject:')) return null;
+  return (definition.value.edges || []).find((e) => (e.id || `${e.source}->${e.target}`) === id) || null;
+});
+const edgeConditionOptions = [
+  { value: 'success', label: '始终（上游成功后执行）' },
+  { value: 'route', label: '按分支标签（route:<标签>）' },
+  { value: 'default', label: '默认分支（无 route 匹配时）' },
+];
+const edgeConditionKind = computed<'success' | 'route' | 'default'>(() => {
+  const when = (selectedEdge.value?.when || '').trim();
+  if (when === 'default') return 'default';
+  if (when.startsWith('route:')) return 'route';
+  return 'success';
+});
+const edgeRouteLabel = computed(() => {
+  const when = (selectedEdge.value?.when || '').trim();
+  return when.startsWith('route:') ? when.slice('route:'.length) : '';
+});
+function commitEdgeWhen(when: string) {
+  const edge = selectedEdge.value;
+  if (!edge || readonly.value) return;
+  const id = edge.id || `${edge.source}->${edge.target}`;
+  commit({
+    ...definition.value,
+    edges: (definition.value.edges || []).map((e) =>
+      (e.id || `${e.source}->${e.target}`) === id ? { ...e, when } : e,
+    ),
+  });
+}
+function setEdgeConditionKind(kind: string) {
+  if (kind === 'route') {
+    commitEdgeWhen(`route:${edgeRouteLabel.value || 'label'}`);
+    return;
+  }
+  commitEdgeWhen(kind || 'success');
+}
+function setEdgeRouteLabel(value: unknown) {
+  const label = String(value || '').trim();
+  commitEdgeWhen(`route:${label || 'label'}`);
+}
+
 const paletteKinds = computed(() => [
   { type: 'agent', label: t('sop.designer.typeAgent'), hint: t('sop.designer.paletteAgent') },
   { type: 'script', label: t('sop.designer.typeScript'), hint: t('sop.designer.paletteScript') },
+  { type: 'action', label: t('sop.designer.typeAction'), hint: t('sop.designer.paletteAction') },
   { type: 'approval', label: t('sop.designer.typeApproval'), hint: t('sop.designer.paletteApproval') },
   { type: 'sop', label: t('sop.designer.typeSop'), hint: t('sop.designer.paletteSop') },
   { type: 'preview', label: t('sop.designer.typePreview'), hint: t('sop.designer.palettePreview') },
@@ -513,6 +584,9 @@ const flowEdges = computed<Edge[]>(() => {
       animated: id === selectedEdgeId.value,
       selectable: !readonly.value,
       selected: id === selectedEdgeId.value,
+      label: edge.when && edge.when !== 'success'
+        ? (edge.when === 'default' ? '默认' : edge.when)
+        : undefined,
     });
   }
   // 打回关系不是 edges 表里的行（后端写 node.reject_to），单独画红色虚线

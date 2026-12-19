@@ -476,7 +476,7 @@ func FallbackCapabilityGaps(
 		if noted[n.ID] {
 			continue
 		}
-		if effectiveSkillCount(inv, n) > 0 || hasExternalMCP(n) {
+		if effectiveSkillCount(inv, n) > 0 || hasExternalMCP(n) || n.WebSearchEnabled {
 			continue
 		}
 		text := strings.Join([]string{n.Name, n.TaskPrompt, n.ExtraRules}, "\n")
@@ -559,7 +559,9 @@ func InventoryPromptBlock(inv Inventory) string {
 		b.WriteString("- 不在清单中或超出角色范围的技能/MCP 会被服务端直接移除并列为警告；拿不准就留空。\n")
 	}
 	// 选型与能力缺口规则与是否有清单无关：即使没注入清单也要指导模型正确产出。
-	b.WriteString("- 选型规则：确定性外部采集/构建/脚本计算优先用 script 节点；纯分析、写作、审阅用 agent 并留空 skills/mcp（沿用默认能力）。\n")
+	b.WriteString("- 每个 agent 节点都必须配置 executor，并从上面的可用执行角色里选一个填 agent_id；清单为空时写 {\"kind\":\"platform_agent\"}，由用户后续选择。\n")
+	b.WriteString("- 选型规则：分析、写作、提取、审阅、规划用 agent 并留空 skills/mcp（沿用默认能力）；只有上游已经产出文件后的确定性文件处理/校验/构建才用 script 节点，不要用 script 节点访问网络或读取不存在的文件。\n")
+	b.WriteString("- 需要检索公开网页/联网核验信息的 agent 节点把 web_search_enabled 设为 true（平台已配置搜索服务时可用）；需要调用特定外部 API 但清单里没有合适能力时，不要编造接口或写联网脚本，保持 agent 节点并在 capability_gaps 说明。\n")
 	b.WriteString("- 若某步骤确实找不到合适的技能/MCP（包括用户点名但未安装的），不要编造或硬填：把节点保持为合适的类型并留空 skills/mcp，" +
 		"同时在输出 JSON 顶层的 capability_gaps 中逐条写明 node_id / need / reason / suggestion；用户点名但未安装的名字只写进 capability_gaps，不要写进节点 skills/mcp。\n")
 	return b.String()

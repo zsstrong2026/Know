@@ -45,21 +45,27 @@ func NewMCPProvisioner(endpoints MCPEndpointStore, baseURL string) *MCPProvision
 	return &MCPProvisioner{endpoints: endpoints, baseURL: baseURL}
 }
 
-// cliEndpointTools 是 CLI 节点可用的工具集：知识检索 + 工作区三件套。
-func cliEndpointTools() []string {
-	return types.NormalizeMCPEndpointTools([]string{
+// cliEndpointTools 是 CLI 节点可用的工具集：知识检索 + 工作区三件套；
+// 节点开启联网搜索时追加 web_search（由平台默认搜索服务商执行）。
+func cliEndpointTools(webSearch bool) []string {
+	tools := []string{
 		types.MCPEndpointToolListKnowledgeBases, types.MCPEndpointToolSearchKnowledge,
 		types.MCPEndpointToolReadDocument,
 		types.MCPEndpointToolSOPWorkspaceList, types.MCPEndpointToolSOPWorkspaceRead,
 		types.MCPEndpointToolSOPWorkspaceWrite,
-	})
+	}
+	if webSearch {
+		tools = append(tools, types.MCPEndpointToolWebSearch)
+	}
+	return types.NormalizeMCPEndpointTools(tools)
 }
 
 // EnsureNodeEndpoint 幂等地保证「该运行该节点」的端点存在，返回 MCP URL 与 token。
 //
-// kbIDs 是解析后的知识库白名单（nil/空 = 不限，沿用 MCPEndpoint 的语义）。
+// kbIDs 是解析后的知识库白名单（nil/空 = 不限，沿用 MCPEndpoint 的语义）；
+// webSearch 表示该节点是否允许使用平台搜索服务（对应端点工具白名单里的 web_search）。
 func (p *MCPProvisioner) EnsureNodeEndpoint(
-	ctx context.Context, tenantID uint64, runID, nodeID string, kbIDs []string,
+	ctx context.Context, tenantID uint64, runID, nodeID string, kbIDs []string, webSearch bool,
 ) (string, string, error) {
 	if p == nil || p.endpoints == nil {
 		return "", "", errors.New("Know MCP 签发器未就绪")
@@ -76,7 +82,7 @@ func (p *MCPProvisioner) EnsureNodeEndpoint(
 	token := types.MCPEndpointTokenPrefix + sum[:40]
 
 	name := "sop:" + runID + ":" + nodeID
-	toolList := cliEndpointTools()
+	toolList := cliEndpointTools(webSearch)
 	ep, err := p.endpoints.GetByName(ctx, tenantID, name)
 	if err != nil {
 		return "", "", fmt.Errorf("读取已有 MCP 端点失败：%w", err)

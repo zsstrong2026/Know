@@ -20,13 +20,28 @@ test('推荐标签只给 4 个推荐模板', () => {
 test('分类标签只给该分类的模板', () => {
   assert.deepEqual(
     builtinCardsFor('work').map((card) => card.key).sort(),
-    ['meeting-notes', 'okr', 'project-brief', 'weekly-plan', 'weekly-report'],
+    [
+      'meeting-notes',
+      'okr',
+      'project-brief',
+      'retrospective',
+      'weekly-plan',
+      'weekly-report',
+      'year-end-report',
+    ],
   )
   assert.deepEqual(builtinCardsFor('record').map((card) => card.key).sort(), [
+    'daily-journal',
     'interview-notes',
+    'movie-notes',
     'reading-notes',
   ])
-  assert.deepEqual(builtinCardsFor('writing').map((card) => card.key), ['article-draft'])
+  assert.deepEqual(builtinCardsFor('writing').map((card) => card.key).sort(), [
+    'ai-comic-outline',
+    'article-draft',
+    'character-profile',
+    'prose-outline',
+  ])
 })
 
 test('我的模板标签不混入内置模板', () => {

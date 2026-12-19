@@ -56,6 +56,8 @@ type SOPHandler struct {
 	ingest  *sop.ArchiveService
 	// schedule 是事项级定时服务（加入/移出/配置频率/暂停恢复都由它裁决）。
 	schedule *sop.ItemScheduleService
+	// connCreds 是外部动作连接凭据服务。
+	connCreds *sop.ConnectionCredentialService
 	// notes/brief 是项目黑板与简报（T62）；kbSvc 供项目建库/改绑使用。
 	notes    *sop.NotesService
 	brief    *sop.BriefService
@@ -90,6 +92,8 @@ type SOPHandlerDeps struct {
 	Ingest *sop.ArchiveService
 	// Schedule 是事项级定时服务（加入清单 / 配频率 / 暂停恢复）。
 	Schedule *sop.ItemScheduleService
+	// ConnCreds 是外部动作连接凭据服务（租户级、脱敏列表）。
+	ConnCreds *sop.ConnectionCredentialService
 	// Notes/Brief 是项目黑板与简报（T62）。
 	Notes *sop.NotesService
 	Brief *sop.BriefService
@@ -113,6 +117,7 @@ func NewSOPHandler(d SOPHandlerDeps) *SOPHandler {
 		approvals: d.Approvals, triggers: d.Triggers, creds: d.Creds, credSvc: d.CredSvc,
 		trigger:    d.Trigger,
 		schedule:   d.Schedule,
+		connCreds:  d.ConnCreds,
 		credDelete: d.CredDelete, ingest: d.Ingest,
 		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc, agents: d.Agents,
 		inventory: d.Inventory,
@@ -166,6 +171,7 @@ var sopSentinels = []error{
 	sop.ErrSopAttachmentEmpty, sop.ErrSopAttachmentTooLarge, sop.ErrSopAttachmentType,
 	sop.ErrSopClarificationOpen, sop.ErrSopIllegalTransition,
 	sop.ErrSopStatusChangedByOther, sop.ErrSopItemCannotClose,
+	types.ErrInvalidSopConnectionCredential,
 	sop.ErrSopTemplateReadonly, sop.ErrSopTemplateInvalid, sop.ErrSopTemplateNameRequired,
 	sop.ErrSopTemplateInUse,
 	sop.ErrSopTemplateUnpublished, sop.ErrSopRunInputMissing,
@@ -745,6 +751,7 @@ func (h *SOPHandler) RegisterAIRoutes(sopGroup *gin.RouterGroup) {
 		ai.POST("/breakdown", h.BreakdownItems)
 		ai.POST("/analyze-item", h.AnalyzeSopItem)
 		ai.POST("/clarify-generate", h.GenerateItemClarifications)
+		ai.POST("/review-flow", h.ReviewSopFlow)
 		ai.POST("/orchestrate", h.OrchestrateSop)
 	}
 }

@@ -516,6 +516,8 @@ export default {
         list_documentsDesc: '지식 베이스의 문서를 페이지 단위로 나열합니다',
         read_document: '문서 읽기',
         read_documentDesc: '문서의 메타데이터와 청크를 순서대로 읽습니다',
+        web_search: '웹 검색',
+        web_searchDesc: '워크스페이스 기본 검색 엔진으로 공개 웹을 검색하고 제목, URL, 스니펫을 반환합니다',
         ask: '질문하기',
         askDesc: '엔드포인트에 설정된 에이전트를 실행하여 인용이 포함된 답변을 반환합니다. 후속 질문 지원',
         wiki_search: 'Wiki 검색',

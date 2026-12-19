@@ -77,12 +77,12 @@ func TestEnsureNodeEndpointDeterministicAndScoped(t *testing.T) {
 	p, db := newTestProvisioner(t)
 	ctx := context.Background()
 
-	url1, tok1, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", []string{"kb-a"})
+	url1, tok1, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", []string{"kb-a"}, false)
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(tok1, "mcp_"), "token 前缀固定")
 	require.Contains(t, url1, "127.0.0.1:8080/mcp")
 
-	url2, tok2, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", []string{"kb-a"})
+	url2, tok2, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n1", []string{"kb-a"}, false)
 	require.NoError(t, err)
 	require.Equal(t, tok1, tok2, "确定性：重启/续跑拿到同一个 token")
 	require.Equal(t, url1, url2)
@@ -96,12 +96,12 @@ func TestEnsureNodeEndpointDeterministicAndScoped(t *testing.T) {
 		"CLI 节点端点不给驱动 SOP 的工具")
 	require.NotContains(t, []string(ep.Tools), types.MCPEndpointToolSOPApproveNode)
 
-	_, tok3, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n2", []string{"kb-a"})
+	_, tok3, err := p.EnsureNodeEndpoint(ctx, 1, "run-1", "n2", []string{"kb-a"}, false)
 	require.NoError(t, err)
 	require.NotEqual(t, tok1, tok3, "节点之间互相隔离")
 
 	// nil 白名单 = 全部自有 KB（既有语义：空=不限）
-	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-2", "n1", nil)
+	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "run-2", "n1", nil, false)
 	require.NoError(t, err)
 	var ep2 types.MCPEndpoint
 	require.NoError(t, db.First(&ep2, "name = ?", "sop:run-2:n1").Error)
@@ -112,16 +112,39 @@ func TestEnsureNodeEndpointDeterministicAndScoped(t *testing.T) {
 func TestEnsureNodeEndpointUpdatesScope(t *testing.T) {
 	p, db := newTestProvisioner(t)
 	ctx := context.Background()
-	_, tok1, err := p.EnsureNodeEndpoint(ctx, 1, "r", "n", []string{"kb-a"})
+	_, tok1, err := p.EnsureNodeEndpoint(ctx, 1, "r", "n", []string{"kb-a"}, false)
 	require.NoError(t, err)
 
-	_, tok2, err := p.EnsureNodeEndpoint(ctx, 1, "r", "n", []string{"kb-a", "kb-b"})
+	_, tok2, err := p.EnsureNodeEndpoint(ctx, 1, "r", "n", []string{"kb-a", "kb-b"}, false)
 	require.NoError(t, err)
 	require.Equal(t, tok1, tok2, "范围变化不改 token")
 
 	var ep types.MCPEndpoint
 	require.NoError(t, db.First(&ep, "name = ?", "sop:r:n").Error)
 	require.Equal(t, types.StringArray{"kb-a", "kb-b"}, ep.KnowledgeBaseIDs)
+}
+
+// 节点联网开关决定端点工具白名单是否包含 web_search，开关变化后更新既有端点。
+func TestEnsureNodeEndpointWebSearchToolToggle(t *testing.T) {
+	p, db := newTestProvisioner(t)
+	ctx := context.Background()
+
+	_, _, err := p.EnsureNodeEndpoint(ctx, 1, "r-web", "n1", nil, false)
+	require.NoError(t, err)
+	var ep types.MCPEndpoint
+	require.NoError(t, db.First(&ep, "name = ?", "sop:r-web:n1").Error)
+	require.NotContains(t, []string(ep.Tools), types.MCPEndpointToolWebSearch)
+
+	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "r-web", "n1", nil, true)
+	require.NoError(t, err)
+	require.NoError(t, db.First(&ep, "name = ?", "sop:r-web:n1").Error)
+	require.Contains(t, []string(ep.Tools), types.MCPEndpointToolWebSearch)
+
+	// 再次关闭：既有端点同步移除 web_search。
+	_, _, err = p.EnsureNodeEndpoint(ctx, 1, "r-web", "n1", nil, false)
+	require.NoError(t, err)
+	require.NoError(t, db.First(&ep, "name = ?", "sop:r-web:n1").Error)
+	require.NotContains(t, []string(ep.Tools), types.MCPEndpointToolWebSearch)
 }
 
 // 缺 SYSTEM_AES_KEY：明确报错（不静默降级成空凭据）。
@@ -137,7 +160,7 @@ func TestEnsureNodeEndpointMissingKeyLoudError(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&types.MCPEndpoint{}))
 
 	p := NewMCPProvisioner(stubEndpointStore{db: db}, "http://x/mcp")
-	_, _, err = p.EnsureNodeEndpoint(context.Background(), 1, "r", "n", nil)
+	_, _, err = p.EnsureNodeEndpoint(context.Background(), 1, "r", "n", nil, false)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "SYSTEM_AES_KEY")
 }

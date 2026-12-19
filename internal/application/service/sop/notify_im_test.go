@@ -123,6 +123,20 @@ func TestNotifyIMApprovalIncludesWebLink(t *testing.T) {
 	require.Contains(t, pusher.calls[0][2], "https://weknora.example.com/platform/sop/runs/run-9")
 }
 
+// 超时升级通知同样走审批通道并生成升级文案（不再被未知 kind 静默丢弃）。
+func TestNotifyIMApprovalEscalationUsesApprovalChannel(t *testing.T) {
+	pusher := &fakePusher{}
+
+	NotifyIM(context.Background(), pusher, boundRepo("wechat", "wx-1"), NotifyInput{
+		TenantID: 1, CreatorID: "user-1", Kind: "sop_approval_escalation",
+		Title: "发布评审", RefID: "run-9",
+	})
+
+	require.Equal(t, []string{"approval"}, pusher.kinds)
+	require.Contains(t, pusher.calls[0][2], "审批已升级")
+	require.Contains(t, pusher.calls[0][2], "发布评审")
+}
+
 func TestNotifyIMApprovalWithoutExternalURLKeepsText(t *testing.T) {
 	t.Setenv("APP_EXTERNAL_URL", "")
 	pusher := &fakePusher{}

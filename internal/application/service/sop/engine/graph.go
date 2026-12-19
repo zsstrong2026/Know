@@ -310,6 +310,46 @@ func ValidateDefinitionWithSelf(def *types.SopDefinition, selfTemplateID string,
 		errs = append(errs, fmt.Sprintf("流程里存在循环依赖（%s），请去掉一条连线", strings.Join(names, "→")))
 	}
 
+	// 条件路由边与汇合策略：when 只认空/success/route:<标签>/default；
+	// 同一上游的 default 最多一条、route 标签不得重复。
+	defaultBySource := map[string]string{}
+	labelsBySource := map[string]map[string]bool{}
+	for _, e := range def.Edges {
+		when := strings.TrimSpace(e.When)
+		switch {
+		case when == "" || strings.EqualFold(when, types.SopEdgeWhenSuccess):
+			continue
+		case strings.EqualFold(when, types.SopEdgeWhenDefault):
+			if prev, dup := defaultBySource[e.Source]; dup && prev != e.ID {
+				errs = append(errs, fmt.Sprintf("步骤「%s」有多条默认分支连线，请只保留一条", displayName(nodeByID[e.Source])))
+			}
+			defaultBySource[e.Source] = e.ID
+		case strings.HasPrefix(when, types.SopEdgeRoutePrefix):
+			label := strings.TrimSpace(strings.TrimPrefix(when, types.SopEdgeRoutePrefix))
+			if label == "" {
+				errs = append(errs, fmt.Sprintf("从「%s」出发的条件连线没写分支标签（应为 route:标签名）", displayName(nodeByID[e.Source])))
+				continue
+			}
+			if labelsBySource[e.Source] == nil {
+				labelsBySource[e.Source] = map[string]bool{}
+			}
+			if labelsBySource[e.Source][label] {
+				errs = append(errs, fmt.Sprintf("步骤「%s」的分支标签「%s」重复出现在多条出边上", displayName(nodeByID[e.Source]), label))
+			}
+			labelsBySource[e.Source][label] = true
+		default:
+			errs = append(errs, fmt.Sprintf("连线条件「%s」不认识（可选 success / route:标签 / default）", when))
+		}
+	}
+	for i := range def.Nodes {
+		n := &def.Nodes[i]
+		switch strings.TrimSpace(n.JoinPolicy) {
+		case "", types.SopJoinAllSuccess, types.SopJoinNoneFailedMinOneSuccess:
+		default:
+			errs = append(errs, fmt.Sprintf("步骤「%s」的汇合策略「%s」不认识（可选 all_success / none_failed_min_one_success）", displayName(n), n.JoinPolicy))
+		}
+	}
+
 	// 孤立步骤（单节点流程例外）。草稿态允许画布上刚放、还没连线的步骤，
 	// 所以只在严格模式（allowIncompleteExecutor=false）下检查。
 	if !allowIncompleteExecutor && len(def.Nodes) > 1 {
@@ -412,6 +452,13 @@ func ValidateDefinitionWithSelf(def *types.SopDefinition, selfTemplateID string,
 			}
 		}
 
+		// 动作节点：必须配置合法的内置动作与关键参数。
+		if n.Type == types.SopNodeTypeAction {
+			if msg := actionConfigGap(n.Action); msg != "" {
+				errs = append(errs, fmt.Sprintf("步骤「%s」%s", name, msg))
+			}
+		}
+
 		// 预览构建：必须给构建命令，入口页必须是工作区内的相对路径。
 		if n.Type == types.SopNodeTypePreview {
 			if strings.TrimSpace(n.Script) == "" {
@@ -433,11 +480,45 @@ func ValidateDefinitionWithSelf(def *types.SopDefinition, selfTemplateID string,
 // 空串视为未填，由 Normalize 补默认 agent，故放行）。
 func knownSopNodeType(t string) bool {
 	switch t {
-	case "", types.SopNodeTypeAgent, types.SopNodeTypeScript,
+	case "", types.SopNodeTypeAgent, types.SopNodeTypeScript, types.SopNodeTypeAction,
 		types.SopNodeTypeApproval, types.SopNodeTypeSOP, types.SopNodeTypePreview:
 		return true
 	}
 	return false
+}
+
+// actionConfigGap 返回 action 节点配置缺项的白话描述；完整返回空串。
+func actionConfigGap(a *types.SopNodeAction) string {
+	if a == nil || strings.TrimSpace(a.Type) == "" {
+		return "还没配置动作类型（HTTP 请求 / 发送通知 / 写入知识库）"
+	}
+	switch strings.TrimSpace(a.Type) {
+	case types.SopActionTypeHTTPRequest:
+		if a.HTTP == nil || strings.TrimSpace(a.HTTP.URL) == "" {
+			return "的 HTTP 动作还没填写请求地址"
+		}
+		if m := strings.ToUpper(strings.TrimSpace(a.HTTP.Method)); m != "" {
+			switch m {
+			case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD":
+			default:
+				return fmt.Sprintf("的 HTTP 方法「%s」不支持（可选 GET/POST/PUT/PATCH/DELETE/HEAD）", m)
+			}
+		}
+	case types.SopActionTypeNotify:
+		if a.Notify == nil || strings.TrimSpace(a.Notify.Title) == "" {
+			return "的通知动作还没填写通知标题"
+		}
+	case types.SopActionTypeKBIngest:
+		if a.KBIngest == nil || strings.TrimSpace(a.KBIngest.KBID) == "" {
+			return "的知识库写入动作还没选择目标知识库"
+		}
+		if strings.TrimSpace(a.KBIngest.Content) == "" && strings.TrimSpace(a.KBIngest.File) == "" {
+			return "的知识库写入动作需要填写正文或要写入的文件名"
+		}
+	default:
+		return fmt.Sprintf("的动作类型「%s」不认识（可选 http_request / notify / kb_ingest）", a.Type)
+	}
+	return ""
 }
 
 // knownArtifactCheckType 判断产物校验方式是否为定义的三种之一（空串由 Normalize

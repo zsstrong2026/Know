@@ -1696,7 +1696,15 @@ func (r *wikiPageRepository) CreateIssue(ctx context.Context, issue *types.WikiP
 }
 
 func (r *wikiPageRepository) ListIssues(ctx context.Context, kbID string, slug string, status string) ([]*types.WikiPageIssue, error) {
-	query := r.db.WithContext(ctx).Where("knowledge_base_id = ?", kbID)
+	query := r.db.WithContext(ctx).Where("knowledge_base_id = ?", kbID).
+		// 过滤掉目标页面已删除的问题：这类问题点击“去处理”后没有可跳转的页面，
+		// 继续留在待处理队列里只会形成无法操作的死条目。
+		Where(`EXISTS (
+			SELECT 1 FROM wiki_pages
+			WHERE wiki_pages.knowledge_base_id = wiki_page_issues.knowledge_base_id
+			  AND wiki_pages.slug = wiki_page_issues.slug
+			  AND wiki_pages.deleted_at IS NULL
+		)`)
 	if slug != "" {
 		query = query.Where("slug = ?", slug)
 	}
