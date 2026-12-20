@@ -97,6 +97,16 @@ func RegisterSkillRoutes(r *gin.RouterGroup, skillHandler *handler.SkillHandler,
 		// Catalog reads are Viewer+ so the agent editor can show uninstalled skills.
 		skills.GET("/catalog", g.Viewer(), skillHandler.ListCatalog)
 		skills.GET("/catalog/:id", g.Viewer(), skillHandler.GetCatalog)
+		// SkillHub store browsing is read-only; downloading into the catalog is
+		// an Admin write below because it stores a bundle and feeds image builds.
+		skills.GET("/store/skills", g.Viewer(), skillHandler.SearchStore)
+		skills.GET("/store/categories", g.Viewer(), skillHandler.ListStoreCategories)
+	}
+	// Store downloads bake into sandbox images later, same full-access rule as
+	// catalog writes.
+	storeWrite := g.apiKeyGroup(r.Group("/skills/store"), apiKeyFullAccess())
+	{
+		storeWrite.POST("/register", g.Admin(), skillHandler.RegisterStoreSkill)
 	}
 	// Catalog writes bake into sandbox images; scoped API keys cannot hold them.
 	catalogWrite := g.apiKeyGroup(r.Group("/skills/catalog"), apiKeyFullAccess())

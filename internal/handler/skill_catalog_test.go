@@ -26,6 +26,13 @@ type fakeSkillCatalog struct {
 	deleteErr    error
 	source       string
 	installCalls int
+	storeQuery   service.SkillStoreQuery
+	storePage    *service.SkillStorePage
+	storeCats    []service.SkillStoreCategory
+	storeErr     error
+	storeSlug    string
+	storeNS      string
+	storeOver    bool
 }
 
 func (f *fakeSkillCatalog) ListCatalog(context.Context, uint64) ([]service.SkillCatalogView, error) {
@@ -42,6 +49,37 @@ func (f *fakeSkillCatalog) RegisterCatalogFromSource(
 	_ context.Context, _ uint64, source string,
 ) (*types.TenantSkillCatalogEntity, error) {
 	f.source = source
+	return &types.TenantSkillCatalogEntity{ID: f.registerID, Name: "pdf"}, nil
+}
+
+func (f *fakeSkillCatalog) SearchSkillHubStore(
+	_ context.Context, query service.SkillStoreQuery,
+) (*service.SkillStorePage, error) {
+	f.storeQuery = query
+	if f.storeErr != nil {
+		return nil, f.storeErr
+	}
+	return f.storePage, nil
+}
+
+func (f *fakeSkillCatalog) ListSkillHubStoreCategories(
+	context.Context,
+) ([]service.SkillStoreCategory, error) {
+	if f.storeErr != nil {
+		return nil, f.storeErr
+	}
+	return f.storeCats, nil
+}
+
+func (f *fakeSkillCatalog) RegisterCatalogFromSkillHub(
+	_ context.Context, _ uint64, slug, namespace string, overwrite bool,
+) (*types.TenantSkillCatalogEntity, error) {
+	f.storeSlug = slug
+	f.storeNS = namespace
+	f.storeOver = overwrite
+	if f.storeErr != nil {
+		return nil, f.storeErr
+	}
 	return &types.TenantSkillCatalogEntity{ID: f.registerID, Name: "pdf"}, nil
 }
 
@@ -76,6 +114,9 @@ func newCatalogRouter(h *SkillHandler) *gin.Engine {
 	r.POST("/skills/catalog", h.RegisterCatalog)
 	r.POST("/skills/catalog/:id/install", h.InstallCatalog)
 	r.DELETE("/skills/catalog/:id", h.DeleteCatalog)
+	r.GET("/skills/store/skills", h.SearchStore)
+	r.GET("/skills/store/categories", h.ListStoreCategories)
+	r.POST("/skills/store/register", h.RegisterStoreSkill)
 	return r
 }
 

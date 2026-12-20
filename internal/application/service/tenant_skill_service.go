@@ -87,6 +87,10 @@ type TenantSkillService struct {
 	// default; tests inject httptest clients.
 	sourceHTTP *http.Client
 
+	// skillStoreBase overrides the SkillHub store API origin. Empty means the
+	// public api.skillhub.cn host; tests point it at an httptest server.
+	skillStoreBase string
+
 	// cleanupTimeout bounds one piece of compensating work. Injectable so a
 	// test can let an install outlast it, which every real install does.
 	cleanupTimeout time.Duration

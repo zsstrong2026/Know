@@ -379,6 +379,8 @@
 
     <SkillFilesDrawer v-model:visible="filesDrawerVisible" :catalog-id="filesCatalogId"
       :skill-name="filesCatalogName" />
+
+    <SkillStoreDrawer v-model:visible="showStore" @registered="onStoreRegistered" />
   </div>
 </template>
 
@@ -389,6 +391,7 @@ import { AddIcon, DeleteIcon, FolderIcon } from 'tdesign-icons-vue-next'
 import { useI18n } from 'vue-i18n'
 import SandboxSkillsPanel from '@/components/SandboxSkillsPanel.vue'
 import SkillFilesDrawer from '@/components/SkillFilesDrawer.vue'
+import SkillStoreDrawer from '@/components/SkillStoreDrawer.vue'
 import SandboxBackendBadge from '@/components/settings/SandboxBackendBadge.vue'
 import SettingDrawer from '@/components/settings/SettingDrawer.vue'
 import ModelSelector from '@/components/ModelSelector.vue'
@@ -408,6 +411,7 @@ import {
   type SkillCatalogInstall,
   type SkillCatalogItem,
   type SkillCatalogRegisterResult,
+  type SkillStoreItem,
 } from '@/api/skill'
 import { useSkillInstallerModel } from '@/composables/useSkillInstallerModel'
 import { useAssistantDataChange } from '@/utils/assistantDataChange'
@@ -455,6 +459,7 @@ const query = ref('')
 const filteredCatalog = computed(() => catalog.value.filter((item) => matchesResourceQuery(item, query.value)))
 const focusedCatalogId = ref('')
 const deletingId = ref('')
+const showStore = ref(false)
 const showAdd = ref(false)
 const showInstall = ref(false)
 const showManage = ref(false)
@@ -1003,6 +1008,29 @@ async function openAdd() {
   showAdd.value = true
 }
 
+function openStore() {
+  showStore.value = true
+}
+
+// 商店下载完成后直接进入现有向导第 2 步，选择沙箱并安装。
+async function onStoreRegistered(payload: { result: SkillCatalogRegisterResult; item: SkillStoreItem }) {
+  showStore.value = false
+  const registered = catalogFromRegister(payload.result, payload.item.name)
+  if (!registered) {
+    await loadCatalog()
+    return
+  }
+  resetAddWizard()
+  registeredCatalog.value = registered
+  addTargetIds.value = defaultAddTargets()
+  addStep.value = 1
+  void loadInstallerModel()
+  showAdd.value = true
+  MessagePlugin.success(t('settings.skills.registerAccepted'))
+  await loadCatalog()
+  syncRegisteredFromCatalog()
+}
+
 function canJumpAddStep(index: number) {
   if (index === addStep.value) return false
   return Boolean(registeredCatalog.value) || index < addStep.value
@@ -1365,7 +1393,7 @@ watch(busyPickTargets, (targets) => {
 onMounted(load)
 useAssistantDataChange(() => { void loadCatalog(true) }, { areas: ['skill'] })
 
-defineExpose({ openAdd })
+defineExpose({ openAdd, openStore })
 onUnmounted(() => {
   stopPoll()
   stopInstallProgress()

@@ -93,6 +93,64 @@ export function installSkillCatalog(catalogId: string, sandboxConfigIds: string[
   );
 }
 
+export interface SkillStoreItem {
+  slug: string;
+  namespace: string;
+  name: string;
+  description?: string;
+  owner?: string;
+  category?: string;
+  version?: string;
+  icon_url?: string;
+  downloads?: number;
+  stars?: number;
+}
+
+export interface SkillStorePage {
+  items: SkillStoreItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface SkillStoreCategory {
+  key: string;
+  name: string;
+}
+
+export interface SkillStoreQuery {
+  keyword?: string;
+  category?: string;
+  sortBy?: string;
+  order?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+// SkillHub 商店列表由后端代理请求（上游接口无 CORS 头，浏览器无法直连）。
+export function listSkillStore(query: SkillStoreQuery = {}) {
+  const params: Record<string, string | number> = {};
+  if (query.keyword?.trim()) params.keyword = query.keyword.trim();
+  if (query.category) params.category = query.category;
+  if (query.sortBy) params.sort_by = query.sortBy;
+  if (query.order) params.order = query.order;
+  if (query.page) params.page = query.page;
+  if (query.pageSize) params.page_size = query.pageSize;
+  return get<{ data: SkillStorePage }>('/api/v1/skills/store/skills', { params });
+}
+
+export function listSkillStoreCategories() {
+  return get<{ data: SkillStoreCategory[] }>('/api/v1/skills/store/categories');
+}
+
+// 下载商店技能并登记到工作区目录，后续复用现有向导选择沙箱安装。
+// 同名技能会被目录按名称覆盖，overwrite 为 true 时才允许覆盖。
+export function registerSkillCatalogFromStore(slug: string, namespace = '', overwrite = false) {
+  return post<{ data: SkillCatalogRegisterResult }>('/api/v1/skills/store/register', { slug, namespace, overwrite }, {
+    timeout: 2 * 60 * 1000,
+  });
+}
+
 export function deleteSkillCatalog(catalogId: string) {
   return del(`/api/v1/skills/catalog/${catalogId}`);
 }

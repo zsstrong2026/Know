@@ -6,11 +6,18 @@
           <ResourceIcon type="toolbox" :size="24" />
           {{ t('toolbox.title') }}
         </h2>
-        <t-button v-if="selectedItem && 'action' in selectedItem" variant="text" theme="default" size="small"
-          class="toolbox-action" style="--wails-draggable: no-drag" @click="panel?.openAdd?.()">
-          <template #icon><t-icon :name="selectedItem.icon" size="16px" /></template>
-          {{ t(selectedItem.action) }}
-        </t-button>
+        <div v-if="selectedItem" class="toolbox-title-actions" style="--wails-draggable: no-drag">
+          <t-button v-if="selectedItem.key === 'skills'" variant="text" theme="default" size="small"
+            class="toolbox-action" @click="panel?.openStore?.()">
+            <template #icon><t-icon name="shop" size="16px" /></template>
+            {{ t('settings.skills.store.entry') }}
+          </t-button>
+          <t-button v-if="'action' in selectedItem" variant="text" theme="default" size="small"
+            class="toolbox-action" @click="panel?.openAdd?.()">
+            <template #icon><t-icon :name="selectedItem.icon" size="16px" /></template>
+            {{ t(selectedItem.action) }}
+          </t-button>
+        </div>
       </div>
       <p class="toolbox-subtitle" style="--wails-draggable: drag">
         {{ t(selectedItem?.description ?? 'toolbox.description') }}
@@ -83,7 +90,7 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const browserConnection = useBrowserConnectionStore()
 const capabilities = useDeploymentCapabilitiesStore()
-const panel = ref<{ openAdd?: () => void } | null>(null)
+const panel = ref<{ openAdd?: () => void; openStore?: () => void } | null>(null)
 const counts = reactive<Partial<Record<ToolboxSection, number>>>({})
 const requestedSection = computed(() => typeof route.params.section === 'string' ? route.params.section : '')
 const sandboxId = computed(() => typeof route.query.sandboxId === 'string' ? route.query.sandboxId : '')
@@ -158,6 +165,13 @@ watch(() => visibleItems.value.map((item) => item.key), (keys, previous = []) =>
   align-items: center;
   justify-content: space-between;
   gap: var(--app-space-4);
+}
+
+.toolbox-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .toolbox-action.t-button {
