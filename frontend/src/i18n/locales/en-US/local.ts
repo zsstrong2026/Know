@@ -202,7 +202,12 @@ export default {
       "noRunYet": "No runs yet — use “Launch” first",
       "title": "Items",
       "desc": "Work items, execution status and progress",
-      "empty": "No items yet"
+      "empty": "No items yet",
+      "templateCustom": "Specific template",
+      "templateDefault": "Follow default",
+      "templateManual": "Manual item",
+      "allTemplateMode": "All template modes",
+      "manualCannotLaunch": "This is a manual item (no template). Bind a template before launching."
     },
     "templates": {
       "title": "Templates",
@@ -289,7 +294,80 @@ export default {
       "seedQuestion": "AI breakdown record",
       "created": "Item created",
       "createFailed": "Failed to create the item",
-      "untitled": "Untitled item"
+      "untitled": "Untitled item",
+      "tplMatch": {
+        "blockTitle": "Suggested template",
+        "statusMatched": "Match",
+        "statusNoTemplate": "No suitable template",
+        "statusOutOfBoundary": "Beyond template capability",
+        "loading": "Matching templates…",
+        "loadingShort": "Matching",
+        "failed": "Template matching is unavailable. Choose a template manually.",
+        "retry": "Match again",
+        "adopt": "Use",
+        "adopted": "Selected",
+        "useClosest": "Use this template",
+        "primaryTag": "Best",
+        "altTag": "Alternative",
+        "missingItem": "Missing {item}",
+        "autoSelected": "Preselected \"{name}\" from AI suggestion. You can change it anytime.",
+        "keptManual": "You picked a template manually; AI suggestion will not override it.",
+        "hintKeptDefault": "You chose Follow project default; AI suggestion will not override it.",
+        "hintKeptNone": "You chose No template; AI suggestion will not override it.",
+        "manualTag": "Manual selection",
+        "noTemplateBody": "This item is within template capability, but no matching template exists yet.",
+        "noTemplateEmpty": "No flow template is available yet. Create a manual item first or add a template.",
+        "libraryEmptyTitle": "No flow template yet",
+        "libraryEmptyPill": "No template available",
+        "closest": "Closest template: {name}",
+        "diff": "Differences",
+        "createTemplate": "Create template from this item",
+        "createAnywayWeak": "Create template from this item (not recommended)",
+        "suggestionsTitle": "Suggested next steps",
+        "suggestions": {
+          "create_without_template": "Create as a manual item (no template)",
+          "adjust_scope": "Clarify scope, deliverable and completion criteria",
+          "split_into_sub_items": "Split into sub-items, each with its own template"
+        },
+        "metaMatched": "1 best match",
+        "metaMatchedWithAlt": "1 best · {n} alternatives",
+        "draftHint": "Pre-matched from title and initial idea · Clarify with AI for better accuracy",
+        "outReason": {
+          "no_deliverable": "No deliverable or completion criteria",
+          "one_off": "One-off task that doesn't need a reusable flow",
+          "unsupported_capability": "Requires capabilities templates don't support"
+        },
+        "aiMatchEntry": "AI match",
+        "tplCreatedDraft": "Template created as draft. Publish it to use it in the template dropdown.",
+        "unavailable": "This suggested template is unavailable. Choose one manually."
+      },
+      "tpl": {
+        "modeDefault": "Follow project default template: {name}",
+        "modeDefaultUnset": "Follow project default template (not configured)",
+        "modeNone": "No template (record only, no execution)",
+        "modeCustomGroup": "Specific template",
+        "hintDefault": "Will use project default template \"{name}\"",
+        "hintDefaultUnset": "Project default template is not configured. Pick a template or create a manual item.",
+        "hintManualNone": "Manual item · Track and progress manually, no SOP execution",
+        "confirmManual": "Create as manual item",
+        "confirmManualToast": "Created as a manual item (SOP execution is not triggered)",
+        "bindTemplate": "Bind template",
+        "shapeSingleStep": "Single-step generation",
+        "shapeReviewLoop": "Generate → human confirm → rework",
+        "shapeMultiStep": "Multi-step → summary report",
+        "shapeIterativeLoop": "Iterative loop → rework until pass",
+        "shapeReqSingleStep": "Keep one AI generation node and declare a deliverable check",
+        "shapeReqReviewLoop": "Add a human approval gate after generation that reworks upstream on rejection",
+        "shapeReqMultiStep": "Run steps serially and summarize into a readable deliverable at the end",
+        "shapeReqIterativeLoop": "Rework between implementation and test/review until checks pass",
+        "prefillNoSteps": "Split the goal into 2–4 independently verifiable steps",
+        "prefillGoalFallback": "Complete based on the item goal",
+        "prefillInputs": "Title, initial idea",
+        "prefillInputsWithAttachments": "Title, initial idea, attachments: {attachments}",
+        "prefillDeliverable": "Provide verifiable deliverables based on the goal",
+        "prefillAcceptanceFallback": "Add criteria to judge completion",
+        "prefillTemplate": "Design a reusable flow template for the following item:\n[Item] {title} (type: {kind})\n[Goal] {goal}\n[Known inputs] {inputs}\n[Expected deliverables] {deliverable}\n[Acceptance] {acceptance}\n[Suggested steps]\n{steps}\n[Failure & rework] Complete per step; route rework to upstream nodes via failure strategy instead of reverse edges.\n[Skeleton] Organize as \"{shape}\": {shapeReq}."
+      }
     },
     "drawer": {
       "title": "Item detail",
@@ -407,8 +485,8 @@ export default {
       "aiLabel": "AI orchestration prompt",
       "aiOptional": "Optional",
       "aiPlaceholder": "Describe the workflow you want; a first draft is generated after creation",
-      "aiHint": "Pick an industry example or write your own prompt; a draft workflow is generated right after creation and can be refined on the canvas.",
-      "aiExamples": "Industry examples",
+      "aiHint": "Pick a flow shape example or write your own prompt; a draft workflow is generated right after creation and can be refined on the canvas.",
+      "aiExamples": "Flow shape examples",
       "aiExampleProduct": "Product",
       "aiExampleSoftware": "Engineering",
       "aiExampleMarketing": "Marketing",
@@ -437,7 +515,11 @@ export default {
         "data": "Design a business data analysis workflow:\n1. Metric alignment: confirm analysis scope, metric definitions and data sources\n2. Data preparation and validation: organize analysis data from user-provided data or knowledge base materials, and route by data quality (route: ok / needs_manual)\n3. Branch handling: ok goes to multi-dimensional analysis; needs_manual goes to manual data completion; join both branches before conclusion review (join node uses none_failed_min_one_success)\n4. Conclusion review: manual confirmation that conclusions match business reality; rejected conclusions go back to multi-dimensional analysis\n5. Report output and archive: generate the analysis report and archive it to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
         "education": "Design a training course development workflow:\n1. Training needs analysis: clarify audience, skill gaps and learning objectives\n2. Curriculum design: split into modules and sessions with matching teaching methods\n3. Material production: produce handouts, cases and exercises\n4. Dry-run review: manual review of the dry run; rejected reviews go back to material production\n5. Launch and archive: organize course launch materials and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
         "content": "Design a content creation and publishing workflow:\n1. Topic planning: define the topic, target readers and key points\n2. Material collection: search references and organize citations\n3. First draft: produce a complete draft\n4. Editorial review: manual review of facts, compliance and tone; rejected drafts go back to first draft\n5. Publish preparation and archive: generate a publishing checklist, record the publish link and data collection plan, and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
-        "security": "Design a security incident response workflow:\n1. Incident intake: consolidate alert information and identify incident type, impact scope and severity basis\n2. Initial assessment: analyze likely root cause and impact, separating confirmed facts from inferences, and route by severity (route: critical / normal)\n3. Branch response: critical goes to urgent response plan; normal goes to standard response plan; join both branches before response confirmation (join node uses none_failed_min_one_success)\n4. Response confirmation: manual confirmation of the response plan and execution; rejected plans go back to response plan\n5. Retro and archive: output the incident report, response timeline and improvements, and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges)."
+        "security": "Design a security incident response workflow:\n1. Incident intake: consolidate alert information and identify incident type, impact scope and severity basis\n2. Initial assessment: analyze likely root cause and impact, separating confirmed facts from inferences, and route by severity (route: critical / normal)\n3. Branch response: critical goes to urgent response plan; normal goes to standard response plan; join both branches before response confirmation (join node uses none_failed_min_one_success)\n4. Response confirmation: manual confirmation of the response plan and execution; rejected plans go back to response plan\n5. Retro and archive: output the incident report, response timeline and improvements, and archive them to the knowledge base\nFill in artifacts and failure policies for every step (express rework via the failure policy pointing to an upstream step; do not draw backward edges).",
+        "single_step": "Design a single-step generation flow:\n1. One agent step produces the deliverable\n2. Declare a deliverable check (file exists and is non-empty, or contains keywords)\nNo human gate; keep it as the minimal usable template.",
+        "review_loop": "Design a \"generate → human confirm → rework\" flow:\n1. Generate: produce the deliverable\n2. Human confirm: approval gate that reworks the previous step if rejected\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "multi_step": "Design a multi-step serial flow that summarizes a report:\n1. Research/analysis: collect and organize information\n2. Extract key findings and conclusions\n3. Summarize into a readable final report\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "iterative_loop": "Design an iterative loop flow with only 3 nodes (express the loop with rework strategy; do NOT unroll iterations into multiple nodes):\n1. Produce v1: implement and output the first version\n2. Verify: test or review v1; on failure, use the failure strategy to rework the previous step\n3. Close out: finalize and archive after verification passes\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges)."
       },
       "newName": "Untitled flow",
       "empty": "No templates yet",
@@ -470,7 +552,11 @@ export default {
       "deleteTitle": "Delete this template?",
       "deleteBody": "“{name}” will be deleted; templates referenced by runs are rejected by the server.",
       "deleted": "Template deleted",
-      "deleteFailed": "Failed to delete"
+      "deleteFailed": "Failed to delete",
+      "aiExampleSingleStep": "Single-step generation",
+      "aiExampleReviewLoop": "Generate → human confirm → rework",
+      "aiExampleMultiStep": "Multi-step → summary report",
+      "aiExampleIterativeLoop": "Iterative loop → rework until pass"
     },
     "runsList": {
       "title": "Runs",
@@ -2403,10 +2489,22 @@ export default {
     },
     "backlinks": {
       "title": "Backlinks",
-      "hint": "These items mention this item title in their body. Single-character titles are excluded.",
+      "hint": "\"Links\" are explicit [[ references; \"Mentions\" are titles that appear in the body (single-character titles are excluded).",
       "empty": "No items reference it yet",
       "done": "Done",
-      "failed": "Failed to load, please try again"
+      "failed": "Failed to load, please try again",
+      "linksGroup": "Links",
+      "mentionsGroup": "Mentions",
+      "linksEmpty": "No items link to it yet",
+      "mentionsEmpty": "No items mention it yet",
+      "linkDeleted": "Target deleted",
+      "anchorMissing": "Original heading no longer exists"
+    },
+    "linkPicker": {
+      "placeholder": "Search items to link",
+      "empty": "No linkable items found",
+      "headingPlaceholder": "Choose a heading (optional)",
+      "headingEmpty": "This item has no headings"
     },
     "tags": {
       "title": "Tags",
@@ -2908,6 +3006,8 @@ export default {
     },
     "editor": {
       "back": "Back to Inkwell",
+      "typewriter": "Typewriter",
+      "typewriterHint": "Keeps the line you are editing vertically centered as you type and scrolls the page automatically. Applies to document view only.",
       "loading": "Loading canvas…",
       "loadFailed": "Failed to load the canvas",
       "notFound": "Item not found or already deleted",

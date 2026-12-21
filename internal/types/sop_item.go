@@ -36,6 +36,30 @@ const (
 	SopSplitSourceTemplate = "template"
 )
 
+// ---- 常量：事项模板方式三态 ----
+// custom=指定模板（template_id 必填）；default=跟随项目默认模板；none=不挂模板（手动事项，不可触发）。
+const (
+	SopTemplateModeCustom  = "custom"
+	SopTemplateModeDefault = "default"
+	SopTemplateModeNone    = "none"
+)
+
+// NormalizeSopTemplateMode 归一化模板方式：非法值按 template_id 是否为空回落。
+func NormalizeSopTemplateMode(mode, templateID string) string {
+	switch strings.TrimSpace(mode) {
+	case SopTemplateModeCustom:
+		return SopTemplateModeCustom
+	case SopTemplateModeDefault:
+		return SopTemplateModeDefault
+	case SopTemplateModeNone:
+		return SopTemplateModeNone
+	}
+	if strings.TrimSpace(templateID) != "" {
+		return SopTemplateModeCustom
+	}
+	return SopTemplateModeDefault
+}
+
 // SopItem 工作项：8 态状态机 + 项目内编号 + 大需求两级拆分（is_big/parent_id/split_source）。
 type SopItem struct {
 	ID          string   `gorm:"type:varchar(36);primaryKey" json:"id"`
@@ -52,8 +76,10 @@ type SopItem struct {
 	Owner       string   `gorm:"type:varchar(200)" json:"owner"`
 	Tags        []string `gorm:"serializer:json" json:"tags"`
 	TemplateID  string   `gorm:"type:varchar(36)" json:"template_id"`
-	KBID        string   `gorm:"type:varchar(36)" json:"kb_id"`
-	KnowledgeID string   `gorm:"type:varchar(36)" json:"knowledge_id"`
+	// TemplateMode 模板方式：custom / default / none（见 SopTemplateMode* 常量）。
+	TemplateMode string `gorm:"type:varchar(16);default:default" json:"template_mode"`
+	KBID         string `gorm:"type:varchar(36)" json:"kb_id"`
+	KnowledgeID  string `gorm:"type:varchar(36)" json:"knowledge_id"`
 	// Outcome 产物结论（value/notes 等自由结构），DomainData 领域自定义字段。
 	Outcome    map[string]any `gorm:"serializer:json" json:"outcome"`
 	DomainData map[string]any `gorm:"serializer:json" json:"domain_data"`
@@ -124,6 +150,9 @@ func (it *SopItem) BeforeCreate(_ *gorm.DB) error {
 	}
 	if it.DomainData == nil {
 		it.DomainData = map[string]any{}
+	}
+	if it.TemplateMode == "" {
+		it.TemplateMode = NormalizeSopTemplateMode("", it.TemplateID)
 	}
 	return nil
 }
@@ -200,6 +229,8 @@ type SopItemFilter struct {
 	Source string `json:"source"`
 	Kind   string `json:"kind"`
 	Exec   string `json:"exec"`
+	// TemplateMode 按模板方式过滤：custom / default / none；空=不限。
+	TemplateMode string `json:"template_mode"`
 	// Scheduled 只筛「定时清单」相关行：true=已加入定时（schedule_status 非空），
 	// false=未加入，nil=不筛。「定时事项」tab 与「事项」tab 用同一个列表接口，靠它互斥。
 	Scheduled *bool   `json:"scheduled"`

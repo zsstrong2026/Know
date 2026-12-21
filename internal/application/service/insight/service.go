@@ -54,6 +54,10 @@ type Service struct {
 	models    ModelProvider
 	// profileDirty 供报告生成成功后置画像 dirty。可为 nil。
 	profileDirty ProfileDirtyMarker
+	// 个性探索：画像只读窄接口、联网搜索与默认搜索 provider；未注入时降级。
+	profileReader ProfileReader
+	webSearch     interfaces.WebSearchService
+	webProviders  interfaces.WebSearchProviderRepository
 }
 
 // ProfileDirtyMarker 是画像刷新的窄接口（避免 insight 包 import profile 包）。

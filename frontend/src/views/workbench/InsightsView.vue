@@ -1,12 +1,15 @@
 ﻿<template>
   <!-- 洞察：主题洞察 + 自我洞悉。视觉与 docs/design/insight-module-prototype.html 对齐 -->
   <div class="ins" :class="{ 'wb-paper': screen === 'home' }">
-    <!-- 主题洞察 / 自我洞悉 切换收进工作台顶栏（面包屑右侧），与其他模块的动作位一致 -->
+    <!-- 主题洞察 / 自我洞悉 / 个性探索 切换收进工作台顶栏（面包屑右侧），与其他模块的动作位一致 -->
     <Teleport v-if="screen === 'home'" to="[data-workbench-topbar-acts]">
       <div class="ins-mode" role="group" aria-label="洞察视图">
         <button :class="{ on: mode === 'topics' }" @click="setMode('topics')">主题洞察</button>
         <button :class="{ on: mode === 'self' }" @click="setMode('self')">
           <t-icon name="chart-analytics" size="13px" />自我洞悉<span class="ins-dot" />
+        </button>
+        <button :class="{ on: mode === 'explore' }" @click="setMode('explore')">
+          <t-icon name="star" size="13px" />个性探索<span class="ins-dot" />
         </button>
       </div>
     </Teleport>
@@ -14,8 +17,8 @@
     <!-- 容器查询边界：container-type 会让 fixed 弹窗改以本层为包含块，
          因此只包裹页面主体，弹窗留在外层保持全屏遮罩 -->
     <div class="ins-canvas">
-    <!-- 开篇简报：与最近 / 收藏 / 回声同一套纸感结构 -->
-    <section v-if="screen === 'home'" class="brief">
+    <!-- 开篇简报：与最近 / 收藏 / 回声同一套纸感结构（个性探索有自己的简报，不重复渲染） -->
+    <section v-if="screen === 'home' && mode !== 'explore'" class="brief">
       <div>
         <div class="eyebrow">
           <span class="pulse" />
@@ -55,7 +58,7 @@
     </section>
 
     <!-- 工具条：搜索 + 筛选胶囊 + 运行记录 + 视图切换 + 新建（设计稿 .toolbar） -->
-    <div v-if="screen === 'home'" class="ins-toolbar">
+    <div v-if="screen === 'home' && mode !== 'explore'" class="ins-toolbar">
       <label class="ins-search">
         <t-icon name="search" size="13px" />
         <input v-model="keyword" type="search" placeholder="搜索主题、结论或证据…" />
@@ -106,7 +109,8 @@
       </template>
     </div>
 
-    <header v-else class="ins-topbar" :class="{ compact: screen === 'report' }">
+    <!-- 子屏（运行 / 证据 / 报告）才显示返回顶栏；个性探索在 home 层自带完整页面，不能用 v-else 兜底 -->
+    <header v-if="screen !== 'home'" class="ins-topbar" :class="{ compact: screen === 'report' }">
       <div class="ins-topbar-main">
         <div class="ins-title-row">
           <button class="ins-icon-btn" @click="backHome"><t-icon name="chevron-left" size="16px" /></button>
@@ -553,7 +557,7 @@
     </div>
 
     <!-- ===== 自我洞悉 ===== -->
-    <div v-else class="report-layout">
+    <div v-else-if="mode === 'self'" class="report-layout">
       <div class="report-scroll">
         <div v-if="self?.content" class="self-wrap">
           <div class="self-hero">
@@ -776,6 +780,9 @@
         </div>
       </aside>
     </div>
+
+    <!-- ===== 个性探索 ===== -->
+    <InsightsExplore v-else-if="mode === 'explore'" @switch-mode="setMode" />
     </div>
 
     <!-- ===== 分析范围 ===== -->
@@ -1092,6 +1099,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { useInsightStore } from '@/stores/insight'
+import InsightsExplore from '@/views/workbench/components/InsightsExplore.vue'
 import { sanitizeHTML } from '@/utils/security'
 import { maskSensitiveTerms } from '@/workbench/insight-mask'
 import { plainAnswer } from '@/workbench/insight-plain'
@@ -1124,7 +1132,7 @@ const todayLabel = computed(() => {
   return `${now.getFullYear()} / ${pad(now.getMonth() + 1)} / ${pad(now.getDate())}`
 })
 
-const mode = ref<'topics' | 'self'>('topics')
+const mode = ref<'topics' | 'self' | 'explore'>('topics')
 const screen = ref<'home' | 'run' | 'evidence' | 'report'>('home')
 const keyword = ref('')
 /** 工具条胶囊：仅看有报告的主题（真实筛选，不做假交互） */
@@ -1547,12 +1555,15 @@ function toast(msg: string) {
   MessagePlugin.info(msg)
 }
 
-function setMode(next: 'topics' | 'self') {
+function setMode(next: 'topics' | 'self' | 'explore') {
   mode.value = next
   if (next === 'self') {
     screen.value = 'home'
     void store.loadSelf()
     void store.loadSelfMessages()
+  } else if (next === 'explore') {
+    // 个性探索在自身组件内加载概览，这里只保证回到首页层（顶部切换只在 home 显示）。
+    screen.value = 'home'
   }
 }
 

@@ -298,13 +298,34 @@ type WorkbenchLinkRepository interface {
 		ctx context.Context, tenantID uint64, ownerID, sourceItemID, text string, limit int,
 	) ([]string, error)
 	// ReplaceItemLinks 覆盖式重写 source 条目的 item 引用（事务内先删后插）。
+	// 按每个 target 的 LinkKind 落库（空值视为 mention）。
 	ReplaceItemLinks(
 		ctx context.Context, tenantID uint64, ownerID, sourceItemID string, targets []types.WorkbenchLinkTarget,
 	) error
-	// ListBacklinks 谁引用了 targetItem：返回引用方条目摘要，按更新时间倒序。
+	// ReplaceLinksByKind 只覆盖 source 条目指定 link_kind 的引用（显式 / 提及分开维护）。
+	ReplaceLinksByKind(
+		ctx context.Context, tenantID uint64, ownerID, sourceItemID, linkKind string,
+		targets []types.WorkbenchLinkTarget,
+	) error
+	// ListBacklinks 谁引用了 targetItem：显式链接在前、提及在后，每组最多 limit 条，
+	// 组内按引用方更新时间倒序。
 	ListBacklinks(
 		ctx context.Context, tenantID uint64, ownerID, targetItemID string, limit int,
 	) ([]*types.WorkbenchBacklink, error)
+	// ListActiveItemIDs 批量校验目标条目是否存在（deleted_at IS NULL）且属于当前 owner。
+	ListActiveItemIDs(ctx context.Context, tenantID uint64, ownerID string, ids []string) ([]string, error)
+	// ListActiveItemSummaries 批量取条目摘要（id / title / kind / updated_at），供链接解析接口用。
+	ListActiveItemSummaries(
+		ctx context.Context, tenantID uint64, ownerID string, ids []string,
+	) ([]*types.WorkbenchItem, error)
+	// UpdateItemHeadingIndex 写入条目正文标题索引（派生数据，不改 updated_at）。
+	UpdateItemHeadingIndex(
+		ctx context.Context, tenantID uint64, ownerID, itemID, headingIndexJSON string,
+	) error
+	// ListItemHeadingIndexes 批量读取标题索引（仅返回索引非空的条目）。
+	ListItemHeadingIndexes(
+		ctx context.Context, tenantID uint64, ownerID string, ids []string,
+	) (map[string]string, error)
 }
 
 // WorkbenchRelationRepository 智能关联召回所需的只读能力面。

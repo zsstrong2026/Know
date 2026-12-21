@@ -218,7 +218,7 @@ func containsParsing(status map[string]string) bool {
 	return false
 }
 
-// Archive 显式归档：把 Markdown 按 H2 拆成 part 并写入工作知识库。
+// Archive 显式归档：未超限的 Markdown 整篇写入，超限时按 H2 拆成 part 写入工作知识库。
 //
 // 幂等性依赖「同 source 同 part 只留一条 live 映射」：重复调用不会产生
 // 第二份知识；内容变化时才更新。

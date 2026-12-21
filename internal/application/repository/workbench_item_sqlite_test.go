@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS workbench_items (
     deleted_at DATETIME,
     thumbnail BLOB,
     thumbnail_content_type TEXT NOT NULL DEFAULT '',
-    thumbnail_version INTEGER NOT NULL DEFAULT 0
+    thumbnail_version INTEGER NOT NULL DEFAULT 0,
+    heading_index TEXT
 );
 
 CREATE TABLE IF NOT EXISTS workbench_item_versions (

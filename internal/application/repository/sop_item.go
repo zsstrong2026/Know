@@ -87,7 +87,7 @@ func (r *SopItemRepo) ListByProjectNo(ctx context.Context, tenantID uint64, proj
 // updated_at 随每次更新刷新，见 sopItemUpdateColumns。
 var sopItemEditableColumns = []string{
 	"title", "description", "kind", "priority", "source", "proposer", "owner",
-	"tags", "template_id", "kb_id", "knowledge_id", "outcome", "domain_data",
+	"tags", "template_id", "template_mode", "kb_id", "knowledge_id", "outcome", "domain_data",
 }
 
 // sopItemUpdateColumns 是 Update 实际下发的 SET 列：可编辑列 + updated_at。
@@ -385,6 +385,9 @@ func (r *SopItemRepo) ListWithDerived(
 	}
 	if f.Kind != "" {
 		q = q.Where("kind = ?", f.Kind)
+	}
+	if f.TemplateMode != "" {
+		q = q.Where("template_mode = ?", f.TemplateMode)
 	}
 	if f.ParentID != nil {
 		q = q.Where("parent_id = ?", *f.ParentID)

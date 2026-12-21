@@ -199,6 +199,8 @@ async function save() {
       sources: form.source,
       statuses: form.statusScope === 'todo' ? ['todo'] : ['todo', 'in_progress'],
       per_run_limit: form.limit,
+      // 抽屉里没有独立的启用开关，保存即视为启用；否则后端按零值存成 false，调度器永远扫不到
+      enabled: true,
     };
     if (form.freq !== 'cron') {
       payload.interval_key = form.freq;

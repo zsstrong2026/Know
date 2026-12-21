@@ -42,9 +42,8 @@
           {{ t('sop.tpl.aiLabel') }}
           <span class="stc-optional">{{ t('sop.tpl.aiOptional') }}</span>
         </span>
-        <!-- 行业示例：点选即整段填入下方输入框，用户再按自己的业务改 -->
+        <!-- 流程形态示例：四个并排一行，点选即整段填入下方输入框，用户再按自己的业务改 -->
         <div class="stc-examples" role="radiogroup" :aria-label="t('sop.tpl.aiExamples')">
-          <span class="stc-examples-label">{{ t('sop.tpl.aiExamples') }}</span>
           <button
             v-for="example in examples"
             :key="example.key"
@@ -95,6 +94,10 @@ const AI_MAX = 2000;
 const props = defineProps<{
   visible: boolean;
   creating?: boolean;
+  /** 预填描述（事项弹窗「用此事项新建模板」带入） */
+  prefillDescription?: string;
+  /** 预填 AI 编排提示词（事项弹窗按梳理结果组装） */
+  prefillAiPrompt?: string;
 }>();
 
 const emit = defineEmits<{
@@ -142,8 +145,9 @@ watch(
   (open) => {
     if (!open) return;
     name.value = '';
-    description.value = '';
-    aiPrompt.value = '';
+    // 预填只在打开时注入一次，用户随后可自由修改或清空
+    description.value = props.prefillDescription || '';
+    aiPrompt.value = props.prefillAiPrompt || '';
   },
   { immediate: true },
 );
@@ -195,27 +199,28 @@ function onConfirm() {
   font-size: var(--app-text-2xs);
 }
 
-/* 行业示例：小胶囊按钮，选中态沿用品牌淡底 + 描边 */
+/* 流程形态示例：四等分并排一行，文字过长时自动换行；选中态沿用品牌淡底 + 描边 */
 .stc-examples {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 2px;
 }
 
-.stc-examples-label {
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-2xs);
-}
-
 .stc-example {
-  padding: 2px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 6px;
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-pill);
   background: var(--td-bg-color-container);
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-2xs);
+  line-height: 1.35;
+  text-align: center;
+  word-break: break-word;
   cursor: pointer;
 
   &:hover:not(:disabled) {

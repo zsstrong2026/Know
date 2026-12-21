@@ -48,6 +48,17 @@ func (r *stubMCPEndpointRepo) GetByTokenHash(_ context.Context, hash string) (*t
 	return nil, nil
 }
 
+func (r *stubMCPEndpointRepo) ListByTenant(_ context.Context, tenantID uint64) ([]*types.MCPEndpoint, error) {
+	out := make([]*types.MCPEndpoint, 0, len(r.rows))
+	for _, ep := range r.rows {
+		if ep.TenantID == tenantID {
+			cp := *ep
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
+}
+
 func (r *stubMCPEndpointRepo) Update(_ context.Context, ep *types.MCPEndpoint) error {
 	cp := *ep
 	r.rows[ep.ID] = &cp
@@ -182,6 +193,36 @@ func TestMCPEndpointUpdateAcceptsAMultibyteName(t *testing.T) {
 		Name: &tooLong,
 	}); !isMCPEndpointBadRequest(err) {
 		t.Fatalf("rename to 256 characters must be a bad request, got %v", err)
+	}
+}
+
+func TestMCPEndpointListHidesInternalSOPEndpoints(t *testing.T) {
+	svc := newMCPEndpointServiceForTest(newStubMCPEndpointRepo(), nil)
+	ctx := context.Background()
+	tools := types.StringArray{types.MCPEndpointToolSearchKnowledge}
+
+	if _, _, err := svc.Create(ctx, 1, &types.MCPEndpoint{
+		Name: "我的端点", Enabled: true, Tools: tools,
+	}); err != nil {
+		t.Fatalf("create user endpoint: %v", err)
+	}
+	if _, _, err := svc.Create(ctx, 1, &types.MCPEndpoint{
+		Name: "sop:run-1:n1", Enabled: true, Tools: tools,
+	}); err != nil {
+		t.Fatalf("create internal endpoint: %v", err)
+	}
+	if _, _, err := svc.Create(ctx, 2, &types.MCPEndpoint{
+		Name: "sop:run-2:n1", Enabled: true, Tools: tools,
+	}); err != nil {
+		t.Fatalf("create other tenant endpoint: %v", err)
+	}
+
+	rows, err := svc.List(ctx, 1)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Name != "我的端点" {
+		t.Fatalf("list must hide internal SOP endpoints, got %+v", rows)
 	}
 }
 

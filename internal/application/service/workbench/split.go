@@ -27,12 +27,14 @@ const titleMaxRunes = 200
 // 单独抽出常量是为了让拆分函数不依赖 types 包的业务常量命名。
 const maxArchiveParts = types.WorkbenchMaxArchiveParts
 
-// splitArchiveMarkdown 按 H2 把 Markdown 拆成若干 part。
+// splitArchiveMarkdown 把 Markdown 拆成若干归档 part。
 //
 // 规则（§6.5）：
 //  1. 统一换行、TrimSpace；空内容报 400。
-//  2. 只有 fenced code block 之外的 `## ` 才开新 part；H1/H3 不拆。
-//  3. 没有 H2 时整篇一个 part。
+//  2. 全文不超过单篇上限时整篇一个 part：短文档归档到知识库应是一篇完整知识，
+//     不能因为写了几个 H2 小节就被拆成一堆碎片（如 AI 新建目标生成的决策记录）。
+//  3. 全文超限时才按 H2 拆：只有 fenced code block 之外的 `## ` 才开新 part；
+//     H1/H3 不拆；没有 H2 时整篇一个 part。
 //  4. 单 part 超限时按 空行 → 单行 → rune 边界 降级拆分；
 //     单个 fenced block 本身超限则报 413，不产生半截代码块。
 //  5. 最多 20 个 part，超过报 413。
@@ -41,6 +43,15 @@ func splitArchiveMarkdown(title, markdown string) ([]archivePart, error) {
 	normalized := normalizeMarkdown(markdown)
 	if strings.TrimSpace(normalized) == "" {
 		return nil, apperrors.NewBadRequestError("archive markdown is empty")
+	}
+
+	baseTitle := truncateTitle(strings.TrimSpace(title))
+	if utf8.RuneCountInString(normalized) <= partMarkdownMaxRunes {
+		return []archivePart{{
+			No:       1,
+			Title:    baseTitle,
+			Markdown: normalized,
+		}}, nil
 	}
 
 	rawSections, err := splitTopLevelH2(normalized)
@@ -61,7 +72,6 @@ func splitArchiveMarkdown(title, markdown string) ([]archivePart, error) {
 		return nil, apperrors.NewWorkbenchTooLarge(int64(maxArchiveParts), int64(len(expanded)))
 	}
 
-	baseTitle := truncateTitle(strings.TrimSpace(title))
 	total := len(expanded)
 	parts := make([]archivePart, 0, total)
 	for i, body := range expanded {

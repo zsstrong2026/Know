@@ -299,6 +299,8 @@ func DocumentProcessTimeout(cfg *Config) time.Duration {
 type WorkbenchConfig struct {
 	// Enabled 工作台总开关；关闭时不注册整个 /workbench 路由组。
 	Enabled bool `yaml:"enabled" json:"enabled"`
+	// LinksEnabled 墨匣显式双链子开关；nil 默认开启（跟随总开关），显式 false 关闭。
+	LinksEnabled *bool `yaml:"links_enabled" json:"links_enabled,omitempty"`
 	// TemplatesEnabled 文档模板开关；关闭时不注册 5 条模板路由，
 	// bootstrap 也不下发 templates_enabled，前端据此隐藏模板入口。
 	TemplatesEnabled bool `yaml:"templates_enabled" json:"templates_enabled"`
@@ -323,6 +325,14 @@ type WorkbenchConfig struct {
 // IsTemplateEnabled 报告文档模板是否开放；nil 视为关闭（发布门禁默认关）。
 func (w *WorkbenchConfig) IsTemplateEnabled() bool {
 	return w != nil && w.TemplatesEnabled
+}
+
+// IsLinksEnabled 报告墨匣显式双链是否开放；未配置默认开启，可显式关闭。
+func (w *WorkbenchConfig) IsLinksEnabled() bool {
+	if w == nil || w.LinksEnabled == nil {
+		return true
+	}
+	return *w.LinksEnabled
 }
 
 // ImageProcessingConfig 图像处理配置
@@ -1181,6 +1191,15 @@ func applyWorkbenchDefaults(cfg *Config) {
 		case "0", "false", "no", "off":
 			*item.target = false
 		}
+	}
+	// 显式双链默认开启：只有显式 0/false/no/off 才关闭。
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("WEKNORA_WORKBENCH_LINKS_ENABLED"))) {
+	case "1", "true", "yes", "on":
+		v := true
+		cfg.Workbench.LinksEnabled = &v
+	case "0", "false", "no", "off":
+		v := false
+		cfg.Workbench.LinksEnabled = &v
 	}
 }
 

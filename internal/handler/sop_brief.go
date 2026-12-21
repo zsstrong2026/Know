@@ -384,9 +384,9 @@ func (h *SOPHandler) RelaunchItem(c *gin.Context) {
 		sopAbort(c, err)
 		return
 	}
-	templateID := strings.TrimSpace(it.TemplateID)
-	if templateID == "" {
-		sopAbort(c, sopClientf("该事项还没有关联流程模板"))
+	templateID, err := h.items.LaunchTemplateFor(c.Request.Context(), tenantID, it)
+	if err != nil {
+		sopAbort(c, err)
 		return
 	}
 	run, err := h.runs2.Create(c.Request.Context(), tenantID, sopUserID(c), sop.CreateRunInput{

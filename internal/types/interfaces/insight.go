@@ -77,4 +77,38 @@ type InsightRepository interface {
 	SavePrivacy(
 		ctx context.Context, tenantID uint64, ownerID string, privacy *types.InsightPrivacy,
 	) error
+
+	// 个性探索：方向
+	CountExploreDirections(ctx context.Context, tenantID uint64, ownerID string) (int64, error)
+	CountExploreDirectionsUnscoped(ctx context.Context, tenantID uint64, ownerID string) (int64, error)
+	ListExploreDirections(ctx context.Context, tenantID uint64, ownerID string) ([]*types.InsightExploreDirection, error)
+	GetExploreDirection(ctx context.Context, tenantID uint64, ownerID, id string) (*types.InsightExploreDirection, error)
+	FindExploreDirectionByName(
+		ctx context.Context, tenantID uint64, ownerID, name string,
+	) (*types.InsightExploreDirection, error)
+	FindUnscopedExploreDirection(
+		ctx context.Context, tenantID uint64, ownerID, name string,
+	) (*types.InsightExploreDirection, error)
+	CreateExploreDirection(
+		ctx context.Context, tenantID uint64, ownerID string, dir *types.InsightExploreDirection,
+	) error
+	UpdateExploreDirection(
+		ctx context.Context, tenantID uint64, ownerID string, dir *types.InsightExploreDirection,
+	) error
+	DeleteExploreDirection(ctx context.Context, tenantID uint64, ownerID, id string) error
+	RestoreExploreDirection(ctx context.Context, tenantID uint64, ownerID, id string) error
+
+	// 个性探索：结果
+	CreateExploreResult(
+		ctx context.Context, tenantID uint64, ownerID string, result *types.InsightExploreResult,
+	) error
+	GetExploreResult(ctx context.Context, tenantID uint64, ownerID, id string) (*types.InsightExploreResult, error)
+	ListExploreResultsByDirection(
+		ctx context.Context, tenantID uint64, ownerID, directionID string, limit int,
+	) ([]*types.InsightExploreResult, error)
+	UpdateExploreResultFields(
+		ctx context.Context, tenantID uint64, ownerID, id string, fields map[string]interface{},
+	) error
+	DeleteExploreResult(ctx context.Context, tenantID uint64, ownerID, id string) error
+	DeleteExploreResultsByDirection(ctx context.Context, tenantID uint64, ownerID, directionID string) error
 }

@@ -178,6 +178,7 @@ func RegisterSOPRunRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGua
 func RegisterSOPAIRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacGuards) {
 	ai := g.apiKeyGroup(v1.Group("/sop"), apiKeyRunSOP(apiKeyFullAccess()))
 	ai.POST("/ai/breakdown", g.Contributor(), h.BreakdownItems)
+	ai.POST("/ai/match-template", g.Contributor(), h.MatchTemplate)
 	ai.POST("/ai/analyze-item", g.Contributor(), h.AnalyzeSopItem)
 	ai.POST("/ai/clarify-generate", g.Contributor(), h.GenerateItemClarifications)
 	ai.POST("/ai/review-flow", g.Contributor(), h.ReviewSopFlow)

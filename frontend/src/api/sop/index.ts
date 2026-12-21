@@ -139,6 +139,9 @@ export interface SopScheduleSkip {
 /** 定时暂停原因：manual=手动暂停、fails=连败止损、reopen=样板重开、dispatch=派发失败、once=一次性已完成。 */
 export type SchedulePauseReason = '' | 'manual' | 'fails' | 'reopen' | 'dispatch' | 'once';
 
+/** 模板方式：custom=指定模板；default=跟随项目默认；none=不挂模板（手动事项）。 */
+export type TemplateMode = 'custom' | 'default' | 'none';
+
 export interface SopItem {
   id: string;
   project_id: string;
@@ -153,6 +156,8 @@ export interface SopItem {
   owner: string;
   tags: string[];
   template_id: string;
+  /** 模板方式三态（后端存量已回填；缺省按 template_id 是否为空兼容）。 */
+  template_mode: TemplateMode;
   kb_id: string;
   knowledge_id: string;
   outcome: Record<string, unknown>;
@@ -309,6 +314,7 @@ export interface SopItemFilter {
   source?: string;
   kind?: string;
   exec_state?: string;
+  template_mode?: TemplateMode | '';
   parent_id?: string;
   /** true=只看已加入定时清单的事项，false=只看未加入，不传=全部。 */
   scheduled?: boolean;
@@ -326,6 +332,7 @@ export interface SopItemInput {
   owner?: string;
   tags?: string[];
   template_id?: string;
+  template_mode?: TemplateMode;
   kb_id?: string;
   outcome?: Record<string, unknown>;
   domain_data?: Record<string, unknown>;
@@ -818,6 +825,69 @@ export interface SopBreakdownCard {
   split_reason?: string;
   /** 本轮助手会话：下一轮追问带回去，模型才知道此前问过什么。 */
   session_id?: string;
+  /** 模板匹配结论（仅 breakdown 阶段返回；失败时可能缺失并带 template_match_error）。 */
+  template_match?: SopTemplateMatch;
+  template_match_error?: string;
+}
+
+// ---- 模板匹配（三态：matched / no_template / out_of_boundary）----
+
+export type TemplateMatchStatus = 'matched' | 'no_template' | 'out_of_boundary';
+
+export interface SopTemplateMissingInput {
+  key: string;
+  label: string;
+}
+
+export interface SopTemplateMatchCandidate {
+  template_id: string;
+  name: string;
+  reason: string;
+  missing_inputs: SopTemplateMissingInput[];
+}
+
+export interface SopTemplateMatchClosest {
+  template_id: string;
+  name: string;
+  diffs: string[];
+}
+
+export interface SopOutOfBoundaryReason {
+  code: string;
+  label: string;
+  detail: string;
+}
+
+export interface SopTemplateOutOfBoundary {
+  reasons: SopOutOfBoundaryReason[];
+  suggestions: string[];
+}
+
+export interface SopTemplateMatch {
+  basis: 'breakdown' | 'draft';
+  status: TemplateMatchStatus;
+  reason: string;
+  library_empty: boolean;
+  primary: SopTemplateMatchCandidate | null;
+  alternatives: SopTemplateMatchCandidate[];
+  closest: SopTemplateMatchClosest | null;
+  out_of_boundary: SopTemplateOutOfBoundary | null;
+  suggested_shape?: string;
+  template_count: number;
+}
+
+/** 独立模板匹配请求：未梳理（draft）或基于已有梳理结果（breakdown）。 */
+export interface SopMatchTemplateInput {
+  project_id: string;
+  title: string;
+  description?: string;
+  kind?: string;
+  attachments?: string[];
+  goal?: string;
+  acceptance?: string;
+  sub_items?: Pick<SopSubItem, 'title' | 'description'>[];
+  basis?: 'breakdown' | 'draft';
+  agent_id?: string;
 }
 
 export interface SopBreakdownInput {
@@ -1332,6 +1402,11 @@ export async function breakdownItems(input: SopBreakdownInput): Promise<SopBreak
   return post<{ data: SopBreakdownCard }>(`${SOP_BASE}/ai/breakdown`, input).then((r) => r.data);
 }
 
+/** 独立模板匹配（✦ AI 匹配 / 重新匹配）：返回三态结论，不落库。 */
+export async function matchTemplate(input: SopMatchTemplateInput): Promise<SopTemplateMatch> {
+  return post<{ data: SopTemplateMatch }>(`${SOP_BASE}/ai/match-template`, input).then((r) => r.data);
+}
+
 /**
  * AI 分析：跑一次分析并返回结论正文 + 会话 id。
  *
@@ -1492,7 +1567,10 @@ export async function generateClarifications(itemId: string): Promise<SopItemCla
 }
 
 export async function orchestrate(input: SopOrchestrateInput): Promise<SopFlowDraft | SopApplyOpsResult> {
-  return post<{ data: SopFlowDraft | SopApplyOpsResult }>(`${SOP_BASE}/ai/orchestrate`, input).then((r) => r.data);
+  // AI 整流程生成属于长耗时请求：后端在截断时可能自动重试一次，放宽到 8 分钟避免被前端提前掐断
+  return post<{ data: SopFlowDraft | SopApplyOpsResult }>(`${SOP_BASE}/ai/orchestrate`, input, {
+    timeout: 8 * 60 * 1000,
+  }).then((r) => r.data);
 }
 
 // ---- 连接凭据（外部动作 HTTP 鉴权） ----
@@ -1540,8 +1618,9 @@ export async function deleteConnectionCredential(id: string): Promise<void> {
 
 /** 生成前评审：只反馈流程问题与待确认项，不产出流程草稿、不改画布。 */
 export async function reviewFlow(input: SopFlowReviewInput): Promise<SopFlowReview> {
+  // 与整流程生成同口径放宽到 8 分钟，避免多节点复杂流程的评审被默认 30s 掐断
   return post<{ data: SopFlowReview }>(`${SOP_BASE}/ai/review-flow`, input, {
-    timeout: 3 * 60 * 1000,
+    timeout: 8 * 60 * 1000,
   }).then((r) => r.data);
 }
 
@@ -1568,7 +1647,13 @@ export async function runNow(projectId: string): Promise<void> {
 }
 
 export async function listTriggerLogs(projectId: string): Promise<SopTriggerLog[]> {
-  return get<{ data: SopTriggerLog[] }>(`${SOP_BASE}/projects/${projectId}/trigger-logs`).then((r) => r.data);
+  try {
+    return await get<{ data: SopTriggerLog[] }>(`${SOP_BASE}/projects/${projectId}/trigger-logs`).then((r) => r.data);
+  } catch (err) {
+    // 项目还没保存过触发规则时后端回 404（历史无从谈起）：这是初始态，视为空历史，避免整个配置加载被误判为失败
+    if ((err as { status?: number } | null)?.status === 404) return [];
+    throw err;
+  }
 }
 
 export async function listCredentials(): Promise<CLICredentialMasked[]> {

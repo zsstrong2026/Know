@@ -9,7 +9,11 @@
  * 纯逻辑，不依赖 Vue 与 DOM，方便单测。
  */
 import { WORKBENCH_ERROR, workbenchConflictVersion, workbenchErrorCode } from './error-code'
-import type { SaveWorkbenchContentResult } from '@/types/workbench'
+import type {
+  SaveWorkbenchContentResult,
+  WorkbenchExplicitLink,
+  WorkbenchHeadingRef,
+} from '@/types/workbench'
 
 /** 编辑后 2 秒写一次；与 P0 spike 的 AUTOSAVE_DELAY_MS 保持一致。 */
 export const SAVE_DELAY_MS = 2000
@@ -21,6 +25,10 @@ export interface SavePayload {
   ydoc: string
   textContent: string
   editorSchemaVersion: number
+  /** 显式链接清单；undefined 表示本次不改（非 page 来源或门禁关闭），空数组表示清空 */
+  links?: WorkbenchExplicitLink[]
+  /** 本文档标题索引；undefined 表示本次不改，空数组表示覆盖为空 */
+  headings?: WorkbenchHeadingRef[]
 }
 
 export interface SaveQueueOptions {
@@ -56,6 +64,8 @@ export type SaveFunction = (
     text_content: string
     client_id: string
     force?: boolean
+    links?: WorkbenchExplicitLink[]
+    headings?: WorkbenchHeadingRef[]
   },
 ) => Promise<SaveWorkbenchContentResult>
 
@@ -125,6 +135,8 @@ export function createSaveQueue(options: SaveQueueOptions): SaveQueue {
           text_content: payload.textContent,
           client_id: clientId,
           force,
+          ...(payload.links !== undefined ? { links: payload.links } : {}),
+          ...(payload.headings !== undefined ? { headings: payload.headings } : {}),
         })
         baseVersion = result.snapshot_version
         lastSavedAt = Date.now()

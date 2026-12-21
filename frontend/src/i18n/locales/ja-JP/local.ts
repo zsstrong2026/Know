@@ -202,7 +202,12 @@ export default {
       "noRunYet": "実行履歴がありません。まず「実行」を押してください",
       "title": "項目",
       "desc": "作業項目、実行状況、進捗",
-      "empty": "項目はまだありません"
+      "empty": "項目はまだありません",
+      "templateCustom": "Specific template",
+      "templateDefault": "Follow default",
+      "templateManual": "Manual item",
+      "allTemplateMode": "All template modes",
+      "manualCannotLaunch": "This is a manual item (no template). Bind a template before launching."
     },
     "templates": {
       "title": "テンプレート",
@@ -289,7 +294,80 @@ export default {
       "created": "項目を作成しました",
       "createFailed": "項目の作成に失敗しました",
       "untitled": "無題の項目",
-      "startMeeting": "まず会議で議論する"
+      "startMeeting": "まず会議で議論する",
+      "tplMatch": {
+        "blockTitle": "Suggested template",
+        "statusMatched": "Match",
+        "statusNoTemplate": "No suitable template",
+        "statusOutOfBoundary": "Beyond template capability",
+        "loading": "Matching templates…",
+        "loadingShort": "Matching",
+        "failed": "Template matching is unavailable. Choose a template manually.",
+        "retry": "Match again",
+        "adopt": "Use",
+        "adopted": "Selected",
+        "useClosest": "Use this template",
+        "primaryTag": "Best",
+        "altTag": "Alternative",
+        "missingItem": "Missing {item}",
+        "autoSelected": "Preselected \"{name}\" from AI suggestion. You can change it anytime.",
+        "keptManual": "You picked a template manually; AI suggestion will not override it.",
+        "hintKeptDefault": "You chose Follow project default; AI suggestion will not override it.",
+        "hintKeptNone": "You chose No template; AI suggestion will not override it.",
+        "manualTag": "Manual selection",
+        "noTemplateBody": "This item is within template capability, but no matching template exists yet.",
+        "noTemplateEmpty": "No flow template is available yet. Create a manual item first or add a template.",
+        "libraryEmptyTitle": "No flow template yet",
+        "libraryEmptyPill": "No template available",
+        "closest": "Closest template: {name}",
+        "diff": "Differences",
+        "createTemplate": "Create template from this item",
+        "createAnywayWeak": "Create template from this item (not recommended)",
+        "suggestionsTitle": "Suggested next steps",
+        "suggestions": {
+          "create_without_template": "Create as a manual item (no template)",
+          "adjust_scope": "Clarify scope, deliverable and completion criteria",
+          "split_into_sub_items": "Split into sub-items, each with its own template"
+        },
+        "metaMatched": "1 best match",
+        "metaMatchedWithAlt": "1 best · {n} alternatives",
+        "draftHint": "Pre-matched from title and initial idea · Clarify with AI for better accuracy",
+        "outReason": {
+          "no_deliverable": "No deliverable or completion criteria",
+          "one_off": "One-off task that doesn't need a reusable flow",
+          "unsupported_capability": "Requires capabilities templates don't support"
+        },
+        "aiMatchEntry": "AI match",
+        "tplCreatedDraft": "Template created as draft. Publish it to use it in the template dropdown.",
+        "unavailable": "This suggested template is unavailable. Choose one manually."
+      },
+      "tpl": {
+        "modeDefault": "Follow project default template: {name}",
+        "modeDefaultUnset": "Follow project default template (not configured)",
+        "modeNone": "No template (record only, no execution)",
+        "modeCustomGroup": "Specific template",
+        "hintDefault": "Will use project default template \"{name}\"",
+        "hintDefaultUnset": "Project default template is not configured. Pick a template or create a manual item.",
+        "hintManualNone": "Manual item · Track and progress manually, no SOP execution",
+        "confirmManual": "Create as manual item",
+        "confirmManualToast": "Created as a manual item (SOP execution is not triggered)",
+        "bindTemplate": "Bind template",
+        "shapeSingleStep": "Single-step generation",
+        "shapeReviewLoop": "Generate → human confirm → rework",
+        "shapeMultiStep": "Multi-step → summary report",
+        "shapeIterativeLoop": "Iterative loop → rework until pass",
+        "shapeReqSingleStep": "Keep one AI generation node and declare a deliverable check",
+        "shapeReqReviewLoop": "Add a human approval gate after generation that reworks upstream on rejection",
+        "shapeReqMultiStep": "Run steps serially and summarize into a readable deliverable at the end",
+        "shapeReqIterativeLoop": "Rework between implementation and test/review until checks pass",
+        "prefillNoSteps": "Split the goal into 2–4 independently verifiable steps",
+        "prefillGoalFallback": "Complete based on the item goal",
+        "prefillInputs": "Title, initial idea",
+        "prefillInputsWithAttachments": "Title, initial idea, attachments: {attachments}",
+        "prefillDeliverable": "Provide verifiable deliverables based on the goal",
+        "prefillAcceptanceFallback": "Add criteria to judge completion",
+        "prefillTemplate": "Design a reusable flow template for the following item:\n[Item] {title} (type: {kind})\n[Goal] {goal}\n[Known inputs] {inputs}\n[Expected deliverables] {deliverable}\n[Acceptance] {acceptance}\n[Suggested steps]\n{steps}\n[Failure & rework] Complete per step; route rework to upstream nodes via failure strategy instead of reverse edges.\n[Skeleton] Organize as \"{shape}\": {shapeReq}."
+      }
     },
     "drawer": {
       "title": "項目の詳細",
@@ -407,8 +485,8 @@ export default {
       "aiLabel": "AI 編成プロンプト",
       "aiOptional": "任意",
       "aiPlaceholder": "希望するフローを記述してください。作成後に初版が自動生成されます",
-      "aiHint": "業界の例を選ぶかプロンプトを書き換えてください。作成直後にフローの下書きが自動生成され、キャンバス上で調整できます。",
-      "aiExamples": "業界別の例",
+      "aiHint": "フローの形態例を選ぶかプロンプトを書き換えてください。作成直後にフローの下書きが自動生成され、キャンバス上で調整できます。",
+      "aiExamples": "フロー形態の例",
       "aiExampleProduct": "製品納品",
       "aiExampleSoftware": "ソフト開発",
       "aiExampleMarketing": "マーケティング",
@@ -437,7 +515,11 @@ export default {
         "data": "経営データ分析フローを設計してください：\n1. 指標定義の統一：分析範囲・指標定義・データソースを確認\n2. データ整理と検証：ユーザー提供データまたはナレッジベース資料から分析データを整理し、欠損と異常を明示\n3. 多次元分析：業務軸で分解し異常と機会を特定\n4. 結論レビュー：人による確認で分析結論が業務実態に合うか確認、不合格時は多次元分析へ差し戻し\n5. レポート出力と保管：分析レポートを作成しナレッジベースへ保管\n各ステップの成果物と失敗ポリシーを補完してください（差し戻しは失敗ポリシーで上流ステップを指定し、逆方向の線は引かないこと）。",
         "education": "研修コース開発フローを設計してください：\n1. 研修ニーズ分析：対象者・スキルギャップ・学習目標を明確化\n2. カリキュラム設計：モジュールと時限に分割し教授法を対応付け\n3. 教材制作：講義資料・事例・演習問題を出力\n4. 模擬講義レビュー：人によるレビュー、不合格時は教材制作へ差し戻し\n5. 公開と保管：コース公開用資料を整理しナレッジベースへ保管\n各ステップの成果物と失敗ポリシーを補完してください（差し戻しは失敗ポリシーで上流ステップを指定し、逆方向の線は引かないこと）。",
         "content": "コンテンツ制作・公開フローを設計してください：\n1. テーマ企画：テーマ・想定読者・主旨を決定\n2. 素材収集：資料を検索し引用元を整理\n3. 初稿執筆：完全な初稿を作成\n4. 編集レビュー：事実・コンプライアンス・文体を人による確認、不合格時は初稿執筆へ差し戻し\n5. 公開準備と保管：公開チェックリストを作成し、公開リンクとデータ回収計画を記録してナレッジベースへ保管\n各ステップの成果物と失敗ポリシーを補完してください（差し戻しは失敗ポリシーで上流ステップを指定し、逆方向の線は引かないこと）。",
-        "security": "セキュリティインシデント対応フローを設計してください：\n1. インシデント情報整理：アラート情報を集約し、インシデント種別・影響範囲・深刻度の根拠を識別\n2. 初動調査：推定原因と影響範囲を分析し、確認済み事実と推測を区分\n3. 対応方案：隔離・遮断などの応急対応手順とリスク説明を提示\n4. 対応確認：人による確認で対応方案を確認・実行、不合格時は対応方案へ差し戻し\n5. 振り返りと保管：インシデント報告、対応タイムライン、改善項目を出力しナレッジベースへ保管\n各ステップの成果物と失敗ポリシーを補完してください（差し戻しは失敗ポリシーで上流ステップを指定し、逆方向の線は引かないこと）。"
+        "security": "セキュリティインシデント対応フローを設計してください：\n1. インシデント情報整理：アラート情報を集約し、インシデント種別・影響範囲・深刻度の根拠を識別\n2. 初動調査：推定原因と影響範囲を分析し、確認済み事実と推測を区分\n3. 対応方案：隔離・遮断などの応急対応手順とリスク説明を提示\n4. 対応確認：人による確認で対応方案を確認・実行、不合格時は対応方案へ差し戻し\n5. 振り返りと保管：インシデント報告、対応タイムライン、改善項目を出力しナレッジベースへ保管\n各ステップの成果物と失敗ポリシーを補完してください（差し戻しは失敗ポリシーで上流ステップを指定し、逆方向の線は引かないこと）。",
+        "single_step": "Design a single-step generation flow:\n1. One agent step produces the deliverable\n2. Declare a deliverable check (file exists and is non-empty, or contains keywords)\nNo human gate; keep it as the minimal usable template.",
+        "review_loop": "Design a \"generate → human confirm → rework\" flow:\n1. Generate: produce the deliverable\n2. Human confirm: approval gate that reworks the previous step if rejected\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "multi_step": "Design a multi-step serial flow that summarizes a report:\n1. Research/analysis: collect and organize information\n2. Extract key findings and conclusions\n3. Summarize into a readable final report\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "iterative_loop": "Design an iterative loop flow with only 3 nodes (express the loop with rework strategy; do NOT unroll iterations into multiple nodes):\n1. Produce v1: implement and output the first version\n2. Verify: test or review v1; on failure, use the failure strategy to rework the previous step\n3. Close out: finalize and archive after verification passes\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges)."
       },
       "newName": "無題のフロー",
       "empty": "テンプレートはありません",
@@ -470,7 +552,11 @@ export default {
       "deleteTitle": "テンプレートを削除しますか？",
       "deleteBody": "「{name}」を削除します。実行から参照されているテンプレートは削除できません。",
       "deleted": "テンプレートを削除しました",
-      "deleteFailed": "削除に失敗しました"
+      "deleteFailed": "削除に失敗しました",
+      "aiExampleSingleStep": "Single-step generation",
+      "aiExampleReviewLoop": "Generate → human confirm → rework",
+      "aiExampleMultiStep": "Multi-step → summary report",
+      "aiExampleIterativeLoop": "Iterative loop → rework until pass"
     },
     "runsList": {
       "title": "実行履歴",
@@ -2211,10 +2297,22 @@ export default {
     },
     "backlinks": {
       "title": "被リンク",
-      "hint": "これらのアイテムの本文に、このアイテムのタイトルが登場します（1 文字のタイトルは対象外）。",
+      "hint": "「リンク」は [[ で明示的に作成された参照です。「言及」は本文にこのアイテムのタイトルが登場したものです（1 文字のタイトルは対象外）。",
       "empty": "まだ参照しているアイテムはありません",
       "done": "完了",
-      "failed": "読み込みに失敗しました。もう一度お試しください"
+      "failed": "読み込みに失敗しました。もう一度お試しください",
+      "linksGroup": "リンク",
+      "mentionsGroup": "言及",
+      "linksEmpty": "まだリンクしているアイテムはありません",
+      "mentionsEmpty": "まだ言及しているアイテムはありません",
+      "linkDeleted": "リンク先は削除されました",
+      "anchorMissing": "元の見出しは存在しません"
+    },
+    "linkPicker": {
+      "placeholder": "リンクするアイテムを検索",
+      "empty": "リンクできるアイテムが見つかりません",
+      "headingPlaceholder": "見出しを選択（任意）",
+      "headingEmpty": "このアイテムには見出しがありません"
     },
     "tags": {
       "title": "タグ",
@@ -2716,6 +2814,8 @@ export default {
     },
     "editor": {
       "back": "インクウェルに戻る",
+      "typewriter": "タイプライター",
+      "typewriterHint": "オンにすると、入力中の行が常にページの垂直中央に保たれ、入力に合わせて自動スクロールします。ドキュメント表示でのみ有効です。",
       "loading": "キャンバスを読み込み中…",
       "loadFailed": "キャンバスの読み込みに失敗しました",
       "notFound": "アイテムが存在しないか、削除されています",

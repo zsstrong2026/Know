@@ -61,9 +61,14 @@ func (s *Service) SaveContent(
 		return nil, mapSaveError(err, version, updatedAt)
 	}
 
-	// 反向链接（P2-4 的 §P4-2「页内提及」）：保存成功后重算，失败只记日志。
+	// 标题索引是派生数据：nil 不改、数组覆盖；失败只记日志。
+	if req.Headings != nil {
+		s.syncHeadingIndex(ctx, tenantID, ownerID, itemID, req.Headings)
+	}
+
+	// 反向链接（自动提及 + 显式双链）：保存成功后重算，失败只记日志。
 	// 放在事务外、返回前：它不能影响保存结果，但也不值得为它起 goroutine。
-	s.syncItemLinks(ctx, tenantID, ownerID, itemID, req.TextContent)
+	s.syncItemLinks(ctx, tenantID, ownerID, itemID, req, s.linksEnabled)
 
 	checkpointed := req.Force
 	if !req.Force {

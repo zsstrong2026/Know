@@ -147,7 +147,19 @@ func (s *mcpEndpointService) Get(ctx context.Context, tenantID uint64, id string
 }
 
 func (s *mcpEndpointService) List(ctx context.Context, tenantID uint64) ([]*types.MCPEndpoint, error) {
-	return s.repo.ListByTenant(ctx, tenantID)
+	rows, err := s.repo.ListByTenant(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	// SOP 运行节点签发的内部端点（sop:<run>:<node>）只供沙箱 CLI 使用，
+	// 不出现在「已发布的端点」列表里。
+	out := make([]*types.MCPEndpoint, 0, len(rows))
+	for _, ep := range rows {
+		if ep != nil && !types.IsInternalMCPEndpointName(ep.Name) {
+			out = append(out, ep)
+		}
+	}
+	return out, nil
 }
 
 func (s *mcpEndpointService) Update(

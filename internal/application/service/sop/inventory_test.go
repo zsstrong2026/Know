@@ -106,6 +106,51 @@ func TestRealInventoryLoadsAgentsAndRoleScopes(t *testing.T) {
 	require.Contains(t, block, "写作助手（r2）：不使用技能")
 }
 
+// 内置智能体（builtin-*）不得进入 SOP 执行角色清单与角色技能范围。
+func TestRealInventoryExcludesBuiltinAgents(t *testing.T) {
+	inv, err := NewRealInventory(stubMCPs{}, stubSkills{}).WithRoles(stubRoleLister{roles: []*types.CustomAgent{
+		{ID: types.BuiltinSmartReasoningID, Name: "智能推理", IsBuiltin: true},
+		{ID: "builtin-quick-answer", Name: "快速问答"},
+		{ID: "r1", Name: "产品助理"},
+	}}).Inventory(context.Background(), 1)
+	require.NoError(t, err)
+	require.Len(t, inv.Agents, 1)
+	require.Equal(t, "r1", inv.Agents[0].ID)
+	require.NotContains(t, inv.RoleScopes, types.BuiltinSmartReasoningID)
+	require.NotContains(t, inv.RoleScopes, "builtin-quick-answer")
+	require.NotContains(t, InventoryPromptBlock(inv), types.BuiltinSmartReasoningID)
+}
+
+// 真实清单口径下：空角色清单也不放行任意 agent_id；校验与执行器应用口径一致。
+func TestBuiltinAgentRejectedByInventoryValidation(t *testing.T) {
+	def := &types.SopDefinition{Nodes: []types.SopNode{{
+		ID: "n1", Name: "分析", Type: types.SopNodeTypeAgent,
+		Executor: types.SopNodeExecutor{Kind: types.SopExecutorPlatformAgent, AgentID: types.BuiltinSmartReasoningID},
+	}}}
+	inv := Inventory{Enforce: true, Agents: []InventoryItem{{ID: "r1", Name: "产品助理"}}}
+	errs := ValidateDefinitionInventory(def, inv)
+	require.NotEmpty(t, errs)
+	require.Contains(t, errs[0], types.BuiltinSmartReasoningID)
+
+	raw := []byte(`{"kind":"platform_agent","agent_id":"builtin-smart-reasoning"}`)
+	var exec types.SopNodeExecutor
+	reason := applyExecutor(&exec, raw, inv)
+	require.NotEmpty(t, reason)
+	require.Contains(t, reason, "执行角色不存在或不可用")
+
+	// 空角色清单 + Enforce 也必须拒绝（不能按「空=不限制」放行）。
+	emptyInv := Inventory{Enforce: true}
+	require.NotEmpty(t, ValidateDefinitionInventory(def, emptyInv))
+	var exec2 types.SopNodeExecutor
+	require.NotEmpty(t, applyExecutor(&exec2, raw, emptyInv))
+
+	// 正常自定义角色仍可通过。
+	okRaw := []byte(`{"kind":"platform_agent","agent_id":"r1"}`)
+	var exec3 types.SopNodeExecutor
+	require.Empty(t, applyExecutor(&exec3, okRaw, inv))
+	require.Equal(t, "r1", exec3.AgentID)
+}
+
 // 角色范围过滤：节点选了角色不允许的技能时会被移除、记为能力缺口，并在校验时报错。
 func TestRoleScopeFiltersSkills(t *testing.T) {
 	inv := Inventory{

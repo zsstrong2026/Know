@@ -73,6 +73,8 @@ export interface WorkbenchFeatureToggles {
   meetings: boolean
   /** 墨匣「总结」：服务端按 AI && 模板派生，前端只读 */
   summaries: boolean
+  /** 墨匣显式双链子开关：默认开启（跟随总开关），可单独关闭 */
+  links: boolean
 }
 
 export interface WorkbenchBootstrap {
@@ -137,13 +139,56 @@ export interface WorkbenchTag {
   updated_at: string
 }
 
-/** 反向链接（P4-2「页内提及」）：谁在正文里提到过本条目。 */
+/** 反向链接（自动提及 + 显式双链）：谁引用过本条目。 */
 export interface WorkbenchBacklink {
   /** 引用方条目 id，点击可跳转 */
   id: string
   title: string
   kind: string
   updated_at: string
+  /** 链接分类：explicit 显式链接 / mention 自动提及；缺省按提及处理 */
+  link_kind?: 'explicit' | 'mention'
+  /** 显式链接的来源块 id */
+  source_block_id?: string
+  anchor_type?: 'item' | 'heading'
+  anchor_id?: string
+  /** 显式链接的来源块上下文摘要 */
+  context_snippet?: string
+}
+
+/** 客户端随保存上报的一条显式链接。 */
+export interface WorkbenchExplicitLink {
+  source_block_id: string
+  target_item_id: string
+  anchor_type: 'item' | 'heading'
+  anchor_id?: string
+  context?: string
+}
+
+/** 条目正文中的一个标题块（上报标题索引用）。 */
+export interface WorkbenchHeadingRef {
+  id: string
+  text: string
+}
+
+export interface ResolvedWorkbenchLinkItem {
+  id: string
+  title: string
+  kind: string
+  exists: boolean
+  headings?: WorkbenchHeadingRef[]
+}
+
+export interface ResolvedWorkbenchAnchor {
+  item_id: string
+  anchor_id: string
+  exists: boolean
+  title: string
+}
+
+export interface ResolveWorkbenchLinksResult {
+  items: ResolvedWorkbenchLinkItem[]
+  anchors: ResolvedWorkbenchAnchor[]
 }
 
 export interface WorkbenchItemPage {

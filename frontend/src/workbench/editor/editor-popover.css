@@ -1753,3 +1753,50 @@ affine-edgeless-note.wb-doc-note
   border-color: rgba(227, 77, 89, 0.45);
   background: rgba(227, 77, 89, 0.12);
 }
+
+/* ---- 墨匣显式双链：[[ 选择器与失效节点 ---- */
+.wb-link-picker {
+  position: fixed;
+  z-index: 4000;
+  width: 320px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--td-component-stroke, #dcdcdc);
+  background: var(--td-bg-color-container, #fff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  font-size: 13px;
+  color: var(--td-text-color-primary, #1f1f1f);
+}
+.wb-link-picker-header {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder, #8b8b8b);
+}
+.wb-link-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.wb-link-picker-item.is-active,
+.wb-link-picker-item:hover {
+  background: var(--td-bg-color-container-hover, rgba(0, 0, 0, 0.05));
+}
+.wb-link-picker-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-link-picker-sub {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--td-text-color-placeholder, #8b8b8b);
+}
+.affine-reference[data-wb-resolved='deleted'] .affine-reference-title {
+  cursor: not-allowed;
+}

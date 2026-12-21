@@ -5,6 +5,8 @@
     :class="{ 'is-trashed': trashed, 'is-checked': selected }"
     :data-item-id="item.id"
     tabindex="0"
+    draggable="true"
+    @dragstart="onDragStart"
     @click="emit('open', item)"
     @keydown.enter.prevent="emit('open', item)"
   >
@@ -86,6 +88,17 @@ import {
 } from '@/workbench/item-menu'
 import type { ArchiveBadgeAction } from '@/workbench/archive-status'
 import type { WorkbenchItem } from '@/types/workbench'
+import { encodeWorkbenchItemDrag, WB_ITEM_DRAG_MIME } from '@/workbench/drag-link'
+
+/** 拖到 page 正文可插入显式双链（载荷用独立 MIME，不影响其他拖拽） */
+function onDragStart(event: DragEvent) {
+  if (!event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'copy'
+  event.dataTransfer.setData(
+    WB_ITEM_DRAG_MIME,
+    encodeWorkbenchItemDrag({ id: props.item.id, title: props.item.title, kind: props.item.kind }),
+  )
+}
 
 const props = withDefaults(
   defineProps<{

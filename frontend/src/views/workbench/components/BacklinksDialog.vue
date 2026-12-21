@@ -1,5 +1,5 @@
 <template>
-  <!-- 反向链接（P4-2）：谁在正文里提到过本条目 -->
+  <!-- 反向链接：显式链接（[[）与自动提及分组展示 -->
   <t-dialog
     :visible="visible"
     :header="t('workbench.backlinks.title')"
@@ -13,39 +13,82 @@
       <p class="wbl-hint">{{ t('workbench.backlinks.hint') }}</p>
 
       <div v-if="loading" class="wbl-empty">{{ t('workbench.tags.loading') }}</div>
-      <div v-else-if="links.length === 0" class="wbl-empty">{{ t('workbench.backlinks.empty') }}</div>
-      <div v-else class="wbl-list">
-        <button
-          v-for="link in links"
-          :key="link.id"
-          class="wbl-row"
-          type="button"
-          @click="open(link.id)"
-        >
-          <t-icon :name="link.kind === 'database' ? 'view-list' : 'file'" size="14px" />
-          <span class="wbl-title">{{ link.title || t('workbench.item.untitled') }}</span>
-          <span class="wbl-time">{{ formatTime(link.updated_at) }}</span>
-          <t-icon name="chevron-right" size="13px" class="wbl-go" />
-        </button>
+      <div v-else-if="!groups.links.length && !groups.mentions.length" class="wbl-empty">
+        {{ t('workbench.backlinks.empty') }}
       </div>
+      <template v-else>
+        <section class="wbl-group">
+          <div class="wbl-group-title">
+            {{ t('workbench.backlinks.linksGroup') }} ({{ groups.links.length }})
+          </div>
+          <div v-if="!groups.links.length" class="wbl-empty">
+            {{ t('workbench.backlinks.linksEmpty') }}
+          </div>
+          <div v-else class="wbl-list">
+            <button
+              v-for="link in groups.links"
+              :key="`l-${link.id}-${link.source_block_id ?? ''}-${link.anchor_id ?? ''}`"
+              type="button"
+              class="wbl-row wbl-row-link"
+              @click="open(link.id)"
+            >
+              <t-icon name="file" size="14px" />
+              <div class="wbl-main">
+                <span class="wbl-title">{{ link.title || t('workbench.item.untitled') }}</span>
+                <span v-if="link.context_snippet" class="wbl-context" :title="link.context_snippet">
+                  {{ link.context_snippet }}
+                </span>
+              </div>
+              <span class="wbl-time">{{ formatTime(link.updated_at) }}</span>
+              <t-icon name="chevron-right" size="13px" class="wbl-go" />
+            </button>
+          </div>
+        </section>
+
+        <section class="wbl-group">
+          <div class="wbl-group-title">
+            {{ t('workbench.backlinks.mentionsGroup') }} ({{ groups.mentions.length }})
+          </div>
+          <div v-if="!groups.mentions.length" class="wbl-empty">
+            {{ t('workbench.backlinks.mentionsEmpty') }}
+          </div>
+          <div v-else class="wbl-list">
+            <button
+              v-for="link in groups.mentions"
+              :key="`m-${link.id}`"
+              type="button"
+              class="wbl-row"
+              @click="open(link.id)"
+            >
+              <t-icon :name="link.kind === 'database' ? 'view-list' : 'file'" size="14px" />
+              <span class="wbl-title">{{ link.title || t('workbench.item.untitled') }}</span>
+              <span class="wbl-time">{{ formatTime(link.updated_at) }}</span>
+              <t-icon name="chevron-right" size="13px" class="wbl-go" />
+            </button>
+          </div>
+        </section>
+      </template>
     </div>
   </t-dialog>
 </template>
 
 <script setup lang="ts">
 /**
- * 反向链接对话框（P4-2）。
+ * 反向链接对话框。
  *
- * 口径：正文（投影文本）里出现另一个条目的标题即算引用——单字标题不参与匹配，
- * 避免单字如「日」「周」产生海量误报。点击列表项跳转到引用方。
+ * 两组口径：
+ *   - 链接：用户在 page 正文用 [[ 显式创建的引用，带来源块上下文摘要；
+ *   - 提及：正文里出现本条目标题（自动匹配，单字标题不参与）。
+ * 两组由服务端去重：已被显式链接覆盖的目标不会在提及组重复出现。
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 
 import { getWorkbenchBacklinks } from '@/api/workbench'
 import type { WorkbenchBacklink } from '@/types/workbench'
+import { splitBacklinks } from './backlinks'
 
 const props = defineProps<{
   visible: boolean
@@ -60,6 +103,7 @@ const { t } = useI18n()
 const router = useRouter()
 const links = ref<WorkbenchBacklink[]>([])
 const loading = ref(false)
+const groups = computed(() => splitBacklinks(links.value))
 
 watch(
   () => props.visible,
@@ -112,17 +156,29 @@ function close() {
 }
 
 .wbl-empty {
-  padding: var(--app-space-4) 0;
+  padding: var(--app-space-2) 0;
   text-align: center;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-placeholder);
+}
+
+.wbl-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wbl-group-title {
+  font-size: var(--app-text-xs);
+  font-weight: 600;
+  color: var(--td-text-color-secondary);
 }
 
 .wbl-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 300px;
+  max-height: 240px;
   overflow-y: auto;
 }
 
@@ -130,8 +186,8 @@ function close() {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 0 var(--app-space-2);
+  min-height: 34px;
+  padding: 4px var(--app-space-2);
   border: none;
   border-radius: var(--app-radius-sm);
   background: transparent;
@@ -144,6 +200,18 @@ function close() {
   }
 }
 
+.wbl-row-link {
+  align-items: flex-start;
+}
+
+.wbl-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .wbl-title {
   flex: 1;
   overflow: hidden;
@@ -152,9 +220,21 @@ function close() {
   font-size: var(--app-text-xs);
 }
 
-.wbl-time {
-  font-size: var(--app-text-2xs);
+.wbl-context {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--td-text-color-placeholder);
+  word-break: break-all;
+}
+
+.wbl-time {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
 }
 
 .wbl-go {

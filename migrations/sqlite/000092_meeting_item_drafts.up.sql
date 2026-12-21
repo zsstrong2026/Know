@@ -31,5 +31,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_meeting_item_drafts_room_batch_seq
 CREATE INDEX IF NOT EXISTS idx_meeting_item_drafts_room
   ON meeting_item_drafts (meeting_room_id);
 
-ALTER TABLE meeting_rooms ADD COLUMN source_kind TEXT NOT NULL DEFAULT '';
-ALTER TABLE meeting_rooms ADD COLUMN source_id TEXT NOT NULL DEFAULT '';
+-- 说明：SQLite 迁移链不创建 meeting_rooms（会议室完整能力仅标准版 PG 路径），
+-- 因此这里不执行 versioned/000193 中对 meeting_rooms 的两条 ADD COLUMN，
+-- 否则全量 SQLite 迁移会在「no such table: meeting_rooms」处中断。

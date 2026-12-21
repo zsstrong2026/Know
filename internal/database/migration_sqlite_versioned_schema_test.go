@@ -112,7 +112,8 @@ var versionedSQLiteColumns = map[string][]string{
 	"doc_generation_tasks": { // 000137
 		"output_kb_id", "auto_archive", "archive_status", "archive_error",
 	},
-	"workbench_items": {"journal_date", "current_mode"}, // 000045（P1-9）
+	"workbench_items":      {"journal_date", "current_mode", "heading_index"},            // 000045（P1-9）、000107
+	"workbench_item_links": {"link_kind", "anchor_type", "anchor_id", "context_snippet"}, // 000107
 	// 000034/085/097/105/047
 	"messages": {"attachments", "usage", "sandbox_checkpoint", "context_checkpoint", "run_state"},
 	"sessions": {
@@ -156,8 +157,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 000084（项目默认拆解智能体，对应 PG 000184）推到 84；
 // 000085（清理关联事项为空的 SOP 运行记录，对应 PG 000185）推到 85；
 // 000086（IM 身份绑定 im_user_bindings / im_binding_codes，对应 PG 000187）推到 86；
-// 000087（IM 待办候选 / 提醒镜像 / 待应用变更三表，对应 PG 000188）推到 87。
-const expectedSQLiteMigrationVersion = 88
+// 000087（IM 待办候选 / 提醒镜像 / 待应用变更三表，对应 PG 000188）推到 87；
+// 后续本地/上游迁移继续追加，000106（SOP 事项模板方式）与 000107（墨匣显式双链）后为 107。
+const expectedSQLiteMigrationVersion = 107
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

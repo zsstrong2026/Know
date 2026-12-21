@@ -24,6 +24,23 @@ type stubWorkbenchRepo struct {
 	missing bool
 	// versions 记录本次测试里写入的检查点，供 shouldCheckpoint 断言使用。
 	versions []*types.WorkbenchItemVersion
+
+	// 以下状态供显式双链/标题索引的服务层用例断言。
+	linkReplaces       []linkReplaceCall
+	activeTargets      map[string]bool // nil 表示全部目标有效
+	activeErr          error
+	mentionIDs         []string
+	mentionErr         error
+	headingIndex       string
+	headingUpdateCount int
+	// ResolveLinks 所需的条目标题与标题索引替身。
+	activeItems    []*types.WorkbenchItem
+	headingIndexes map[string]string
+}
+
+type linkReplaceCall struct {
+	Kind    string
+	Targets []types.WorkbenchLinkTarget
 }
 
 func (s *stubWorkbenchRepo) UpdateItemContent(
@@ -79,13 +96,79 @@ func (s *stubWorkbenchRepo) ListVersions(
 func (s *stubWorkbenchRepo) ListItemIDsMentioning(
 	_ context.Context, _ uint64, _, _, _ string, _ int,
 ) ([]string, error) {
-	return nil, nil
+	if s.mentionErr != nil {
+		return nil, s.mentionErr
+	}
+	return s.mentionIDs, nil
 }
 
 func (s *stubWorkbenchRepo) ReplaceItemLinks(
 	_ context.Context, _ uint64, _, _ string, _ []types.WorkbenchLinkTarget,
 ) error {
 	return nil
+}
+
+func (s *stubWorkbenchRepo) ReplaceLinksByKind(
+	_ context.Context, _ uint64, _, _, linkKind string, targets []types.WorkbenchLinkTarget,
+) error {
+	copied := make([]types.WorkbenchLinkTarget, len(targets))
+	copy(copied, targets)
+	s.linkReplaces = append(s.linkReplaces, linkReplaceCall{Kind: linkKind, Targets: copied})
+	return nil
+}
+
+func (s *stubWorkbenchRepo) ListActiveItemIDs(
+	_ context.Context, _ uint64, _ string, ids []string,
+) ([]string, error) {
+	if s.activeErr != nil {
+		return nil, s.activeErr
+	}
+	if s.activeTargets == nil {
+		return ids, nil
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if s.activeTargets[id] {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+func (s *stubWorkbenchRepo) UpdateItemHeadingIndex(
+	_ context.Context, _ uint64, _, _, headingIndexJSON string,
+) error {
+	s.headingIndex = headingIndexJSON
+	s.headingUpdateCount++
+	return nil
+}
+
+func (s *stubWorkbenchRepo) ListActiveItemSummaries(
+	_ context.Context, _ uint64, _ string, ids []string,
+) ([]*types.WorkbenchItem, error) {
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	out := make([]*types.WorkbenchItem, 0, len(s.activeItems))
+	for _, item := range s.activeItems {
+		if want[item.ID] {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (s *stubWorkbenchRepo) ListItemHeadingIndexes(
+	_ context.Context, _ uint64, _ string, ids []string,
+) (map[string]string, error) {
+	out := make(map[string]string)
+	for _, id := range ids {
+		if raw, ok := s.headingIndexes[id]; ok {
+			out[id] = raw
+		}
+	}
+	return out, nil
 }
 
 func newTestContext() context.Context {

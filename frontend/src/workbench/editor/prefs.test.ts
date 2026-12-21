@@ -32,7 +32,7 @@ function memStorage(initial: Record<string, string> = {}): Storage {
   } as Storage
 }
 
-test('15 项默认值', () => {
+test('16 项默认值', () => {
   assert.deepEqual(Object.keys(DEFAULT_EDITOR_PREFS).sort(), [
     'autoNameWithDate',
     'canvasScheme',
@@ -49,6 +49,7 @@ test('15 项默认值', () => {
     'scrollZoom',
     'showAddIcon',
     'showDocInfo',
+    'typewriterMode',
   ])
   assert.equal(DEFAULT_EDITOR_PREFS.fontSize, 16)
   assert.equal(DEFAULT_EDITOR_PREFS.defaultCreateMode, 'page')
@@ -96,10 +97,17 @@ test('枚举字段只接受白名单，非法回默认', () => {
 })
 
 test('布尔字段只接受真正的 boolean', () => {
-  const prefs = parseEditorPrefs({ autoNameWithDate: 'false', showAddIcon: 0, scrollZoom: 'true' })
+  const prefs = parseEditorPrefs({
+    autoNameWithDate: 'false',
+    showAddIcon: 0,
+    scrollZoom: 'true',
+    typewriterMode: 'true',
+  })
   assert.equal(prefs.autoNameWithDate, false, '字符串 "false" 不算 false，回默认')
   assert.equal(prefs.showAddIcon, true, '数字 0 不算 false，回默认')
   assert.equal(prefs.scrollZoom, false)
+  assert.equal(prefs.typewriterMode, false)
+  assert.equal(parseEditorPrefs({ typewriterMode: true }).typewriterMode, true)
 })
 
 test('损坏 JSON 回默认且不抛错', () => {

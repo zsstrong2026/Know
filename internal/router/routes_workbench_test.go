@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,8 +109,8 @@ func workbenchTestEngine(t *testing.T, apiKeyScope *types.TenantAPIKeyScope) *gi
 		newWorkbenchNoticeHandlerForTest(), newWorkbenchAIHandlerForTest(),
 		newWorkbenchTemplateHandlerForTest(), newWorkbenchAssetHandlerForTest(), nil,
 		newWorkbenchCandidateHandlerForTest(), nil,
-		// 测试引擎把总开关与三个子门禁全部打开，覆盖到所有子路由。
-		WorkbenchFeatureFlags{Enabled: true, Templates: true, Journals: true, AI: true}, guards)
+		// 测试引擎把总开关与子门禁全部打开，覆盖到所有子路由。
+		WorkbenchFeatureFlags{Enabled: true, Templates: true, Journals: true, AI: true, Links: true}, guards)
 	RegisterWorkbenchNoticeRoutes(r.Group("/api/v1"), newWorkbenchNoticeHandlerForTest())
 	return r
 }
@@ -147,6 +148,8 @@ func TestWorkbenchRoutes_DenyAPIKeyPrincipal(t *testing.T) {
 				httptest.NewRequest(http.MethodPost, "/api/v1/workbench/ai/ask", nil),
 				// 数据库 AI（P3-5）同样只认 JWT。
 				httptest.NewRequest(http.MethodPost, "/api/v1/workbench/ai/database", nil),
+				// 显式双链目标解析同样只认 JWT。
+				httptest.NewRequest(http.MethodPost, "/api/v1/workbench/links/resolve", nil),
 				// 用户级通知：tenantless 不等于对 API Key 开放。
 				httptest.NewRequest(http.MethodGet, "/api/v1/me/workbench-notices", nil),
 				httptest.NewRequest(http.MethodPost, "/api/v1/me/workbench-notices/read-all", nil),
@@ -211,6 +214,8 @@ func TestWorkbenchRoutes_FeatureFlagsSkipRegistration(t *testing.T) {
 		httptest.NewRequest(http.MethodGet, "/api/v1/workbench/journals/month", nil),
 		httptest.NewRequest(http.MethodPost, "/api/v1/workbench/ai/inline", nil),
 		httptest.NewRequest(http.MethodPost, "/api/v1/workbench/ai/database", nil),
+		// Links 子门禁关闭：目标解析端点不注册。
+		httptest.NewRequest(http.MethodPost, "/api/v1/workbench/links/resolve", nil),
 	} {
 		rec := httptest.NewRecorder()
 		engine.ServeHTTP(rec, req)
@@ -222,6 +227,16 @@ func TestWorkbenchRoutes_FeatureFlagsSkipRegistration(t *testing.T) {
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/workbench/items", nil))
 	require.NotEqual(t, http.StatusNotFound, rec.Code, "条目端点不应被模板/AI/Journals 开关影响")
+
+	// Links 打开时解析端点注册并可返回空结果（空请求不触达仓储）。
+	linksEngine := workbenchGatedEngine(t, WorkbenchFeatureFlags{Enabled: true, Links: true})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workbench/links/resolve",
+		strings.NewReader(`{"item_ids":[],"anchors":[]}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	linksEngine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"items"`)
 }
 
 // 总开关关闭时整组工作台端点都不注册（§15.3）：

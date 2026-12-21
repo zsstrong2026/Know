@@ -77,6 +77,21 @@ func (r *mcpEndpointRepository) ListByTenant(ctx context.Context, tenantID uint6
 	return rows, err
 }
 
+// ListByNamePrefix returns endpoints whose name starts with prefix across all
+// tenants. The prefix is a constant ("sop:") with no LIKE wildcards.
+func (r *mcpEndpointRepository) ListByNamePrefix(
+	ctx context.Context, prefix string,
+) ([]*types.MCPEndpoint, error) {
+	var rows []*types.MCPEndpoint
+	if prefix == "" {
+		return rows, nil
+	}
+	err := r.db.WithContext(ctx).
+		Where("name LIKE ?", prefix+"%").
+		Find(&rows).Error
+	return rows, err
+}
+
 func (r *mcpEndpointRepository) Update(ctx context.Context, ep *types.MCPEndpoint) error {
 	return r.db.WithContext(ctx).Save(ep).Error
 }

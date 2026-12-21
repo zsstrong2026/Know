@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -45,7 +46,7 @@ func (r *workbenchRepository) ListItemIDsMentioning(
 	return ids, err
 }
 
-// ReplaceItemLinks 覆盖式重写 source 的 item 引用。
+// ReplaceItemLinks 覆盖式重写 source 的 item 引用（显式与提及一起重写）。
 //
 // 只删 target_type='item' 的行：将来若加入其它 target 类型（doc/knowledge），
 // 它们的生命周期不该被条目保存顺带清空。
@@ -59,34 +60,87 @@ func (r *workbenchRepository) ReplaceItemLinks(
 			Delete(nil).Error; err != nil {
 			return err
 		}
-		if len(targets) == 0 {
-			return nil
-		}
-		now := time.Now().UTC()
-		rows := make([]map[string]any, 0, len(targets))
-		for _, target := range targets {
-			if target.TargetID == "" || target.TargetType == "" {
-				continue
-			}
-			rows = append(rows, map[string]any{
-				// 主键无默认值，必须显式生成
-				"id":             uuid.NewString(),
-				"tenant_id":      tenantID,
-				"owner_id":       ownerID,
-				"source_item_id": sourceItemID,
-				"target_type":    target.TargetType,
-				"target_id":      target.TargetID,
-				"created_at":     now,
-			})
-		}
-		if len(rows) == 0 {
-			return nil
-		}
-		return tx.Table("workbench_item_links").Create(&rows).Error
+		return insertItemLinkRows(tx, tenantID, ownerID, sourceItemID, targets, "")
 	})
 }
 
-// ListBacklinks 谁引用了 targetItem。
+// ReplaceLinksByKind 只覆盖 source 指定 link_kind 的 item 引用。
+//
+// 用途：保存请求 `links == nil`（旧客户端）时只重算提及、保留已有显式链接。
+func (r *workbenchRepository) ReplaceLinksByKind(
+	ctx context.Context, tenantID uint64, ownerID, sourceItemID, linkKind string,
+	targets []types.WorkbenchLinkTarget,
+) error {
+	if linkKind == "" {
+		linkKind = types.WorkbenchLinkKindMention
+	}
+	if linkKind != types.WorkbenchLinkKindExplicit && linkKind != types.WorkbenchLinkKindMention {
+		return fmt.Errorf("workbench: invalid link kind %q", linkKind)
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Table("workbench_item_links").
+			Where("source_item_id = ? AND tenant_id = ? AND owner_id = ? AND target_type = ? AND link_kind = ?",
+				sourceItemID, tenantID, ownerID, types.WorkbenchLinkTargetItem, linkKind).
+			Delete(nil).Error; err != nil {
+			return err
+		}
+		return insertItemLinkRows(tx, tenantID, ownerID, sourceItemID, targets, linkKind)
+	})
+}
+
+// insertItemLinkRows 批量写入 item 引用行。fixedKind 非空时统一使用该 kind
+// （ReplaceLinksByKind），为空时取 target.LinkKind（缺省 mention，ReplaceItemLinks）。
+func insertItemLinkRows(
+	tx *gorm.DB, tenantID uint64, ownerID, sourceItemID string,
+	targets []types.WorkbenchLinkTarget, fixedKind string,
+) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	now := time.Now().UTC()
+	rows := make([]map[string]any, 0, len(targets))
+	for _, target := range targets {
+		if target.TargetID == "" || target.TargetType == "" {
+			continue
+		}
+		kind := fixedKind
+		if kind == "" {
+			kind = target.LinkKind
+			if kind == "" {
+				kind = types.WorkbenchLinkKindMention
+			}
+		}
+		rows = append(rows, map[string]any{
+			// 主键无默认值，必须显式生成
+			"id":              uuid.NewString(),
+			"tenant_id":       tenantID,
+			"owner_id":        ownerID,
+			"source_item_id":  sourceItemID,
+			"target_type":     target.TargetType,
+			"target_id":       target.TargetID,
+			"link_kind":       kind,
+			"source_block_id": nullableLinkString(target.SourceBlockID),
+			"anchor_type":     nullableLinkString(target.AnchorType),
+			"anchor_id":       nullableLinkString(target.AnchorID),
+			"context_snippet": nullableLinkString(target.ContextSnippet),
+			"created_at":      now,
+		})
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return tx.Table("workbench_item_links").Create(&rows).Error
+}
+
+// nullableLinkString 空串写 NULL，避免可空列出现 "" 与 NULL 两种语义。
+func nullableLinkString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// ListBacklinks 谁引用了 targetItem：显式链接组在前、提及组在后，每组最多 limit 条。
 //
 // JOIN 回 workbench_items 取引用方的标题等摘要；引用方被删除后
 // （deleted_at 非空）自然消失，不会留「幽灵引用」。
@@ -96,17 +150,97 @@ func (r *workbenchRepository) ListBacklinks(
 	if limit <= 0 || limit > types.WorkbenchBacklinksMaxLimit {
 		limit = types.WorkbenchBacklinksMaxLimit
 	}
-	rows := make([]*types.WorkbenchBacklink, 0)
+	out := make([]*types.WorkbenchBacklink, 0)
+	for _, kind := range []string{types.WorkbenchLinkKindExplicit, types.WorkbenchLinkKindMention} {
+		rows := make([]*types.WorkbenchBacklink, 0)
+		err := r.db.WithContext(ctx).
+			Table("workbench_item_links AS l").
+			Select("i.id, i.title, i.kind, i.updated_at, l.link_kind, "+
+				"COALESCE(l.source_block_id, '') AS source_block_id, "+
+				"COALESCE(l.anchor_type, '') AS anchor_type, "+
+				"COALESCE(l.anchor_id, '') AS anchor_id, "+
+				"COALESCE(l.context_snippet, '') AS context_snippet").
+			Joins("JOIN workbench_items AS i ON i.id = l.source_item_id AND i.tenant_id = l.tenant_id AND i.owner_id = l.owner_id").
+			Where("l.tenant_id = ? AND l.owner_id = ? AND l.target_type = ? AND l.target_id = ? AND i.deleted_at IS NULL AND l.link_kind = ?",
+				tenantID, ownerID, types.WorkbenchLinkTargetItem, targetItemID, kind).
+			Order("i.updated_at DESC, i.id DESC").
+			Limit(limit).
+			Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	return out, nil
+}
+
+// ListActiveItemIDs 批量校验目标条目存在且属于当前 owner（排除回收站）。
+func (r *workbenchRepository) ListActiveItemIDs(
+	ctx context.Context, tenantID uint64, ownerID string, ids []string,
+) ([]string, error) {
+	if len(ids) == 0 {
+		return []string{}, nil
+	}
+	out := make([]string, 0, len(ids))
 	err := r.db.WithContext(ctx).
-		Table("workbench_item_links AS l").
-		Select("i.id, i.title, i.kind, i.updated_at").
-		Joins("JOIN workbench_items AS i ON i.id = l.source_item_id AND i.tenant_id = l.tenant_id AND i.owner_id = l.owner_id").
-		Where("l.tenant_id = ? AND l.owner_id = ? AND l.target_type = ? AND l.target_id = ? AND i.deleted_at IS NULL",
-			tenantID, ownerID, types.WorkbenchLinkTargetItem, targetItemID).
-		Order("i.updated_at DESC").
-		Limit(limit).
+		Table("workbench_items").
+		Where("tenant_id = ? AND owner_id = ? AND deleted_at IS NULL AND id IN ?", tenantID, ownerID, ids).
+		Pluck("id", &out).Error
+	return out, err
+}
+
+// ListActiveItemSummaries 批量取条目摘要，供链接解析接口用。
+func (r *workbenchRepository) ListActiveItemSummaries(
+	ctx context.Context, tenantID uint64, ownerID string, ids []string,
+) ([]*types.WorkbenchItem, error) {
+	items := make([]*types.WorkbenchItem, 0, len(ids))
+	if len(ids) == 0 {
+		return items, nil
+	}
+	err := r.db.WithContext(ctx).
+		Table("workbench_items").
+		Select("id, title, kind, updated_at").
+		Where("tenant_id = ? AND owner_id = ? AND deleted_at IS NULL AND id IN ?", tenantID, ownerID, ids).
+		Scan(&items).Error
+	return items, err
+}
+
+// UpdateItemHeadingIndex 写入标题索引派生列；不改 updated_at，避免打乱「最近更新」。
+func (r *workbenchRepository) UpdateItemHeadingIndex(
+	ctx context.Context, tenantID uint64, ownerID, itemID, headingIndexJSON string,
+) error {
+	return r.db.WithContext(ctx).Exec(
+		"UPDATE workbench_items SET heading_index = ? WHERE id = ? AND tenant_id = ? AND owner_id = ? AND deleted_at IS NULL",
+		headingIndexJSON, itemID, tenantID, ownerID,
+	).Error
+}
+
+// ListItemHeadingIndexes 批量读取标题索引；索引为空/NULL 的条目不出现在结果 map 中。
+func (r *workbenchRepository) ListItemHeadingIndexes(
+	ctx context.Context, tenantID uint64, ownerID string, ids []string,
+) (map[string]string, error) {
+	out := make(map[string]string)
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows := make([]struct {
+		ID           string
+		HeadingIndex string
+	}, 0, len(ids))
+	err := r.db.WithContext(ctx).
+		Table("workbench_items").
+		Select("id, COALESCE(heading_index, '') AS heading_index").
+		Where("tenant_id = ? AND owner_id = ? AND deleted_at IS NULL AND id IN ?", tenantID, ownerID, ids).
 		Scan(&rows).Error
-	return rows, err
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.HeadingIndex != "" {
+			out[row.ID] = row.HeadingIndex
+		}
+	}
+	return out, nil
 }
 
 // ListItemIDsBySharedTag 找出与 itemID 至少共享一个标签的其它条目（智能关联召回用）。

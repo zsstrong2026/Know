@@ -23,10 +23,10 @@
         <div class="sop-dh-sub">
           <template v-if="item.proposer">
             <span>{{ $t('sop.drawer.proposer') }} <b>{{ item.proposer }}</b></span>
-            <i v-if="boundTemplateName" class="sop-dh-dot" />
+            <i v-if="boundTemplateLabel" class="sop-dh-dot" />
           </template>
-          <template v-if="boundTemplateName">
-            <span>{{ $t('sop.items.colTemplate') }} <b>{{ boundTemplateName }}</b></span>
+          <template v-if="boundTemplateLabel">
+            <span>{{ $t('sop.items.colTemplate') }} <b>{{ boundTemplateLabel }}</b></span>
             <i class="sop-dh-dot" />
           </template>
           <span>{{ formatTime(item.updated_at) }}</span>
@@ -62,9 +62,18 @@
                 <t-button size="small" variant="outline" @click="openRunDetail(latestRun.id)">
                   {{ $t('sop.drawer.investigate') }}
                 </t-button>
+                <!-- 手动事项（不挂模板）不提供触发入口：先绑定模板才能执行 SOP -->
+                <t-button
+                  v-if="isManualItem"
+                  size="small"
+                  variant="outline"
+                  @click="startEditingOverview"
+                >
+                  {{ $t('sop.create.tpl.bindTemplate') }}
+                </t-button>
                 <!-- 终态事项不再提供「整条重触发」：先重新打开才符合状态机语义 -->
                 <t-button
-                  v-if="!isTerminalStatus(item.status)"
+                  v-else-if="!isTerminalStatus(item.status)"
                   size="small"
                   variant="outline"
                   :loading="busy"
@@ -162,12 +171,10 @@
             <div class="sop-fld sop-fld--wide">
               <span class="k">{{ $t('sop.items.colTemplate') }}</span>
               <t-select
-                v-model="overviewDraft.template_id"
+                v-model="overviewDraft.template_binding"
                 class="sop-template-select"
                 size="small"
                 :options="templateOptions"
-                clearable
-                :placeholder="$t('sop.items.templateUnbound')"
               />
             </div>
             <div class="sop-fld sop-fld--wide">
@@ -196,12 +203,10 @@
             <div class="sop-fld sop-fld--wide">
               <span class="k">{{ $t('sop.items.colTemplate') }}</span>
               <t-select
-                :model-value="item.template_id || ''"
+                :model-value="templateBindingOf(item)"
                 class="sop-template-select"
                 size="small"
                 :options="templateOptions"
-                clearable
-                :placeholder="$t('sop.items.templateUnbound')"
                 @update:model-value="changeTemplate"
               />
             </div>
@@ -728,7 +733,8 @@ const overviewDraft = reactive({
   proposer: '',
   priority: '',
   kind: '',
-  template_id: '',
+  /** 模板方式下拉绑定值：__default__ / __none__ / 模板 id */
+  template_binding: '',
 });
 // AI 分析对话弹窗：autoStart 用于底部「AI 分析」入口直接跑一轮。
 const analysisVisible = ref(false);
@@ -814,27 +820,82 @@ const openClarifications = computed(
   () => clarifications.value.filter((entry) => entry.status === 'open').length,
 );
 
-/** 可关联的 SOP 模板：已发布的优先；当前已绑定但非发布的模板也保留，避免显示成空。 */
-const templateOptions = computed(() => {
-  const current = item.value?.template_id || '';
-  return store.templates
-    .filter((tpl) => tpl.status === 'published' || tpl.id === current)
-    .map((tpl) => ({ value: tpl.id, label: tpl.name }));
+/** 模板下拉的两个非模板占位值：跟随项目默认 / 不挂模板（手动事项）。 */
+const TEMPLATE_DEFAULT = '__default__';
+const TEMPLATE_NONE = '__none__';
+
+/** 项目默认模板（仅已发布可用）。 */
+const drawerDefaultTemplate = computed(() => {
+  const id = store.currentProject?.default_template_id || '';
+  if (!id) return null;
+  return store.templates.find((tpl) => tpl.id === id && tpl.status === 'published') || null;
 });
 
-/** 头部副行展示的模板名：仅当模板存在于当前可选列表时才渲染，避免露出裸 id。 */
-const boundTemplateName = computed(() => {
+/** 可关联的 SOP 模板 + 跟随项目默认 + 不挂模板（手动事项）。 */
+const templateOptions = computed(() => {
   const current = item.value?.template_id || '';
+  const published = store.templates
+    .filter((tpl) => tpl.status === 'published' || tpl.id === current)
+    .map((tpl) => ({ value: tpl.id, label: tpl.name }));
+  const def = drawerDefaultTemplate.value;
+  const options: any[] = [
+    {
+      value: TEMPLATE_DEFAULT,
+      label: def
+        ? t('sop.create.tpl.modeDefault', { name: def.name })
+        : t('sop.create.tpl.modeDefaultUnset'),
+      disabled: !def,
+    },
+    { value: TEMPLATE_NONE, label: t('sop.create.tpl.modeNone') },
+  ];
+  if (published.length) {
+    options.push({ group: t('sop.create.tpl.modeCustomGroup'), children: published });
+  }
+  return options;
+});
+
+/** 事项当前模板方式 → 下拉绑定值（存量缺失 mode 时按 template_id 是否为空兼容）。 */
+function templateBindingOf(it: { template_id?: string; template_mode?: string } | null): string {
+  if (!it) return TEMPLATE_NONE;
+  const mode = it.template_mode || (it.template_id ? 'custom' : 'default');
+  if (mode === 'none') return TEMPLATE_NONE;
+  if (mode === 'default') return TEMPLATE_DEFAULT;
+  return it.template_id || TEMPLATE_DEFAULT;
+}
+
+/** 下拉绑定值 → 提交的模板方式与模板 id。 */
+function templatePayloadOf(binding: string): { template_mode: 'custom' | 'default' | 'none'; template_id: string } {
+  if (binding === TEMPLATE_NONE) return { template_mode: 'none', template_id: '' };
+  if (binding === TEMPLATE_DEFAULT) return { template_mode: 'default', template_id: '' };
+  return { template_mode: 'custom', template_id: binding };
+}
+
+/** 手动事项（明确不挂模板）：不可触发 SOP，详情主操作是绑定模板。 */
+const isManualItem = computed(() => {
+  const it = item.value;
+  if (!it || it.is_big) return false;
+  return (it.template_mode || (it.template_id ? 'custom' : 'default')) === 'none';
+});
+
+/** 头部副行展示的模板方式标签：手动事项 / 跟随默认 / 模板名。 */
+const boundTemplateLabel = computed(() => {
+  const it = item.value;
+  if (!it || it.is_big) return '';
+  const mode = it.template_mode || (it.template_id ? 'custom' : 'default');
+  if (mode === 'none') return t('sop.items.templateManual');
+  if (mode === 'default') return t('sop.items.templateDefault');
+  const current = it.template_id || '';
   if (!current) return '';
   return templateOptions.value.find((opt) => opt.value === current)?.label || '';
 });
 
-/** 改绑/解绑事项关联的 SOP 模板（拆分子项继承的就是这个值）。 */
+/** 改绑模板方式（指定模板 / 跟随默认 / 不挂模板）。 */
 async function changeTemplate(value: any) {
   if (!item.value) return;
+  const binding = String(value || TEMPLATE_NONE);
   busy.value = true;
   try {
-    const updated = await updateItem(item.value.id, { template_id: String(value || '') });
+    const updated = await updateItem(item.value.id, templatePayloadOf(binding));
     item.value = { ...item.value, ...updated };
     MessagePlugin.success(t('sop.items.templateUpdated'));
     emit('changed');
@@ -1058,7 +1119,12 @@ async function launchChildren() {
 }
 
 async function launchChild(kid: SopItemWithDerived) {
-  const templateId = kid.template_id || store.currentProject?.default_template_id || '';
+  const mode = kid.template_mode || (kid.template_id ? 'custom' : 'default');
+  if (mode === 'none') {
+    MessagePlugin.warning(t('sop.items.manualCannotLaunch'));
+    return;
+  }
+  const templateId = mode === 'custom' ? kid.template_id : store.currentProject?.default_template_id || '';
   if (!templateId) {
     MessagePlugin.warning(t('sop.items.noTemplate'));
     return;
@@ -1166,7 +1232,7 @@ function startEditingOverview() {
   overviewDraft.proposer = it.proposer || '';
   overviewDraft.priority = it.priority || '';
   overviewDraft.kind = it.kind || '';
-  overviewDraft.template_id = it.template_id || '';
+  overviewDraft.template_binding = templateBindingOf(it);
   editingOverview.value = true;
 }
 
@@ -1188,7 +1254,7 @@ async function saveOverview() {
       proposer: overviewDraft.proposer.trim(),
       priority: overviewDraft.priority,
       kind: overviewDraft.kind,
-      template_id: overviewDraft.template_id,
+      ...templatePayloadOf(overviewDraft.template_binding),
     });
     item.value = { ...it, ...updated };
     editingOverview.value = false;
@@ -1259,8 +1325,8 @@ async function relaunch() {
     MessagePlugin.warning(t('sop.items.reopenFirst'));
     return;
   }
-  if (!item.value.template_id) {
-    MessagePlugin.warning(t('sop.items.noTemplate'));
+  if ((item.value.template_mode || (item.value.template_id ? 'custom' : 'default')) === 'none') {
+    MessagePlugin.warning(t('sop.items.manualCannotLaunch'));
     return;
   }
   busy.value = true;

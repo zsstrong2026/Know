@@ -28,6 +28,9 @@ import type {
   WorkbenchFolder,
   WorkbenchTag,
   WorkbenchBacklink,
+  WorkbenchExplicitLink,
+  WorkbenchHeadingRef,
+  ResolveWorkbenchLinksResult,
   WorkbenchItem,
   WorkbenchItemContent,
   WorkbenchItemKind,
@@ -212,6 +215,10 @@ export function saveWorkbenchContent(
     client_id: string
     force?: boolean
     checkpoint?: boolean
+    /** 显式链接清单：不传=不改（旧客户端），空数组=清空 */
+    links?: WorkbenchExplicitLink[]
+    /** 本文档标题索引：不传=不改，空数组=覆盖为空 */
+    headings?: WorkbenchHeadingRef[]
   },
 ): Promise<SaveWorkbenchContentResult> {
   return put<{ success: boolean; data: SaveWorkbenchContentResult }>(
@@ -352,11 +359,23 @@ export function setWorkbenchItemTags(itemId: string, tagIds: string[]): Promise<
   ).then((r) => r.data.tags)
 }
 
-/** 反向链接（P4-2）：正文里出现过本条目标题的其它条目。 */
+/** 反向链接：显式链接在前、自动提及在后；调用方按 link_kind 分组展示。 */
 export function getWorkbenchBacklinks(itemId: string): Promise<WorkbenchBacklink[]> {
   return get<{ success: boolean; data: { backlinks: WorkbenchBacklink[] } }>(
     `${BASE}/items/${encodeURIComponent(itemId)}/backlinks`,
   ).then((r) => r.data.backlinks)
+}
+
+/** 显式双链目标批量解析（渲染 reference 节点与 [[ 选择器共用）。 */
+export function resolveWorkbenchLinks(payload: {
+  item_ids: string[]
+  anchors: Array<{ item_id: string; anchor_id: string }>
+  include_headings_for?: string[]
+}): Promise<ResolveWorkbenchLinksResult> {
+  return post<{ success: boolean; data: ResolveWorkbenchLinksResult }>(
+    `${BASE}/links/resolve`,
+    payload,
+  ).then((r) => r.data)
 }
 
 export function deleteWorkbenchFolder(id: string): Promise<void> {

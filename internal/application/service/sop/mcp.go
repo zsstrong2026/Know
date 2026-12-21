@@ -17,8 +17,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
+
+	"gorm.io/gorm"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/utils"
@@ -31,18 +34,34 @@ type MCPEndpointStore interface {
 	Update(ctx context.Context, ep *types.MCPEndpoint) error
 	Delete(ctx context.Context, tenantID uint64, id string) error
 	ListByTenant(ctx context.Context, tenantID uint64) ([]*types.MCPEndpoint, error)
+	ListByNamePrefix(ctx context.Context, prefix string) ([]*types.MCPEndpoint, error)
+}
+
+// MCPRunLookup 读取运行记录，供孤儿端点对账判断运行是否仍在进行。
+type MCPRunLookup interface {
+	GetRun(ctx context.Context, tenantID uint64, id string) (*types.SopRun, error)
 }
 
 // MCPProvisioner 为运行节点签发受限 MCP 端点。
 type MCPProvisioner struct {
 	endpoints MCPEndpointStore
 	baseURL   string
+	// runs 用于对账清理孤儿端点（可 nil：不启用对账）。
+	runs MCPRunLookup
 }
 
 // NewMCPProvisioner 构造签发器；baseURL 是 Know MCP 服务的 HTTP 地址（如
 // http://127.0.0.1:8080/mcp）。
 func NewMCPProvisioner(endpoints MCPEndpointStore, baseURL string) *MCPProvisioner {
 	return &MCPProvisioner{endpoints: endpoints, baseURL: baseURL}
+}
+
+// WithRunLookup 注入运行查询依赖，启用 ReapOrphanEndpoints 对账清理。
+func (p *MCPProvisioner) WithRunLookup(runs MCPRunLookup) *MCPProvisioner {
+	if p != nil {
+		p.runs = runs
+	}
+	return p
 }
 
 // cliEndpointTools 是 CLI 节点可用的工具集：知识检索 + 工作区三件套；
@@ -81,7 +100,7 @@ func (p *MCPProvisioner) EnsureNodeEndpoint(
 	sum := hex.EncodeToString(mac.Sum(nil))
 	token := types.MCPEndpointTokenPrefix + sum[:40]
 
-	name := "sop:" + runID + ":" + nodeID
+	name := types.SOPMCPEndpointNamePrefix + runID + ":" + nodeID
 	toolList := cliEndpointTools(webSearch)
 	ep, err := p.endpoints.GetByName(ctx, tenantID, name)
 	if err != nil {
@@ -115,7 +134,7 @@ func (p *MCPProvisioner) EnsureNodeEndpoint(
 
 // runEndpointPrefix 是本运行全部端点行的名称前缀（包含结尾冒号，避免
 // run-1 误伤 run-10）。
-func runEndpointPrefix(runID string) string { return "sop:" + runID + ":" }
+func runEndpointPrefix(runID string) string { return types.SOPMCPEndpointNamePrefix + runID + ":" }
 
 // ReleaseRun 清理某次运行签发的全部端点：运行收口（成功/失败/取消）后调用。
 //
@@ -140,6 +159,72 @@ func (p *MCPProvisioner) ReleaseRun(ctx context.Context, tenantID uint64, runID 
 		}
 	}
 	return nil
+}
+
+// ReapOrphanEndpoints 对账清理孤儿端点：运行已不存在（例如事项删除连带清理
+// 了 sop_runs）或已结束（成功/失败/取消）的 sop:<run>:<node> 端点。
+//
+// 进行中的运行（queued/running/waiting/paused）保留端点；查询运行失败的行
+// 跳过并记日志，避免单条异常阻塞整轮清理。返回实际删除的数量。
+func (p *MCPProvisioner) ReapOrphanEndpoints(ctx context.Context) (int, error) {
+	if p == nil || p.endpoints == nil || p.runs == nil {
+		return 0, nil
+	}
+	rows, err := p.endpoints.ListByNamePrefix(ctx, types.SOPMCPEndpointNamePrefix)
+	if err != nil {
+		return 0, fmt.Errorf("列出 SOP MCP 端点失败：%w", err)
+	}
+	// 同一次运行可能有多个节点端点，按 (tenant, run) 缓存查询结果。
+	runStatus := map[string]string{}
+	removed := 0
+	for _, ep := range rows {
+		if ep == nil || !types.IsInternalMCPEndpointName(ep.Name) {
+			continue
+		}
+		runID := sopEndpointRunID(ep.Name)
+		if runID == "" {
+			continue
+		}
+		cacheKey := fmt.Sprintf("%d:%s", ep.TenantID, runID)
+		status, seen := runStatus[cacheKey]
+		if !seen {
+			run, gerr := p.runs.GetRun(ctx, ep.TenantID, runID)
+			switch {
+			case errors.Is(gerr, gorm.ErrRecordNotFound):
+				status = ""
+			case gerr != nil:
+				log.Printf("[sop-mcp] 对账运行 %s 失败，跳过：%v", runID, gerr)
+				continue
+			case run == nil:
+				status = ""
+			default:
+				status = run.Status
+			}
+			runStatus[cacheKey] = status
+		}
+		if status != "" && types.IsSopRunActive(status) {
+			continue
+		}
+		if err := p.endpoints.Delete(ctx, ep.TenantID, ep.ID); err != nil {
+			return removed, fmt.Errorf("删除孤儿 MCP 端点 %s 失败：%w", ep.Name, err)
+		}
+		removed++
+	}
+	return removed, nil
+}
+
+// sopEndpointRunID 从 sop:<run>:<node> 中取出运行 id。
+func sopEndpointRunID(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if !strings.HasPrefix(trimmed, types.SOPMCPEndpointNamePrefix) {
+		return ""
+	}
+	rest := strings.TrimPrefix(trimmed, types.SOPMCPEndpointNamePrefix)
+	runID, _, ok := strings.Cut(rest, ":")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(runID)
 }
 
 // endpointURL 返回 MCP 服务地址（空配置时给本地默认）。

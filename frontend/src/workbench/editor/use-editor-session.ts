@@ -13,7 +13,9 @@ import {
   type SaveQueue,
   type SaveState,
 } from '@/workbench/save-queue'
+import { useWorkbenchStore } from '@/stores/workbench'
 import { projectMarkdown } from './projection'
+import { extractExplicitLinks, extractHeadings, isLinkSource } from './links-format'
 import { noteStyleSeedFromPrefs } from './prefs'
 import {
   ensureWorkbenchGoalColumn,
@@ -46,6 +48,7 @@ function runtimeSettingsFromPrefs(prefs = useWorkbenchPrefs().editorPrefs.value)
   return {
     edgelessScrollZoom: prefs.scrollZoom,
     codeBlockLineNumbers: prefs.codeLineNumbers,
+    typewriterMode: prefs.typewriterMode,
   }
 }
 
@@ -246,13 +249,15 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
     return canvasAssets
   }
 
-  // 设置页改「滚轮缩放 / 代码行号 / 笔记样式」后立刻生效：
-  // 前两项只改 setting signal，笔记样式只影响之后新建的笔记，都不重建视图。
+  // 设置页改「滚轮缩放 / 代码行号 / 打字机滚动 / 笔记样式」后立刻生效：
+  // 前三项只改 setting signal 或宿主滚动监听，笔记样式只影响之后新建的笔记，都不重建视图。
   const { editorPrefs } = useWorkbenchPrefs()
+  const workbenchStore = useWorkbenchStore()
   watch(
     () => [
       editorPrefs.value.scrollZoom,
       editorPrefs.value.codeLineNumbers,
+      editorPrefs.value.typewriterMode,
       editorPrefs.value.noteBackground,
       editorPrefs.value.noteRadius,
       editorPrefs.value.noteShadow,
@@ -316,12 +321,25 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
       clientId: currentClientId(),
       baseVersion: content.snapshot_version,
       save: saveWorkbenchContent,
-      read: () => ({
-        ydoc: bytesToBase64(editor.value?.getSnapshot() ?? new Uint8Array()),
-        // text_content 存纯文本投影：它既是列表搜索的 LIKE 目标，也是归档正文的来源。
-        textContent: projectMarkdown(editor.value?.store).markdown,
-        editorSchemaVersion: schemaVersion,
-      }),
+      read: () => {
+        // 显式链接/标题索引只在 page 形态的普通文档上报；其它形态不传字段（服务端视为 nil 不改）
+        const linkSource =
+          workbenchStore.features.links &&
+          isLinkSource(kindOf(item.value), mode.value) &&
+          Boolean(editor.value?.store)
+        return {
+          ydoc: bytesToBase64(editor.value?.getSnapshot() ?? new Uint8Array()),
+          // text_content 存纯文本投影：它既是列表搜索的 LIKE 目标，也是归档正文的来源。
+          textContent: projectMarkdown(editor.value?.store).markdown,
+          editorSchemaVersion: schemaVersion,
+          ...(linkSource
+            ? {
+                links: extractExplicitLinks(editor.value?.store),
+                headings: extractHeadings(editor.value?.store),
+              }
+            : {}),
+        }
+      },
       onState: (state) => {
         saveState.value = state
         // 保存成功即推进基线，归档时的 base_version 才不会落后
@@ -353,6 +371,9 @@ export function useEditorSession(options: EditorSessionOptions): EditorSession {
       // 图片/附件资产（P2-3）：挂到 workspace.blobSync，刷新后由 resolver 重新拉取。
       assets: ensureCanvasAssets(),
       onChange: () => queue?.markDirty(),
+      // 显式双链只在 page 形态普通文档启用；门禁关闭时节点按普通文字渲染
+      linksEnabled:
+        workbenchStore.features.links && isLinkSource(kindOf(item.value), targetMode),
     })
 
     // 老条目里可能残留按旧原型加的四列（描述 / 需求来源 / 价值达成 / 所属版本），

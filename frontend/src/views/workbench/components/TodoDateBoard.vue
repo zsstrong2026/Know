@@ -111,6 +111,7 @@
                 :key="row.rowId"
                 class="trow"
                 :class="{ 'is-done': row.done, 'is-over': isOverdue(row) }"
+                @click="emit('open', row)"
               >
                 <button
                   class="tcheck"
@@ -125,7 +126,7 @@
                   </svg>
                 </button>
 
-                <div class="tbody" @click="emit('open', row)">
+                <div class="tbody">
                   <span class="ttitle">{{ row.title || t('workbench.item.untitled') }}</span>
                   <span v-if="row.sourceDoc" class="tsub">↳ {{ row.sourceDoc }}</span>
                 </div>
@@ -1547,6 +1548,7 @@ function priorityClass(priority: string): string {
 .trow {
   min-height: 46px;
   border-bottom: 1px solid color-mix(in srgb, var(--sop-line) 55%, transparent);
+  cursor: pointer;
   transition: background var(--app-motion-fast) ease;
 
   &:last-child {

@@ -326,9 +326,30 @@
   line-height: 1.7;
 }
 
+// 操作区：取消靠左，丢弃/保存等宽靠右，按钮统一 36px 高度并防文字挤压换行
 .sop-leave-foot {
   display: flex;
-  justify-content: flex-end;
-  gap: var(--app-space-2);
-  margin-top: var(--app-space-4);
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+
+  .sop-leave-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .sop-leave-btn.is-cancel {
+    flex: 0 0 auto;
+    min-width: 72px;
+  }
+
+  .sop-leave-btn.is-save {
+    font-weight: 600;
+  }
 }

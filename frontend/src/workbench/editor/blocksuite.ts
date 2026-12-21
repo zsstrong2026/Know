@@ -45,7 +45,12 @@ import { signal } from '@preact/signals-core'
 import { html } from 'lit'
 import * as Y from 'yjs'
 import { ParagraphViewExtension } from '@blocksuite/affine-block-paragraph/view'
+import { ReferenceNodeConfigExtension } from '@blocksuite/affine-inline-reference'
 import { setEditorUiTranslator } from '@blocksuite/affine-shared/utils'
+import { createWorkbenchLinkRuntime } from './links'
+import { buildReferenceAttributes, insertReferenceAt, matchLinkTrigger } from './link-trigger'
+import { pickLinkTarget } from './link-picker'
+import { hasWorkbenchItemDrag, parseWorkbenchItemDrag } from '@/workbench/drag-link'
 import { watch } from 'vue'
 import i18n from '@/i18n'
 import { localizedParagraphPlaceholder, translateEditorUiText, translateSlashMenuItem } from './slash-menu-locale'
@@ -65,6 +70,8 @@ import {
 } from './canvas-relations'
 import { WorkbenchWorkspace } from './workbench-workspace'
 import { locateQuoteInEditor, type QuoteLocateOutcome } from './quote-locate'
+import { installTypewriterScroll, type TypewriterScrollHandle } from './typewriter-scroll'
+import './typewriter-scroll.css'
 // 斜杠菜单挂在 body 上，必须用全局样式覆盖其浮层背景
 import './editor-popover.css'
 
@@ -99,6 +106,8 @@ export interface EditorRuntimeSettings {
   edgelessScrollZoom: boolean
   /** 代码块默认显示行号 */
   codeBlockLineNumbers: boolean
+  /** 打字机滚动：page 形态输入时光标行保持垂直居中（不走 BlockSuite setting，由宿主自己控制） */
+  typewriterMode: boolean
 }
 
 /** 新建笔记的初始块属性；只在创建路径使用，不追溯已有笔记。 */
@@ -152,6 +161,8 @@ export interface MountEditorOptions {
   assets?: AssetResolver
   /** 文档发生变更（props / block 增删）时回调，用于自动保存防抖 */
   onChange?: () => void
+  /** 显式双链子门禁：false 时 reference 节点按普通文字渲染、不解析不跳转 */
+  linksEnabled?: boolean
 }
 
 /**
@@ -817,7 +828,7 @@ const storeManager = new StoreExtensionManager(getInternalStoreExtensions())
 // 画布模板当前不做（交接文档明确排除 Edgeless 模板），上游模板面板无内容可展示，
 // 过滤掉 TemplateViewExtension，避免底部工具栏出现空入口
 const viewManager = new ViewExtensionManager(
-  getInternalViewExtensions().filter((ext) => ext !== TemplateViewExtension)
+  getInternalViewExtensions().filter((ext: unknown) => ext !== TemplateViewExtension)
 )
 let specsByMode: Record<EditorMode, BsExtension[]> | null = null
 let storeExtensions: BsExtension[] | null = null
@@ -1305,11 +1316,13 @@ function attachView(params: {
   element: HTMLElement
   specs: Record<EditorMode, BsExtension[]>
   setting$: unknown
+  /** 每次挂载都要追加的扩展（如 reference 节点配置），切 mode 重建视图时同样传入 */
+  extraExtensions?: BsExtension[]
 }): AttachedView {
-  const { store, mode, element, specs, setting$ } = params
+  const { store, mode, element, specs, setting$, extraExtensions } = params
   const std = new BlockStdScope({
     store,
-    extensions: [...specs[mode], createSettingExtension(setting$)],
+    extensions: [...specs[mode], createSettingExtension(setting$), ...(extraExtensions ?? [])],
   })
   const host = std.render()
   host.style.display = 'block'
@@ -1411,6 +1424,7 @@ export async function mountEditor(options: MountEditorOptions): Promise<CanvasHa
     noteStyle: initialNoteStyle,
     assets,
     onChange,
+    linksEnabled = false,
   } = options
   ensureBlockSuiteElements()
   const specs = specsByMode as Record<EditorMode, BsExtension[]>
@@ -1488,9 +1502,199 @@ export async function mountEditor(options: MountEditorOptions): Promise<CanvasHa
   let currentMode: EditorMode = mode
   /** 上次离开 edgeless 时的视口；切回来时据此恢复（P2-8）。 */
   let savedEdgelessViewport: CanvasViewport | null = null
-  let view: AttachedView = attachView({ store, mode, element, specs, setting$ })
+
+  // 显式双链运行时：解析缓存 + 节点展示/点击接管；每次重建视图都要带同一份 reference 配置
+  const linkRuntime = createWorkbenchLinkRuntime({ enabled: linksEnabled })
+  const linkExtension = ReferenceNodeConfigExtension({
+    hidePopup: true,
+    interactable: linksEnabled,
+    resolveLabel: linkRuntime.config.resolveLabel,
+    onOpen: linkRuntime.config.onOpen,
+    subscribeRefresh: linkRuntime.config.subscribeRefresh,
+  })
+  const extraExtensions: BsExtension[] = [linkExtension]
+  let linkRefreshTimer: ReturnType<typeof setTimeout> | null = null
+  const scheduleLinkRefresh = () => {
+    if (!linksEnabled || currentMode !== 'page') return
+    if (linkRefreshTimer) clearTimeout(linkRefreshTimer)
+    linkRefreshTimer = setTimeout(() => {
+      linkRefreshTimer = null
+      void linkRuntime.refresh(store)
+    }, 800)
+  }
+  if (linksEnabled) {
+    const onYDocUpdateForLinks = () => scheduleLinkRefresh()
+    doc.spaceDoc.on('update', onYDocUpdateForLinks)
+    subscriptions.push({
+      unsubscribe: () => doc.spaceDoc.off('update', onYDocUpdateForLinks),
+    })
+  }
+
+  let view: AttachedView = attachView({
+    store, mode, element, specs, setting$, extraExtensions,
+  })
+  if (linksEnabled) void linkRuntime.refresh(store)
   const removeSlashFallback = installSlashMenuFallback(element)
   stats.viewMounts += 1
+
+  // 显式双链交互：[[ 选择器与拖拽条目插入（仅启用门禁的 page 形态）
+  let linkPickerOpen = false
+  const activeInlineEditorOf = (): { inlineEditor: any; host: HTMLElement } | null => {
+    const sel = window.getSelection()
+    const anchor = sel?.anchorNode
+    if (!anchor) return null
+    const anchorEl =
+      anchor.nodeType === Node.TEXT_NODE
+        ? (anchor.parentElement as HTMLElement | null)
+        : (anchor as HTMLElement)
+    const host = anchorEl?.closest?.('.inline-editor') as (HTMLElement & { inlineEditor?: any }) | null
+    if (!host?.inlineEditor || !element.contains(host)) return null
+    return { inlineEditor: host.inlineEditor, host }
+  }
+  const textBeforeCaretIn = (host: HTMLElement): string => {
+    const sel = window.getSelection()
+    if (!sel || sel.rangeCount === 0) return ''
+    const range = sel.getRangeAt(0)
+    if (!host.contains(range.endContainer)) return ''
+    const pre = document.createRange()
+    pre.selectNodeContents(host)
+    try {
+      pre.setEnd(range.endContainer, range.endOffset)
+    } catch {
+      return ''
+    }
+    return pre.toString()
+  }
+  const caretRect = (): { left: number; bottom: number; top: number } | null => {
+    const sel = window.getSelection()
+    if (!sel || sel.rangeCount === 0) return null
+    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    if (!rect || (rect.width === 0 && rect.height === 0)) return null
+    return { left: rect.left, bottom: rect.bottom, top: rect.top }
+  }
+  const insertLinkFromDropdown = async (query: string, triggerLength: number, inlineEditor: any) => {
+    linkPickerOpen = true
+    try {
+      const selection = await pickLinkTarget({
+        query,
+        rect: caretRect(),
+        headingsFor: (id) => linkRuntime.headingsFor(id),
+      })
+      if (!selection) return
+      const range = inlineEditor?.getInlineRange?.()
+      const index = typeof range?.index === 'number' ? range.index : -1
+      if (index < 0) return
+      const ok = insertReferenceAt(
+        inlineEditor,
+        index,
+        {
+          itemId: selection.item.id,
+          title: selection.item.title,
+          ...(selection.heading
+            ? { anchor: { id: selection.heading.id, label: selection.heading.text } }
+            : {}),
+        },
+        triggerLength,
+      )
+      if (ok) scheduleLinkRefresh()
+    } finally {
+      linkPickerOpen = false
+    }
+  }
+  const onLinkInput = () => {
+    if (!linksEnabled || currentMode !== 'page' || linkPickerOpen) return
+    const active = activeInlineEditorOf()
+    if (!active) return
+    const before = textBeforeCaretIn(active.host)
+    const match = matchLinkTrigger(before)
+    if (!match) return
+    void insertLinkFromDropdown(match.query, match.triggerLength, active.inlineEditor)
+  }
+  const onLinkKeydownCapture = (event: KeyboardEvent) => {
+    if (!linksEnabled || currentMode !== 'page') return
+    if (linkPickerOpen) return
+    // 用 keyup 处理 '[' 字符的第二个输入，避免与输入法组合冲突
+    if (event.key !== '[') return
+    queueMicrotask(onLinkInput)
+  }
+  // 输入法组合结束后的 '[' 兜底
+  const onLinkCompositionEnd = () => queueMicrotask(onLinkInput)
+
+  const fallbackInsertLink = (target: { itemId: string; title: string }): boolean => {
+    const note = (store.root?.children ?? []).find(
+      (block: any) => block.flavour === 'affine:note',
+    ) as any
+    if (!note) return false
+    const children = note.children ?? []
+    let paragraph = children.find(
+      (block: any) => block.flavour === 'affine:paragraph' || block.flavour === 'affine:list',
+    )
+    if (!paragraph) {
+      const created = store.addBlock('affine:paragraph', {}, note.id)
+      paragraph = created ?? store.getModelById?.(created?.id)
+    }
+    if (!paragraph) return false
+    const model = store.getModelById?.(paragraph.id) ?? paragraph
+    const text = model?.text
+    if (!text || typeof text.insert !== 'function') return false
+    const end = typeof text.length === 'number' ? text.length : text.toString().length
+    text.insert(end, ' ', buildReferenceAttributes(target))
+    return true
+  }
+  const onLinkDragOver = (event: DragEvent) => {
+    if (!linksEnabled || currentMode !== 'page') return
+    if (!hasWorkbenchItemDrag(event.dataTransfer)) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  }
+  const onLinkDrop = (event: DragEvent) => {
+    if (!linksEnabled || currentMode !== 'page') return
+    const payload = parseWorkbenchItemDrag(event.dataTransfer)
+    if (!payload) return
+    event.preventDefault()
+    const active = activeInlineEditorOf()
+    let inserted = false
+    if (active) {
+      const range = active.inlineEditor?.getInlineRange?.()
+      if (typeof range?.index === 'number') {
+        inserted = insertReferenceAt(active.inlineEditor, range.index, {
+          itemId: payload.id,
+          title: payload.title,
+        })
+      }
+    }
+    if (!inserted) inserted = fallbackInsertLink({ itemId: payload.id, title: payload.title })
+    if (inserted) scheduleLinkRefresh()
+  }
+  if (linksEnabled) {
+    element.addEventListener('input', onLinkInput, true)
+    element.addEventListener('keydown', onLinkKeydownCapture, true)
+    element.addEventListener('compositionend', onLinkCompositionEnd, true)
+    element.addEventListener('dragover', onLinkDragOver)
+    element.addEventListener('drop', onLinkDrop)
+  }
+  const removeLinkListeners = () => {
+    element.removeEventListener('input', onLinkInput, true)
+    element.removeEventListener('keydown', onLinkKeydownCapture, true)
+    element.removeEventListener('compositionend', onLinkCompositionEnd, true)
+    element.removeEventListener('dragover', onLinkDragOver)
+    element.removeEventListener('drop', onLinkDrop)
+  }
+
+  // 打字机滚动：只在 page 形态安装；edgeless 没有纵向滚动容器。
+  // 数据库条目（事项）没有正文，不安装（否则底部留白会给表格页多出一截空白）。
+  // 开关实时读取 flag，顶栏切换后不需要重建编辑器或视图。
+  const supportsTypewriter = options.kind !== 'database'
+  let typewriterEnabled = supportsTypewriter && (settings?.typewriterMode ?? false)
+  let typewriter: TypewriterScrollHandle | null = null
+  const bindTypewriter = () => {
+    typewriter?.destroy()
+    typewriter =
+      currentMode === 'page' && supportsTypewriter
+        ? installTypewriterScroll(element, { enabled: () => typewriterEnabled })
+        : null
+  }
+  bindTypewriter()
 
   // 工具变化订阅：std 随 setMode 重建，这里保存一份「重新挂载」的入口，
   // 每次重建视图后把订阅迁到新的 currentToolName$ 上。
@@ -1549,6 +1753,9 @@ export async function mountEditor(options: MountEditorOptions): Promise<CanvasHa
         edgelessScrollZoom: next.edgelessScrollZoom,
         codeBlockLineNumbers: next.codeBlockLineNumbers,
       }
+      typewriterEnabled = supportsTypewriter && next.typewriterMode
+      // 开关切换后同步文末留白并按当前光标对齐一次，不必等下一次输入
+      typewriter?.sync()
     },
     updateNoteStyle: (next: NoteStyleSeed) => {
       noteStyle = next
@@ -1619,10 +1826,14 @@ export async function mountEditor(options: MountEditorOptions): Promise<CanvasHa
       }
       view.detach()
       stats.viewUnmounts += 1
-      view = attachView({ store, mode: next, element, specs, setting$ })
+      view = attachView({ store, mode: next, element, specs, setting$, extraExtensions })
       stats.viewMounts += 1
       currentMode = next
       stats.modeSwitches += 1
+      // 切到 page 后重新解析链接目标，确保节点显示最新标题/失效态
+      if (linksEnabled && next === 'page') void linkRuntime.refresh(store)
+      // 切回 page 才需要打字机滚动；离开时销毁旧监听，避免在画布上误滚
+      bindTypewriter()
       // 回到 edgeless 时恢复上次的视口。新视图在首帧会先做一次「适应内容」，
       // 所以必须等两帧之后再覆盖，否则会被那次自适应顶掉。
       if (next === 'edgeless' && savedEdgelessViewport) {
@@ -1641,6 +1852,12 @@ export async function mountEditor(options: MountEditorOptions): Promise<CanvasHa
       bindViewWatch()
     },
     destroy: () => {
+      typewriter?.destroy()
+      typewriter = null
+      if (linkRefreshTimer) clearTimeout(linkRefreshTimer)
+      linkRefreshTimer = null
+      removeLinkListeners()
+      linkRuntime.dispose()
       subscriptions.forEach(sub => sub.unsubscribe())
       removeSlashFallback()
       stopToolWatch?.()

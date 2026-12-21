@@ -59,6 +59,17 @@ const DefaultMCPEndpointRateLimitPerMinute = 60
 // (sk-) and embed publish tokens (em_) at a glance.
 const MCPEndpointTokenPrefix = "mcp_"
 
+// SOPMCPEndpointNamePrefix marks endpoints provisioned per SOP run node
+// (sop:<run>:<node>). They are internal credentials for sandboxed CLI nodes,
+// not workspace-published endpoints, so the settings list hides them.
+const SOPMCPEndpointNamePrefix = "sop:"
+
+// IsInternalMCPEndpointName reports whether an endpoint name belongs to an
+// internal per-run SOP endpoint.
+func IsInternalMCPEndpointName(name string) bool {
+	return strings.HasPrefix(strings.TrimSpace(name), SOPMCPEndpointNamePrefix)
+}
+
 // BeforeCreate assigns the id and fills defaults before insert.
 func (e *MCPEndpoint) BeforeCreate(_ *gorm.DB) error {
 	if e.ID == "" {

@@ -87,13 +87,27 @@
           </label>
 
           <div class="sop-field-row">
-            <label class="sop-field">
+            <div class="sop-field">
               <span class="sop-field-label">
                 <b>{{ $t('sop.create.template') }}</b>
+                <t-button
+                  size="small"
+                  variant="text"
+                  class="sop-tpl-ai-btn"
+                  :disabled="!form.title.trim() || streaming || matchLoading"
+                  @click="runTemplateMatch"
+                >
+                  ✦ {{ $t('sop.create.tplMatch.aiMatchEntry') }}
+                </t-button>
+                <small class="sop-field-hint">{{ templateModeHint }}</small>
               </span>
-              <t-select v-model="form.template_id" :options="templateOptions" clearable
-                :placeholder="$t('sop.items.templateUnbound')" />
-            </label>
+              <t-select
+                v-model="form.templateBinding"
+                :options="templateOptions"
+                :disabled="submitting"
+                @change="onTemplateChange"
+              />
+            </div>
 
             <label v-if="bigParentOptions.length" class="sop-field">
               <span class="sop-field-label">
@@ -211,6 +225,17 @@
               </li>
             </ul>
             <p class="sop-ai-acceptance">{{ $t('sop.create.cardAcceptance') }}：{{ card.acceptance }}</p>
+            <SopTemplateMatchPanel
+              :match="matchResult"
+              :error="matchError"
+              :loading="matchLoading"
+              :current-binding="form.templateBinding"
+              :touched="templateTouched"
+              @adopt="adoptTemplate"
+              @retry="runTemplateMatch"
+              @create-template="openTemplateCreate"
+              @suggestion="onMatchSuggestion"
+            />
             <div class="sop-ai-card-actions">
               <!-- 卡片只负责写入描述：不直接建事项，创建统一由底部「确认事项」负责 -->
               <t-button size="small" variant="outline" @click="writeToDescription">
@@ -226,6 +251,19 @@
               </t-button>
             </div>
           </div>
+          <!-- 未梳理时点「✦ AI 匹配」：独立展示推荐模板卡片 -->
+          <SopTemplateMatchPanel
+            v-if="(!card || card.phase === 'clarify') && (matchResult || matchError || matchLoading)"
+            :match="matchResult"
+            :error="matchError"
+            :loading="matchLoading"
+            :current-binding="form.templateBinding"
+            :touched="templateTouched"
+            @adopt="adoptTemplate"
+            @retry="runTemplateMatch"
+            @create-template="openTemplateCreate"
+            @suggestion="onMatchSuggestion"
+          />
         </div>
 
         <div class="sop-ai-footer">
@@ -267,15 +305,20 @@
           {{ $t('sop.create.saveDraft') }}
         </t-button>
         <t-button theme="primary" :loading="submitting" @click="submit('todo')">
-          {{
-            willSplit
-              ? $t('sop.create.confirmWithSplit', { n: pickedSubs.size })
-              : $t('sop.create.confirm')
-          }}
+          {{ confirmLabel }}
         </t-button>
       </div>
     </div>
   </t-dialog>
+
+  <SopTemplateCreateDialog
+    v-if="visible"
+    v-model:visible="tplCreateVisible"
+    :creating="tplCreating"
+    :prefill-description="tplPrefill.desc"
+    :prefill-ai-prompt="tplPrefill.prompt"
+    @submit="submitNewTemplate"
+  />
 </template>
 
 <script setup lang="ts">
@@ -290,6 +333,9 @@ import {
   answerClarification,
   breakdownItems,
   createItem,
+  createTemplate,
+  listTemplates,
+  matchTemplate,
   splitItem,
   updateProject,
   type ItemStatus,
@@ -297,6 +343,8 @@ import {
   type SopBreakdownQuestion,
   type SopChildItemSpec,
   type SopItem,
+  type SopTemplateMatch,
+  type TemplateMode,
 } from '@/api/sop';
 import {
   formatBytes,
@@ -307,6 +355,8 @@ import {
 import { listAgents, type CustomAgent } from '@/api/agent';
 import { useSopStore } from '@/stores/sop';
 import PmMarkdown from '@/views/pm/components/PmMarkdown.vue';
+import SopTemplateCreateDialog from './components/SopTemplateCreateDialog.vue';
+import SopTemplateMatchPanel from './components/SopTemplateMatchPanel.vue';
 
 const props = defineProps<{ visible: boolean; projectId: string }>();
 const emit = defineEmits<{ 'update:visible': [boolean]; created: [SopItem] }>();
@@ -320,6 +370,10 @@ interface ChatMessage {
   text: string;
 }
 
+/** 模板下拉的两个非模板占位值：跟随项目默认 / 不挂模板（手动事项），其余值即模板 id。 */
+const TEMPLATE_DEFAULT = '__default__';
+const TEMPLATE_NONE = '__none__';
+
 const form = reactive({
   title: '',
   // 初步想法默认带一份可编辑的结构化模板，用户在此基础上补充即可
@@ -328,7 +382,8 @@ const form = reactive({
   proposer: '',
   priority: 'P2',
   kind: 'requirement',
-  template_id: '',
+  /** 下拉绑定值：TEMPLATE_DEFAULT / TEMPLATE_NONE / 模板 id */
+  templateBinding: '',
   parent_id: '',
 });
 
@@ -374,6 +429,16 @@ const clarifyLog = ref<{ question: string; answer: string }[]>([]);
 /** 拆/不拆开关：AI 给建议值，用户可在此推翻；关闭时不建子项。 */
 const splitEnabled = ref(false);
 const followUp = ref('');
+// ---- 模板方式与匹配 ----
+const templateTouched = ref(false);
+const autoSelectedId = ref('');
+const matchResult = ref<SopTemplateMatch | null>(null);
+const matchError = ref('');
+const matchLoading = ref(false);
+// 用此事项新建模板的叠加弹窗
+const tplCreateVisible = ref(false);
+const tplCreating = ref(false);
+const tplPrefill = reactive({ desc: '', prompt: '' });
 /** 「跟随空间默认模型」在下拉里的占位值：空串会让 TDesign 当成「未选择」显示占位符 */
 const FOLLOW_DEFAULT_AGENT = 'default';
 const agentId = ref(FOLLOW_DEFAULT_AGENT);
@@ -406,11 +471,244 @@ const kindOptions = computed(() =>
   Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label })),
 );
 
-const templateOptions = computed(() =>
-  templates.value
+/** 项目当前配置的默认模板（仅已发布可用，草稿/已归档不生效）。 */
+const projectDefaultTemplate = computed(() => {
+  const pid = store.projects.find((p) => p.id === props.projectId)?.default_template_id || '';
+  if (!pid) return null;
+  return templates.value.find((tpl) => tpl.id === pid && tpl.status === 'published') || null;
+});
+
+/** 下拉选项：跟随项目默认 + 不挂模板（手动事项）+ 分组「指定模板」。 */
+const templateOptions = computed(() => {
+  const published = templates.value
     .filter((tpl) => tpl.status === 'published')
-    .map((tpl) => ({ value: tpl.id, label: tpl.name })),
-);
+    .map((tpl) => ({ value: tpl.id, label: tpl.name }));
+  const defaultTpl = projectDefaultTemplate.value;
+  const options: any[] = [
+    {
+      value: TEMPLATE_DEFAULT,
+      label: defaultTpl
+        ? t('sop.create.tpl.modeDefault', { name: defaultTpl.name })
+        : t('sop.create.tpl.modeDefaultUnset'),
+      disabled: !defaultTpl,
+    },
+    { value: TEMPLATE_NONE, label: t('sop.create.tpl.modeNone') },
+  ];
+  if (published.length) {
+    options.push({ group: t('sop.create.tpl.modeCustomGroup'), children: published });
+  }
+  return options;
+});
+
+/** 未手动选择时的基线：项目有默认模板 → 跟随默认；否则 → 不挂模板。 */
+function baselineBinding(): string {
+  return projectDefaultTemplate.value ? TEMPLATE_DEFAULT : TEMPLATE_NONE;
+}
+
+function hasPublishedTemplate(id: string): boolean {
+  return templates.value.some((tpl) => tpl.id === id && tpl.status === 'published');
+}
+
+/** 下拉框下方的模板方式提示（跟随默认 / AI 预选 / 保留手动 / 手动事项）。 */
+const templateModeHint = computed(() => {
+  const binding = form.templateBinding;
+  if (binding === TEMPLATE_NONE) return t('sop.create.tpl.hintManualNone');
+  const m = matchResult.value;
+  if (m && m.status === 'matched' && m.primary) {
+    if (templateTouched.value) {
+      if (binding === TEMPLATE_DEFAULT) return t('sop.create.tplMatch.hintKeptDefault');
+      return t('sop.create.tplMatch.keptManual');
+    }
+    if (autoSelectedId.value && binding === autoSelectedId.value) {
+      return t('sop.create.tplMatch.autoSelected', { name: m.primary.name });
+    }
+  }
+  if (binding === TEMPLATE_DEFAULT) {
+    return projectDefaultTemplate.value
+      ? t('sop.create.tpl.hintDefault', { name: projectDefaultTemplate.value.name })
+      : t('sop.create.tpl.hintDefaultUnset');
+  }
+  return t('sop.create.tplMatch.manualTag');
+});
+
+/** 创建/拆分提交时的模板方式与模板 id。 */
+function templatePayload(): { template_mode: TemplateMode; template_id?: string } {
+  if (form.templateBinding === TEMPLATE_NONE) return { template_mode: 'none' };
+  if (form.templateBinding === TEMPLATE_DEFAULT) return { template_mode: 'default' };
+  return { template_mode: 'custom', template_id: form.templateBinding };
+}
+
+/** 确认按钮文案：不挂模板时为「创建为手动事项」。 */
+const confirmLabel = computed(() => {
+  if (form.templateBinding === TEMPLATE_NONE) return t('sop.create.tpl.confirmManual');
+  if (willSplit.value && pickedSubs.value.size) {
+    return t('sop.create.confirmWithSplit', { n: pickedSubs.value.size });
+  }
+  return t('sop.create.confirm');
+});
+
+/** 用户手动改下拉（任一选项）：置 touched，后续 AI 匹配不覆盖。 */
+function onTemplateChange() {
+  templateTouched.value = true;
+  autoSelectedId.value = '';
+}
+
+/**
+ * 把匹配结论写入下拉：未手动操作（跟随默认也算未手动）且主选有效时自动切到指定模板；
+ * 结论变为缺模板/超边界时，仅回退此前由 AI 自动预选的值到基线。
+ */
+function applyMatchSelection(match: SopTemplateMatch | null) {
+  if (
+    match &&
+    match.status === 'matched' &&
+    match.primary &&
+    hasPublishedTemplate(match.primary.template_id)
+  ) {
+    if (!templateTouched.value) {
+      form.templateBinding = match.primary.template_id;
+      autoSelectedId.value = form.templateBinding;
+    }
+    return;
+  }
+  if (!templateTouched.value && autoSelectedId.value && form.templateBinding === autoSelectedId.value) {
+    form.templateBinding = baselineBinding();
+    autoSelectedId.value = '';
+  }
+}
+
+function adoptTemplate(templateId: string) {
+  if (!hasPublishedTemplate(templateId)) {
+    MessagePlugin.warning(t('sop.create.tplMatch.unavailable'));
+    return;
+  }
+  form.templateBinding = templateId;
+  templateTouched.value = true;
+  autoSelectedId.value = '';
+}
+
+/** 独立匹配（✦ AI 匹配 / 重新匹配）：未梳理用 draft，已拆解用 breakdown 上下文。 */
+async function runTemplateMatch() {
+  const title = form.title.trim();
+  if (!title) {
+    MessagePlugin.warning(t('sop.create.titleRequired'));
+    return;
+  }
+  if (matchLoading.value) return;
+  matchLoading.value = true;
+  matchError.value = '';
+  const breakdownReady = Boolean(card.value && card.value.phase === 'breakdown');
+  try {
+    const result = await matchTemplate({
+      project_id: props.projectId,
+      title,
+      description: form.description,
+      kind: form.kind,
+      attachments: attachments.value.map((a) => a.name),
+      basis: breakdownReady ? 'breakdown' : 'draft',
+      goal: breakdownReady ? card.value!.goal : undefined,
+      acceptance: breakdownReady ? card.value!.acceptance : undefined,
+      sub_items: breakdownReady ? card.value!.sub_items : undefined,
+      agent_id: selectedAgentId.value || undefined,
+    });
+    matchResult.value = result;
+    applyMatchSelection(result);
+  } catch (error: any) {
+    matchError.value = error?.message || t('sop.create.tplMatch.failed');
+  } finally {
+    matchLoading.value = false;
+  }
+}
+
+/** 超出边界建议：仅「创建为手动事项」直接切换下拉；其余仅提示已记录。 */
+function onMatchSuggestion(code: string) {
+  if (code === 'create_without_template') {
+    form.templateBinding = TEMPLATE_NONE;
+    templateTouched.value = true;
+    autoSelectedId.value = '';
+    return;
+  }
+  const key = `sop.create.tplMatch.suggestions.${code}`;
+  const label = t(key);
+  MessagePlugin.info(label === key ? code : label);
+}
+
+/** 按当前事项内容与梳理结果组装「用此事项新建模板」的预填描述与 AI 编排提示词。 */
+function openTemplateCreate() {
+  const title = form.title.trim() || t('sop.create.untitled');
+  const goal = card.value?.goal || '';
+  const desc = goal
+    ? `${title}\n${t('sop.create.cardGoal')}：${goal}`
+    : `${title}\n${form.description.slice(0, 200)}`;
+  const shape = matchResult.value?.suggested_shape || 'multi_step';
+  const shapeKeyMap: Record<string, string> = {
+    single_step: 'shapeSingleStep',
+    review_loop: 'shapeReviewLoop',
+    multi_step: 'shapeMultiStep',
+    iterative_loop: 'shapeIterativeLoop',
+  };
+  const shapeReqKeyMap: Record<string, string> = {
+    single_step: 'shapeReqSingleStep',
+    review_loop: 'shapeReqReviewLoop',
+    multi_step: 'shapeReqMultiStep',
+    iterative_loop: 'shapeReqIterativeLoop',
+  };
+  const subs = card.value?.sub_items || [];
+  const steps = subs.length
+    ? subs
+        .slice(0, 8)
+        .map((sub, index) => `${index + 1}. ${sub.title}${sub.description ? `：${sub.description}` : ''}`)
+        .join('\n')
+    : t('sop.create.tpl.prefillNoSteps');
+  const atts = attachments.value.map((a) => a.name);
+  const prompt = t('sop.create.tpl.prefillTemplate', {
+    title,
+    kind: form.kind,
+    goal: goal || t('sop.create.tpl.prefillGoalFallback'),
+    inputs: atts.length
+      ? t('sop.create.tpl.prefillInputsWithAttachments', { attachments: atts.join('、') })
+      : t('sop.create.tpl.prefillInputs'),
+    deliverable: t('sop.create.tpl.prefillDeliverable'),
+    acceptance: card.value?.acceptance || t('sop.create.tpl.prefillAcceptanceFallback'),
+    steps,
+    shape: t(`sop.create.tpl.${shapeKeyMap[shape] || shapeKeyMap.multi_step}`),
+    shapeReq: t(`sop.create.tpl.${shapeReqKeyMap[shape] || shapeReqKeyMap.multi_step}`),
+  });
+  tplPrefill.desc = desc.slice(0, 500);
+  tplPrefill.prompt = prompt.slice(0, 2000);
+  tplCreateVisible.value = true;
+}
+
+/** 从事项弹窗新建模板：落成草稿并刷新列表；有提示词时新开设计器自动编排，保留事项弹窗草稿。 */
+async function submitNewTemplate(payload: { name: string; description: string; aiPrompt: string }) {
+  tplCreating.value = true;
+  try {
+    const tpl = await createTemplate({
+      project_id: props.projectId,
+      name: payload.name,
+      description: payload.description,
+      definition: { nodes: [], edges: [], input_schema: [], on_success_item_status: '' },
+    });
+    tplCreateVisible.value = false;
+    if (store.currentProjectId === props.projectId) {
+      await store.loadTemplates();
+    } else {
+      store.templates = await listTemplates(props.projectId);
+    }
+    MessagePlugin.success(t('sop.create.tplMatch.tplCreatedDraft'));
+    if (payload.aiPrompt.trim()) {
+      const route = router.resolve({
+        name: 'sopDesigner',
+        params: { id: tpl.id },
+        query: { ai: payload.aiPrompt },
+      });
+      window.open(route.href, '_blank', 'noopener');
+    }
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.create.tpl.createFailed'));
+  } finally {
+    tplCreating.value = false;
+  }
+}
 
 /**
  * 智能体下拉：首项「跟随空间默认模型」（空值），其余按「内置 / 我的」分组。
@@ -455,8 +753,16 @@ watch(
     form.proposer = '';
     form.priority = 'P2';
     form.kind = 'requirement';
-    form.template_id = '';
+    form.templateBinding = baselineBinding();
     form.parent_id = '';
+    templateTouched.value = false;
+    autoSelectedId.value = '';
+    matchResult.value = null;
+    matchError.value = '';
+    matchLoading.value = false;
+    tplCreateVisible.value = false;
+    tplPrefill.desc = '';
+    tplPrefill.prompt = '';
     pickedSubs.value = new Set();
     // 关闭时释放上一轮选的附件 objectURL，避免内存泄漏
     attachments.value.forEach((entry) => URL.revokeObjectURL(entry.id));
@@ -474,6 +780,8 @@ watch(
     // 每次打开都重新套用项目默认智能体：配置页刚改过也能立刻生效
     agentId.value = projectDefaultAgentId() || FOLLOW_DEFAULT_AGENT;
     void loadAgents();
+    // 刷新模板列表，保证默认模板/新发布模板的选项最新
+    void store.loadTemplates().catch(() => undefined);
   },
 );
 
@@ -572,6 +880,12 @@ async function runBreakdown(prompt: string) {
       splitEnabled.value = Boolean(result.recommend_split && result.sub_items.length);
       pickedSubs.value = new Set(result.sub_items.map((_, index) => index));
       messages.value.push({ role: 'assistant', text: breakdownSummary(result) });
+      // 同一次拆解响应带回模板匹配结论：套用预选/不覆盖规则
+      matchResult.value = result.template_match || null;
+      matchError.value = result.template_match
+        ? ''
+        : result.template_match_error || t('sop.create.tplMatch.failed');
+      applyMatchSelection(matchResult.value);
     }
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('sop.create.aiFailed'));
@@ -702,7 +1016,7 @@ async function submit(status: ItemStatus) {
       proposer: form.proposer.trim(),
       priority: form.priority,
       kind: form.kind,
-      template_id: form.template_id || undefined,
+      ...templatePayload(),
       parent_id: form.parent_id || undefined,
       outcome: {},
       domain_data: {},
@@ -716,7 +1030,7 @@ async function submit(status: ItemStatus) {
         .map((sub) => ({
           title: sub.title,
           description: sub.description,
-          template_id: form.template_id || undefined,
+          template_id: templatePayload().template_id,
         }));
       await splitItem(item.id, { children: specs, source: 'ai' });
     }
@@ -737,9 +1051,11 @@ async function submit(status: ItemStatus) {
       if (created) await answerClarification(item.id, created.id, entry.answer).catch(() => undefined);
     }
     MessagePlugin.success(
-      willSplit.value
-        ? t('sop.create.createdWithSplit', { n: pickedSubs.value.size })
-        : t('sop.create.created'),
+      form.templateBinding === TEMPLATE_NONE
+        ? t('sop.create.tpl.confirmManualToast')
+        : willSplit.value
+          ? t('sop.create.createdWithSplit', { n: pickedSubs.value.size })
+          : t('sop.create.created'),
     );
     // 只通知父级：关闭由父级统一改 visible，避免 enter/leave 过渡互相打断
     emit('created', item);

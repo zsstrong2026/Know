@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS workbench_item_links (
     target_type VARCHAR(16) NOT NULL,
     target_id VARCHAR(36) NOT NULL,
     source_block_id VARCHAR(64),
+    link_kind VARCHAR(16) NOT NULL DEFAULT 'mention',
+    anchor_type VARCHAR(16),
+    anchor_id VARCHAR(64),
+    context_snippet VARCHAR(512),
     created_at DATETIME NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wil_source
@@ -162,4 +166,147 @@ func TestWorkbenchLink_OwnerIsolation(t *testing.T) {
 	links, err = repo.ListBacklinks(t.Context(), 8, "owner-a", target.ID, 0)
 	require.NoError(t, err)
 	assert.Empty(t, links)
+}
+
+func TestWorkbenchLink_ExplicitAndMentionPersistAndOrder(t *testing.T) {
+	db, repo := setupWorkbenchLinkDB(t)
+	const tenant uint64 = 7
+
+	source := newTestItemTitled(t, db, tenant, "owner-a", "来源文档")
+	target := newTestItemTitled(t, db, tenant, "owner-a", "目标文档")
+
+	// 先写显式（标题锚点 + 上下文），再写提及；同一目标两类并存时显式在前
+	require.NoError(t, repo.ReplaceLinksByKind(t.Context(), tenant, "owner-a", source.ID,
+		types.WorkbenchLinkKindExplicit, []types.WorkbenchLinkTarget{{
+			TargetType:     types.WorkbenchLinkTargetItem,
+			TargetID:       target.ID,
+			SourceBlockID:  "blk-1",
+			AnchorType:     types.WorkbenchAnchorHeading,
+			AnchorID:       "h-1",
+			ContextSnippet: "详见设备规范",
+		}}))
+	require.NoError(t, repo.ReplaceLinksByKind(t.Context(), tenant, "owner-a", source.ID,
+		types.WorkbenchLinkKindMention, []types.WorkbenchLinkTarget{{
+			TargetType: types.WorkbenchLinkTargetItem,
+			TargetID:   target.ID,
+		}}))
+
+	links, err := repo.ListBacklinks(t.Context(), tenant, "owner-a", target.ID, 0)
+	require.NoError(t, err)
+	require.Len(t, links, 2)
+	assert.Equal(t, types.WorkbenchLinkKindExplicit, links[0].LinkKind, "显式链接必须排在提及前")
+	assert.Equal(t, "blk-1", links[0].SourceBlockID)
+	assert.Equal(t, types.WorkbenchAnchorHeading, links[0].AnchorType)
+	assert.Equal(t, "h-1", links[0].AnchorID)
+	assert.Equal(t, "详见设备规范", links[0].ContextSnippet)
+	assert.Equal(t, types.WorkbenchLinkKindMention, links[1].LinkKind)
+	assert.Empty(t, links[1].SourceBlockID)
+	assert.Empty(t, links[1].ContextSnippet)
+}
+
+func TestWorkbenchLink_ReplaceByKindPreservesOtherKind(t *testing.T) {
+	db, repo := setupWorkbenchLinkDB(t)
+	const tenant uint64 = 7
+
+	source := newTestItem(t, db, tenant, "owner-a")
+	first := newTestItem(t, db, tenant, "owner-a")
+	second := newTestItem(t, db, tenant, "owner-a")
+
+	explicit := func(id string) []types.WorkbenchLinkTarget {
+		return []types.WorkbenchLinkTarget{{
+			TargetType: types.WorkbenchLinkTargetItem, TargetID: id,
+			SourceBlockID: "blk-1", AnchorType: types.WorkbenchAnchorItem,
+		}}
+	}
+	mention := func(id string) []types.WorkbenchLinkTarget {
+		return []types.WorkbenchLinkTarget{{TargetType: types.WorkbenchLinkTargetItem, TargetID: id}}
+	}
+
+	require.NoError(t, repo.ReplaceLinksByKind(t.Context(), tenant, "owner-a", source.ID,
+		types.WorkbenchLinkKindExplicit, explicit(first.ID)))
+	require.NoError(t, repo.ReplaceLinksByKind(t.Context(), tenant, "owner-a", source.ID,
+		types.WorkbenchLinkKindMention, mention(first.ID)))
+
+	// 只重写提及（不传 links 的旧客户端保存）：显式行必须保留
+	require.NoError(t, repo.ReplaceLinksByKind(t.Context(), tenant, "owner-a", source.ID,
+		types.WorkbenchLinkKindMention, mention(second.ID)))
+	links, err := repo.ListBacklinks(t.Context(), tenant, "owner-a", first.ID, 0)
+	require.NoError(t, err)
+	require.Len(t, links, 1)
+	assert.Equal(t, types.WorkbenchLinkKindExplicit, links[0].LinkKind, "重算提及不能清掉显式链接")
+
+	links, err = repo.ListBacklinks(t.Context(), tenant, "owner-a", second.ID, 0)
+	require.NoError(t, err)
+	require.Len(t, links, 1)
+	assert.Equal(t, types.WorkbenchLinkKindMention, links[0].LinkKind)
+
+	// 清空显式只影响显式
+	require.NoError(t, repo.ReplaceLinksByKind(t.Context(), tenant, "owner-a", source.ID,
+		types.WorkbenchLinkKindExplicit, nil))
+	links, err = repo.ListBacklinks(t.Context(), tenant, "owner-a", first.ID, 0)
+	require.NoError(t, err)
+	assert.Empty(t, links)
+	links, err = repo.ListBacklinks(t.Context(), tenant, "owner-a", second.ID, 0)
+	require.NoError(t, err)
+	require.Len(t, links, 1)
+
+	// 非法 kind 报错
+	require.Error(t, repo.ReplaceLinksByKind(t.Context(), tenant, "owner-a", source.ID, "other", nil))
+}
+
+func TestWorkbenchLink_ActiveTargetValidation(t *testing.T) {
+	db, repo := setupWorkbenchLinkDB(t)
+	const tenant uint64 = 7
+
+	active := newTestItemTitled(t, db, tenant, "owner-a", "有效条目")
+	trashed := newTestItemTitled(t, db, tenant, "owner-a", "已删条目")
+	otherOwner := newTestItemTitled(t, db, tenant, "owner-b", "别人的条目")
+	require.NoError(t, repo.TrashItem(t.Context(), tenant, "owner-a", trashed.ID))
+
+	ids, err := repo.ListActiveItemIDs(t.Context(), tenant, "owner-a",
+		[]string{active.ID, trashed.ID, otherOwner.ID, "missing-id"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{active.ID}, ids)
+
+	summaries, err := repo.ListActiveItemSummaries(t.Context(), tenant, "owner-a",
+		[]string{active.ID, trashed.ID, otherOwner.ID, "missing-id"})
+	require.NoError(t, err)
+	require.Len(t, summaries, 1)
+	assert.Equal(t, active.ID, summaries[0].ID)
+	assert.Equal(t, "有效条目", summaries[0].Title)
+	assert.Equal(t, types.WorkbenchKindCanvas, summaries[0].Kind)
+
+	empty, err := repo.ListActiveItemIDs(t.Context(), tenant, "owner-a", nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}
+
+func TestWorkbenchLink_HeadingIndexRoundTrip(t *testing.T) {
+	db, repo := setupWorkbenchLinkDB(t)
+	const tenant uint64 = 7
+
+	item := newTestItem(t, db, tenant, "owner-a")
+	other := newTestItem(t, db, tenant, "owner-a")
+
+	require.NoError(t, repo.UpdateItemHeadingIndex(t.Context(), tenant, "owner-a", item.ID,
+		`[{"id":"h-1","text":"总则"}]`))
+	require.NoError(t, repo.UpdateItemHeadingIndex(t.Context(), tenant, "owner-a", other.ID, ""))
+
+	got, err := repo.ListItemHeadingIndexes(t.Context(), tenant, "owner-a", []string{item.ID, other.ID})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, `[{"id":"h-1","text":"总则"}]`, got[item.ID])
+
+	// 跨 owner / 跨租户读不到
+	got, err = repo.ListItemHeadingIndexes(t.Context(), tenant, "owner-b", []string{item.ID})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	got, err = repo.ListItemHeadingIndexes(t.Context(), 8, "owner-a", []string{item.ID})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	// 空输入不报错
+	got, err = repo.ListItemHeadingIndexes(t.Context(), tenant, "owner-a", nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }

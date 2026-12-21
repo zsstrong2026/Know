@@ -59,7 +59,8 @@ func (s *Service) docArchiveState(
 	return s.snapshotState(ctx, tenantID, ownerID, types.WorkbenchSourceDoc, taskID, version, false)
 }
 
-// archiveDoc 显式归档章节文档：服务端渲染 Markdown 后走与条目相同的写入算法。
+// archiveDoc 显式归档章节文档：服务端渲染 Markdown 后走与条目相同的写入算法
+// （未超限整篇归档，超限时按 H2 拆分）。
 //
 // 请求只带 source_type/source_id（source_id = 任务 id）；不接受前端传入的正文，
 // 避免把过期文本写进知识库（§6.2）。

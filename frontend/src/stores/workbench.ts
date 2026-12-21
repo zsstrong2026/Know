@@ -155,6 +155,7 @@ export const useWorkbenchStore = defineStore('workbenchStore', () => {
     dual_mode: false,
     meetings: false,
     summaries: false,
+    links: false,
   })
 
   async function fetchBootstrap() {

@@ -127,7 +127,7 @@ type RouterParams struct {
 	WorkbenchTodoHandler *handler.WorkbenchTodoHandler
 	// UserProfileHandler 用户画像；未注入时不注册。
 	UserProfileHandler *handler.UserProfileHandler
-	HostSandbox          service.HostSandboxManager
+	HostSandbox        service.HostSandboxManager
 	// PMHandler PM 工作站端点聚合（项目/规划/需求/版本/功能清单/任务）
 	PMHandler *handler.PMHandler
 	// SOPHandler SOP 工作台端点聚合（项目先行，事项/模板/运行/审批后续挂载）
@@ -151,6 +151,8 @@ func workbenchFlags(cfg *config.Config) WorkbenchFeatureFlags {
 		Meetings:  cfg.Workbench.MeetingsEnabled,
 		// 总结依赖 AI 与模板两套能力，任一关闭都不注册入口。
 		Summaries: cfg.Workbench.AIEnabled && cfg.Workbench.TemplatesEnabled,
+		// 显式双链默认开启（跟随总开关），可单独关闭。
+		Links: cfg.Workbench.Enabled && cfg.Workbench.IsLinksEnabled(),
 	}
 }
 

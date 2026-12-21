@@ -199,6 +199,9 @@ export class AffineReference extends WithDisposable(ShadowlessElement) {
       console.error('`reference-node` need `ReferenceNodeConfig`.');
       return;
     }
+    // 墨匣扩展：订阅解析结果刷新（detach 在组件卸载时清理）
+    this.config.attach?.(this);
+    this._disposables.add(() => this.config?.detach?.(this));
 
     if (this.delta.insert !== REFERENCE_NODE) {
       console.error(
@@ -236,7 +239,9 @@ export class AffineReference extends WithDisposable(ShadowlessElement) {
 
   override render() {
     const refMeta = this.refMeta;
-    const isDeleted = !refMeta;
+    // 墨匣显式双链：优先用业务解析结果（目标存在性 / 实时标题 / 锚点降级），否则走上游逻辑
+    const resolved = this.config?.resolveLabel?.(this.referenceInfo) ?? null;
+    const isDeleted = resolved ? Boolean(resolved.deleted) : !refMeta;
 
     const attributes = this.delta.attributes;
     const reference = attributes?.reference;
@@ -273,20 +278,32 @@ export class AffineReference extends WithDisposable(ShadowlessElement) {
 
     const content = this.customContent
       ? this.customContent(this)
-      : html`${icon}<span
-            data-title=${ifDefined(title)}
-            class="affine-reference-title"
-            >${title}</span
-          >`;
+      : resolved
+        ? html`<span
+              data-title=${ifDefined(resolved.text)}
+              class="affine-reference-title"
+              >${resolved.text}</span
+            >`
+        : html`${icon}<span
+              data-title=${ifDefined(title)}
+              class="affine-reference-title"
+              >${title}</span
+            >`;
+
+    const onActivate = (event: MouseEvent) => {
+      if (this.config?.onOpen?.(this.referenceInfo, event)) return;
+      this.open({ event });
+    };
 
     // we need to add `<v-text .str=${ZERO_WIDTH_FOR_EMBED_NODE}></v-text>` in an
     // embed element to make sure inline range calculation is correct
     return html`<span
       data-selected=${this.selected}
+      data-wb-resolved=${resolved ? (resolved.deleted ? 'deleted' : 'ok') : nothing}
       class="affine-reference"
       style=${styleMap(style)}
-      @click=${(event: MouseEvent) => this.open({ event })}
-      @auxclick=${(event: MouseEvent) => this.open({ event })}
+      @click=${onActivate}
+      @auxclick=${onActivate}
       >${content}<v-text .str=${ZERO_WIDTH_FOR_EMBED_NODE}></v-text
     ></span>`;
   }

@@ -58,9 +58,15 @@ func (h *SOPHandler) CreateRun(c *gin.Context) {
 		return
 	}
 	// 大项/已有子项的父项不能直接触发（spec 全局约束 21：避免父子双轨执行）。
+	// 手动事项（template_mode=none）同样拒绝触发：必须先绑定模板。
 	if h.items != nil && req.ItemID != "" {
 		if err := h.items.EnsureNotBigParent(c.Request.Context(), tenantID, req.ItemID); err != nil {
 			sopAbort(c, err)
+			return
+		}
+		if it, err := h.items.Get(c.Request.Context(), tenantID, req.ItemID); err == nil && it != nil &&
+			types.NormalizeSopTemplateMode(it.TemplateMode, it.TemplateID) == types.SopTemplateModeNone {
+			sopAbort(c, sop.ErrSopItemManualNotLaunchable)
 			return
 		}
 	}

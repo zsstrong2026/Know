@@ -14,7 +14,12 @@
  *
  * 刻意不做富文本样式还原：`_`/`*` 等行内格式在归档里没有价值，
  * 反而会让 H2 拆分与知识检索产生噪音。
+ *
+ * 例外：显式双链（reference 节点）按 `[[标题]]` / `[[标题#小节]]` 原样投影，
+ * 知识库侧当普通文本处理；读取走 links-format 的 inlineText（兼容无 toDelta 的桩对象）。
  */
+
+import { inlineText } from './links-format'
 
 /** BlockSuite store 只保证形状，类型在 TS6 下无法被检查（见 blocksuite-shim.d.ts）。 */
 interface BlockLike {
@@ -220,7 +225,7 @@ export function projectMarkdown(store: any, options: ProjectionOptions = {}): Pr
       switch (block.flavour) {
         case 'affine:paragraph': {
           const type = String(block.props?.type ?? 'text')
-          const body = block.text?.toString() ?? ''
+          const body = inlineText(block as any, 'markdown')
           if (!body.trim()) break
           // 引用块与 h4-h6 一样只是段落 type，统一用前缀表达。
           if (type === 'quote') {
@@ -232,7 +237,7 @@ export function projectMarkdown(store: any, options: ProjectionOptions = {}): Pr
           break
         }
         case 'affine:list': {
-          const body = block.text?.toString() ?? ''
+          const body = inlineText(block as any, 'markdown')
           if (!body.trim()) break
           const listType = String(block.props?.type ?? 'bulleted')
           const bullet = listType === 'numbered' ? '1. ' : listType === 'todo' ? '- [ ] ' : '- '

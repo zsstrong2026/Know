@@ -21,10 +21,24 @@ func TestSplitArchiveMarkdownWithoutH2(t *testing.T) {
 	assert.Contains(t, parts[0].Markdown, "正文内容")
 }
 
-// 多个 H2 按顺序拆成多个 part，标题带 (n/m) 后缀。
+// 未超过单篇上限的短文档即使有多个 H2 也整篇归档，不按小节拆碎。
+func TestSplitArchiveMarkdownKeepsShortDocWhole(t *testing.T) {
+	markdown := "前言\n\n## 第一节\n\n内容 A\n\n## 第二节\n\n内容 B\n\n## 第三节\n\n内容 C"
+	parts, err := splitArchiveMarkdown("周报", markdown)
+	require.NoError(t, err)
+	require.Len(t, parts, 1, "短文档必须整篇作为一个 part")
+	assert.Equal(t, 1, parts[0].No)
+	assert.Equal(t, "周报", parts[0].Title)
+	assert.Contains(t, parts[0].Markdown, "## 第三节")
+	assert.Contains(t, parts[0].Markdown, "内容 C")
+}
+
+// 全文超过单篇上限时按 H2 拆成多个 part，标题带 (n/m) 后缀。
 // 第一个 H2 之前的前言并入第一节，不单独成 part。
 func TestSplitArchiveMarkdownByH2(t *testing.T) {
-	markdown := "前言\n\n## 第一节\n\n内容 A\n\n## 第二节\n\n内容 B\n\n## 第三节\n\n内容 C"
+	// 每节 70k 字，全文 210k 字超过单篇上限，但每节自身不超限。
+	body := strings.Repeat("字", 70_000)
+	markdown := "前言\n\n## 第一节\n\n" + body + "\n\n## 第二节\n\n" + body + "\n\n## 第三节\n\n" + body
 	parts, err := splitArchiveMarkdown("周报", markdown)
 	require.NoError(t, err)
 	require.Len(t, parts, 3)
@@ -32,11 +46,10 @@ func TestSplitArchiveMarkdownByH2(t *testing.T) {
 	assert.Equal(t, "周报（1/3）", parts[0].Title)
 	assert.Contains(t, parts[0].Markdown, "前言", "前言并入第一节")
 	assert.Contains(t, parts[0].Markdown, "## 第一节")
-	assert.Contains(t, parts[0].Markdown, "内容 A")
 	assert.Equal(t, "周报（2/3）", parts[1].Title)
 	assert.Contains(t, parts[1].Markdown, "## 第二节")
 	assert.Equal(t, "周报（3/3）", parts[2].Title)
-	assert.Contains(t, parts[2].Markdown, "内容 C")
+	assert.Contains(t, parts[2].Markdown, "## 第三节")
 
 	// part_no 必须从 1 连续编号：更新归档按 part_no 对齐。
 	for i, part := range parts {
@@ -46,16 +59,20 @@ func TestSplitArchiveMarkdownByH2(t *testing.T) {
 
 // 代码块里的 `## ` 不是标题，不能被拆开。
 func TestSplitArchiveMarkdownIgnoresH2InsideFence(t *testing.T) {
-	markdown := "## 真实标题\n\n```bash\n## 这是注释不是标题\necho hi\n```\n\n结尾"
+	body := strings.Repeat("字", 70_000)
+	markdown := "## 真实标题\n\n" + body +
+		"\n\n```bash\n## 这是注释不是标题\necho hi\n```\n\n" + body +
+		"\n\n## 第二节\n\n" + body
 	parts, err := splitArchiveMarkdown("代码文档", markdown)
 	require.NoError(t, err)
-	require.Len(t, parts, 1, "fenced block 内的 ## 不得开新 part")
+	require.Len(t, parts, 2, "fenced block 内的 ## 不得开新 part")
 	assert.Contains(t, parts[0].Markdown, "## 这是注释不是标题")
 }
 
 // 波浪号 fence 同样生效。
 func TestSplitArchiveMarkdownHandlesTildeFence(t *testing.T) {
-	markdown := "## 第一节\n\n~~~\n## 不是标题\n~~~\n\n## 第二节\n\n内容"
+	body := strings.Repeat("字", 70_000)
+	markdown := "## 第一节\n\n" + body + "\n\n~~~\n## 不是标题\n~~~\n\n" + body + "\n\n## 第二节\n\n" + body
 	parts, err := splitArchiveMarkdown("文档", markdown)
 	require.NoError(t, err)
 	require.Len(t, parts, 2)
@@ -74,7 +91,7 @@ func TestSplitArchiveMarkdownNormalizesCRLF(t *testing.T) {
 	markdown := "## 第一节\r\n\r\n内容 A\r\n\r\n## 第二节\r\n\r\n内容 B"
 	parts, err := splitArchiveMarkdown("文档", markdown)
 	require.NoError(t, err)
-	require.Len(t, parts, 2)
+	require.Len(t, parts, 1)
 	for _, part := range parts {
 		assert.NotContains(t, part.Markdown, "\r", "拆分结果不应残留 CR")
 	}
@@ -126,11 +143,12 @@ func TestSplitArchiveMarkdownRejectsOversizedFence(t *testing.T) {
 	assert.Equal(t, apperrors.ErrWorkbenchTooLarge, appErr.Code)
 }
 
-// 超过 20 个 part 必须 413。
+// 超过 20 个 part 必须 413。每节要足够大，让全文超限后才会按 H2 拆分。
 func TestSplitArchiveMarkdownRejectsTooManyParts(t *testing.T) {
+	body := strings.Repeat("字", 10_000)
 	blocks := make([]string, 0, types.WorkbenchMaxArchiveParts+1)
 	for i := 0; i <= types.WorkbenchMaxArchiveParts; i++ {
-		blocks = append(blocks, "## 第"+strings.Repeat("x", i+1)+" 节\n\n内容")
+		blocks = append(blocks, "## 第"+strings.Repeat("x", i+1)+" 节\n\n"+body)
 	}
 	_, err := splitArchiveMarkdown("文档", strings.Join(blocks, "\n\n"))
 	appErr, ok := apperrors.IsAppError(err)
@@ -141,7 +159,8 @@ func TestSplitArchiveMarkdownRejectsTooManyParts(t *testing.T) {
 // 标题超长时要截断，并保证加上 (n/m) 后缀后仍不超过 200 rune。
 func TestPartTitleStaysWithinLimit(t *testing.T) {
 	longTitle := strings.Repeat("题", 300)
-	parts, err := splitArchiveMarkdown(longTitle, "## A\n\n1\n\n## B\n\n2")
+	body := strings.Repeat("字", 100_000)
+	parts, err := splitArchiveMarkdown(longTitle, "## A\n\n"+body+"\n\n## B\n\n"+body)
 	require.NoError(t, err)
 	require.Len(t, parts, 2)
 	for _, part := range parts {

@@ -206,9 +206,25 @@ func (s *TriggerService) ScanOnce(
 }
 
 // templateFor 选本次要用的模板：事项绑定优先（PreferItemTemplate），否则默认模板。
+// 显式模板方式优先：none（手动事项）永不触发；custom 用事项指定模板；default 用项目默认模板。
 func (s *TriggerService) templateFor(
 	ctx context.Context, cfg *types.SopTriggerConfig, it *types.SopItem,
 ) string {
+	mode := strings.TrimSpace(it.TemplateMode)
+	switch mode {
+	case types.SopTemplateModeNone:
+		return ""
+	case types.SopTemplateModeDefault:
+		return strings.TrimSpace(cfg.DefaultTemplateID)
+	case types.SopTemplateModeCustom:
+		if cfg.PreferItemTemplate {
+			return strings.TrimSpace(it.TemplateID)
+		}
+		if id := strings.TrimSpace(cfg.DefaultTemplateID); id != "" {
+			return id
+		}
+		return strings.TrimSpace(it.TemplateID)
+	}
 	if cfg.PreferItemTemplate && strings.TrimSpace(it.TemplateID) != "" {
 		return strings.TrimSpace(it.TemplateID)
 	}

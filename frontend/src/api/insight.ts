@@ -367,3 +367,189 @@ export function askInsightSelf(question: string): Promise<string> {
     question,
   }).then((r) => r.data.answer)
 }
+
+/* ================= 个性探索 ================= */
+
+export type ExploreIntent = 'interest' | 'growth' | 'both'
+export type ExploreSourceKind = 'builtin' | 'ai' | 'custom'
+export type ExploreResultStatus = 'generating' | 'ready' | 'failed' | 'cancelled'
+
+export interface ExploreRef {
+  label: string
+  kind: 'profile' | 'report' | 'self'
+}
+
+export interface ExploreSource {
+  title: string
+  url: string
+  domain: string
+  date: string
+}
+
+export interface ExploreItem {
+  name: string
+  cat: string
+  why: string
+  /** 兴趣向：与你的关联 */
+  link?: string
+  /** 成长向：对应短板依据 */
+  gap?: string
+  /** 成长向：门槛 低/中/高 */
+  level?: string
+  /** 成长向：最小起步动作 */
+  step?: string
+  source?: ExploreSource | null
+}
+
+export interface ExploreGroup {
+  key: 'interest' | 'growth'
+  title: string
+  items: ExploreItem[]
+}
+
+export interface ExploreContent {
+  interpretation: string
+  refs: ExploreRef[]
+  groups: ExploreGroup[]
+  tips: string[]
+  warnings: string[]
+  resistance: string[]
+  queries: string[]
+  count: number
+}
+
+export interface ExploreSnapshot {
+  reports_completed: number
+  reports_total: number
+  self_ready: boolean
+  self_updated_at: string
+  profile_dims: number
+  fingerprint: string
+}
+
+export interface ExploreCompleteness {
+  reports_completed: number
+  reports_total: number
+  self_ready: boolean
+  self_updated_at: string | null
+  profile_dims: number
+  can_generate: boolean
+}
+
+export interface ExploreResultSummary {
+  id: string
+  direction_id: string
+  status: ExploreResultStatus
+  stage: string
+  progress: number
+  web: boolean
+  error: string
+  count: number
+  queries: string[]
+  created_at: string
+  finished_at: string | null
+  stale: boolean
+  stale_reason: string
+}
+
+export interface ExploreResultView extends ExploreResultSummary {
+  content: ExploreContent | null
+  snapshot: ExploreSnapshot | null
+}
+
+export interface ExploreDirection {
+  id: string
+  name: string
+  description: string
+  intent: ExploreIntent
+  source: ExploreSourceKind
+  created_at: string
+  updated_at: string
+  results_count: number
+  latest: ExploreResultSummary | null
+}
+
+export interface ExploreOverview {
+  completeness: ExploreCompleteness
+  directions: ExploreDirection[]
+}
+
+export interface ExploreCandidate {
+  name: string
+  intent: ExploreIntent
+  description: string
+  reason: string
+  refs: string[]
+}
+
+export interface ExploreDirectionPayload {
+  name: string
+  description: string
+  intent: ExploreIntent
+}
+
+export function getExploreOverview(): Promise<ExploreOverview> {
+  return get<{ success: boolean; data: ExploreOverview }>(`${BASE}/explore/overview`).then((r) => r.data)
+}
+
+export function createExploreDirection(payload: ExploreDirectionPayload): Promise<ExploreDirection> {
+  return post<{ success: boolean; data: ExploreDirection }>(
+    `${BASE}/explore/directions`,
+    payload,
+  ).then((r) => r.data)
+}
+
+export function updateExploreDirection(
+  id: string,
+  payload: ExploreDirectionPayload,
+): Promise<ExploreDirection> {
+  return put<{ success: boolean; data: ExploreDirection }>(
+    `${BASE}/explore/directions/${id}`,
+    payload,
+  ).then((r) => r.data)
+}
+
+export function deleteExploreDirection(id: string): Promise<void> {
+  return del<{ success: boolean }>(`${BASE}/explore/directions/${id}`).then(() => undefined)
+}
+
+export function restoreBuiltinExploreDirections(): Promise<ExploreOverview> {
+  return post<{ success: boolean; data: ExploreOverview }>(
+    `${BASE}/explore/directions/restore-builtin`,
+  ).then((r) => r.data)
+}
+
+export function listExploreResults(directionId: string): Promise<ExploreResultSummary[]> {
+  return get<{ success: boolean; data: ExploreResultSummary[] }>(
+    `${BASE}/explore/directions/${directionId}/results`,
+  ).then((r) => r.data)
+}
+
+/** 生成探索结果：返回生成中的任务，前端轮询 getExploreResult 直到结束。 */
+export function generateExplore(directionId: string, web: boolean): Promise<ExploreResultView> {
+  return post<{ success: boolean; data: ExploreResultView }>(
+    `${BASE}/explore/directions/${directionId}/generate`,
+    { web },
+  ).then((r) => r.data)
+}
+
+export function getExploreResult(resultId: string): Promise<ExploreResultView> {
+  return get<{ success: boolean; data: ExploreResultView }>(
+    `${BASE}/explore/results/${resultId}`,
+  ).then((r) => r.data)
+}
+
+export function cancelExploreResult(resultId: string): Promise<void> {
+  return post<{ success: boolean }>(`${BASE}/explore/results/${resultId}/cancel`).then(() => undefined)
+}
+
+export function deleteExploreResult(resultId: string): Promise<void> {
+  return del<{ success: boolean }>(`${BASE}/explore/results/${resultId}`).then(() => undefined)
+}
+
+export function suggestExploreDirections(scope: ExploreIntent): Promise<ExploreCandidate[]> {
+  return post<{ success: boolean; data: { candidates: ExploreCandidate[] } }>(
+    `${BASE}/explore/suggest`,
+    { scope },
+  ).then((r) => r.data.candidates ?? [])
+}

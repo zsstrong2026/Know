@@ -43,7 +43,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/agent/hitl"
 	"github.com/Tencent/WeKnora/internal/agent/operations"
 	"github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	dorisRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/doris"
 	elasticsearchRepoV7 "github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v7"
@@ -73,6 +72,7 @@ import (
 	sopcli "github.com/Tencent/WeKnora/internal/application/service/sop/executor/cli"
 	summaryservice "github.com/Tencent/WeKnora/internal/application/service/summary"
 	workbenchservice "github.com/Tencent/WeKnora/internal/application/service/workbench"
+	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/browserskill"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/config"
@@ -384,11 +384,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 				Meetings:  cfg.Workbench.MeetingsEnabled,
 				// 总结依赖 AI 与模板两套能力，任一关闭都不下发入口。
 				Summaries: cfg.Workbench.AIEnabled && cfg.Workbench.TemplatesEnabled,
+				// 显式双链默认开启（跟随总开关），可单独关闭。
+				Links: cfg.Workbench.Enabled && cfg.Workbench.IsLinksEnabled(),
 			}
 		}
 		svc := workbenchservice.NewService(repo).
 			WithArchiveServices(kbService, knowledgeService).
-			WithFeatures(features)
+			WithFeatures(features).
+			WithLinksEnabled(features.Links)
 		if fileService != nil {
 			svc = svc.WithAssetStore(workbenchservice.NewFileServiceAssetStore(fileService))
 		}
@@ -411,8 +414,12 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		knowledgeRepo interfaces.KnowledgeRepository,
 		chunkRepo interfaces.ChunkRepository,
 		modelService interfaces.ModelService,
+		webSearch interfaces.WebSearchService,
+		webProviders interfaces.WebSearchProviderRepository,
 	) *insightsvc.Service {
-		return insightsvc.NewService(repo, kbService, knowledgeRepo, chunkRepo, modelService)
+		// 个性探索复用租户默认搜索 provider；未配置时服务层自动降级为「未联网」。
+		return insightsvc.NewService(repo, kbService, knowledgeRepo, chunkRepo, modelService).
+			WithWebSearch(webSearch, webProviders)
 	}))
 	// 墨匣「总结」：只读工作台画布文档 + 模板正文，模型走 ModelService。
 	must(container.Provide(summaryservice.NewService))
@@ -1394,9 +1401,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	}))
 	must(container.Provide(func(
 		runner sop.Runner, items *sop.ItemService, extras interfaces.SopItemExtraRepository,
+		templates interfaces.SopTemplateRepository,
 	) *sop.AIService {
 		// 分析结论回写事项 domain_data：分析入口不再「只开会话、结论留在对话页」。
-		return sop.NewAIService(runner, items, extras).WithItemWriter(items)
+		// templates 供拆解附带模板匹配结论与独立匹配端点使用。
+		return sop.NewAIService(runner, items, extras).WithItemWriter(items).WithTemplates(templates)
 	}))
 	must(container.Provide(func(creds interfaces.SopCredentialRepository) *sop.CredentialService {
 		return sop.NewCredentialService(creds)
@@ -1426,9 +1435,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Triggers: triggers, Items: items, Runs: runSvc, Templates: templates,
 		})
 	}))
-	must(container.Provide(func(eps interfaces.MCPEndpointRepository) *sop.MCPProvisioner {
+	must(container.Provide(func(
+		eps interfaces.MCPEndpointRepository, runs interfaces.SopRunRepository,
+	) *sop.MCPProvisioner {
 		// MCP 地址读配置里的服务地址；未配置时用本地默认（8777 之外的 /mcp 路由同源）。
-		return sop.NewMCPProvisioner(eps, mcpEndpointBaseURL())
+		return sop.NewMCPProvisioner(eps, mcpEndpointBaseURL()).WithRunLookup(runs)
 	}))
 	must(container.Provide(func(
 		triggers interfaces.SopTriggerRepository, items interfaces.SopItemRepository,
@@ -1442,13 +1453,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// 调度循环、引擎的运行收口回调、HTTP 端点必须共用同一实例，故只 Provide 服务，
 	// 调度器从它派生。
 	must(container.Provide(func(
-		items interfaces.SopItemRepository, runs interfaces.SopRunRepository,
-		runSvc *sop.RunService, templates interfaces.SopTemplateRepository,
+		items interfaces.SopItemRepository, projects interfaces.SopProjectRepository,
+		runs interfaces.SopRunRepository, runSvc *sop.RunService,
+		templates interfaces.SopTemplateRepository,
 		notices *service.NotificationService, pushSvc *imPkg.PushService,
 		bindings interfaces.IMBindingRepository,
 	) *sop.ItemScheduleService {
 		return sop.NewItemScheduleService(sop.ItemScheduleDeps{
-			Items: items, Runs: runs, RunSvc: runSvc, Templates: templates,
+			Items: items, Projects: projects, Runs: runs, RunSvc: runSvc, Templates: templates,
 			// 收件人取事项负责人：定时运行的 CreatedBy 是 system，不能走引擎那套反查。
 			Notify: func(ctx context.Context, tenantID uint64, userID, itemID, title, body string) {
 				notices.Notify(ctx, &types.Notification{
@@ -1478,11 +1490,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(
 		projects interfaces.SopProjectRepository, items interfaces.SopItemRepository,
 		extras interfaces.SopItemExtraRepository, runs interfaces.SopRunRepository,
-		db *gorm.DB,
+		templates interfaces.SopTemplateRepository, db *gorm.DB,
 	) *sop.ItemService {
 		// 事项详情「会话」tab 需要按 description 前缀找分析会话/节点会话。
+		// templates 用于校验 custom 模式下绑定的模板确实是已发布模板。
 		return sop.NewItemService(projects, items, extras, runs).
-			WithSessions(repository.NewSopSessionLister(db))
+			WithSessions(repository.NewSopSessionLister(db)).
+			WithTemplates(templates)
 	}))
 	// 重开闭环事项时联动暂停定时。不能写进上面的 provider：ItemScheduleService 已依赖
 	// RunService，而 RunService 依赖 ItemService，直接取会形成构造环，故等两者都建好后再注入。
@@ -1656,7 +1670,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Approvals: approvals, Triggers: triggers, Creds: creds, CredSvc: credSvc,
 			Trigger: trigger, Schedule: itemSchedule, Ingest: ingest,
 			ConnCreds: connCreds,
-			Notes: notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
+			Notes:     notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
 			Inventory: inv,
 			CredDelete: func(ctx context.Context, tenantID uint64, id string) error {
 				return creds.Delete(ctx, tenantID, id)
@@ -1678,6 +1692,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		must(container.Invoke(startSOPTriggerScheduler))
 		must(container.Invoke(startSOPItemScheduleScheduler))
 		must(container.Invoke(startSOPApprovalReminder))
+		must(container.Invoke(startSOPMCPEndpointReaper))
 	} else {
 		logger.Infof(ctx,
 			"[SOPEngine] disabled: this process does not consume background tasks; "+
@@ -3388,6 +3403,42 @@ func startSOPApprovalReminder(svc *sop.ApprovalReminderService, cleaner interfac
 	})
 }
 
+// startSOPMCPEndpointReaper 启动 SOP 内部 MCP 端点对账：启动时立即清一次，
+// 之后每小时清理运行已不存在或已结束的孤儿 sop:<run>:<node> 端点。
+func startSOPMCPEndpointReaper(prov *sop.MCPProvisioner, cleaner interfaces.ResourceCleaner) {
+	if prov == nil {
+		return
+	}
+	reap := func() {
+		removed, err := prov.ReapOrphanEndpoints(context.Background())
+		if err != nil {
+			logger.Warnf(context.Background(), "[SOPMCPReaper] 清理孤儿端点失败：%v", err)
+			return
+		}
+		if removed > 0 {
+			logger.Infof(context.Background(), "[SOPMCPReaper] 已清理 %d 个孤儿 SOP MCP 端点", removed)
+		}
+	}
+	stop := make(chan struct{})
+	go func() {
+		reap()
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				reap()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	cleaner.RegisterWithName("SOPMCPReaper", func() error {
+		close(stop)
+		return nil
+	})
+}
+
 // startSOPEngine 启动 SOP 推进引擎（ticker + 每条运行的推进协程），
 // 并把 Stop 挂到资源清理器上：停机时先取消推进协程，残留运行由租约在下次启动时回收。
 func startSOPEngine(eng *sopengine.Engine, cleaner interfaces.ResourceCleaner) {
@@ -3630,6 +3681,8 @@ func wireProfileHooks(
 	}
 	if insightSvc != nil {
 		insightSvc.WithProfileDirty(profileSvc)
+		// 个性探索只读画像摘要，不回写画像。
+		insightSvc.WithProfileReader(insightProfileAdapter{inner: profileSvc})
 	}
 	if aiSvc != nil {
 		aiSvc.WithProfileDirty(profileSvc)

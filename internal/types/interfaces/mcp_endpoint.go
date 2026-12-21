@@ -14,6 +14,9 @@ type MCPEndpointRepository interface {
 	// GetByName 按 (租户, 名称) 取端点；不存在返回 (nil, nil)。
 	GetByName(ctx context.Context, tenantID uint64, name string) (*types.MCPEndpoint, error)
 	ListByTenant(ctx context.Context, tenantID uint64) ([]*types.MCPEndpoint, error)
+	// ListByNamePrefix returns every endpoint whose name starts with prefix
+	// across tenants. Used to reconcile internal SOP run endpoints.
+	ListByNamePrefix(ctx context.Context, prefix string) ([]*types.MCPEndpoint, error)
 	Update(ctx context.Context, ep *types.MCPEndpoint) error
 	Delete(ctx context.Context, tenantID uint64, id string) error
 	TouchLastUsed(ctx context.Context, id string) error

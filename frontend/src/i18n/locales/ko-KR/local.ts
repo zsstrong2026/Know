@@ -502,7 +502,12 @@ export default {
       "noRunYet": "실행 기록이 없습니다. 먼저 \"실행\"을 누르세요",
       "title": "항목",
       "desc": "작업 항목, 실행 상태 및 진행 상황",
-      "empty": "아직 항목이 없습니다"
+      "empty": "아직 항목이 없습니다",
+      "templateCustom": "Specific template",
+      "templateDefault": "Follow default",
+      "templateManual": "Manual item",
+      "allTemplateMode": "All template modes",
+      "manualCannotLaunch": "This is a manual item (no template). Bind a template before launching."
     },
     "templates": {
       "title": "템플릿",
@@ -589,7 +594,80 @@ export default {
       "created": "항목을 생성했습니다",
       "createFailed": "항목 생성에 실패했습니다",
       "untitled": "제목 없음",
-      "startMeeting": "먼저 회의로 논의"
+      "startMeeting": "먼저 회의로 논의",
+      "tplMatch": {
+        "blockTitle": "Suggested template",
+        "statusMatched": "Match",
+        "statusNoTemplate": "No suitable template",
+        "statusOutOfBoundary": "Beyond template capability",
+        "loading": "Matching templates…",
+        "loadingShort": "Matching",
+        "failed": "Template matching is unavailable. Choose a template manually.",
+        "retry": "Match again",
+        "adopt": "Use",
+        "adopted": "Selected",
+        "useClosest": "Use this template",
+        "primaryTag": "Best",
+        "altTag": "Alternative",
+        "missingItem": "Missing {item}",
+        "autoSelected": "Preselected \"{name}\" from AI suggestion. You can change it anytime.",
+        "keptManual": "You picked a template manually; AI suggestion will not override it.",
+        "hintKeptDefault": "You chose Follow project default; AI suggestion will not override it.",
+        "hintKeptNone": "You chose No template; AI suggestion will not override it.",
+        "manualTag": "Manual selection",
+        "noTemplateBody": "This item is within template capability, but no matching template exists yet.",
+        "noTemplateEmpty": "No flow template is available yet. Create a manual item first or add a template.",
+        "libraryEmptyTitle": "No flow template yet",
+        "libraryEmptyPill": "No template available",
+        "closest": "Closest template: {name}",
+        "diff": "Differences",
+        "createTemplate": "Create template from this item",
+        "createAnywayWeak": "Create template from this item (not recommended)",
+        "suggestionsTitle": "Suggested next steps",
+        "suggestions": {
+          "create_without_template": "Create as a manual item (no template)",
+          "adjust_scope": "Clarify scope, deliverable and completion criteria",
+          "split_into_sub_items": "Split into sub-items, each with its own template"
+        },
+        "metaMatched": "1 best match",
+        "metaMatchedWithAlt": "1 best · {n} alternatives",
+        "draftHint": "Pre-matched from title and initial idea · Clarify with AI for better accuracy",
+        "outReason": {
+          "no_deliverable": "No deliverable or completion criteria",
+          "one_off": "One-off task that doesn't need a reusable flow",
+          "unsupported_capability": "Requires capabilities templates don't support"
+        },
+        "aiMatchEntry": "AI match",
+        "tplCreatedDraft": "Template created as draft. Publish it to use it in the template dropdown.",
+        "unavailable": "This suggested template is unavailable. Choose one manually."
+      },
+      "tpl": {
+        "modeDefault": "Follow project default template: {name}",
+        "modeDefaultUnset": "Follow project default template (not configured)",
+        "modeNone": "No template (record only, no execution)",
+        "modeCustomGroup": "Specific template",
+        "hintDefault": "Will use project default template \"{name}\"",
+        "hintDefaultUnset": "Project default template is not configured. Pick a template or create a manual item.",
+        "hintManualNone": "Manual item · Track and progress manually, no SOP execution",
+        "confirmManual": "Create as manual item",
+        "confirmManualToast": "Created as a manual item (SOP execution is not triggered)",
+        "bindTemplate": "Bind template",
+        "shapeSingleStep": "Single-step generation",
+        "shapeReviewLoop": "Generate → human confirm → rework",
+        "shapeMultiStep": "Multi-step → summary report",
+        "shapeIterativeLoop": "Iterative loop → rework until pass",
+        "shapeReqSingleStep": "Keep one AI generation node and declare a deliverable check",
+        "shapeReqReviewLoop": "Add a human approval gate after generation that reworks upstream on rejection",
+        "shapeReqMultiStep": "Run steps serially and summarize into a readable deliverable at the end",
+        "shapeReqIterativeLoop": "Rework between implementation and test/review until checks pass",
+        "prefillNoSteps": "Split the goal into 2–4 independently verifiable steps",
+        "prefillGoalFallback": "Complete based on the item goal",
+        "prefillInputs": "Title, initial idea",
+        "prefillInputsWithAttachments": "Title, initial idea, attachments: {attachments}",
+        "prefillDeliverable": "Provide verifiable deliverables based on the goal",
+        "prefillAcceptanceFallback": "Add criteria to judge completion",
+        "prefillTemplate": "Design a reusable flow template for the following item:\n[Item] {title} (type: {kind})\n[Goal] {goal}\n[Known inputs] {inputs}\n[Expected deliverables] {deliverable}\n[Acceptance] {acceptance}\n[Suggested steps]\n{steps}\n[Failure & rework] Complete per step; route rework to upstream nodes via failure strategy instead of reverse edges.\n[Skeleton] Organize as \"{shape}\": {shapeReq}."
+      }
     },
     "drawer": {
       "title": "항목 상세",
@@ -707,8 +785,8 @@ export default {
       "aiLabel": "AI 편성 프롬프트",
       "aiOptional": "선택",
       "aiPlaceholder": "원하는 워크플로를 설명하세요. 생성 후 초안이 자동으로 만들어집니다",
-      "aiHint": "업종 예시를 고르거나 프롬프트를 직접 수정하세요. 생성 직후 워크플로 초안이 자동으로 만들어지며 캔버스에서 계속 다듬을 수 있습니다.",
-      "aiExamples": "업종 예시",
+      "aiHint": "흐름 형태 예시를 고르거나 프롬프트를 직접 수정하세요. 생성 직후 워크플로 초안이 자동으로 만들어지며 캔버스에서 계속 다듬을 수 있습니다.",
+      "aiExamples": "흐름 형태 예시",
       "aiExampleProduct": "제품 전달",
       "aiExampleSoftware": "소프트웨어 개발",
       "aiExampleMarketing": "마케팅",
@@ -737,7 +815,11 @@ export default {
         "data": "경영 데이터 분석 워크플로를 설계해 주세요:\n1. 지표 정의 정렬: 분석 범위, 지표 정의, 데이터 출처 확인\n2. 데이터 정리·검증: 사용자 제공 데이터 또는 지식베이스 자료로 분석 데이터를 정리하고 누락과 이상 표시\n3. 다차원 분석: 업무 축으로 분해해 이상과 기회 포인트 식별\n4. 결론 리뷰: 사람이 분석 결론이 업무 실정과 맞는지 확인, 미통과 시 다차원 분석으로 반려\n5. 보고서 출력·보관: 분석 보고서를 생성해 지식베이스에 보관\n각 단계의 산출물과 실패 정책을 채워 주세요(반려는 실패 정책으로 상위 단계를 지정하고 역방향 선을 그리지 마세요).",
         "education": "교육 과정 개발 워크플로를 설계해 주세요:\n1. 교육 니즈 분석: 대상, 역량 격차, 학습 목표 명확화\n2. 커리큘럼 설계: 모듈과 차시로 나누고 교수법 매칭\n3. 교재 제작: 강의 자료, 사례, 연습 문제 산출\n4. 시범 강의 리뷰: 사람이 리뷰하고 미통과 시 교재 제작으로 반려\n5. 공개·보관: 과정 공개 자료를 정리해 지식베이스에 보관\n각 단계의 산출물과 실패 정책을 채워 주세요(반려는 실패 정책으로 상위 단계를 지정하고 역방향 선을 그리지 마세요).",
         "content": "콘텐츠 제작·발행 워크플로를 설계해 주세요:\n1. 주제 기획: 주제, 대상 독자, 핵심 관점 결정\n2. 소재 수집: 자료를 검색하고 인용 출처 정리\n3. 초고 작성: 완성된 초고 산출\n4. 편집 검토: 사실, 컴플라이언스, 문체를 사람이 검토, 미통과 시 초고 작성으로 반려\n5. 발행 준비·보관: 발행 체크리스트를 생성하고 발행 링크와 데이터 수집 계획을 기록해 지식베이스에 보관\n각 단계의 산출물과 실패 정책을 채워 주세요(반려는 실패 정책으로 상위 단계를 지정하고 역방향 선을 그리지 마세요).",
-        "security": "보안 사고 대응 워크플로를 설계해 주세요:\n1. 사고 정보 정리: 경보 정보를 취합하고 사고 유형, 영향 범위, 심각도 근거 식별\n2. 초동 판단: 추정 원인과 영향 범위를 분석하고 확인된 사실과 추정 구분\n3. 대응 방안: 격리, 차단 등 긴급 대응 절차와 리스크 설명 제시\n4. 대응 확인: 사람이 대응 방안을 확인하고 실행, 미통과 시 대응 방안으로 반려\n5. 회고·보관: 사고 보고서, 대응 타임라인, 개선 항목을 출력해 지식베이스에 보관\n각 단계의 산출물과 실패 정책을 채워 주세요(반려는 실패 정책으로 상위 단계를 지정하고 역방향 선을 그리지 마세요)."
+        "security": "보안 사고 대응 워크플로를 설계해 주세요:\n1. 사고 정보 정리: 경보 정보를 취합하고 사고 유형, 영향 범위, 심각도 근거 식별\n2. 초동 판단: 추정 원인과 영향 범위를 분석하고 확인된 사실과 추정 구분\n3. 대응 방안: 격리, 차단 등 긴급 대응 절차와 리스크 설명 제시\n4. 대응 확인: 사람이 대응 방안을 확인하고 실행, 미통과 시 대응 방안으로 반려\n5. 회고·보관: 사고 보고서, 대응 타임라인, 개선 항목을 출력해 지식베이스에 보관\n각 단계의 산출물과 실패 정책을 채워 주세요(반려는 실패 정책으로 상위 단계를 지정하고 역방향 선을 그리지 마세요).",
+        "single_step": "Design a single-step generation flow:\n1. One agent step produces the deliverable\n2. Declare a deliverable check (file exists and is non-empty, or contains keywords)\nNo human gate; keep it as the minimal usable template.",
+        "review_loop": "Design a \"generate → human confirm → rework\" flow:\n1. Generate: produce the deliverable\n2. Human confirm: approval gate that reworks the previous step if rejected\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "multi_step": "Design a multi-step serial flow that summarizes a report:\n1. Research/analysis: collect and organize information\n2. Extract key findings and conclusions\n3. Summarize into a readable final report\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "iterative_loop": "Design an iterative loop flow with only 3 nodes (express the loop with rework strategy; do NOT unroll iterations into multiple nodes):\n1. Produce v1: implement and output the first version\n2. Verify: test or review v1; on failure, use the failure strategy to rework the previous step\n3. Close out: finalize and archive after verification passes\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges)."
       },
       "newName": "제목 없는 흐름",
       "empty": "템플릿이 없습니다",
@@ -770,7 +852,11 @@ export default {
       "deleteTitle": "템플릿을 삭제할까요?",
       "deleteBody": "\"{name}\"을(를) 삭제합니다. 실행에서 참조 중인 템플릿은 서버가 거부합니다.",
       "deleted": "템플릿을 삭제했습니다",
-      "deleteFailed": "삭제에 실패했습니다"
+      "deleteFailed": "삭제에 실패했습니다",
+      "aiExampleSingleStep": "Single-step generation",
+      "aiExampleReviewLoop": "Generate → human confirm → rework",
+      "aiExampleMultiStep": "Multi-step → summary report",
+      "aiExampleIterativeLoop": "Iterative loop → rework until pass"
     },
     "runsList": {
       "title": "실행 기록",
@@ -2511,10 +2597,22 @@ export default {
     },
     "backlinks": {
       "title": "역링크",
-      "hint": "이 항목들의 본문에 이 항목의 제목이 등장합니다(한 글자 제목은 제외).",
+      "hint": "\"링크\"는 [[ 로 명시적으로 만든 참조이고, \"언급\"은 본문에 이 항목의 제목이 등장한 것입니다(한 글자 제목은 제외).",
       "empty": "아직 참조하는 항목이 없습니다",
       "done": "완료",
-      "failed": "불러오지 못했습니다. 다시 시도하세요"
+      "failed": "불러오지 못했습니다. 다시 시도하세요",
+      "linksGroup": "링크",
+      "mentionsGroup": "언급",
+      "linksEmpty": "아직 링크한 항목이 없습니다",
+      "mentionsEmpty": "아직 언급한 항목이 없습니다",
+      "linkDeleted": "대상이 삭제되었습니다",
+      "anchorMissing": "원래 위치가 더 이상 존재하지 않습니다"
+    },
+    "linkPicker": {
+      "placeholder": "링크할 항목 검색",
+      "empty": "링크할 수 있는 항목이 없습니다",
+      "headingPlaceholder": "제목 선택(선택 사항)",
+      "headingEmpty": "이 항목에는 제목이 없습니다"
     },
     "tags": {
       "title": "태그",
@@ -3016,6 +3114,8 @@ export default {
     },
     "editor": {
       "back": "인크웰로 돌아가기",
+      "typewriter": "타자기 스크롤",
+      "typewriterHint": "켜면 입력 중인 줄이 항상 페이지 세로 가운데에 유지되며 입력에 따라 자동으로 스크롤됩니다. 문서 형태에서만 적용됩니다.",
       "loading": "캔버스를 불러오는 중…",
       "loadFailed": "캔버스를 불러오지 못했습니다",
       "notFound": "항목이 없거나 이미 삭제되었습니다",

@@ -138,6 +138,13 @@
           :options="kindOptions"
           @update:model-value="(v: any) => setFilter('kind', v)"
         />
+        <t-select
+          :model-value="filter.template_mode || ''"
+          class="sop-flt"
+          :class="{ 'is-active': !!filter.template_mode }"
+          :options="templateModeOptions"
+          @update:model-value="(v: any) => setFilter('template_mode', v)"
+        />
         <div class="sop-seg">
           <button type="button" :class="{ on: viewMode === 'list' }" @click="viewMode = 'list'">
             {{ $t('sop.items.viewList') }}
@@ -206,6 +213,7 @@
                 <span class="sop-mono">{{ item.no || '' }}</span>
                 <span class="sop-prio" :class="`is-${item.priority || 'P2'}`">{{ item.priority || 'P2' }}</span>
                 <span class="sop-kind">{{ KIND_LABELS[item.kind] || item.kind }}</span>
+                <span class="sop-src">{{ templateLabel(item) }}</span>
                 <span class="sop-src">{{ SOURCE_LABELS[item.source] || item.source }}</span>
               </div>
               <div class="sop-kcard-foot">
@@ -277,8 +285,16 @@
                 <span class="sop-src">{{ SOURCE_LABELS[row.item.source] || row.item.source }}</span>
                 <span class="sop-meta-sep">·</span>
                 <span v-if="row.item.is_big" class="sop-muted">—</span>
-                <span v-else-if="templateName(row.item.template_id)">{{ templateName(row.item.template_id) }}</span>
-                <span v-else class="sop-muted">{{ $t('sop.items.templateUnbound') }}</span>
+                <span
+                  v-else
+                  class="sop-tpl-mode"
+                  :class="{
+                    'is-manual': templateModeOf(row.item) === 'none',
+                    'is-default': templateModeOf(row.item) === 'default',
+                  }"
+                >
+                  {{ templateLabel(row.item) }}
+                </span>
                 <span class="sop-meta-sep">·</span>
                 <span>{{ row.item.owner || '—' }}</span>
               </div>
@@ -353,6 +369,16 @@
                 @click="reopenItem(row.item)"
               >
                 {{ $t('sop.items.actionReopen') }}
+              </t-button>
+              <!-- 手动事项（不挂模板）：不提供触发入口，主操作是绑定模板 -->
+              <t-button
+                v-else-if="templateModeOf(row.item) === 'none'"
+                size="small"
+                variant="outline"
+                class="sop-act"
+                @click="openItem(row.item)"
+              >
+                {{ $t('sop.create.tpl.bindTemplate') }}
               </t-button>
               <t-button
                 v-else-if="row.item.exec_state === 'intervene'"
@@ -572,6 +598,28 @@ const kindOptions = computed(() => [
   ...Object.entries(KIND_LABELS).map(([value, label]) => ({ label, value })),
 ]);
 
+const templateModeOptions = computed(() => [
+  { label: t('sop.items.allTemplateMode'), value: '' },
+  { label: t('sop.items.templateCustom'), value: 'custom' },
+  { label: t('sop.items.templateDefault'), value: 'default' },
+  { label: t('sop.items.templateManual'), value: 'none' },
+]);
+
+/** 事项模板方式：存量缺 mode 时按 template_id 是否为空兼容。 */
+function templateModeOf(item: SopItemWithDerived): 'custom' | 'default' | 'none' {
+  if (item.template_mode) return item.template_mode;
+  return item.template_id ? 'custom' : 'default';
+}
+
+/** 列表/看板模板列文案：指定模板名 / 跟随默认 / 手动事项。 */
+function templateLabel(item: SopItemWithDerived): string {
+  if (item.is_big) return '—';
+  const mode = templateModeOf(item);
+  if (mode === 'none') return t('sop.items.templateManual');
+  if (mode === 'default') return t('sop.items.templateDefault');
+  return templateName(item.template_id) || t('sop.items.templateUnbound');
+}
+
 /** 项目绑定的知识库列表：项目只存 kb_id，名称需要按 id 反查。 */
 const kbList = ref<{ id: string; name: string }[]>([]);
 /** 列表是否成功拉到过：没拉到不能断定「库被删了」，否则会把加载失败误报成已删除。 */
@@ -754,9 +802,13 @@ function pickExec(value: ExecState | '') {
   void reloadItems();
 }
 
-function setFilter(key: 'status' | 'owner' | 'source' | 'kind', value: unknown) {
+function setFilter(key: 'status' | 'owner' | 'source' | 'kind' | 'template_mode', value: unknown) {
   const next = String(value ?? '');
-  store.itemFilter[key] = next || undefined;
+  if (key === 'template_mode') {
+    store.itemFilter.template_mode = (next || undefined) as 'custom' | 'default' | 'none' | undefined;
+  } else {
+    store.itemFilter[key] = next || undefined;
+  }
   void reloadItems();
 }
 
@@ -838,7 +890,10 @@ function clearSelection() {
 }
 
 function resolveTemplateId(item: SopItemWithDerived): string {
-  return item.template_id || store.currentProject?.default_template_id || '';
+  const mode = templateModeOf(item);
+  if (mode === 'none') return '';
+  if (mode === 'default') return store.currentProject?.default_template_id || '';
+  return item.template_id || '';
 }
 
 /**
@@ -897,6 +952,10 @@ async function reopenWithTemplate(templateId: string) {
 }
 
 async function launchItem(item: SopItemWithDerived) {
+  if (templateModeOf(item) === 'none') {
+    MessagePlugin.warning(t('sop.items.manualCannotLaunch'));
+    return;
+  }
   const templateId = resolveTemplateId(item);
   if (!templateId) {
     MessagePlugin.warning(t('sop.items.noTemplate'));

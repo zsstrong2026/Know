@@ -227,10 +227,15 @@
     <!-- 底部操作区固定在弹窗底部：只有方案阶段需要确认动作 -->
     <template #footer>
       <div class="ga-footer">
-        <t-button variant="outline" :disabled="busy" @click="backToClarify">
+        <t-button variant="outline" :disabled="busy || applying" @click="backToClarify">
           {{ t('workbench.goalAI.back') }}
         </t-button>
-        <t-button theme="primary" :loading="busy" :disabled="!canConfirm" @click="onConfirm">
+        <t-button
+          theme="primary"
+          :loading="busy || applying"
+          :disabled="!canConfirm || applying"
+          @click="onConfirm"
+        >
           {{ t('workbench.goalAI.confirm') }}
         </t-button>
       </div>
@@ -270,6 +275,8 @@ import type { ItemCandidate } from '@/workbench/ai/item-candidates'
 const props = defineProps<{
   visible: boolean
   agentId?: string
+  /** 落库进行中：按钮转 loading 并禁点，避免重复提交生成多份文档 */
+  applying?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -382,6 +389,7 @@ const goalDueValid = computed(() => {
 const canConfirm = computed(
   () =>
     !busy.value &&
+    !props.applying &&
     draftGoal.value.title.trim().length > 0 &&
     selectedCount.value > 0 &&
     goalDueValid.value,
@@ -412,7 +420,7 @@ watch(
 )
 
 function close() {
-  if (busy.value) return
+  if (busy.value || props.applying) return
   emit('cancel')
 }
 
@@ -559,7 +567,7 @@ function backToClarify() {
 }
 
 function onConfirm() {
-  if (!canConfirm.value) return
+  if (!canConfirm.value || props.applying) return
   const goalTitle = draftGoal.value.title.trim()
   const selected = draftTasks.value.filter((task) => task.selected && task.title.trim())
   if (!selected.length) {

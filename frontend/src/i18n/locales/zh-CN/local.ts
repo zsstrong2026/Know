@@ -502,7 +502,12 @@ export default {
       "noRunYet": "这条事项还没有运行记录，先点「触发」",
       "title": "事项",
       "desc": "工作项清单、执行情况与推进状态",
-      "empty": "还没有事项"
+      "empty": "还没有事项",
+      "templateCustom": "指定模板",
+      "templateDefault": "跟随默认",
+      "templateManual": "手动事项",
+      "allTemplateMode": "全部模板方式",
+      "manualCannotLaunch": "该事项为手动事项（未挂模板），请先绑定模板后再触发"
     },
     "templates": {
       "title": "流程模板",
@@ -589,7 +594,80 @@ export default {
       "seedQuestion": "AI 拆解记录",
       "created": "事项已创建",
       "createFailed": "创建事项失败，请稍后重试",
-      "untitled": "未命名事项"
+      "untitled": "未命名事项",
+      "tplMatch": {
+        "blockTitle": "推荐模板",
+        "statusMatched": "匹配",
+        "statusNoTemplate": "暂无合适模板",
+        "statusOutOfBoundary": "超出流程模板能力边界",
+        "loading": "正在匹配流程模板…",
+        "loadingShort": "匹配中",
+        "failed": "模板匹配暂不可用，可手动选择模板",
+        "retry": "重新匹配",
+        "adopt": "采用",
+        "adopted": "已选用",
+        "useClosest": "改用此模板",
+        "primaryTag": "主选",
+        "altTag": "备选",
+        "missingItem": "缺少{item}",
+        "autoSelected": "已按 AI 推荐预选「{name}」，可随时手动改选",
+        "keptManual": "你已手动选择模板，AI 推荐不会覆盖",
+        "hintKeptDefault": "你已选择跟随项目默认模板，AI 推荐不会覆盖",
+        "hintKeptNone": "你已选择不挂模板，AI 推荐不会覆盖",
+        "manualTag": "手动选择",
+        "noTemplateBody": "这个事项在流程模板能力范围内，但当前模板库里没有匹配的模板。",
+        "noTemplateEmpty": "还没有可用流程模板，可先创建为手动事项，或新建一个模板后再用。",
+        "libraryEmptyTitle": "还没有可用流程模板",
+        "libraryEmptyPill": "暂无可用模板",
+        "closest": "最接近的模板：{name}",
+        "diff": "差异",
+        "createTemplate": "用此事项新建模板",
+        "createAnywayWeak": "仍要用此事项新建模板（不建议）",
+        "suggestionsTitle": "建议这样处理",
+        "suggestions": {
+          "create_without_template": "创建为手动事项（不挂模板）",
+          "adjust_scope": "调整事项范围，明确交付物与完成判据",
+          "split_into_sub_items": "拆成子事项分别挂模板"
+        },
+        "metaMatched": "主选 1",
+        "metaMatchedWithAlt": "主选 1 · 备选 {n}",
+        "draftHint": "按标题与初步想法预匹配 · 完成梳理后会更准",
+        "outReason": {
+          "no_deliverable": "无交付物 / 无完成判据",
+          "one_off": "一次性事项，无需复用流程",
+          "unsupported_capability": "需要模板暂不支持的能力"
+        },
+        "aiMatchEntry": "AI 匹配",
+        "tplCreatedDraft": "模板已创建为草稿，发布后可在流程模板下拉中选用",
+        "unavailable": "推荐模板当前不可用，请手动选择"
+      },
+      "tpl": {
+        "modeDefault": "跟随项目默认模板：{name}",
+        "modeDefaultUnset": "跟随项目默认模板（项目未配置）",
+        "modeNone": "不挂模板（仅记录，不执行）",
+        "modeCustomGroup": "指定模板",
+        "hintDefault": "将使用项目默认模板「{name}」",
+        "hintDefaultUnset": "项目未配置默认模板，请选择模板或创建为手动事项",
+        "hintManualNone": "手动事项 · 仅记录与人工推进，不触发 SOP",
+        "confirmManual": "创建为手动事项",
+        "confirmManualToast": "已创建为手动事项（不触发 SOP 执行）",
+        "bindTemplate": "绑定模板",
+        "shapeSingleStep": "单步生成",
+        "shapeReviewLoop": "生成→人工确认→打回返工",
+        "shapeMultiStep": "多步串行→汇总报告",
+        "shapeIterativeLoop": "闭环迭代→不过返工直到过检",
+        "shapeReqSingleStep": "只保留一个 AI 生成节点，并声明交付物与校验方式",
+        "shapeReqReviewLoop": "在生成节点后加人工确认关口，不通过时打回上游重做",
+        "shapeReqMultiStep": "按步骤串行，最后一步汇总成可读交付物",
+        "shapeReqIterativeLoop": "实现与测试/评审互相打回，直到门禁过检",
+        "prefillNoSteps": "请按目标拆解为 2–4 个可独立验收的步骤",
+        "prefillGoalFallback": "按事项目标补齐",
+        "prefillInputs": "标题、初步想法",
+        "prefillInputsWithAttachments": "标题、初步想法、附件：{attachments}",
+        "prefillDeliverable": "按目标给出可验收的交付物",
+        "prefillAcceptanceFallback": "请补齐可判断完成的标准",
+        "prefillTemplate": "请为下面这个事项设计一条可复用的流程模板：\n【事项】{title}（类型：{kind}）\n【目标】{goal}\n【已有输入】{inputs}\n【期望交付物】{deliverable}\n【验收口径】{acceptance}\n【建议步骤】\n{steps}\n【失败与打回策略】按步骤补齐；打回用失败策略指向上游节点，不要画反向连线。\n【骨架要求】按「{shape}」形态组织：{shapeReq}。"
+      }
     },
     "drawer": {
       "title": "事项详情",
@@ -707,8 +785,8 @@ export default {
       "aiLabel": "AI 编排提示词",
       "aiOptional": "可选",
       "aiPlaceholder": "描述你想要的流程，创建后会自动生成初版流程",
-      "aiHint": "选一个行业示例或自己改写提示词，创建完会自动生成一版流程草稿，可继续在画布上调整。",
-      "aiExamples": "行业示例",
+      "aiHint": "选一个流程形态示例或自己改写提示词，创建完会自动生成一版流程草稿，可继续在画布上调整。",
+      "aiExamples": "形态示例",
       "aiExampleProduct": "产品交付",
       "aiExampleSoftware": "软件研发",
       "aiExampleMarketing": "市场运营",
@@ -737,7 +815,11 @@ export default {
         "data": "请帮我设计一条经营数据分析流程：\n1. 指标口径对齐：确认分析范围、指标定义与数据来源\n2. 数据整理与校验：基于用户提供的数据或知识库资料整理分析数据，按数据质量分流（route：ok / needs_manual）\n3. 分支处理：ok 进入多维分析；needs_manual 走人工补数确认；两支在结论评审前汇合（汇合节点用 none_failed_min_one_success）\n4. 结论评审：人工确认分析结论是否符合业务实际，不通过时打回多维分析\n5. 报告输出与归档：生成分析报告并归档到知识库\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。",
         "education": "请帮我设计一条培训课程开发流程：\n1. 培训需求分析：明确目标人群、能力差距与学习目标\n2. 课程大纲设计：拆分模块与课时，匹配教学方式\n3. 课件制作：产出讲义、案例与练习题\n4. 试讲评审：人工评审试讲效果，不通过时打回课件制作\n5. 上线与归档：整理课程上线材料并归档到知识库\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。",
         "content": "请帮我设计一条内容创作发布流程：\n1. 选题策划：确定选题、目标读者与核心观点\n2. 素材收集：检索资料并整理引用来源\n3. 初稿撰写：产出完整初稿\n4. 编辑审核：人工审核事实、合规与文风，不通过时打回初稿撰写\n5. 发布准备与归档：生成发布清单、记录发布链接与数据回收计划，并归档到知识库\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。",
-        "security": "请帮我设计一条安全事件应急响应流程：\n1. 事件信息整理：汇总告警信息，识别事件类型、影响范围与严重级别依据\n2. 初步研判：分析可能根因与影响面，区分已确认事实与推断，并按严重级别分流（route：critical / normal）\n3. 分支处置：critical 走紧急处置方案；normal 走常规处置建议；两支在处置确认前汇合（汇合节点用 none_failed_min_one_success）\n4. 处置确认：人工确认处置方案并执行，不通过时打回处置方案\n5. 复盘归档：输出事件报告、处置时间线与改进项，归档到知识库\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。"
+        "security": "请帮我设计一条安全事件应急响应流程：\n1. 事件信息整理：汇总告警信息，识别事件类型、影响范围与严重级别依据\n2. 初步研判：分析可能根因与影响面，区分已确认事实与推断，并按严重级别分流（route：critical / normal）\n3. 分支处置：critical 走紧急处置方案；normal 走常规处置建议；两支在处置确认前汇合（汇合节点用 none_failed_min_one_success）\n4. 处置确认：人工确认处置方案并执行，不通过时打回处置方案\n5. 复盘归档：输出事件报告、处置时间线与改进项，归档到知识库\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。",
+        "single_step": "请帮我设计一条单步生成流程：\n1. 一个智能体步骤直接产出交付物\n2. 声明交付物校验（文件存在且非空，或包含指定关键词）\n不设人工关口，作为最小可用模板；请补齐交付物与校验方式。",
+        "review_loop": "请帮我设计一条「生成 → 人工确认 → 打回返工」流程：\n1. 生成：产出交付物\n2. 人工确认：人工关口，不通过时打回上一步重做\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。",
+        "multi_step": "请帮我设计一条多步串行并汇总报告的流程：\n1. 调研/分析：收集并整理信息\n2. 提炼：输出关键发现与结论\n3. 汇总：生成可读的最终报告\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。",
+        "iterative_loop": "请帮我设计一条闭环迭代流程（只保留 3 个节点，不要把多轮迭代展开成多个节点，用打回策略表达循环）：\n1. 产出初版：实现并输出初版交付物\n2. 校验：测试或评审校验初版，不通过时用失败策略打回上一步返工\n3. 收口：校验通过后汇总定稿并归档\n请补齐每步交付物与失败策略（打回用失败策略指向上游，不要画反向连线）。"
       },
       "newName": "未命名流程",
       "empty": "还没有流程模板",
@@ -770,7 +852,11 @@ export default {
       "deleteTitle": "删除模板？",
       "deleteBody": "「{name}」将被删除；已被运行引用的模板后端会拒绝删除。",
       "deleted": "模板已删除",
-      "deleteFailed": "删除失败，请稍后重试"
+      "deleteFailed": "删除失败，请稍后重试",
+      "aiExampleSingleStep": "单步生成",
+      "aiExampleReviewLoop": "生成→人工确认→打回返工",
+      "aiExampleMultiStep": "多步串行→汇总报告",
+      "aiExampleIterativeLoop": "闭环迭代→不过返工直到过检"
     },
     "runsList": {
       "title": "运行记录",
@@ -2695,10 +2781,22 @@ export default {
     },
     "backlinks": {
       "title": "被引用",
-      "hint": "这些条目的正文里出现了本条目的标题（单字标题不参与匹配）。",
+      "hint": "「链接」是用户用 [[ 显式创建的引用；「提及」是正文里出现了本条目的标题（单字标题不参与匹配）。",
       "empty": "还没有条目引用它",
       "done": "完成",
-      "failed": "加载失败，请重试"
+      "failed": "加载失败，请重试",
+      "linksGroup": "链接",
+      "mentionsGroup": "提及",
+      "linksEmpty": "还没有条目链接它",
+      "mentionsEmpty": "还没有条目提及它",
+      "linkDeleted": "目标已删除",
+      "anchorMissing": "原定位已不存在"
+    },
+    "linkPicker": {
+      "placeholder": "搜索要链接的条目",
+      "empty": "没有找到可链接的条目",
+      "headingPlaceholder": "选择标题（可选）",
+      "headingEmpty": "该条目没有标题"
     },
     "tags": {
       "title": "标签",
@@ -3200,6 +3298,8 @@ export default {
     },
     "editor": {
       "back": "返回墨匣",
+      "typewriter": "打字机滚动",
+      "typewriterHint": "开启后，输入光标所在行保持在页面垂直居中，页面随输入自动滚动；仅文档形态生效。",
       "loading": "正在加载画布…",
       "loadFailed": "画布加载失败",
       "notFound": "条目不存在或已被删除",

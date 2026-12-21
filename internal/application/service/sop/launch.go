@@ -88,13 +88,43 @@ func (s *ItemService) skipLaunch(ctx context.Context, tenantID uint64, it *types
 	return s.isRunning(ctx, it)
 }
 
-// launchTemplate 事项自己的模板优先，缺失时回落到项目默认模板。
+// LaunchTemplateFor 触发前解析模板并给出手动事项 / 无模板的白话错误（HTTP 触发入口共用）。
+func (s *ItemService) LaunchTemplateFor(
+	ctx context.Context, tenantID uint64, it *types.SopItem,
+) (string, error) {
+	if it == nil {
+		return "", ErrSopItemNoTemplate
+	}
+	if types.NormalizeSopTemplateMode(it.TemplateMode, it.TemplateID) == types.SopTemplateModeNone {
+		return "", ErrSopItemManualNotLaunchable
+	}
+	tpl := s.launchTemplate(ctx, tenantID, it)
+	if tpl == "" {
+		return "", ErrSopItemNoTemplate
+	}
+	return tpl, nil
+}
+
+// launchTemplate 按模板方式解析本次执行使用的模板：
+//   - none：明确不挂模板（手动事项），永不回落项目默认；
+//   - custom：使用事项指定的模板；
+//   - default：回落到项目默认模板。
+//
+// mode 为空的历史数据按 template_id 是否为空兼容（非空视为 custom，空视为 default）。
 func (s *ItemService) launchTemplate(ctx context.Context, tenantID uint64, it *types.SopItem) string {
 	if it == nil {
 		return ""
 	}
-	if tpl := strings.TrimSpace(it.TemplateID); tpl != "" {
-		return tpl
+	mode := strings.TrimSpace(it.TemplateMode)
+	switch mode {
+	case types.SopTemplateModeNone:
+		return ""
+	case types.SopTemplateModeCustom:
+		return strings.TrimSpace(it.TemplateID)
+	case "":
+		if tpl := strings.TrimSpace(it.TemplateID); tpl != "" {
+			return tpl
+		}
 	}
 	if s.projects == nil {
 		return ""

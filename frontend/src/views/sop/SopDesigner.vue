@@ -250,7 +250,7 @@
     <t-dialog
       v-if="leaveConfirmOpen"
       :visible="true"
-      width="440px"
+      width="460px"
       placement="center"
       :header="$t('sop.designer.leaveTitle')"
       :confirm-btn="null"
@@ -261,13 +261,19 @@
       <div class="sop-leave">
         <p class="sop-leave-body">{{ $t('sop.designer.leaveBody') }}</p>
         <div class="sop-leave-foot">
-          <t-button variant="outline" :disabled="saving" @click="cancelLeave">
+          <t-button class="sop-leave-btn is-cancel" variant="outline" :disabled="saving" @click="cancelLeave">
             {{ $t('common.cancel') }}
           </t-button>
-          <t-button variant="outline" :disabled="saving" @click="leaveToList">
+          <t-button
+            class="sop-leave-btn is-discard"
+            variant="outline"
+            theme="danger"
+            :disabled="saving"
+            @click="leaveToList"
+          >
             {{ $t('sop.designer.leaveDiscard') }}
           </t-button>
-          <t-button theme="primary" :loading="saving" @click="saveAndLeave">
+          <t-button class="sop-leave-btn is-save" theme="primary" :loading="saving" @click="saveAndLeave">
             {{ $t('sop.designer.leaveSave') }}
           </t-button>
         </div>

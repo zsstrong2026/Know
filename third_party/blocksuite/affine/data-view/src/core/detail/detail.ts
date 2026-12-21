@@ -12,7 +12,7 @@ import {
 } from '@blocksuite/icons/lit';
 import { ShadowlessElement } from '@blocksuite/std';
 import { computed } from '@preact/signals-core';
-import { css, nothing, unsafeCSS } from 'lit';
+import { css, nothing, type PropertyValues, unsafeCSS } from 'lit';
 import { property, query } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { keyed } from 'lit/directives/keyed.js';
@@ -188,6 +188,14 @@ export class RecordDetail extends SignalWatcher(
   row$ = computed(() => {
     return this.view.rowGetOrCreate(this.rowId);
   });
+
+  override willUpdate(changedProperties: PropertyValues) {
+    // rowId 变化时重建行引用：row$ 是计算属性，不会因普通属性变化自动失效，
+    // 否则在同一个抽屉里切换事项后，上下箭头仍按第一条记录计算相邻项。
+    if (changedProperties.has('rowId')) {
+      this.row$ = computed(() => this.view.rowGetOrCreate(this.rowId));
+    }
+  }
 
   hasNext() {
     return this.row$.value.next$.value != null;

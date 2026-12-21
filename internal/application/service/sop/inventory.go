@@ -123,6 +123,11 @@ func (r *RealInventory) Inventory(ctx context.Context, tenantID uint64) (Invento
 			if id == "" || seenAgents[id] {
 				continue
 			}
+			// 内置智能体（builtin-smart-reasoning 等）不是 SOP 节点的执行角色候选：
+			// 与设计器前端过滤口径一致，避免 AI 编排从清单里挑中它们。
+			if role.IsBuiltin || types.IsBuiltinAgentID(id) || strings.HasPrefix(strings.ToLower(id), "builtin-") {
+				continue
+			}
 			seenAgents[id] = true
 			name := strings.TrimSpace(role.Name)
 			inv.Agents = append(inv.Agents, InventoryItem{ID: id, Name: name})
@@ -297,6 +302,13 @@ func ValidateDefinitionInventory(def *types.SopDefinition, inv Inventory) []stri
 			continue
 		}
 		label := nodeLabel(n)
+		// 执行角色校验：清单按真实自定义智能体计算（内置智能体已被排除）；
+		// 空清单同样代表「确实没有可用角色」，不允许残留任意 agent_id。
+		if (n.Executor.Kind == "" || n.Executor.Kind == types.SopExecutorPlatformAgent) && inv.Enforce {
+			if agentID := strings.TrimSpace(n.Executor.AgentID); agentID != "" && !agentInInventory(inv, agentID) {
+				errs = append(errs, fmt.Sprintf("%s：执行角色不存在或不可用：%s（请重新选择平台智能体）", label, agentID))
+			}
+		}
 		allowed, scope, restricted := allowedSkillsForNode(inv, n)
 		for _, raw := range n.Skills {
 			skill := strings.TrimSpace(raw)
@@ -575,6 +587,37 @@ func nodeLabel(n *types.SopNode) string {
 		return "步骤「" + name + "」"
 	}
 	return "步骤 " + n.ID
+}
+
+// hasAgentItem 判断执行角色是否在真实清单内；空清单不允许任何 agent_id。
+func hasAgentItem(items []InventoryItem, id string) bool {
+	target := strings.TrimSpace(id)
+	if target == "" {
+		return true
+	}
+	for _, it := range items {
+		if strings.EqualFold(strings.TrimSpace(it.ID), target) {
+			return true
+		}
+	}
+	return false
+}
+
+// agentInInventory 校验执行角色：优先看真实 Agents 清单；旧调用只带了角色技能范围
+// （RoleScopes）且 Agents 为空时按范围里的角色放行；两者都没有则视为不存在。
+func agentInInventory(inv Inventory, id string) bool {
+	target := strings.TrimSpace(id)
+	if target == "" {
+		return true
+	}
+	if len(inv.Agents) > 0 {
+		return hasAgentItem(inv.Agents, target)
+	}
+	if inv.RoleScopes != nil {
+		_, ok := inv.RoleScopes[target]
+		return ok
+	}
+	return false
 }
 
 func isBuiltinMCPServer(name string) bool {

@@ -72,6 +72,14 @@ func (s stubEndpointStore) ListByTenant(
 	return rows, err
 }
 
+func (s stubEndpointStore) ListByNamePrefix(
+	ctx context.Context, prefix string,
+) ([]*types.MCPEndpoint, error) {
+	var rows []*types.MCPEndpoint
+	err := s.db.WithContext(ctx).Where("name LIKE ?", prefix+"%").Find(&rows).Error
+	return rows, err
+}
+
 // 确定性 + 节点隔离 + 白名单/工具集落库。
 func TestEnsureNodeEndpointDeterministicAndScoped(t *testing.T) {
 	p, db := newTestProvisioner(t)

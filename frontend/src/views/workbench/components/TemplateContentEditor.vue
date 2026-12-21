@@ -154,6 +154,7 @@ async function mountEditorWithContent() {
       settings: {
         edgelessScrollZoom: editorPrefs.value.scrollZoom,
         codeBlockLineNumbers: editorPrefs.value.codeLineNumbers,
+        typewriterMode: editorPrefs.value.typewriterMode,
       },
       noteStyle: noteStyleSeedFromPrefs(editorPrefs.value),
       onChange: () => {

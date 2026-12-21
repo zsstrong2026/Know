@@ -1,0 +1,1437 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOP 工作台 · 新建事项模板匹配交互原型 v1</title>
+<style>
+/* ============ 设计令牌：沿用 sop-create-item-redesign-v1 纸感编辑风 ============ */
+:root{
+  --paper:#ffffff;--card:#fff;--card-2:#ffffff;
+  --ink:#161d18;--ink-2:#3b453d;--muted:#8b9088;
+  --line:#e6e1d5;--line-2:#d5cfc1;
+  --moss:#0b6b44;--moss-bright:#17b86f;--moss-tint:#eef5ef;
+  --amber:#a56a1c;--amber-bg:#f7edda;
+  --red:#b0452f;--red-bg:#f8e8e2;
+  --blue:#2b5d8a;--blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-modal:0 1px 0 rgba(22,29,24,.03),0 44px 90px -40px rgba(22,29,24,.45),0 0 0 1px rgba(22,29,24,.04);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{
+  color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;
+  background:var(--paper);-webkit-font-smoothing:antialiased;overflow:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+::selection{background:rgba(11,107,68,.14)}
+
+/* ============ 顶部壳层（背景） ============ */
+.topbar{
+  position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:26px;
+  height:56px;padding:0 32px;background:rgba(255,255,255,.9);
+  backdrop-filter:blur(10px) saturate(1.1);border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
+.brand__mark{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1px solid var(--ink);border-radius:50%;font-family:var(--serif);font-size:10px;line-height:1;transform:translateY(1px)}
+.brand__word{font-family:var(--serif);font-size:14px;letter-spacing:.04em}
+.tabs{display:flex;align-items:center;gap:24px;height:100%}
+.tab{position:relative;display:flex;align-items:center;gap:6px;height:100%;font-size:12.5px;color:var(--muted)}
+.tab.is-active{color:var(--ink)}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1.5px;background:var(--moss)}
+.tab__n{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.topbar__right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.project{display:flex;align-items:center;gap:8px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:11.5px;color:var(--ink-2)}
+.project b{font-weight:600;color:var(--ink)}
+.project__sep{width:1px;height:11px;background:var(--line)}
+
+/* ============ 背景页 ============ */
+.ghost{max-width:1440px;margin:0 auto;padding:20px 32px 56px;filter:saturate(.9)}
+.ghost__brief{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:28px;padding:22px 26px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.ghost__eyebrow{font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.ghost__brief h1{margin:8px 0 0;font-size:22px;font-weight:600;line-height:1.5}
+.ghost__brief h1 em{font-style:normal;color:var(--moss)}
+.ghost__sub{margin:7px 0 0;font-size:12px;color:var(--muted)}
+.ghost__stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ghost__stat{min-height:58px;padding:10px 12px;background:var(--card)}
+.ghost__stat i{display:block;width:5px;height:5px;border-radius:50%;background:var(--line-2);margin-bottom:6px}
+.ghost__stat b{display:block;font-family:var(--mono);font-size:19px;line-height:1}
+.ghost__toolbar{display:flex;align-items:center;gap:8px;margin-top:16px}
+.ghost__search{width:264px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.ghost__pill{height:30px;min-width:96px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.ghost__rows{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.ghost__row{display:grid;grid-template-columns:96px minmax(230px,1fr) 118px 62px;gap:14px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.ghost__row:last-child{border-bottom:0}
+.ghost__row span{height:9px;border-radius:4px;background:#efede4}
+.ghost__row span:first-child{background:#e7e4d9}
+.ghost__row span:nth-child(2){width:70%}
+
+/* ============ 遮罩 + 弹窗骨架 ============ */
+.overlay{
+  position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(22,29,24,.34);backdrop-filter:blur(3px) saturate(.96);
+  animation:fadein .22s ease-out;
+}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.modal{
+  position:relative;display:flex;flex-direction:column;
+  width:min(1280px,calc(100vw - 96px));max-height:calc(100vh - 130px);
+  border-radius:16px;background:var(--card);box-shadow:var(--sh-modal);
+  animation:popin .3s cubic-bezier(.2,.75,.2,1);overflow:hidden;
+}
+@keyframes popin{from{opacity:0;transform:translateY(14px) scale(.988)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.overlay,.modal,.tmodal{animation:none}}
+
+/* 头部 */
+.mhead{display:flex;align-items:flex-start;gap:16px;padding:20px 26px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+.mhead__eyebrow{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.mhead__eyebrow i{width:5px;height:5px;border-radius:50%;background:var(--moss-bright)}
+.mhead__title{display:flex;align-items:baseline;gap:16px;margin-top:6px}
+.mhead h2{margin:0;font-size:19px;font-weight:600;letter-spacing:.01em;line-height:1.3}
+.mhead__step{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--muted);white-space:nowrap}
+.mhead__step b{font-weight:500;color:var(--ink-2)}
+.mhead__step s{width:14px;height:1px;background:var(--line-2);text-decoration:none}
+.mhead__guide{display:flex;align-items:flex-start;gap:12px;margin-left:auto;max-width:540px;padding-left:20px;border-left:1px solid var(--line);text-align:right}
+.mhead__guide p{margin:1px 0 0;font-size:11px;line-height:1.7;color:var(--muted)}
+.mhead__guide p b{color:var(--ink-2);font-weight:600}
+.mhead__gkey{display:inline-block;margin-right:6px;padding:1px 5px 2px;border:1px solid rgba(11,107,68,.2);border-radius:4px;background:var(--moss-tint);color:var(--moss);font-family:var(--mono);font-size:9px;letter-spacing:.1em;vertical-align:1px}
+.close{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid transparent;border-radius:8px;color:var(--muted);transition:all .16s}
+.close:hover{color:var(--ink);border-color:var(--line);background:var(--card-2)}
+
+/* 主体：左表单 + 右 AI */
+.mbody{display:grid;grid-template-columns:minmax(0,1fr) 496px;min-height:0;flex:1}
+.form{padding:20px 26px 22px;overflow:auto;border-right:1px solid var(--line)}
+.form::-webkit-scrollbar{width:8px}
+.form::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px;border:2px solid var(--card)}
+
+.field{display:block;margin-bottom:16px}
+.field:last-child{margin-bottom:0}
+.label{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:11.5px;color:var(--ink-2);letter-spacing:.01em}
+.label b{font-weight:600}
+.label .req{color:var(--red)}
+.label .hint{margin-left:auto;font-size:10px;color:var(--muted);letter-spacing:0}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+
+.ctl{position:relative;display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);transition:border-color .16s,box-shadow .16s}
+.ctl:hover{border-color:var(--line-2)}
+.ctl:focus-within{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07)}
+.ctl input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:12.5px}
+.ctl input::placeholder{color:var(--muted)}
+.ctl--title{height:46px;padding:0 14px}
+.ctl--title input{font-size:15px;font-weight:500;letter-spacing:.01em}
+.ctl__count{font-family:var(--mono);font-size:9.5px;color:var(--line-2);white-space:nowrap}
+.select{position:relative;height:38px;border:1px solid var(--line);border-radius:9px;background:var(--card);transition:border-color .16s,box-shadow .16s}
+.select:hover{border-color:var(--line-2)}
+.select:focus-within{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07)}
+.select select{width:100%;height:100%;padding:0 30px 0 12px;border:0;outline:0;background:transparent;font-size:12.5px;appearance:none;cursor:pointer}
+.select::after{content:"";position:absolute;right:13px;top:15px;width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+
+/* 优先级 */
+.pips{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:3px;border:1px solid var(--line);border-radius:9px;background:#f1f3f1}
+.pip{height:30px;border-radius:6px;font-family:var(--mono);font-size:11px;color:var(--muted);transition:all .16s}
+.pip:hover{color:var(--ink-2)}
+.pip.is-on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px var(--line)}
+.pip[data-p="P0"].is-on{color:var(--red);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px rgba(176,69,47,.35);background:var(--red-bg)}
+.pip[data-p="P1"].is-on{color:var(--amber);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px rgba(165,106,28,.3);background:var(--amber-bg)}
+.pip[data-p="P2"].is-on{color:var(--moss);box-shadow:0 1px 2px rgba(22,29,24,.08),inset 0 0 0 1px rgba(11,107,68,.28);background:var(--moss-tint)}
+
+/* 初步想法 */
+.idea{position:relative;border:1px solid var(--line);border-radius:9px;background:var(--card-2);transition:border-color .16s,box-shadow .16s}
+.idea:focus-within{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07);background:var(--card)}
+.idea textarea{display:block;width:100%;height:150px;padding:12px 14px;border:0;outline:0;resize:vertical;background:transparent;font-size:12.5px;line-height:1.85;color:var(--ink-2)}
+.idea__foot{display:flex;align-items:center;gap:10px;padding:0 12px 9px;font-size:10px;color:var(--muted)}
+.idea__foot .tpl{margin-left:auto;font-family:var(--mono);font-size:9.5px;letter-spacing:.04em}
+.tip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;background:var(--moss-tint);color:var(--moss);font-size:10px}
+.tip i{width:4px;height:4px;border-radius:50%;background:var(--moss)}
+
+/* 流程模板字段新增：AI 匹配入口 + 状态提示 */
+.ai-match-btn{display:inline-flex;align-items:center;gap:4px;height:20px;margin-left:4px;padding:0 7px;border:1px solid rgba(11,107,68,.25);border-radius:5px;background:var(--moss-tint);color:var(--moss);font-size:10px;transition:all .16s}
+.ai-match-btn:hover:not(:disabled){border-color:var(--moss);background:#e4f0e7}
+.ai-match-btn:disabled{opacity:.45;cursor:not-allowed}
+.tpl-hint{margin:6px 0 0;min-height:14px;font-size:10px;color:var(--muted);line-height:1.5}
+.tpl-hint.is-ai{color:var(--moss)}
+.tpl-hint.is-manual{color:var(--amber)}
+
+/* 附件 */
+.upload{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn-ghost{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:11.5px;color:var(--ink-2);transition:all .16s}
+.btn-ghost:hover{border-color:var(--line-2);color:var(--ink);background:var(--card-2)}
+.file-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.file{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:7px;background:var(--card-2);font-size:11px;color:var(--ink-2);max-width:260px}
+.file svg{flex:0 0 auto;color:var(--muted)}
+.file em{font-style:normal;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.file button{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;color:var(--muted)}
+.file button:hover{background:var(--red-bg);color:var(--red)}
+
+/* ============ 右栏：AI 梳理 ============ */
+.ai{display:flex;flex-direction:column;min-height:0;background:linear-gradient(180deg,rgba(11,107,68,.028),rgba(11,107,68,0) 34%),var(--card-2)}
+.ai__head{display:flex;align-items:center;gap:8px;padding:14px 18px 12px;border-bottom:1px solid var(--line)}
+.ai__k{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--moss);text-transform:uppercase;white-space:nowrap}
+.ai__k i{width:5px;height:5px;border-radius:50%;background:var(--moss-bright);animation:pulse 2.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}}
+.ai__agent{margin-left:auto;display:flex;align-items:center;gap:6px}
+.ai__agent .select{height:28px;border-radius:7px;background:var(--card)}
+.ai__agent .select select{font-size:11px;padding:0 26px 0 9px}
+.ai__agent .select::after{right:11px;top:11px;width:5px;height:5px}
+.ai__link{font-size:10.5px;color:var(--muted);padding:2px 2px;white-space:nowrap}
+.ai__link:hover{color:var(--moss)}
+.ai__body{flex:1;min-height:0;overflow:auto;padding:16px 18px 8px;display:flex;flex-direction:column;gap:10px}
+.ai__body::-webkit-scrollbar{width:8px}
+.ai__body::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px;border:2px solid var(--card-2)}
+.ai__empty{margin:auto 0;padding:26px 18px;text-align:center;border:1px dashed var(--line-2);border-radius:12px;background:rgba(255,255,255,.6)}
+.ai__empty p{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.7}
+.msg{display:flex;flex-direction:column;gap:5px;max-width:100%}
+.msg__who{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.msg__bubble{padding:9px 12px;border:1px solid var(--line);border-radius:2px 10px 10px 10px;background:var(--card);font-size:12px;color:var(--ink-2);line-height:1.7}
+.msg.is-me{align-items:flex-end}
+.msg.is-me .msg__bubble{border-radius:10px 2px 10px 10px;background:var(--moss-tint);border-color:rgba(11,107,68,.18);color:var(--ink)}
+
+/* AI 卡片 */
+.card{border:1px solid var(--line);border-radius:11px;background:var(--card);padding:12px 14px 13px;box-shadow:0 1px 0 rgba(22,29,24,.02)}
+.card h4{display:flex;align-items:center;gap:7px;margin:0 0 9px;font-size:12px;font-weight:600;color:var(--ink)}
+.card h4 span{margin-left:auto;font-family:var(--mono);font-size:9px;letter-spacing:.08em;color:var(--muted);font-weight:400}
+.qs{margin:0;padding:0;list-style:none;counter-reset:q}
+.qs li{position:relative;padding:8px 0 8px 24px;border-top:1px dashed var(--line);font-size:11.5px;line-height:1.65}
+.qs li:first-child{border-top:0;padding-top:0}
+.qs li::before{counter-increment:q;content:counter(q);position:absolute;left:0;top:8px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:5px;background:var(--moss-tint);color:var(--moss);font-family:var(--mono);font-size:9px}
+.qs li:first-child::before{top:0}
+.qs b{display:block;font-weight:600;color:var(--ink)}
+.qs .guess{margin:4px 0 0;font-size:10.5px;color:var(--muted);line-height:1.6}
+.qs .guess em{font-style:normal;color:var(--ink-2)}
+.card__hint{margin:9px 0 0;padding-top:9px;border-top:1px dashed var(--line);font-size:10px;color:var(--muted);line-height:1.6}
+.goal{margin:0 0 7px;font-size:11.5px;font-weight:600;color:var(--ink);line-height:1.6}
+.card__acc{margin:10px 0 0;padding:8px 10px;border:0;border-left:2px solid var(--line-2);border-radius:0 7px 7px 0;background:var(--card-2);font-size:10.5px;color:var(--ink-2);line-height:1.65}
+.split{display:flex;align-items:center;gap:8px;margin:2px 0 10px;padding:8px 10px;border-radius:8px;background:var(--card-2);border:1px solid var(--line);font-size:11px;color:var(--ink-2)}
+.switch{position:relative;flex:0 0 auto;width:30px;height:17px;border-radius:999px;background:var(--line-2);transition:background .18s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(22,29,24,.2);transition:transform .18s}
+.switch.is-on{background:var(--moss)}
+.switch.is-on::after{transform:translateX(13px)}
+.subs{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.sub{display:flex;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;transition:all .16s}
+.sub:hover{border-color:var(--line-2);background:var(--card-2)}
+.sub.is-on{border-color:rgba(11,107,68,.3);background:var(--moss-tint)}
+.box{flex:0 0 auto;width:14px;height:14px;margin-top:1px;border:1px solid var(--line-2);border-radius:4px;background:var(--card);display:inline-flex;align-items:center;justify-content:center;color:#fff}
+.sub.is-on .box{background:var(--moss);border-color:var(--moss)}
+.box svg{opacity:0}
+.sub.is-on .box svg{opacity:1}
+.sub__t{font-size:11.5px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sub__d{margin:3px 0 0;font-size:10.5px;color:var(--muted);line-height:1.6}
+.tag{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;background:#f1f3f1;color:var(--ink-2);font-size:9.5px;font-weight:400}
+.tag--agent{background:var(--blue-bg);color:var(--blue)}
+.tag--cli{background:#f1f3f1;color:var(--ink-2)}
+.tag--approval{background:var(--amber-bg);color:var(--amber)}
+.card__acts{display:flex;gap:7px;margin-top:10px}
+
+/* ============ 推荐模板区块（本次新增） ============ */
+.match{margin-top:12px;padding:11px 12px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card-2)}
+.match--ok{background:rgba(11,107,68,.035);border-color:rgba(11,107,68,.22)}
+.match--warn{background:rgba(165,106,28,.05);border-color:rgba(165,106,28,.28)}
+.match--alert{background:rgba(176,69,47,.045);border-color:rgba(176,69,47,.28)}
+.match__head{display:flex;align-items:center;gap:7px;margin-bottom:8px;flex-wrap:wrap}
+.match__title{font-size:11px;font-weight:600;color:var(--ink)}
+.match__pill{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:999px;font-size:9px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+.match--ok .match__pill{background:var(--moss);color:#fff}
+.match--warn .match__pill{background:var(--amber-bg);color:var(--amber);border:1px solid rgba(165,106,28,.3)}
+.match--alert .match__pill{background:var(--red-bg);color:var(--red);border:1px solid rgba(176,69,47,.3)}
+.match--loading .match__pill{background:#f1f3f1;color:var(--muted);border:1px solid var(--line)}
+.match__sub{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--muted);letter-spacing:.04em}
+.match__note{margin:0 0 8px;padding:5px 8px;border-radius:6px;background:rgba(165,106,28,.09);color:var(--amber);font-size:10px;line-height:1.55}
+.match__note--info{background:rgba(11,107,68,.07);color:var(--moss)}
+.match__sum{margin:0 0 4px;font-size:11.5px;font-weight:600;color:var(--ink);line-height:1.55}
+.match__desc{margin:0 0 8px;font-size:10.5px;color:var(--ink-2);line-height:1.65}
+.match__desc:last-child{margin-bottom:0}
+.trow{display:flex;gap:9px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);margin-top:6px}
+.trow.is-primary{border-color:rgba(11,107,68,.28);background:#fff}
+.trow__main{flex:1;min-width:0}
+.trow__name{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--ink);flex-wrap:wrap}
+.trow__reason{margin:3px 0 0;font-size:10.5px;color:var(--muted);line-height:1.6}
+.trow__act{flex:0 0 auto;align-self:center}
+.chip{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;font-size:9px;font-weight:500;white-space:nowrap}
+.chip--miss{background:var(--amber-bg);color:var(--amber)}
+.chip--rec{background:var(--moss-tint);color:var(--moss)}
+.chip--alt{background:#f1f3f1;color:var(--ink-2)}
+.chip--done{background:var(--moss-tint);color:var(--moss);height:22px;padding:0 8px;border-radius:6px}
+.diffbox{margin-top:7px;padding:8px 9px;border:1px dashed var(--line-2);border-radius:8px;background:rgba(255,255,255,.7)}
+.diffbox__head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.diffbox__n{font-size:10.5px;font-weight:600;color:var(--ink-2)}
+.diffbox__head .trow__act{margin-left:auto}
+.diffs{margin:5px 0 0;padding-left:14px;font-size:10px;color:var(--muted);line-height:1.65}
+.oreasons{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.oreason{padding:7px 9px;border-radius:7px;background:rgba(255,255,255,.72);border:1px solid var(--line)}
+.oreason b{display:block;font-size:10.5px;color:var(--red);font-weight:600}
+.oreason p{margin:2px 0 0;font-size:10px;color:var(--ink-2);line-height:1.6}
+.sugtitle{margin:9px 0 0;font-size:10px;color:var(--muted)}
+.sugs{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.sug{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:10px;color:var(--ink-2);transition:all .16s}
+.sug:hover{border-color:var(--line-2);color:var(--ink);background:var(--card-2)}
+.match__acts{display:flex;align-items:center;gap:10px;margin-top:9px;flex-wrap:wrap}
+.match__weak{font-size:10px;color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.match__weak:hover{color:var(--amber)}
+.ai__foot{border-top:1px solid var(--line);padding:10px 18px 12px;background:var(--card-2)}
+.ai__tools{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.ai__tool{font-size:10.5px;color:var(--muted)}
+.ai__tool:hover:not(:disabled){color:var(--moss)}
+.ai__tool:disabled{opacity:.4;cursor:not-allowed}
+.ai__input{display:flex;align-items:center;gap:8px}
+.ai__input .ctl{flex:1;height:36px;background:var(--card)}
+.ai__input .ctl input{font-size:12px}
+
+/* 底部操作栏 */
+.mfoot{display:flex;align-items:center;gap:10px;padding:13px 26px;border-top:1px solid var(--line);background:linear-gradient(180deg,var(--card),var(--card-2))}
+.mfoot__note{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted)}
+.mfoot__note i{width:4px;height:4px;border-radius:50%;background:var(--moss)}
+.mfoot__right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 15px;border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:12px;color:var(--ink-2);transition:all .16s;white-space:nowrap}
+.btn:hover{border-color:var(--line-2);color:var(--ink);background:var(--card-2)}
+.btn--primary{border-color:var(--moss);background:var(--moss);color:#fff;font-weight:500;box-shadow:0 1px 0 rgba(11,107,68,.35),0 8px 18px -14px rgba(11,107,68,.9)}
+.btn--primary:hover{border-color:#095a39;background:#095a39;color:#fff}
+.btn--ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn--ghost:hover{border-color:var(--line);color:var(--ink);background:var(--card)}
+.btn--sm{height:28px;padding:0 11px;font-size:11px;border-radius:7px}
+
+/* ============ 新建模板弹窗（叠加层，用于演示预填） ============ */
+.overlay--tpl{z-index:70;background:rgba(22,29,24,.28);backdrop-filter:blur(2px)}
+.tmodal{width:min(560px,calc(100vw - 64px));max-height:calc(100vh - 80px);display:flex;flex-direction:column;border-radius:14px;background:var(--card);box-shadow:var(--sh-modal);overflow:hidden;animation:popin .26s cubic-bezier(.2,.75,.2,1)}
+.tmodal__head{display:flex;align-items:center;gap:10px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.tmodal__head h3{margin:0;font-size:15px;font-weight:600}
+.tmodal__head .close{margin-left:auto}
+.tmodal__body{padding:14px 20px 16px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.tfield{display:flex;flex-direction:column;gap:5px}
+.tfield__label{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-2)}
+.tfield__label b{font-weight:600}
+.tfield__label i{font-style:normal;color:var(--red)}
+.tfield__label em{font-style:normal;font-size:9.5px;color:var(--muted)}
+.tfield input,.tfield textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.7;color:var(--ink-2);background:var(--card-2);outline:0;resize:vertical}
+.tfield input:focus,.tfield textarea:focus{border-color:rgba(11,107,68,.5);box-shadow:0 0 0 3px rgba(11,107,68,.07);background:#fff}
+.tfield__hint{font-size:9.5px;color:var(--muted);line-height:1.5}
+.tmodal__foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--line);background:var(--card-2)}
+
+/* ============ 演示场景切换条 ============ */
+.demo-bar{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:3px;padding:5px 7px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.95);box-shadow:0 10px 24px -18px rgba(22,29,24,.5)}
+.demo-bar b{font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:var(--muted);padding:0 5px;text-transform:uppercase;white-space:nowrap}
+.demo-bar button{height:22px;padding:0 9px;border-radius:999px;font-size:10px;color:var(--ink-2);white-space:nowrap}
+.demo-bar button:hover{background:var(--card-2);color:var(--ink)}
+.demo-bar button.is-on{background:var(--moss);color:#fff;font-weight:600}
+
+/* 轻提示 */
+.toast{position:fixed;left:50%;bottom:58px;z-index:90;transform:translate(-50%,14px);padding:9px 16px;border:1px solid rgba(22,29,24,.06);border-radius:999px;background:var(--ink);color:#f7f6f0;font-size:11.5px;letter-spacing:.01em;box-shadow:0 18px 30px -22px rgba(22,29,24,.9);opacity:0;pointer-events:none;transition:all .22s}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:1180px){
+  .mbody{grid-template-columns:minmax(0,1fr)}
+  .ai{border-top:1px solid var(--line);min-height:340px}
+  .form{border-right:0}
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><span class="brand__mark">S</span><span class="brand__word">SOP 工作台</span></div>
+  <nav class="tabs">
+    <a class="tab is-active">事项<span class="tab__n">18</span></a>
+    <a class="tab">流程模板</a>
+    <a class="tab">运行记录</a>
+    <a class="tab">审批中心</a>
+    <a class="tab">定时事项<span class="tab__n">7</span></a>
+  </nav>
+  <div class="topbar__right">
+    <span class="project"><b>增长中台</b><span class="project__sep"></span>产品知识库</span>
+  </div>
+</div>
+
+<div class="ghost" aria-hidden="true">
+  <div class="ghost__brief">
+    <div>
+      <div class="ghost__eyebrow">SOP · 工作项台账 · 2026-12-19</div>
+      <h1>18 条事项在推进，<em>4 条</em>需要你看一眼。</h1>
+      <p class="ghost__sub">3 条等待审批 · 1 条阻塞超 24 小时 · 本周新入 5 条</p>
+    </div>
+    <div class="ghost__stats">
+      <div class="ghost__stat"><i></i><b>18</b></div>
+      <div class="ghost__stat"><i></i><b>7</b></div>
+      <div class="ghost__stat"><i></i><b>3</b></div>
+      <div class="ghost__stat"><i></i><b>5</b></div>
+      <div class="ghost__stat"><i></i><b>2</b></div>
+      <div class="ghost__stat"><i></i><b>1</b></div>
+    </div>
+  </div>
+  <div class="ghost__toolbar">
+    <div class="ghost__search"></div>
+    <div class="ghost__pill"></div>
+    <div class="ghost__pill"></div>
+    <div class="ghost__pill"></div>
+  </div>
+  <div class="ghost__rows">
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+    <div class="ghost__row"><span></span><span></span><span></span><span></span></div>
+  </div>
+</div>
+
+<!-- 演示场景切换：仅原型可点，真实实现无此控件 -->
+<div class="demo-bar" role="group" aria-label="演示场景切换">
+  <b>演示场景</b>
+  <button data-sc="matched" class="is-on">匹配</button>
+  <button data-sc="no_template">缺模板</button>
+  <button data-sc="out_of_boundary">超出能力边界</button>
+  <button data-sc="empty">模板库为空</button>
+</div>
+
+<!-- ============ 新建事项弹窗 ============ -->
+<div class="overlay" id="overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+
+    <header class="mhead">
+      <div>
+        <div class="mhead__eyebrow"><i></i>SOP · 新建工作项</div>
+        <div class="mhead__title">
+          <h2 id="mTitle">新建事项</h2>
+          <div class="mhead__step"><b>01</b> 填写<s></s>02 梳理<s></s>03 创建</div>
+        </div>
+      </div>
+      <div class="mhead__guide">
+        <p><span class="mhead__gkey">填写口径</span>标题写清<b>要做什么</b>，初步想法写清<b>背景与验收口径</b>；<br>越具体，右侧 AI 追问越少。</p>
+        <button class="close" id="btnClose" title="关闭 (Esc)">✕</button>
+      </div>
+    </header>
+
+    <div class="mbody">
+      <!-- 左：表单 -->
+      <section class="form">
+        <label class="field">
+          <span class="label"><b>标题</b><span class="req">*</span><span class="hint" style="margin-left:6px">一句话说清要做什么，不写执行细节</span></span>
+          <div class="ctl ctl--title" id="titleWrap">
+            <input id="fTitle" maxlength="200" placeholder="例如：竞品价格监控改成每天自动跑">
+            <span class="ctl__count" id="titleCount">0/200</span>
+          </div>
+        </label>
+
+        <div class="row2">
+          <label class="field">
+            <span class="label"><b>事项来源</b><span class="req">*</span></span>
+            <div class="select">
+              <select id="fSource">
+                <option>客户反馈</option>
+                <option selected>平台新建</option>
+                <option>数据洞察</option>
+                <option>竞品分析</option>
+                <option>战略规划</option>
+                <option>会议结论</option>
+                <option>其他</option>
+              </select>
+            </div>
+          </label>
+          <label class="field">
+            <span class="label"><b>提出人</b><span class="hint">留空则记为当前账号</span></span>
+            <div class="ctl"><input id="fProposer" maxlength="200" placeholder="谁提的"></div>
+          </label>
+        </div>
+
+        <div class="row2">
+          <div class="field">
+            <span class="label"><b>优先级</b></span>
+            <div class="pips" id="pips">
+              <button class="pip" data-p="P0">P0</button>
+              <button class="pip" data-p="P1">P1</button>
+              <button class="pip is-on" data-p="P2">P2</button>
+              <button class="pip" data-p="P3">P3</button>
+            </div>
+          </div>
+          <label class="field">
+            <span class="label"><b>类型</b><span class="hint">切换会套用对应模板</span></span>
+            <div class="select">
+              <select id="fKind">
+                <option selected>需求</option>
+                <option>缺陷</option>
+                <option>任务</option>
+                <option>故障</option>
+                <option>调研</option>
+                <option>自定义</option>
+                <option>其他</option>
+              </select>
+            </div>
+          </label>
+        </div>
+
+        <div class="field">
+          <span class="label"><b>初步想法</b><span class="tip"><i></i>模板已就位，按段落填空即可</span></span>
+          <div class="idea">
+            <textarea id="fDesc" rows="9" maxlength="2000"></textarea>
+            <div class="idea__foot">
+              <span>支持 Markdown</span>
+              <span class="tpl" id="descCount">0/2000</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div class="field">
+            <span class="label">
+              <b>流程模板</b>
+              <button class="ai-match-btn" id="btnAiMatch" title="按当前标题与初步想法预匹配模板">✦ AI 匹配</button>
+              <span class="hint">可留空</span>
+            </span>
+            <div class="select">
+              <select id="fTemplate">
+                <option value="default" selected>跟随项目默认模板（需求评审与排期 v3）</option>
+                <option value="none">不挂模板（仅记录，不执行）</option>
+                <optgroup label="指定模板">
+                  <option value="tpl-review">需求评审与排期 v3</option>
+                  <option value="tpl-weekly">竞品监控周报 v1</option>
+                  <option value="tpl-backfill">数据回填与校验 v2</option>
+                  <option value="tpl-incident">线上故障响应 v2</option>
+                </optgroup>
+              </select>
+            </div>
+            <p class="tpl-hint" id="tplHint">将使用项目默认模板「需求评审与排期 v3」</p>
+          </div>
+          <label class="field">
+            <span class="label"><b>归属大项</b><span class="hint">两级为止</span></span>
+            <div class="select">
+              <select id="fParent">
+                <option value="" selected>不归属大项</option>
+                <option>SOP-1039 每日行业资讯巡检</option>
+                <option>SOP-1028 月度经营复盘</option>
+              </select>
+            </div>
+          </label>
+        </div>
+
+        <div class="field">
+          <span class="label"><b>附件</b><span class="hint">创建后自动上传</span></span>
+          <div class="upload">
+            <button class="btn-ghost" id="btnPick">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 11V3m0 0L5 6m3-3l3 3M3 12v1.5h10V12"/></svg>
+              选择文件
+            </button>
+            <span class="hint" id="fileHint" style="font-size:10px;color:var(--muted)">已选 2 个附件</span>
+          </div>
+          <div class="file-row" id="fileRow">
+            <span class="file" data-name="竞品报价对比-12月.xlsx"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2h5l3 3v9H4z"/></svg>竞品报价对比-12月.xlsx<em>248 KB</em><button title="移除附件">✕</button></span>
+            <span class="file" data-name="价格采集脚本说明.md"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2h5l3 3v9H4z"/></svg>价格采集脚本说明.md<em>12 KB</em><button title="移除附件">✕</button></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右：AI 梳理 -->
+      <aside class="ai">
+        <div class="ai__head">
+          <span class="ai__k"><i></i>AI 梳理</span>
+          <div class="ai__agent">
+            <div class="select">
+              <select id="fAgent">
+                <option selected>跟随空间默认模型</option>
+                <option>产品拆解助手</option>
+                <option>缺陷分析助手</option>
+              </select>
+            </div>
+            <button class="ai__link" id="btnDefault">设为默认</button>
+          </div>
+        </div>
+        <div class="ai__body" id="aiBody"></div>
+        <div class="ai__foot">
+          <div class="ai__tools">
+            <button class="ai__tool" id="btnSkip">跳过追问直接拆解</button>
+            <button class="ai__tool" id="btnAdopt" hidden>采纳推测答案</button>
+            <span class="ai__tool" id="aiState" style="margin-left:auto">尚未开始梳理</span>
+          </div>
+          <div class="ai__input">
+            <div class="ctl"><input id="fFollow" placeholder="继续追问（Enter 发送）"></div>
+            <button class="btn btn--primary btn--sm" id="btnSend">发送</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="mfoot">
+      <span class="mfoot__note"><i></i>创建后可在事项详情里补 SOP 节点与定时；草稿不进入执行</span>
+      <div class="mfoot__right">
+        <button class="btn btn--ghost" id="btnCancel">取消</button>
+        <button class="btn" id="btnMeeting">先发起会议讨论</button>
+        <button class="btn" id="btnDraft">保存草稿</button>
+        <button class="btn btn--primary" id="btnConfirm">确认事项</button>
+      </div>
+    </footer>
+
+  </div>
+</div>
+
+<!-- ============ 新建模板弹窗（叠在新建事项弹窗之上，展示预填效果） ============ -->
+<div class="overlay overlay--tpl" id="tplOverlay" hidden>
+  <div class="tmodal" role="dialog" aria-modal="true" aria-labelledby="tplTitle">
+    <div class="tmodal__head">
+      <h3 id="tplTitle">新建模板</h3>
+      <button class="close" id="tplClose" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="tmodal__body">
+      <label class="tfield">
+        <span class="tfield__label"><b>名称</b><i>*</i><em>未自动预填，需手动填写</em></span>
+        <input id="tplName" maxlength="80">
+      </label>
+      <label class="tfield">
+        <span class="tfield__label"><b>描述</b><em>由事项标题与目标预填，可修改</em></span>
+        <textarea id="tplDesc" rows="2" maxlength="500"></textarea>
+      </label>
+      <div class="tfield">
+        <span class="tfield__label"><b>AI 编排提示词</b><em>由梳理结果组装，可修改或清空</em></span>
+        <textarea id="tplPrompt" rows="10" maxlength="2000"></textarea>
+        <span class="tfield__hint">留空则创建空白画布；非空则创建后自动按提示词编排草稿。</span>
+      </div>
+    </div>
+    <div class="tmodal__foot">
+      <button class="btn btn--ghost" id="tplCancel">取消</button>
+      <button class="btn btn--primary" id="tplSubmit">创建模板</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 基础工具 ================= */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-on'), 1900);
+}
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+/* ================= 各类型「初步想法」模板 ================= */
+const TEMPLATES = {
+  需求: '【背景】谁在什么场景下遇到什么问题？\n\n【目标】想达成什么结果？\n\n【用户与场景】主要给谁用、在什么流程里用？\n\n【范围】包含什么、不包含什么？\n\n【已知约束】依赖、限制、相关系统。\n\n【验收要点】做到什么程度算完成。\n',
+  缺陷: '【现象】看到什么异常或报错？\n\n【复现步骤】按什么顺序操作能稳定复现？\n\n【期望结果】正常应该是怎样的？\n\n【实际结果】现在实际发生了什么？\n\n【影响范围】哪些用户、环境或版本受影响？\n\n【已知线索】日志、截图、最近改动。\n',
+  任务: '【任务内容】需要具体做什么？\n\n【背景与目标】为什么要做、要解决什么？\n\n【交付物】最终要产出什么？\n\n【完成标准】怎样算做完？\n\n【依赖与时间】需要谁配合、什么时候要。\n',
+  故障: '【现象与影响】影响了什么、有多严重？\n\n【发生时间与范围】什么时候开始、涉及哪些系统？\n\n【紧急处置】已经做了什么临时处理？\n\n【初步判断】可能的原因或线索。\n\n【恢复标准】服务或数据恢复到什么状态算解决？\n',
+  调研: '【调研问题】想回答哪些关键问题？\n\n【背景】为什么现在要调研？\n\n【调研对象】要对比哪些方案、产品或来源？\n\n【产出形式】输出报告、对比表还是结论建议？\n\n【判断标准】用什么依据做结论？\n',
+  自定义: '【背景】这个事项的来龙去脉是什么？\n\n【目标】想达成什么结果？\n\n【范围】包含什么、不包含什么？\n\n【已知约束】依赖、限制、相关系统。\n\n【验收要点】做到什么程度算完成。\n',
+  其他: '【背景】这件事的由来是什么？\n\n【要做的事】具体需要推进什么？\n\n【相关材料】涉及的系统、文档或人。\n\n【完成标准】做到什么程度算结束。\n'
+};
+
+/* ================= 表单元素 ================= */
+const fTitle = $('#fTitle');
+const fDesc = $('#fDesc');
+const fKind = $('#fKind');
+const fTemplate = $('#fTemplate');
+const tplHint = $('#tplHint');
+const btnAiMatch = $('#btnAiMatch');
+const aiBody = $('#aiBody');
+const aiState = $('#aiState');
+const btnAdopt = $('#btnAdopt');
+const btnSkip = $('#btnSkip');
+const fFollow = $('#fFollow');
+const btnConfirm = $('#btnConfirm');
+
+function syncCounts() {
+  $('#titleCount').textContent = fTitle.value.length + '/200';
+  $('#descCount').textContent = fDesc.value.length + '/2000';
+  btnAiMatch.disabled = !fTitle.value.trim();
+}
+
+/* ================= 演示数据：事项梳理结果 ================= */
+const CARD = {
+  clarify: [
+    { q: '监控的竞品范围是固定这 5 家，还是会随品类调整？', guess: '以当前 5 家为准，新增竞品由运营在后台补充' },
+    { q: '价格采集失败时，这一轮算失败还是等下一轮？', guess: '算失败并计入连续失败，3 次后自动暂停' },
+    { q: '周报的判定口径是「降价超过多少」才进正文？', guess: '幅度 ≥ 3% 进正文，其余放附表' }
+  ],
+  subs: [
+    { t: '接入竞品价格采集脚本', ex: 'platform_agent', d: '按 5 个站点抓取价格，写入价格快照表' },
+    { t: '价格变动判定与阈值配置', ex: 'script', d: '对比上一轮快照，输出涨跌幅度与异常告警' },
+    { t: '周报生成与订阅推送', ex: 'approval', d: '汇总一周变动，生成周报并推送到订阅群' }
+  ],
+  goal: '把竞品价格监控从人工抽查改成每天自动跑，并把一周变动汇总成可读的周报',
+  reason: '这条建议拆：采集、判定、周报三段的负责人和验收口径都不同，混在一条里无法分别验收',
+  acceptance: '连续 7 天每轮都产出快照；降价 ≥ 3% 的条目全部出现在周报正文；采集失败有明确告警与暂停记录'
+};
+
+/* 模板输入要求（演示：均要求标题、想法、附件） */
+const DEFAULT_REQ = ['title', 'description', 'attachments'];
+const TPL_REQ = {
+  'tpl-review': DEFAULT_REQ,
+  'tpl-weekly': DEFAULT_REQ,
+  'tpl-backfill': DEFAULT_REQ,
+  'tpl-incident': DEFAULT_REQ
+};
+
+/* ================= 三态匹配演示数据 ================= */
+const SCENARIOS = {
+  matched: {
+    label: '匹配',
+    status: 'matched',
+    reason: '现有模板中有 1 个可覆盖本事项',
+    primary: {
+      template_id: 'tpl-weekly',
+      name: '竞品监控周报 v1',
+      reason: '模板包含采集、判定、周报三段，产出价格快照与周报，与事项目标及验收口径一致',
+      missing_inputs: []
+    },
+    alternatives: [
+      { template_id: 'tpl-review', name: '需求评审与排期 v3', reason: '含人工确认关口，但产出为评审结论与排期表，与周报目标不一致', missing_inputs: [] },
+      { template_id: 'tpl-backfill', name: '数据回填与校验 v2', reason: '可完成数据校验，但不含采集与周报推送', missing_inputs: [] }
+    ],
+    closest: null,
+    out_of_boundary: null,
+    suggested_shape: 'multi_step'
+  },
+  no_template: {
+    label: '缺模板',
+    status: 'no_template',
+    reason: '这个事项在流程模板能力范围内，但当前模板库里没有匹配的模板。',
+    primary: null,
+    alternatives: [],
+    closest: {
+      template_id: 'tpl-weekly',
+      name: '竞品监控周报 v1',
+      diffs: ['模板的竞品范围固定为 5 家、阈值固定 3%，本事项要求范围与阈值可配置', '模板不含采集失败自动暂停与告警步骤']
+    },
+    out_of_boundary: null,
+    suggested_shape: 'multi_step'
+  },
+  out_of_boundary: {
+    label: '超出能力边界',
+    status: 'out_of_boundary',
+    reason: '事项依赖条件分支与实时回调，超出当前流程模板的能力边界。',
+    primary: null,
+    alternatives: [],
+    closest: {
+      template_id: 'tpl-weekly',
+      name: '竞品监控周报 v1',
+      diffs: ['模板仅支持成功/失败出口，不支持「降价 ≥ 3% 才推送」的条件分支']
+    },
+    out_of_boundary: {
+      reasons: [
+        { code: 'unsupported_capability', label: '需要模板暂不支持的能力', detail: '需要条件分支：降价 ≥ 3% 才进周报正文，否则仅记录；模板 DAG 仅支持成功/失败出口' },
+        { code: 'unsupported_capability', label: '需要模板暂不支持的能力', detail: '需要行情系统实时回调触发执行，模板节点仅支持单次任务执行' }
+      ],
+      suggestions: ['create_without_template', 'adjust_scope', 'split_into_sub_items']
+    },
+    suggested_shape: 'multi_step'
+  },
+  empty: {
+    label: '模板库为空',
+    status: 'no_template',
+    library_empty: true,
+    reason: '还没有可用流程模板，可先创建为手动事项，或新建一个模板后再用。',
+    primary: null,
+    alternatives: [],
+    closest: null,
+    out_of_boundary: null,
+    suggested_shape: 'multi_step'
+  }
+};
+
+const SUG_LABELS = {
+  create_without_template: '创建为手动事项（不挂模板）',
+  adjust_scope: '调整事项范围，明确交付物与完成判据',
+  split_into_sub_items: '拆成子事项分别挂模板'
+};
+const SHAPE_LABELS = {
+  single_step: '单步生成',
+  review_loop: '生成→人工确认→打回返工',
+  multi_step: '多步串行→汇总报告',
+  iterative_loop: '闭环迭代→不过返工直到过检'
+};
+const SHAPE_REQ = {
+  single_step: '只保留一个 AI 生成节点，并声明交付物与校验方式',
+  review_loop: '在生成节点后加人工确认关口，不通过时打回上游重做',
+  multi_step: '按步骤串行，最后一步汇总成可读交付物',
+  iterative_loop: '实现与测试/评审互相打回，直到门禁过检'
+};
+
+/* ================= 状态 ================= */
+const PROJECT_DEFAULT_TPL = { id: 'tpl-review', name: '需求评审与排期 v3' };
+
+let scenario = 'matched';
+let viewState = 'idle';      // idle | clarify | breakdown
+let matchResult = null;      // 最近一次匹配结果（含 basis）
+let matchPending = false;    // 拆解卡出现后、匹配返回前的 loading
+let templateTouched = false; // 用户是否手动操作过流程模板下拉（选默认 / 不挂 / 任一模板）
+let autoSelectedId = null;   // 最近一次由 AI 自动预选的模板 id
+
+/* 下拉值：default = 跟随项目默认；none = 不挂模板（手动事项）；其余为指定模板 id */
+function isCustomMode() {
+  return fTemplate.value !== 'default' && fTemplate.value !== 'none' && !!fTemplate.value;
+}
+
+/* ================= 匹配结果处理 ================= */
+function getAttachmentNames() {
+  return $$('#fileRow .file').map((el) => el.dataset.name || '');
+}
+
+/** 服务端口径：对比模板输入要求与当前已有输入，计算缺失项 */
+function computeMissing(required) {
+  const missing = [];
+  if (required.includes('title') && !fTitle.value.trim()) missing.push({ key: 'title', label: '标题' });
+  if (required.includes('description') && !fDesc.value.trim()) missing.push({ key: 'description', label: '初步想法' });
+  if (required.includes('attachments') && !getAttachmentNames().length) missing.push({ key: 'attachments', label: '附件' });
+  return missing;
+}
+
+function withMissing(res) {
+  if (res.status === 'matched') {
+    if (res.primary) {
+      res.primary.missing_inputs = computeMissing(TPL_REQ[res.primary.template_id] || DEFAULT_REQ);
+    }
+    (res.alternatives || []).forEach((alt) => {
+      alt.missing_inputs = computeMissing(TPL_REQ[alt.template_id] || DEFAULT_REQ);
+    });
+  }
+  return res;
+}
+
+function buildScenarioResult(basis) {
+  const res = JSON.parse(JSON.stringify(SCENARIOS[scenario]));
+  res.basis = basis;
+  res.library_empty = !!res.library_empty;
+  return withMissing(res);
+}
+
+function hasTemplateOption(id) {
+  return id !== 'default' && id !== 'none' && $$('#fTemplate option').some((opt) => opt.value === id);
+}
+
+/** 非手动模式下回退的基线：项目有默认模板→default，否则 none */
+function baselineMode() {
+  return PROJECT_DEFAULT_TPL.id ? 'default' : 'none';
+}
+
+/**
+ * 应用一次匹配结果：按「未手动选则预选、手动选过不覆盖」规则处理下拉，
+ * 并刷新当前视图中的推荐模板区块。
+ */
+function applyMatchResult(basis) {
+  matchResult = buildScenarioResult(basis);
+
+  if (matchResult.status === 'matched' && matchResult.primary && hasTemplateOption(matchResult.primary.template_id)) {
+    if (!templateTouched) {
+      // 跟随项目默认视同未手动选择：自动切为「指定模板：主选」
+      fTemplate.value = matchResult.primary.template_id;
+      autoSelectedId = fTemplate.value;
+    }
+  } else if (!templateTouched && autoSelectedId && fTemplate.value === autoSelectedId) {
+    // 之前是 AI 自动预选，现在结论变为缺模板/超出边界：回退到基线（跟随默认）
+    fTemplate.value = baselineMode();
+    autoSelectedId = null;
+  }
+
+  syncTplHint();
+  if (viewState === 'breakdown') renderBreakdown();
+  else if (viewState === 'clarify') renderClarify();
+  else renderIdle();
+}
+
+/** 下拉框下方的状态提示 */
+function syncTplHint() {
+  const matched = matchResult && matchResult.status === 'matched' && matchResult.primary;
+  let text = '将使用项目默认模板「' + PROJECT_DEFAULT_TPL.name + '」';
+  let cls = '';
+  const mode = fTemplate.value;
+
+  if (mode === 'none') {
+    text = '手动事项 · 仅记录与人工推进，不触发 SOP';
+    cls = 'is-manual';
+  } else if (matched) {
+    if (templateTouched) {
+      if (mode === 'default') text = '已选择跟随项目默认模板，AI 推荐不会覆盖';
+      else if (mode === 'none') text = '你已选择不挂模板，AI 推荐不会覆盖';
+      else text = '已手动选择模板，AI 推荐不会覆盖';
+      cls = 'is-manual';
+    } else if (autoSelectedId && mode === autoSelectedId) {
+      text = '已按 AI 推荐预选「' + matchResult.primary.name + '」，可随时手动改选';
+      cls = 'is-ai';
+    }
+  } else if (mode === 'default') {
+    text = '将使用项目默认模板「' + PROJECT_DEFAULT_TPL.name + '」';
+  } else if (mode !== 'none') {
+    text = '已手动选择模板';
+    cls = 'is-manual';
+  }
+  tplHint.textContent = text;
+  tplHint.className = 'tpl-hint' + (cls ? ' ' + cls : '');
+}
+
+/* ================= 推荐模板区块渲染 ================= */
+function missingChips(item) {
+  return (item.missing_inputs || [])
+    .map((m) => '<span class="chip chip--miss">缺少' + escapeHtml(m.label) + '</span>')
+    .join('');
+}
+
+function adoptBtn(tpl) {
+  if (fTemplate.value === tpl.template_id) {
+    return '<span class="chip chip--done">已选用</span>';
+  }
+  return '<button class="btn btn--sm" data-act="adopt" data-id="' + escapeHtml(tpl.template_id) + '">采用</button>';
+}
+
+function diffBox(closest, adoptable) {
+  if (!closest) return '';
+  const diffs = (closest.diffs || []).map((d) => '<li>' + escapeHtml(d) + '</li>').join('');
+  return (
+    '<div class="diffbox">' +
+      '<div class="diffbox__head">' +
+        '<span class="diffbox__n">最接近的模板：' + escapeHtml(closest.name) + '</span>' +
+        (adoptable ? '<div class="trow__act">' + adoptBtn(closest) + '</div>' : '') +
+      '</div>' +
+      (diffs ? '<ul class="diffs">' + diffs + '</ul>' : '') +
+    '</div>'
+  );
+}
+
+/** 推荐模板区块：loading / 三态 */
+function renderMatchBlock() {
+  if (matchPending) {
+    return (
+      '<div class="match match--loading">' +
+        '<div class="match__head"><span class="match__title">推荐模板</span><span class="match__pill">匹配中</span><span class="match__sub">MATCHING</span></div>' +
+        '<p class="match__desc">正在匹配流程模板…</p>' +
+      '</div>'
+    );
+  }
+  if (!matchResult) return '';
+
+  const m = matchResult;
+  const draftNote = m.basis === 'draft'
+    ? '<p class="match__note match__note--info">按标题与初步想法预匹配 · 完成梳理后会更准</p>'
+    : '';
+
+  if (m.status === 'matched' && m.primary) {
+    let keptText = '';
+    if (templateTouched && fTemplate.value !== m.primary.template_id) {
+      if (fTemplate.value === 'none') keptText = '你已选择不挂模板，AI 推荐不会覆盖';
+      else if (fTemplate.value === 'default') keptText = '你已选择跟随项目默认模板，AI 推荐不会覆盖';
+      else keptText = '你已手动选择模板，AI 推荐不会覆盖';
+    }
+    const keptNote = keptText ? '<p class="match__note">' + keptText + '</p>' : '';
+    const alts = (m.alternatives || []).map((alt) =>
+      '<div class="trow">' +
+        '<div class="trow__main">' +
+          '<div class="trow__name">' + escapeHtml(alt.name) + '<span class="chip chip--alt">备选</span>' + missingChips(alt) + '</div>' +
+          '<p class="trow__reason">' + escapeHtml(alt.reason) + '</p>' +
+        '</div>' +
+        '<div class="trow__act">' + adoptBtn(alt) + '</div>' +
+      '</div>'
+    ).join('');
+
+    return (
+      '<div class="match match--ok">' +
+        '<div class="match__head"><span class="match__title">推荐模板</span><span class="match__pill">匹配</span><span class="match__sub">' +
+          (m.alternatives && m.alternatives.length ? '主选 1 · 备选 ' + m.alternatives.length : '主选 1') +
+        '</span></div>' +
+        draftNote + keptNote +
+        '<div class="trow is-primary">' +
+          '<div class="trow__main">' +
+            '<div class="trow__name">' + escapeHtml(m.primary.name) + '<span class="chip chip--rec">主选</span>' + missingChips(m.primary) + '</div>' +
+            '<p class="trow__reason">' + escapeHtml(m.primary.reason) + '</p>' +
+          '</div>' +
+          '<div class="trow__act">' + adoptBtn(m.primary) + '</div>' +
+        '</div>' +
+        alts +
+      '</div>'
+    );
+  }
+
+  if (m.status === 'no_template') {
+    const isLibraryEmpty = !!m.library_empty;
+    return (
+      '<div class="match match--warn">' +
+        '<div class="match__head"><span class="match__title">推荐模板</span><span class="match__pill">' +
+          (isLibraryEmpty ? '暂无可用模板' : '暂无合适模板') +
+        '</span><span class="match__sub">NO MATCH</span></div>' +
+        draftNote +
+        '<p class="match__sum">' + (isLibraryEmpty ? '还没有可用流程模板' : '暂无合适模板') + '</p>' +
+        '<p class="match__desc">' + escapeHtml(m.reason) + '</p>' +
+        diffBox(m.closest, true) +
+        '<div class="match__acts">' +
+          '<button class="btn btn--primary btn--sm" data-act="createTpl">' + (isLibraryEmpty ? '新建模板' : '用此事项新建模板') + '</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  // out_of_boundary
+  const reasons = (m.out_of_boundary && m.out_of_boundary.reasons || []).map((r) =>
+    '<li class="oreason"><b>' + escapeHtml(r.label || '超出模板能力边界') + '</b><p>' + escapeHtml(r.detail || '') + '</p></li>'
+  ).join('');
+  const suggestions = (m.out_of_boundary && m.out_of_boundary.suggestions || []).map((code) =>
+    '<button class="sug" data-act="sug" data-code="' + escapeHtml(code) + '">' + escapeHtml(SUG_LABELS[code] || code) + '</button>'
+  ).join('');
+  return (
+    '<div class="match match--alert">' +
+      '<div class="match__head"><span class="match__title">推荐模板</span><span class="match__pill">超出流程模板能力边界</span><span class="match__sub">OUT OF BOUNDARY</span></div>' +
+      draftNote +
+      '<p class="match__desc">' + escapeHtml(m.reason) + '</p>' +
+      '<ul class="oreasons">' + reasons + '</ul>' +
+      diffBox(m.closest, false) +
+      '<p class="sugtitle">建议这样处理</p>' +
+      '<div class="sugs">' + suggestions + '</div>' +
+      '<div class="match__acts"><button class="match__weak" data-act="createTplWeak">仍要用此事项新建模板（不建议）</button></div>' +
+    '</div>'
+  );
+}
+
+/* ================= 右栏视图 ================= */
+function renderIdle() {
+  btnAdopt.hidden = true;
+  fFollow.placeholder = '继续追问（Enter 发送）';
+  if (matchResult && matchResult.basis === 'draft') {
+    aiState.textContent = '已预匹配模板 · 可继续梳理';
+    aiBody.innerHTML =
+      '<div class="msg"><span class="msg__who">AI 匹配</span><div class="msg__bubble">先按标题与初步想法帮你匹配了模板；点「开始梳理」把范围和验收口径问清楚，推荐会更准。</div></div>' +
+      renderMatchBlock() +
+      '<div class="card__acts"><button class="btn btn--sm" data-act="startClarify">开始梳理</button></div>';
+  } else {
+    aiState.textContent = '尚未开始梳理';
+    aiBody.innerHTML =
+      '<div class="ai__empty"><p>让 AI 先追问几轮，把范围和验收口径问清楚；<br>回答完再拆成子事项，创建时一并落库。</p>' +
+      '<button class="btn btn--primary btn--sm" data-act="startClarify">开始梳理</button></div>';
+  }
+  syncConfirm();
+}
+
+function renderClarify() {
+  btnAdopt.hidden = false;
+  aiState.textContent = '待你答复 · 3 问';
+  fFollow.placeholder = '逐条答复上面的问题（Enter 发送）';
+  aiBody.innerHTML =
+    '<div class="msg is-me">' +
+      '<span class="msg__who">你</span>' +
+      '<div class="msg__bubble">我想先跟你把这条需求确认清楚：请先提出最关键的 3–5 个问题，帮我把范围、目标和验收口径问明白，再判断要不要拆成子事项。</div>' +
+    '</div>' +
+    '<div class="msg">' +
+      '<span class="msg__who">AI 梳理</span>' +
+      '<div class="msg__bubble">还有 3 个关键点想跟你确认，直接在下边答复即可。</div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h4>先确认几件事<span>CLARIFY · 3</span></h4>' +
+      '<ol class="qs">' + CARD.clarify.map((q) =>
+        '<li><b>' + escapeHtml(q.q) + '</b><p class="guess">推测答案：<em>' + escapeHtml(q.guess) + '</em></p></li>'
+      ).join('') + '</ol>' +
+      '<p class="card__hint">可以整段答复，也可以直接采纳推测再改；答完点发送进入拆解。</p>' +
+    '</div>' +
+    (matchResult ? renderMatchBlock() : '');
+  aiBody.scrollTop = aiBody.scrollHeight;
+  syncConfirm();
+}
+
+function renderBreakdown() {
+  btnAdopt.hidden = true;
+  aiState.textContent = matchPending ? '已出拆解建议 · 正在匹配模板' : '已出拆解建议 · 3 条';
+  fFollow.placeholder = '对拆解结果有意见？直接说';
+  aiBody.innerHTML =
+    '<div class="msg is-me">' +
+      '<span class="msg__who">你</span>' +
+      '<div class="msg__bubble">' + escapeHtml(fFollow.dataset.answer || '按你的推测来，直接给拆解结果。') + '</div>' +
+    '</div>' +
+    '<div class="msg">' +
+      '<span class="msg__who">AI 梳理</span>' +
+      '<div class="msg__bubble">已拆出 3 条建议子事项，可勾选后点「确认事项」创建。</div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h4>拆解建议<span>BREAKDOWN · 3</span></h4>' +
+      '<p class="goal">目标：' + escapeHtml(CARD.goal) + '</p>' +
+      '<p class="card__hint" style="border:0;margin:0 0 9px;padding:0">' + escapeHtml(CARD.reason) + '</p>' +
+      '<div class="split">' +
+        '<span class="switch is-on" id="splitSwitch"></span>' +
+        '<span id="splitText">拆成子事项，已选 3 / 3 条</span>' +
+      '</div>' +
+      '<ul class="subs" id="subs">' + CARD.subs.map((s, i) =>
+        '<li class="sub is-on" data-i="' + i + '">' +
+          '<span class="box"><svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5L4.6 9 10 3.4"/></svg></span>' +
+          '<div><div class="sub__t">' + escapeHtml(s.t) + exTag(s.ex) + '</div><p class="sub__d">' + escapeHtml(s.d) + '</p></div>' +
+        '</li>'
+      ).join('') + '</ul>' +
+      '<p class="card__acc">验收口径：' + escapeHtml(CARD.acceptance) + '</p>' +
+      renderMatchBlock() +
+      '<div class="card__acts">' +
+        '<button class="btn btn--sm" data-act="writeAll">写入描述</button>' +
+        '<button class="btn btn--sm" data-act="writePicked">写入勾选的 3 条</button>' +
+      '</div>' +
+    '</div>';
+  aiBody.scrollTop = aiBody.scrollHeight;
+  syncSplit();
+  syncConfirm();
+}
+
+function exTag(ex) {
+  const map = { platform_agent: ['平台智能体', 'tag--agent'], cli: ['本机 CLI', 'tag--cli'], script: ['脚本', 'tag--cli'], approval: ['人工关口', 'tag--approval'] };
+  const [label, cls] = map[ex] || map.platform_agent;
+  return '<span class="tag ' + cls + '">' + label + '</span>';
+}
+
+function syncSplit() {
+  const subsBox = $('#subs');
+  if (!subsBox) return;
+  const total = CARD.subs.length;
+  const picked = $$('#subs .sub.is-on').length;
+  const sw = $('#splitSwitch');
+  const on = sw && sw.classList.contains('is-on');
+  const splitText = $('#splitText');
+  if (splitText) splitText.textContent = on ? '拆成子事项，已选 ' + picked + ' / ' + total + ' 条' : '不拆，作为一条需求创建';
+  const writePicked = $('[data-act="writePicked"]');
+  if (writePicked) {
+    writePicked.textContent = '写入勾选的 ' + picked + ' 条';
+    writePicked.disabled = !picked || !on;
+  }
+}
+
+/* 主按钮文案随模板方式与勾选数变化：不挂模板 = 创建为手动事项 */
+function syncConfirm() {
+  if (fTemplate.value === 'none') {
+    btnConfirm.textContent = '创建为手动事项';
+    return;
+  }
+  const picked = $$('#subs .sub.is-on').length;
+  const on = $('#splitSwitch') && $('#splitSwitch').classList.contains('is-on');
+  btnConfirm.textContent = on && picked ? '确认事项（含 ' + picked + ' 个子事项）' : '确认事项';
+}
+
+/* ================= 匹配流程动作 ================= */
+function startClarify() {
+  viewState = 'clarify';
+  aiState.textContent = '正在梳理…';
+  aiBody.innerHTML = '<div class="ai__empty"><p>正在读标题与初步想法，准备追问…</p></div>';
+  setTimeout(renderClarify, 480);
+}
+
+function runBreakdown() {
+  viewState = 'breakdown';
+  matchPending = true;
+  renderBreakdown();
+  setTimeout(() => {
+    matchPending = false;
+    applyMatchResult('breakdown');
+  }, 560);
+}
+
+/* ================= 新建模板弹窗（预填） ================= */
+const tplOverlay = $('#tplOverlay');
+
+function buildTemplatePrefill() {
+  const title = fTitle.value.trim() || '未命名事项';
+  const res = matchResult || buildScenarioResult('breakdown');
+  const shape = res.suggested_shape || 'multi_step';
+  const atts = getAttachmentNames();
+  const steps = CARD.subs.map((s, i) => (i + 1) + '. ' + s.t + '：' + s.d).join('\n');
+
+  const desc = title + '\n目标：' + CARD.goal;
+  const prompt = [
+    '请为下面这个事项设计一条可复用的流程模板：',
+    '【事项】' + title + '（类型：' + fKind.value + '）',
+    '【目标】' + CARD.goal,
+    '【已有输入】标题、初步想法' + (atts.length ? '、附件：' + atts.join('、') : ''),
+    '【期望交付物】按目标给出可验收的交付物（如价格快照、周报正文与推送记录）',
+    '【验收口径】' + CARD.acceptance,
+    '【建议步骤】',
+    steps,
+    '【失败与打回策略】按步骤补齐；打回用失败策略指向上游节点，不要画反向连线。',
+    '【骨架要求】按「' + SHAPE_LABELS[shape] + '」形态组织：' + SHAPE_REQ[shape] + '。'
+  ].join('\n');
+
+  return { title, desc: desc.slice(0, 500), prompt: prompt.slice(0, 2000) };
+}
+
+function openTemplateDialog() {
+  const prefill = buildTemplatePrefill();
+  $('#tplName').value = '';
+  $('#tplName').placeholder = '例如：' + prefill.title + '交付流程';
+  $('#tplDesc').value = prefill.desc;
+  $('#tplPrompt').value = prefill.prompt;
+  tplOverlay.hidden = false;
+  setTimeout(() => $('#tplName').focus(), 60);
+}
+
+function closeTemplateDialog() {
+  tplOverlay.hidden = true;
+}
+
+$('#tplClose').addEventListener('click', closeTemplateDialog);
+$('#tplCancel').addEventListener('click', closeTemplateDialog);
+tplOverlay.addEventListener('click', (e) => {
+  if (e.target === tplOverlay) closeTemplateDialog();
+});
+$('#tplSubmit').addEventListener('click', () => {
+  const name = $('#tplName').value.trim();
+  if (!name) {
+    toast('请先填写模板名称');
+    $('#tplName').focus();
+    return;
+  }
+  const hasPrompt = $('#tplPrompt').value.trim().length > 0;
+  closeTemplateDialog();
+  toast(hasPrompt ? '模板已创建为草稿，发布后可在流程模板下拉中选用' : '空白模板已创建为草稿，发布后可选用');
+});
+
+/* ================= 表单交互 ================= */
+fTitle.value = '竞品价格监控改成每天自动跑';
+fDesc.value = TEMPLATES['需求'];
+syncCounts();
+syncTplHint();
+fTitle.addEventListener('input', syncCounts);
+fDesc.addEventListener('input', syncCounts);
+
+/* 类型切换：仅在描述为空或仍是模板原样时替换 */
+fKind.addEventListener('change', () => {
+  const val = fDesc.value.trim();
+  const untouched = !val || Object.values(TEMPLATES).some((tpl) => fDesc.value === tpl);
+  if (untouched) {
+    fDesc.value = TEMPLATES[fKind.value] || '';
+    syncCounts();
+    toast('已套用「' + fKind.value + '」模板');
+  } else {
+    toast('已有内容，未覆盖初步想法');
+  }
+});
+
+/* 手动选择模板方式（跟随默认 / 不挂模板 / 指定模板）：置 templateTouched，之后 AI 不再覆盖 */
+fTemplate.addEventListener('change', () => {
+  templateTouched = true;
+  autoSelectedId = null;
+  syncTplHint();
+  if (viewState === 'breakdown') renderBreakdown();
+  else if (viewState === 'clarify') renderClarify();
+  else renderIdle();
+  if (fTemplate.value === 'none') toast('已选择不挂模板，将创建为手动事项');
+  else if (fTemplate.value === 'default') toast('已选择跟随项目默认模板，AI 推荐不会覆盖');
+  else toast('已手动选择流程模板，AI 推荐不会覆盖');
+});
+
+/* ✦ AI 匹配：按标题+想法预匹配（basis=draft） */
+btnAiMatch.addEventListener('click', () => {
+  if (!fTitle.value.trim()) {
+    toast('请先填写标题');
+    fTitle.focus();
+    return;
+  }
+  if (viewState === 'breakdown') {
+    matchPending = false;
+    applyMatchResult('draft');
+  } else {
+    applyMatchResult('draft');
+    if (viewState === 'clarify') renderClarify();
+    else renderIdle();
+  }
+  toast('已按标题与初步想法预匹配（完成梳理后会更准）');
+});
+
+/* 优先级 */
+$('#pips').addEventListener('click', (e) => {
+  const pip = e.target.closest('.pip');
+  if (!pip) return;
+  $$('#pips .pip').forEach((p) => p.classList.toggle('is-on', p === pip));
+});
+
+/* 附件移除：更新数量，并在匹配已出结果时重算缺失输入 */
+$('#fileRow').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  btn.closest('.file').remove();
+  const n = $$('#fileRow .file').length;
+  $('#fileHint').textContent = n ? '已选 ' + n + ' 个附件' : '未选择附件';
+  toast('已移除该附件');
+  if (matchResult) {
+    matchResult = withMissing(matchResult);
+    if (viewState === 'breakdown') renderBreakdown();
+    else if (viewState === 'clarify') renderClarify();
+    else renderIdle();
+  }
+});
+$('#btnPick').addEventListener('click', () => toast('演示用原型：选择文件不生效'));
+
+/* ================= AI 面板事件委托 ================= */
+aiBody.addEventListener('click', (e) => {
+  const adopt = e.target.closest('[data-act="adopt"]');
+  if (adopt) {
+    const id = adopt.dataset.id;
+    if (!hasTemplateOption(id)) {
+      toast('推荐模板当前不可用，请手动选择');
+      return;
+    }
+    fTemplate.value = id;
+    templateTouched = true;
+    autoSelectedId = null;
+    syncTplHint();
+    if (viewState === 'breakdown') renderBreakdown();
+    else if (viewState === 'clarify') renderClarify();
+    else renderIdle();
+    toast('已采用推荐模板：' + (fTemplate.selectedOptions[0]?.textContent || ''));
+    return;
+  }
+
+  const createTpl = e.target.closest('[data-act="createTpl"], [data-act="createTplWeak"]');
+  if (createTpl) {
+    openTemplateDialog();
+    return;
+  }
+
+  const sug = e.target.closest('[data-act="sug"]');
+  if (sug) {
+    const code = sug.dataset.code;
+    if (code === 'create_without_template') {
+      fTemplate.value = 'none';
+      templateTouched = true;
+      autoSelectedId = null;
+      syncTplHint();
+      if (viewState === 'breakdown') renderBreakdown();
+      else renderIdle();
+      toast('已选择：创建为手动事项（不挂模板）');
+    } else if (code === 'adjust_scope') {
+      toast('建议已记录：调整事项范围，明确交付物与完成判据');
+    } else if (code === 'split_into_sub_items') {
+      toast('建议已记录：拆成子事项分别挂模板');
+    }
+    return;
+  }
+
+  const startBtn = e.target.closest('[data-act="startClarify"]');
+  if (startBtn) {
+    startClarify();
+    return;
+  }
+
+  const writeAll = e.target.closest('[data-act="writeAll"]');
+  if (writeAll) {
+    writeToDesc(CARD.subs);
+    return;
+  }
+  const writePicked = e.target.closest('[data-act="writePicked"]');
+  if (writePicked) {
+    const picked = $$('#subs .sub.is-on').map((r) => CARD.subs[Number(r.dataset.i)]);
+    if (!picked.length) return toast('先勾选至少一条子事项');
+    writeToDesc(picked);
+    return;
+  }
+
+  const subRow = e.target.closest('.sub');
+  if (subRow) {
+    subRow.classList.toggle('is-on');
+    syncSplit();
+    return;
+  }
+
+  const sw = e.target.closest('#splitSwitch');
+  if (sw) {
+    sw.classList.toggle('is-on');
+    const subsBox = $('#subs');
+    if (subsBox) subsBox.style.opacity = sw.classList.contains('is-on') ? '1' : '.42';
+    syncSplit();
+  }
+});
+
+function writeToDesc(subs) {
+  const block = '<!--ai-breakdown-->\n【AI 拆解】目标：' + CARD.goal + '\n' +
+    subs.map((s) => '- ' + s.t + '：' + s.d).join('\n') +
+    '\n【验收口径】' + CARD.acceptance + '\n<!--/ai-breakdown-->';
+  const re = /<!--ai-breakdown-->[\s\S]*?<!--\/ai-breakdown-->/;
+  fDesc.value = re.test(fDesc.value) ? fDesc.value.replace(re, block) : fDesc.value.trimEnd() + '\n\n' + block + '\n';
+  syncCounts();
+  toast('拆解结果已写入初步想法');
+}
+
+/* AI 底部动作 */
+btnSkip.addEventListener('click', () => {
+  aiState.textContent = '正在拆解…';
+  aiBody.innerHTML = '<div class="ai__empty"><p>跳过追问，直接生成拆解建议…</p></div>';
+  setTimeout(runBreakdown, 420);
+});
+btnAdopt.addEventListener('click', () => {
+  fFollow.value = CARD.clarify.map((q, i) => (i + 1) + '. ' + q.q + '\n回答：' + q.guess).join('\n');
+  fFollow.focus();
+  toast('已填入推测答案，可改完再发');
+});
+function send() {
+  const text = fFollow.value.trim() || '按你的推测来，直接给拆解结果。';
+  fFollow.value = '';
+  fFollow.dataset.answer = text;
+  aiState.textContent = '正在拆解…';
+  aiBody.innerHTML = '<div class="ai__empty"><p>收到答复，正在拆解…</p></div>';
+  setTimeout(runBreakdown, 520);
+}
+$('#btnSend').addEventListener('click', send);
+fFollow.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+
+/* ================= 演示场景切换条 ================= */
+$$('.demo-bar button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    scenario = btn.dataset.sc;
+    $$('.demo-bar button').forEach((b) => b.classList.toggle('is-on', b === btn));
+    toast('已切换演示场景：' + SCENARIOS[scenario].label);
+    if (viewState === 'breakdown') {
+      matchPending = true;
+      renderBreakdown();
+      setTimeout(() => {
+        matchPending = false;
+        applyMatchResult('breakdown');
+      }, 420);
+    } else if (matchResult) {
+      applyMatchResult(matchResult.basis || 'draft');
+    }
+  });
+});
+
+/* ================= 底部动作与弹窗开关 ================= */
+function requireTitle() {
+  if (fTitle.value.trim()) return true;
+  toast('请先填写标题');
+  fTitle.focus();
+  return false;
+}
+$('#btnDraft').addEventListener('click', () => { if (requireTitle()) toast('已保存为草稿（backlog），不进入执行'); });
+$('#btnMeeting').addEventListener('click', () => { if (requireTitle()) toast('带上标题与想法，去会议室先聊一轮'); });
+btnConfirm.addEventListener('click', () => {
+  if (!requireTitle()) return;
+  if (fTemplate.value === 'none') {
+    toast('已创建为手动事项（不触发 SOP 执行）');
+    return;
+  }
+  const n = $$('#subs .sub.is-on').length;
+  toast(n ? '事项已创建，并拆出 ' + n + ' 个子事项' : '事项已创建');
+});
+$('#btnDefault').addEventListener('click', () => toast('已设为项目默认，之后新建自动选中'));
+
+const overlay = $('#overlay');
+let closedAt = 0;
+function closeModal() {
+  overlay.hidden = true;
+  closedAt = Date.now();
+  toast('弹窗已关闭，点页面任意处可重新打开');
+}
+$('#btnClose').addEventListener('click', closeModal);
+$('#btnCancel').addEventListener('click', closeModal);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!tplOverlay.hidden) {
+      closeTemplateDialog();
+    } else if (!overlay.hidden) {
+      closeModal();
+    }
+  }
+});
+document.addEventListener('click', (e) => {
+  if (!overlay.hidden) {
+    if (e.target === overlay && tplOverlay.hidden) closeModal();
+    return;
+  }
+  if (Date.now() - closedAt < 300) return;
+  overlay.hidden = false;
+});
+
+renderIdle();
+syncTplHint();
+</script>
+</body>
+</html>

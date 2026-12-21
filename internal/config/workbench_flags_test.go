@@ -80,6 +80,40 @@ func TestApplyWorkbenchDefaults(t *testing.T) {
 	}
 }
 
+// TestApplyWorkbenchDefaults_Links 钉住显式双链子开关的默认值与 env 覆盖语义：
+// 未配置默认开启（跟随总开关），显式 false / env 0 才关闭。
+func TestApplyWorkbenchDefaults_Links(t *testing.T) {
+	falsePtr := func(v bool) *bool { return &v }
+	cases := []struct {
+		name string
+		yaml *WorkbenchConfig
+		env  string
+		want bool
+	}{
+		{name: "omitted defaults on", yaml: nil, want: true},
+		{name: "yaml explicit false", yaml: &WorkbenchConfig{LinksEnabled: falsePtr(false)}, want: false},
+		{name: "yaml explicit true", yaml: &WorkbenchConfig{LinksEnabled: falsePtr(true)}, want: true},
+		{name: "env false turns off", yaml: &WorkbenchConfig{}, env: "0", want: false},
+		{name: "env false beats yaml true", yaml: &WorkbenchConfig{LinksEnabled: falsePtr(true)}, env: "false", want: false},
+		{name: "env true beats yaml false", yaml: &WorkbenchConfig{LinksEnabled: falsePtr(false)}, env: "true", want: true},
+		{name: "illegal env keeps yaml", yaml: &WorkbenchConfig{LinksEnabled: falsePtr(false)}, env: "maybe", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("WEKNORA_WORKBENCH_LINKS_ENABLED", tc.env)
+			cfg := &Config{Workbench: tc.yaml}
+			applyWorkbenchDefaults(cfg)
+			if got := cfg.Workbench.IsLinksEnabled(); got != tc.want {
+				t.Errorf("IsLinksEnabled() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	var nilCfg *WorkbenchConfig
+	if !nilCfg.IsLinksEnabled() {
+		t.Error("nil config must report links enabled by default")
+	}
+}
+
 // IsTemplateEnabled 对 nil 接收者必须安全返回 false，避免未配置时 panic。
 func TestWorkbenchConfigIsTemplateEnabled(t *testing.T) {
 	var nilCfg *WorkbenchConfig

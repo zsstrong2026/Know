@@ -29,6 +29,18 @@ export interface GoalApplyResult {
 export const GOAL_DOC_PREFIX = '决策 · '
 
 /**
+ * 上一次落库已创建、但整体尚未成功的决策文档。
+ *
+ * 确认失败后用户再次点确认时，复用同一篇文档而不是再建一份：否则会产生
+ * 两篇同名同正文的决策文档，各自归档后在知识库里出现两套重复知识。
+ */
+let pendingDoc: { key: string; doc: { itemId: string; title: string } } | null = null
+
+function goalDocKey(title: string, markdown: string): string {
+  return `${title}\u0000${markdown}`
+}
+
+/**
  * 执行落库。
  *
  * `controller` 必须是当前事项页已绑定的控制器：写入走与识别事项相同的
@@ -44,10 +56,19 @@ export async function applyGoalPlan(
   }
 
   // 1. 决策文档：先落文档，后面的关联引用才有目标。
-  const doc = await saveMarkdownAsWorkbenchDoc({
-    title: `${GOAL_DOC_PREFIX}${payload.title}`,
-    markdown: payload.markdown,
-  })
+  // 同一份方案重试时复用上次已建的文档，避免重复生成与重复归档。
+  const docTitle = `${GOAL_DOC_PREFIX}${payload.title}`
+  const docKey = goalDocKey(docTitle, payload.markdown)
+  let doc: { itemId: string; title: string }
+  if (pendingDoc?.key === docKey) {
+    doc = pendingDoc.doc
+  } else {
+    doc = await saveMarkdownAsWorkbenchDoc({
+      title: docTitle,
+      markdown: payload.markdown,
+    })
+    pendingDoc = { key: docKey, doc }
+  }
 
   // 2. 归档进工作知识库；失败只记结果，不阻断后续写入。
   let archiveFailed = false
@@ -78,5 +99,7 @@ export async function applyGoalPlan(
   const outcome = controller.applyAiPatch(patch, false)
   if (!outcome) throw new Error('workbench things table rejected the write')
 
+  // 整体成功后清空：之后再新建同名目标仍会生成独立文档。
+  pendingDoc = null
   return { docId: doc.itemId, docTitle: doc.title, rows: outcome.rows, archiveFailed }
 }

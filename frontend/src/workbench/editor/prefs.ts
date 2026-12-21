@@ -30,6 +30,8 @@ export interface EditorPrefs {
   showAddIcon: boolean
   /** Page 代码块默认显示行号 */
   codeLineNumbers: boolean
+  /** 打字机滚动：输入时光标所在行保持在页面垂直居中（Obsidian Typewriter mode） */
+  typewriterMode: boolean
   /** Page 默认宽度 */
   pageWidth: PageWidth
   /** Page 标题下显示更新时间/字数/可见性 */
@@ -57,6 +59,7 @@ export const DEFAULT_EDITOR_PREFS: EditorPrefs = {
   autoNameWithDate: false,
   showAddIcon: true,
   codeLineNumbers: true,
+  typewriterMode: false,
   pageWidth: 'standard',
   showDocInfo: true,
   canvasScheme: 'app',
@@ -121,6 +124,7 @@ export function parseEditorPrefs(raw: unknown): EditorPrefs {
     autoNameWithDate: bool(source.autoNameWithDate, d.autoNameWithDate),
     showAddIcon: bool(source.showAddIcon, d.showAddIcon),
     codeLineNumbers: bool(source.codeLineNumbers, d.codeLineNumbers),
+    typewriterMode: bool(source.typewriterMode, d.typewriterMode),
     pageWidth: pick(source.pageWidth, PAGE_WIDTHS, d.pageWidth),
     showDocInfo: bool(source.showDocInfo, d.showDocInfo),
     canvasScheme: pick(source.canvasScheme, CANVAS_SCHEMES, d.canvasScheme),

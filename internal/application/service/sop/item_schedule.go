@@ -1,4 +1,4 @@
-﻿// item_schedule.go 是事项级定时调度：把「已闭环的 SOP 样板」按频率自动重复执行。
+// item_schedule.go 是事项级定时调度：把「已闭环的 SOP 样板」按频率自动重复执行。
 //
 // 与项目级批量触发（trigger.go）互斥的两套语义，别混：
 //   - 准入：事项已完成/已关闭（闭环样板）+ 最近一次主线运行成功（主线=非定时触发的轮次）；
@@ -58,6 +58,7 @@ type SopScheduleNotifier func(
 // ItemScheduleDeps 事项调度器的外部依赖。
 type ItemScheduleDeps struct {
 	Items     interfaces.SopItemRepository
+	Projects  interfaces.SopProjectRepository
 	Runs      interfaces.SopRunRepository
 	RunSvc    *RunService
 	Templates interfaces.SopTemplateRepository
@@ -89,7 +90,7 @@ func (s *ItemScheduleService) Join(
 	if it.ScheduleStatus != "" {
 		return nil, ErrSopScheduleAlreadyJoined
 	}
-	if strings.TrimSpace(it.TemplateID) == "" {
+	if strings.TrimSpace(s.templateFor(ctx, it)) == "" {
 		return nil, ErrSopScheduleNoTemplate
 	}
 	if types.IsSopItemScheduleBlocked(it.Status) {
@@ -303,6 +304,29 @@ func (s *ItemScheduleService) Tick(ctx context.Context) {
 	}
 }
 
+// templateFor 按模板方式解析定时运行使用的模板：
+// custom 用事项模板；default 回落项目默认模板；none（手动事项）不可加入定时/派发。
+func (s *ItemScheduleService) templateFor(ctx context.Context, it *types.SopItem) string {
+	if it == nil {
+		return ""
+	}
+	mode := types.NormalizeSopTemplateMode(it.TemplateMode, it.TemplateID)
+	switch mode {
+	case types.SopTemplateModeNone:
+		return ""
+	case types.SopTemplateModeCustom:
+		return strings.TrimSpace(it.TemplateID)
+	case types.SopTemplateModeDefault:
+		if s.d.Projects != nil {
+			if proj, err := s.d.Projects.GetByID(ctx, it.TenantID, it.ProjectID); err == nil && proj != nil {
+				return strings.TrimSpace(proj.DefaultTemplateID)
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
 // dispatch 为一条到期事项发起运行；重叠、失败都在这里落地，不向外抛错。
 func (s *ItemScheduleService) dispatch(ctx context.Context, it *types.SopItem, now time.Time) {
 	next, err := NextItemScheduleRun(specFromItem(it), now)
@@ -330,7 +354,7 @@ func (s *ItemScheduleService) dispatch(ctx context.Context, it *types.SopItem, n
 		return
 	}
 	if _, err := s.d.RunSvc.Create(ctx, it.TenantID, systemTriggerUser, CreateRunInput{
-		TemplateID:   it.TemplateID,
+		TemplateID:   s.templateFor(ctx, it),
 		ItemID:       it.ID,
 		TriggerKind:  types.SopRunTriggerItemSchedule,
 		TriggerRefID: it.ID,

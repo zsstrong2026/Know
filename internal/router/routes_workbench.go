@@ -21,6 +21,8 @@ type WorkbenchFeatureFlags struct {
 	Meetings bool
 	// Summaries 墨匣「总结」：由 AI && Templates 派生，不单独提供环境变量。
 	Summaries bool
+	// Links 墨匣显式双链子开关：默认开启，可单独关闭；关闭时不注册链接解析端点。
+	Links bool
 }
 
 // RegisterWorkbenchRoutes 注册工作台的条目、内容、版本与文件夹端点（JWT-only）。
@@ -64,6 +66,11 @@ func RegisterWorkbenchRoutes(
 	{
 		// 首屏聚合：确保工作知识库存在并返回计数与配额。
 		group.GET("/bootstrap", g.Viewer(), itemHandler.Bootstrap)
+
+		if flags.Links {
+			// 显式双链：批量解析目标标题与标题锚点（编辑器渲染与 [[ 选择器共用）。
+			group.POST("/links/resolve", g.Viewer(), itemHandler.ResolveLinks)
+		}
 
 		group.GET("/items", g.Viewer(), itemHandler.ListItems)
 		group.POST("/items", g.Viewer(), itemHandler.CreateItem)
@@ -202,6 +209,20 @@ func RegisterWorkbenchRoutes(
 		group.POST("/insights/self/ask", g.Viewer(), insightHandler.AskSelf)
 		group.GET("/insights/privacy", g.Viewer(), insightHandler.GetPrivacy)
 		group.PUT("/insights/privacy", g.Viewer(), insightHandler.UpdatePrivacy)
+
+		// 个性探索：方向 + 按方向生成推荐（可联网检索，只发中性检索词）。
+		group.GET("/insights/explore/overview", g.Viewer(), insightHandler.ExploreOverview)
+		group.POST("/insights/explore/directions", g.Viewer(), insightHandler.CreateExploreDirection)
+		// restore-builtin 必须注册在 :id 之前，避免被当成方向 id。
+		group.POST("/insights/explore/directions/restore-builtin", g.Viewer(), insightHandler.RestoreBuiltinExploreDirections)
+		group.PUT("/insights/explore/directions/:id", g.Viewer(), insightHandler.UpdateExploreDirection)
+		group.DELETE("/insights/explore/directions/:id", g.Viewer(), insightHandler.DeleteExploreDirection)
+		group.GET("/insights/explore/directions/:id/results", g.Viewer(), insightHandler.ListExploreResults)
+		group.POST("/insights/explore/directions/:id/generate", g.Viewer(), insightHandler.GenerateExplore)
+		group.GET("/insights/explore/results/:id", g.Viewer(), insightHandler.GetExploreResult)
+		group.POST("/insights/explore/results/:id/cancel", g.Viewer(), insightHandler.CancelExploreResult)
+		group.DELETE("/insights/explore/results/:id", g.Viewer(), insightHandler.DeleteExploreResult)
+		group.POST("/insights/explore/suggest", g.Viewer(), insightHandler.SuggestExploreDirections)
 	}
 	if summaryHandler != nil && flags.Summaries {
 		// 墨匣「总结」：方案配置 + 范围预览 + 同步 SSE 生成 + 历史记录。

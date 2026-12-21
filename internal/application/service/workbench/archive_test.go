@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"testing"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -375,8 +376,8 @@ func TestArchiveIsIdempotent(t *testing.T) {
 		assert.Equal(t, archiveStatusActive, state.Status)
 	}
 
-	assert.Len(t, repo.rows, 2, "两个 H2 只应产生两条映射")
-	assert.Equal(t, 2, knowledge.created, "重复归档不得重复创建知识")
+	assert.Len(t, repo.rows, 1, "未超限的文档整篇只产生一条映射")
+	assert.Equal(t, 1, knowledge.created, "重复归档不得重复创建知识")
 	assert.Equal(t, 0, knowledge.updated, "版本与标题都没变时不应更新知识")
 }
 
@@ -526,7 +527,9 @@ func TestDeleteArchiveIsIdempotent(t *testing.T) {
 func TestDeleteArchivePartialFailureKeepsMapping(t *testing.T) {
 	svc, repo, knowledge := newArchiveService()
 	ctx := newTestContext()
-	req := archiveRequest("## 第一节\n\nA\n\n## 第二节\n\nB")
+	// 每节 100k 字，全文超限后才会按 H2 拆成 2 个 part。
+	body := strings.Repeat("字", 100_000)
+	req := archiveRequest("## 第一节\n\n" + body + "\n\n## 第二节\n\n" + body)
 	_, err := svc.Archive(ctx, req)
 	require.NoError(t, err)
 	require.Len(t, knowledge.docs, 2)
@@ -698,7 +701,7 @@ func TestArchiveSyncsItemFolderPath(t *testing.T) {
 	markdown := "## 本周\n\n内容 A\n\n## 下周\n\n内容 B"
 	_, err := svc.Archive(ctx, archiveRequest(markdown))
 	require.NoError(t, err)
-	require.Len(t, knowledge.docs, 2)
+	require.Len(t, knowledge.docs, 1, "未超限的文档整篇归档为一篇知识")
 	for _, doc := range knowledge.docs {
 		assert.Equal(t, "产品/复盘", doc.FolderPath, "归档知识必须落在与墨匣一致的文件夹")
 	}
@@ -724,7 +727,10 @@ func TestArchiveSyncsItemFolderPath(t *testing.T) {
 // 多 part 归档标题必须带 (n/m) 后缀，且 part_no 从 1 连续编号。
 func TestArchiveMultiPartTitles(t *testing.T) {
 	svc, repo, _ := newArchiveService()
-	state, err := svc.Archive(newTestContext(), archiveRequest("## 甲\n\nA\n\n## 乙\n\nB\n\n## 丙\n\nC"))
+	// 每节 70k 字，全文超限后才会按 H2 拆成 3 个 part。
+	body := strings.Repeat("字", 70_000)
+	markdown := "## 甲\n\n" + body + "\n\n## 乙\n\n" + body + "\n\n## 丙\n\n" + body
+	state, err := svc.Archive(newTestContext(), archiveRequest(markdown))
 	require.NoError(t, err)
 	require.Len(t, state.Parts, 3)
 

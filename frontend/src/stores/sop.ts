@@ -80,6 +80,7 @@ export interface SopItemFilterState {
   source?: string;
   kind?: string;
   exec?: ExecState | '';
+  template_mode?: 'custom' | 'default' | 'none' | '';
   page?: number;
   page_size?: number;
 }
@@ -92,6 +93,7 @@ function toItemQuery(filter: SopItemFilterState): SopItemFilter {
     source: filter.source || undefined,
     kind: filter.kind || undefined,
     exec_state: filter.exec || undefined,
+    template_mode: filter.template_mode || undefined,
     page: filter.page,
     page_size: filter.page_size,
   };

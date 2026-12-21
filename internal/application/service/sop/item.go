@@ -39,6 +39,14 @@ var (
 	ErrSopStatusChangedByOther = errors.New("状态已被他人变更，请刷新后重试")
 	// ErrSopItemCannotClose 当前状态在状态机里走不到「已关闭」。
 	ErrSopItemCannotClose = errors.New("当前状态无法关闭，请先推进事项")
+	// ErrSopItemTemplateRequired 模板方式为 custom 但没有指定可用模板。
+	ErrSopItemTemplateRequired = errors.New("指定模板时必须选择一个已发布模板")
+	// ErrSopItemTemplateModeInvalid 模板方式取值非法。
+	ErrSopItemTemplateModeInvalid = errors.New("模板方式只能是 custom、default 或 none")
+	// ErrSopItemManualNotLaunchable 手动事项（不挂模板）不可触发 SOP。
+	ErrSopItemManualNotLaunchable = errors.New("该事项为手动事项（未挂模板），请先绑定模板后再触发")
+	// ErrSopItemNoTemplate 既未指定模板、项目也未配置默认模板，无法解析触发模板。
+	ErrSopItemNoTemplate = errors.New("该事项没有可用的流程模板，请先绑定模板或配置项目默认模板")
 )
 
 // 事项附件口径（与 PM 需求附件一致：白名单 + 大小上限 + 文本抽取）。
@@ -68,34 +76,36 @@ var sopAttachmentTextExts = map[string]struct{}{
 
 // CreateItemInput 新建事项的请求（来源缺省 internal；状态固定 backlog）。
 type CreateItemInput struct {
-	Title       string
-	Description string
-	Kind        string
-	Priority    string
-	Source      string
-	Proposer    string
-	Owner       string
-	Tags        []string
-	TemplateID  string
-	KBID        string
-	IsBig       bool
-	ParentID    string
+	Title        string
+	Description  string
+	Kind         string
+	Priority     string
+	Source       string
+	Proposer     string
+	Owner        string
+	Tags         []string
+	TemplateID   string
+	TemplateMode string
+	KBID         string
+	IsBig        bool
+	ParentID     string
 }
 
 // UpdateItemInput 修改事项可编辑字段（状态不在此：唯一入口是 UpdateStatus）。
 type UpdateItemInput struct {
-	Title       *string
-	Description *string
-	Kind        *string
-	Priority    *string
-	Source      *string
-	Proposer    *string
-	Owner       *string
-	Tags        *[]string
-	TemplateID  *string
-	KBID        *string
-	Outcome     *map[string]any
-	DomainData  *map[string]any
+	Title        *string
+	Description  *string
+	Kind         *string
+	Priority     *string
+	Source       *string
+	Proposer     *string
+	Owner        *string
+	Tags         *[]string
+	TemplateID   *string
+	TemplateMode *string
+	KBID         *string
+	Outcome      *map[string]any
+	DomainData   *map[string]any
 }
 
 // BulkResult 批量迁移结果：成功与被跳过（状态机不允许 / 正在执行 / 不存在）分开返回。
@@ -114,6 +124,45 @@ type ItemService struct {
 	sessions SessionLister
 	// schedule 供「重开闭环事项」联动暂停定时；未注入时只做状态迁移。
 	schedule schedulePauser
+	// templates 供校验「指定模板」是否为已发布模板；未注入时跳过存在性校验。
+	templates interfaces.SopTemplateRepository
+}
+
+// WithTemplates 注入模板仓储：custom 模式下校验模板存在且已发布。
+func (s *ItemService) WithTemplates(templates interfaces.SopTemplateRepository) *ItemService {
+	s.templates = templates
+	return s
+}
+
+// resolveTemplateBinding 归一化模板方式与模板 id，并在可校验时要求 custom 模板已发布。
+func (s *ItemService) resolveTemplateBinding(
+	ctx context.Context, tenantID uint64, rawMode, rawTemplateID string,
+) (string, string, error) {
+	mode := strings.TrimSpace(rawMode)
+	tid := strings.TrimSpace(rawTemplateID)
+	if mode == "" {
+		mode = types.NormalizeSopTemplateMode("", tid)
+	}
+	switch mode {
+	case types.SopTemplateModeCustom:
+		if tid == "" {
+			return "", "", ErrSopItemTemplateRequired
+		}
+		if s.templates != nil {
+			tpl, err := s.templates.GetByID(ctx, tenantID, tid)
+			if err != nil || tpl == nil {
+				return "", "", ErrSopItemTemplateRequired
+			}
+			if tpl.Status != types.SopTemplateStatusPublished {
+				return "", "", ErrSopItemTemplateRequired
+			}
+		}
+		return types.SopTemplateModeCustom, tid, nil
+	case types.SopTemplateModeDefault, types.SopTemplateModeNone:
+		return mode, "", nil
+	default:
+		return "", "", ErrSopItemTemplateModeInvalid
+	}
 }
 
 // schedulePauser 是重开联动所需的窄接口（真实实现 = ItemScheduleService）。
@@ -184,27 +233,32 @@ func (s *ItemService) Create(
 	if err != nil {
 		return nil, err
 	}
+	tplMode, tplID, err := s.resolveTemplateBinding(ctx, tenantID, in.TemplateMode, in.TemplateID)
+	if err != nil {
+		return nil, err
+	}
 	no, err := s.projects.AllocItemNo(ctx, tenantID, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("分配事项编号失败：%w", err)
 	}
 	it := &types.SopItem{
-		TenantID:   tenantID,
-		ProjectID:  projectID,
-		No:         fmt.Sprintf("%s-%d", proj.Code, no),
-		Title:      title,
-		Status:     types.SopItemStatusBacklog,
-		Kind:       firstNonEmptyStr(in.Kind, "requirement"),
-		Priority:   firstNonEmptyStr(in.Priority, "P2"),
-		Source:     firstNonEmptyStr(in.Source, sopSourceInternal),
-		Proposer:   in.Proposer,
-		Owner:      in.Owner,
-		Tags:       in.Tags,
-		TemplateID: in.TemplateID,
-		KBID:       in.KBID,
-		IsBig:      in.IsBig,
-		ParentID:   strings.TrimSpace(in.ParentID),
-		CreatedBy:  userID,
+		TenantID:     tenantID,
+		ProjectID:    projectID,
+		No:           fmt.Sprintf("%s-%d", proj.Code, no),
+		Title:        title,
+		Status:       types.SopItemStatusBacklog,
+		Kind:         firstNonEmptyStr(in.Kind, "requirement"),
+		Priority:     firstNonEmptyStr(in.Priority, "P2"),
+		Source:       firstNonEmptyStr(in.Source, sopSourceInternal),
+		Proposer:     in.Proposer,
+		Owner:        in.Owner,
+		Tags:         in.Tags,
+		TemplateID:   tplID,
+		TemplateMode: tplMode,
+		KBID:         in.KBID,
+		IsBig:        in.IsBig,
+		ParentID:     strings.TrimSpace(in.ParentID),
+		CreatedBy:    userID,
 	}
 	it.Description = in.Description
 	if it.ParentID != "" {
@@ -260,7 +314,43 @@ func (s *ItemService) Update(
 	applyStr(&it.Source, in.Source)
 	applyStr(&it.Proposer, in.Proposer)
 	applyStr(&it.Owner, in.Owner)
-	applyStr(&it.TemplateID, in.TemplateID)
+	// 模板方式与模板 id 必须成组校验：显式传 mode 时按 mode 归一化；只传 template_id 时保持旧接口语义。
+	if in.TemplateMode != nil {
+		rawMode := strings.TrimSpace(*in.TemplateMode)
+		candidateTID := strings.TrimSpace(it.TemplateID)
+		if in.TemplateID != nil {
+			candidateTID = strings.TrimSpace(*in.TemplateID)
+		}
+		if rawMode == "" {
+			rawMode = strings.TrimSpace(it.TemplateMode)
+			if rawMode == "" {
+				rawMode = types.NormalizeSopTemplateMode("", candidateTID)
+			}
+		}
+		if rawMode != types.SopTemplateModeCustom && rawMode != types.SopTemplateModeDefault &&
+			rawMode != types.SopTemplateModeNone {
+			return nil, ErrSopItemTemplateModeInvalid
+		}
+		mode, tid, err := s.resolveTemplateBinding(ctx, tenantID, rawMode, candidateTID)
+		if err != nil {
+			return nil, err
+		}
+		it.TemplateMode = mode
+		it.TemplateID = tid
+	} else if in.TemplateID != nil {
+		tid := strings.TrimSpace(*in.TemplateID)
+		if tid == "" {
+			it.TemplateMode = types.SopTemplateModeDefault
+			it.TemplateID = ""
+		} else {
+			mode, resolved, err := s.resolveTemplateBinding(ctx, tenantID, types.SopTemplateModeCustom, tid)
+			if err != nil {
+				return nil, err
+			}
+			it.TemplateMode = mode
+			it.TemplateID = resolved
+		}
+	}
 	applyStr(&it.KBID, in.KBID)
 	if in.Tags != nil {
 		it.Tags = *in.Tags
@@ -1011,6 +1101,20 @@ func (s *ItemService) createChildren(
 		if err != nil {
 			return out, fmt.Errorf("分配事项编号失败：%w", err)
 		}
+		// 子项模板方式：显式给模板 → custom；否则继承父项方式；
+		// custom 继承时沿用父项模板，default/none 不带模板 id。
+		kidTemplateID := strings.TrimSpace(spec.TemplateID)
+		kidMode := types.SopTemplateModeCustom
+		parentMode := types.NormalizeSopTemplateMode(parent.TemplateMode, parent.TemplateID)
+		if kidTemplateID == "" {
+			kidMode = parentMode
+			if kidMode == types.SopTemplateModeCustom {
+				kidTemplateID = strings.TrimSpace(parent.TemplateID)
+			}
+		}
+		if kidMode != types.SopTemplateModeCustom {
+			kidTemplateID = ""
+		}
 		kid := &types.SopItem{
 			TenantID: tenantID, ProjectID: parent.ProjectID,
 			No:    fmt.Sprintf("%s-%d", proj.Code, no),
@@ -1018,13 +1122,14 @@ func (s *ItemService) createChildren(
 			Status: types.SopItemStatusBacklog,
 			// 子项是对父需求的拆分：类型/来源/提出人/优先级与关联 SOP、知识库都跟随
 			// 父项，避免拆出来的子项退化成一条属性全默认的独立工作项。
-			Kind:       firstNonEmptyStr(spec.Kind, parent.Kind, "requirement"),
-			Priority:   firstNonEmptyStr(parent.Priority, "P2"),
-			Source:     firstNonEmptyStr(parent.Source, sopSourceInternal),
-			Proposer:   parent.Proposer,
-			TemplateID: firstNonEmptyStr(spec.TemplateID, parent.TemplateID),
-			KBID:       parent.KBID,
-			ParentID:   parent.ID, SplitSource: source,
+			Kind:         firstNonEmptyStr(spec.Kind, parent.Kind, "requirement"),
+			Priority:     firstNonEmptyStr(parent.Priority, "P2"),
+			Source:       firstNonEmptyStr(parent.Source, sopSourceInternal),
+			Proposer:     parent.Proposer,
+			TemplateID:   kidTemplateID,
+			TemplateMode: kidMode,
+			KBID:         parent.KBID,
+			ParentID:     parent.ID, SplitSource: source,
 			CreatedBy: userID,
 		}
 		if err := s.items.Create(ctx, kid); err != nil {

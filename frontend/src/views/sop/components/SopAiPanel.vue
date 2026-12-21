@@ -41,8 +41,10 @@
           <ol>
             <li v-for="(step, index) in review.steps" :key="index">
               <span class="name">{{ step.name }}</span>
-              <span class="type">{{ step.type }}</span>
-              <span v-if="step.deliverable" class="deliverable">{{ step.deliverable }}</span>
+              <span class="step-meta">
+                <span class="type">{{ step.type }}</span>
+                <span v-if="step.deliverable" class="deliverable">{{ step.deliverable }}</span>
+              </span>
             </li>
           </ol>
         </div>

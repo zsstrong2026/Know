@@ -502,7 +502,12 @@ export default {
       "noRunYet": "Запусков нет — сначала нажмите «Запустить»",
       "title": "Задачи",
       "desc": "Список работ, состояние выполнения и прогресс",
-      "empty": "Задач пока нет"
+      "empty": "Задач пока нет",
+      "templateCustom": "Specific template",
+      "templateDefault": "Follow default",
+      "templateManual": "Manual item",
+      "allTemplateMode": "All template modes",
+      "manualCannotLaunch": "This is a manual item (no template). Bind a template before launching."
     },
     "templates": {
       "title": "Шаблоны",
@@ -589,7 +594,80 @@ export default {
       "created": "Задача создана",
       "createFailed": "Не удалось создать задачу",
       "untitled": "Без названия",
-      "startMeeting": "Сначала обсудить на встрече"
+      "startMeeting": "Сначала обсудить на встрече",
+      "tplMatch": {
+        "blockTitle": "Suggested template",
+        "statusMatched": "Match",
+        "statusNoTemplate": "No suitable template",
+        "statusOutOfBoundary": "Beyond template capability",
+        "loading": "Matching templates…",
+        "loadingShort": "Matching",
+        "failed": "Template matching is unavailable. Choose a template manually.",
+        "retry": "Match again",
+        "adopt": "Use",
+        "adopted": "Selected",
+        "useClosest": "Use this template",
+        "primaryTag": "Best",
+        "altTag": "Alternative",
+        "missingItem": "Missing {item}",
+        "autoSelected": "Preselected \"{name}\" from AI suggestion. You can change it anytime.",
+        "keptManual": "You picked a template manually; AI suggestion will not override it.",
+        "hintKeptDefault": "You chose Follow project default; AI suggestion will not override it.",
+        "hintKeptNone": "You chose No template; AI suggestion will not override it.",
+        "manualTag": "Manual selection",
+        "noTemplateBody": "This item is within template capability, but no matching template exists yet.",
+        "noTemplateEmpty": "No flow template is available yet. Create a manual item first or add a template.",
+        "libraryEmptyTitle": "No flow template yet",
+        "libraryEmptyPill": "No template available",
+        "closest": "Closest template: {name}",
+        "diff": "Differences",
+        "createTemplate": "Create template from this item",
+        "createAnywayWeak": "Create template from this item (not recommended)",
+        "suggestionsTitle": "Suggested next steps",
+        "suggestions": {
+          "create_without_template": "Create as a manual item (no template)",
+          "adjust_scope": "Clarify scope, deliverable and completion criteria",
+          "split_into_sub_items": "Split into sub-items, each with its own template"
+        },
+        "metaMatched": "1 best match",
+        "metaMatchedWithAlt": "1 best · {n} alternatives",
+        "draftHint": "Pre-matched from title and initial idea · Clarify with AI for better accuracy",
+        "outReason": {
+          "no_deliverable": "No deliverable or completion criteria",
+          "one_off": "One-off task that doesn't need a reusable flow",
+          "unsupported_capability": "Requires capabilities templates don't support"
+        },
+        "aiMatchEntry": "AI match",
+        "tplCreatedDraft": "Template created as draft. Publish it to use it in the template dropdown.",
+        "unavailable": "This suggested template is unavailable. Choose one manually."
+      },
+      "tpl": {
+        "modeDefault": "Follow project default template: {name}",
+        "modeDefaultUnset": "Follow project default template (not configured)",
+        "modeNone": "No template (record only, no execution)",
+        "modeCustomGroup": "Specific template",
+        "hintDefault": "Will use project default template \"{name}\"",
+        "hintDefaultUnset": "Project default template is not configured. Pick a template or create a manual item.",
+        "hintManualNone": "Manual item · Track and progress manually, no SOP execution",
+        "confirmManual": "Create as manual item",
+        "confirmManualToast": "Created as a manual item (SOP execution is not triggered)",
+        "bindTemplate": "Bind template",
+        "shapeSingleStep": "Single-step generation",
+        "shapeReviewLoop": "Generate → human confirm → rework",
+        "shapeMultiStep": "Multi-step → summary report",
+        "shapeIterativeLoop": "Iterative loop → rework until pass",
+        "shapeReqSingleStep": "Keep one AI generation node and declare a deliverable check",
+        "shapeReqReviewLoop": "Add a human approval gate after generation that reworks upstream on rejection",
+        "shapeReqMultiStep": "Run steps serially and summarize into a readable deliverable at the end",
+        "shapeReqIterativeLoop": "Rework between implementation and test/review until checks pass",
+        "prefillNoSteps": "Split the goal into 2–4 independently verifiable steps",
+        "prefillGoalFallback": "Complete based on the item goal",
+        "prefillInputs": "Title, initial idea",
+        "prefillInputsWithAttachments": "Title, initial idea, attachments: {attachments}",
+        "prefillDeliverable": "Provide verifiable deliverables based on the goal",
+        "prefillAcceptanceFallback": "Add criteria to judge completion",
+        "prefillTemplate": "Design a reusable flow template for the following item:\n[Item] {title} (type: {kind})\n[Goal] {goal}\n[Known inputs] {inputs}\n[Expected deliverables] {deliverable}\n[Acceptance] {acceptance}\n[Suggested steps]\n{steps}\n[Failure & rework] Complete per step; route rework to upstream nodes via failure strategy instead of reverse edges.\n[Skeleton] Organize as \"{shape}\": {shapeReq}."
+      }
     },
     "drawer": {
       "title": "Детали задачи",
@@ -707,8 +785,8 @@ export default {
       "aiLabel": "Промпт AI-оркестрации",
       "aiOptional": "Необязательно",
       "aiPlaceholder": "Опишите нужный процесс; черновик будет создан автоматически",
-      "aiHint": "Выберите отраслевой пример или опишите свой промпт: черновик процесса создастся сразу после создания и его можно доработать на холсте.",
-      "aiExamples": "Отраслевые примеры",
+      "aiHint": "Выберите пример формы процесса или опишите свой промпт: черновик процесса создастся сразу после создания и его можно доработать на холсте.",
+      "aiExamples": "Примеры форм процесса",
       "aiExampleProduct": "Продукт",
       "aiExampleSoftware": "Разработка",
       "aiExampleMarketing": "Маркетинг",
@@ -737,7 +815,11 @@ export default {
         "data": "Спроектируй процесс анализа бизнес-данных:\n1. Согласование метрик: определить охват анализа, определения метрик и источники\n2. Подготовка и проверка данных: упорядочить данные из материалов пользователя или базы знаний, отметить пропуски и аномалии\n3. Многомерный анализ: разложить по бизнес-разрезам, найти аномалии и возможности\n4. Ревью выводов: ручное подтверждение соответствия выводов реальности; при отказе — возврат к многомерному анализу\n5. Отчёт и архив: сформировать отчёт и сохранить в базе знаний\nДля каждого шага заполни артефакты и политики ошибок (возврат задаётся политикой ошибок на вышестоящий шаг, обратные связи не рисуй).",
         "education": "Спроектируй процесс разработки учебного курса:\n1. Анализ потребностей: определить аудиторию, дефицит навыков и цели обучения\n2. Проектирование программы: разбить на модули и занятия, подобрать методы\n3. Создание материалов: подготовить раздатки, кейсы и упражнения\n4. Ревью пробного занятия: ручное ревью; при отказе — возврат к созданию материалов\n5. Публикация и архив: подготовить материалы к запуску курса и сохранить в базе знаний\nДля каждого шага заполни артефакты и политики ошибок (возврат задаётся политикой ошибок на вышестоящий шаг, обратные связи не рисуй).",
         "content": "Спроектируй процесс создания и публикации контента:\n1. Планирование темы: определить тему, аудиторию и ключевую мысль\n2. Сбор материалов: найти источники и оформить ссылки\n3. Первый черновик: подготовить полный текст\n4. Редакторское ревью: ручная проверка фактов, соответствия и стиля; при замечаниях — возврат к первому черновику\n5. Подготовка публикации и архив: сформировать чек-лист публикации, зафиксировать ссылку и план сбора данных и сохранить в базе знаний\nДля каждого шага заполни артефакты и политики ошибок (возврат задаётся политикой ошибок на вышестоящий шаг, обратные связи не рисуй).",
-        "security": "Спроектируй процесс реагирования на инциденты ИБ:\n1. Сбор информации об инциденте: обобщить оповещения, определить тип, масштаб и основание критичности\n2. Первичная оценка: проанализировать вероятную причину и масштаб, отделить подтверждённые факты от предположений\n3. План реагирования: описать шаги локализации (изоляция, блокировка и т. п.) и риски\n4. Подтверждение реагирования: ручное подтверждение и выполнение плана; при отказе — возврат к плану реагирования\n5. Ретроспектива и архив: сформировать отчёт об инциденте, хронологию и улучшения, сохранить в базе знаний\nДля каждого шага заполни артефакты и политики ошибок (возврат задаётся политикой ошибок на вышестоящий шаг, обратные связи не рисуй)."
+        "security": "Спроектируй процесс реагирования на инциденты ИБ:\n1. Сбор информации об инциденте: обобщить оповещения, определить тип, масштаб и основание критичности\n2. Первичная оценка: проанализировать вероятную причину и масштаб, отделить подтверждённые факты от предположений\n3. План реагирования: описать шаги локализации (изоляция, блокировка и т. п.) и риски\n4. Подтверждение реагирования: ручное подтверждение и выполнение плана; при отказе — возврат к плану реагирования\n5. Ретроспектива и архив: сформировать отчёт об инциденте, хронологию и улучшения, сохранить в базе знаний\nДля каждого шага заполни артефакты и политики ошибок (возврат задаётся политикой ошибок на вышестоящий шаг, обратные связи не рисуй).",
+        "single_step": "Design a single-step generation flow:\n1. One agent step produces the deliverable\n2. Declare a deliverable check (file exists and is non-empty, or contains keywords)\nNo human gate; keep it as the minimal usable template.",
+        "review_loop": "Design a \"generate → human confirm → rework\" flow:\n1. Generate: produce the deliverable\n2. Human confirm: approval gate that reworks the previous step if rejected\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "multi_step": "Design a multi-step serial flow that summarizes a report:\n1. Research/analysis: collect and organize information\n2. Extract key findings and conclusions\n3. Summarize into a readable final report\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges).",
+        "iterative_loop": "Design an iterative loop flow with only 3 nodes (express the loop with rework strategy; do NOT unroll iterations into multiple nodes):\n1. Produce v1: implement and output the first version\n2. Verify: test or review v1; on failure, use the failure strategy to rework the previous step\n3. Close out: finalize and archive after verification passes\nComplete deliverables and failure strategy for each step (rework points upstream via failure strategy, no reverse edges)."
       },
       "newName": "Процесс без названия",
       "empty": "Шаблонов пока нет",
@@ -770,7 +852,11 @@ export default {
       "deleteTitle": "Удалить шаблон?",
       "deleteBody": "«{name}» будет удалён; шаблоны, используемые запусками, сервер удалять откажется.",
       "deleted": "Шаблон удалён",
-      "deleteFailed": "Не удалось удалить"
+      "deleteFailed": "Не удалось удалить",
+      "aiExampleSingleStep": "Single-step generation",
+      "aiExampleReviewLoop": "Generate → human confirm → rework",
+      "aiExampleMultiStep": "Multi-step → summary report",
+      "aiExampleIterativeLoop": "Iterative loop → rework until pass"
     },
     "runsList": {
       "title": "Запуски",
@@ -2511,10 +2597,22 @@ export default {
     },
     "backlinks": {
       "title": "Обратные ссылки",
-      "hint": "В тексте этих элементов встречается название данного элемента (односложные названия исключены).",
+      "hint": "«Ссылки» — явные ссылки [[; «Упоминания» — название этого элемента в тексте (односложные названия исключены).",
       "empty": "Пока никто не ссылается",
       "done": "Готово",
-      "failed": "Не удалось загрузить, попробуйте ещё раз"
+      "failed": "Не удалось загрузить, попробуйте ещё раз",
+      "linksGroup": "Ссылки",
+      "mentionsGroup": "Упоминания",
+      "linksEmpty": "Пока никто не ссылается",
+      "mentionsEmpty": "Пока никто не упоминает",
+      "linkDeleted": "Цель удалена",
+      "anchorMissing": "Исходный заголовок больше не существует"
+    },
+    "linkPicker": {
+      "placeholder": "Найти элементы для ссылки",
+      "empty": "Нет доступных элементов",
+      "headingPlaceholder": "Выберите заголовок (необязательно)",
+      "headingEmpty": "У этого элемента нет заголовков"
     },
     "tags": {
       "title": "Теги",
@@ -3016,6 +3114,8 @@ export default {
     },
     "editor": {
       "back": "Назад в Чернильницу",
+      "typewriter": "Пишущая машинка",
+      "typewriterHint": "При включении строка, в которой вы печатаете, остаётся по вертикали в центре страницы, а страница прокручивается автоматически. Работает только в режиме документа.",
       "loading": "Загрузка холста…",
       "loadFailed": "Не удалось загрузить холст",
       "notFound": "Элемент не найден или уже удалён",

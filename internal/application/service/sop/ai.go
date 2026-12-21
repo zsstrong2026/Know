@@ -19,6 +19,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/service/sop/engine"
 	"github.com/Tencent/WeKnora/internal/application/service/sop/executor"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
 // 编排模式。
@@ -82,6 +83,14 @@ type AIService struct {
 	extras     interface {
 		AddClarification(ctx context.Context, c *types.SopItemClarification) error
 	}
+	// templates 供模板匹配读取已发布模板；未注入时匹配返回空库结论。
+	templates interfaces.SopTemplateRepository
+}
+
+// WithTemplates 注入模板仓储：拆解时同步给出模板匹配结论，并提供独立匹配端点。
+func (s *AIService) WithTemplates(templates interfaces.SopTemplateRepository) *AIService {
+	s.templates = templates
+	return s
 }
 
 // ItemServiceAPI 是 AI 层需要的事项读能力（真实实现 = *ItemService）。
@@ -155,6 +164,10 @@ type BreakdownCard struct {
 	SplitReason    string `json:"split_reason,omitempty"`
 	// SessionID 本轮实际使用的助手会话（下一次追问带回来，模型才知道聊过什么）。
 	SessionID string `json:"session_id,omitempty"`
+	// TemplateMatch 模板匹配结论（仅 phase=breakdown 且已注入模板仓储时返回）。
+	TemplateMatch *TemplateMatch `json:"template_match,omitempty"`
+	// TemplateMatchError 匹配失败时的简要原因（不阻塞拆解卡返回，前端据此展示重试）。
+	TemplateMatchError string `json:"template_match_error,omitempty"`
 }
 
 // 拆解卡的两个阶段。
@@ -195,10 +208,17 @@ func (s *AIService) Breakdown(
 	if strings.TrimSpace(draft.SessionID) != "" {
 		prompt += "\n（这是同一轮梳理的后续：已经问过的不要再问，直接基于上面用户答复继续）"
 	}
+	// 候选模板摘要随同一次拆解请求带入：第二阶段输出拆解卡时一并给出 template_match。
+	candidates := s.templateCandidates(ctx, tenantID, projectID)
+	system := breakdownSystemPrompt
+	if len(candidates) > 0 {
+		system += "\n注意：第二步输出 breakdown 时，必须在同一个 JSON 对象里附带 template_match 字段。" +
+			matchRulesPrompt(candidates)
+	}
 	text, sessionID, err := s.runner.Ask(ctx, AIRequest{
 		TenantID:     tenantID,
 		SessionID:    strings.TrimSpace(draft.SessionID),
-		System:       breakdownSystemPrompt,
+		System:       system,
 		Prompt:       prompt,
 		AgentID:      strings.TrimSpace(draft.AgentID),
 		SessionLabel: "breakdown",
@@ -207,36 +227,64 @@ func (s *AIService) Breakdown(
 	if err != nil {
 		return nil, err
 	}
-	card, err := parseBreakdownCard(text)
+	card, rawMatch, err := parseBreakdownResponse(text)
 	if err != nil {
 		return nil, err
 	}
 	card.SessionID = sessionID
+	if card.Phase == BreakdownPhaseBreakdown {
+		matchInput := TemplateMatchInput{
+			ProjectID: projectID, Title: title, Description: draft.Description,
+			Goal: card.Goal, Acceptance: card.Acceptance, SubItems: card.SubItems,
+			Basis: TemplateBasisBreakdown,
+		}
+		switch {
+		case len(candidates) == 0:
+			card.TemplateMatch = normalizeTemplateMatch(nil, matchInput, candidates)
+		case rawMatch != nil:
+			card.TemplateMatch = normalizeTemplateMatch(rawMatch, matchInput, candidates)
+		default:
+			card.TemplateMatchError = "AI 未返回模板匹配结果"
+		}
+	}
 	return card, nil
 }
 
-// parseBreakdownCard 解析拆解卡；模型偶尔只给数组或只给问题列表，逐级兼容。
-func parseBreakdownCard(text string) (*BreakdownCard, error) {
+// breakdownEnvelope 拆解卡 + 同一次模型调用返回的 template_match 原始结构。
+type breakdownEnvelope struct {
+	BreakdownCard
+	TemplateMatch *rawTemplateMatch `json:"template_match"`
+}
+
+// parseBreakdownResponse 解析拆解响应（卡 + 可选匹配原始结构）；
+// 模型偶尔只给数组或只给问题列表，逐级兼容。
+func parseBreakdownResponse(text string) (*BreakdownCard, *rawTemplateMatch, error) {
 	raw := extractJSON(text)
-	var card BreakdownCard
-	if err := json.Unmarshal([]byte(raw), &card); err == nil {
-		normalized := normalizeCard(&card)
+	var env breakdownEnvelope
+	if err := json.Unmarshal([]byte(raw), &env); err == nil {
+		normalized := normalizeCard(&env.BreakdownCard)
 		// 有追问就当澄清阶段；否则按拆解阶段处理（子事项可能为 0，前端会提示补充描述）。
 		if len(normalized.Questions) > 0 {
 			normalized.Phase = BreakdownPhaseClarify
 			normalized.SubItems = nil
-			return normalized, nil
+			return normalized, nil, nil
 		}
 		normalized.Phase = BreakdownPhaseBreakdown
-		return normalized, nil
+		return normalized, env.TemplateMatch, nil
 	}
 	var items []SubItem
 	if err := json.Unmarshal([]byte(raw), &items); err != nil {
-		return nil, fmt.Errorf("%w：%v", ErrSopAIOutputInvalid, err)
+		return nil, nil, fmt.Errorf("%w：%v", ErrSopAIOutputInvalid, err)
 	}
-	card = *normalizeCard(&BreakdownCard{SubItems: items})
+	card := *normalizeCard(&BreakdownCard{SubItems: items})
 	card.Phase = BreakdownPhaseBreakdown
-	return &card, nil
+	return &card, nil, nil
+}
+
+// parseBreakdownCard 解析拆解卡（保留给现有测试与调用方的兼容入口）。
+func parseBreakdownCard(text string) (*BreakdownCard, error) {
+	card, _, err := parseBreakdownResponse(text)
+	return card, err
 }
 
 // normalizeCard 过滤空标题/空问题并截断过长文案。
@@ -969,6 +1017,18 @@ func indexNode(def *types.SopDefinition, id string) int {
 	return -1
 }
 
+// nodeTextOrUnmarshal 正文字段解码：优先按字符串解码，模型误写成数组/对象时归一成文本。
+func nodeTextOrUnmarshal(raw json.RawMessage, fallback string) string {
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	if text := types.ParseSopNodeText(raw); text != "" {
+		return text
+	}
+	return fallback
+}
+
 // applyNodeFields 把 fields 合并进节点并做清单校验（只认白名单字段）。
 func applyNodeFields(
 	node *types.SopNode, fields map[string]json.RawMessage, def *types.SopDefinition, inv Inventory,
@@ -989,9 +1049,9 @@ func applyNodeFields(
 		case "name":
 			_ = json.Unmarshal(raw, &node.Name)
 		case "task_prompt":
-			_ = json.Unmarshal(raw, &node.TaskPrompt)
+			node.TaskPrompt = nodeTextOrUnmarshal(raw, node.TaskPrompt)
 		case "extra_rules":
-			_ = json.Unmarshal(raw, &node.ExtraRules)
+			node.ExtraRules = nodeTextOrUnmarshal(raw, node.ExtraRules)
 		case "on_failure":
 			_ = json.Unmarshal(raw, &node.OnFailure)
 		case "reject_to":
@@ -1017,13 +1077,13 @@ func applyNodeFields(
 		case "artifact_outputs":
 			_ = json.Unmarshal(raw, &node.ArtifactOutputs)
 		case "script":
-			_ = json.Unmarshal(raw, &node.Script)
+			node.Script = nodeTextOrUnmarshal(raw, node.Script)
 		case "approver_hint":
-			_ = json.Unmarshal(raw, &node.ApproverHint)
+			node.ApproverHint = nodeTextOrUnmarshal(raw, node.ApproverHint)
 		case "child_template_id":
 			_ = json.Unmarshal(raw, &node.ChildTemplateID)
 		case "preview_entry":
-			_ = json.Unmarshal(raw, &node.PreviewEntry)
+			node.PreviewEntry = nodeTextOrUnmarshal(raw, node.PreviewEntry)
 		case "approval_timeout_hours":
 			_ = json.Unmarshal(raw, &node.ApprovalTimeoutHours)
 		case "approval_timeout_action":
@@ -1118,8 +1178,16 @@ func applyExecutor(exec *types.SopNodeExecutor, raw json.RawMessage, inv Invento
 		return "执行器配置无法解析"
 	}
 	if next.Kind == types.SopExecutorPlatformAgent || next.Kind == "" {
-		if next.AgentID != "" && !hasInventoryItem(inv.Agents, next.AgentID) {
-			return "执行角色不存在：" + next.AgentID
+		// 清单由服务端计算时（Enforce=true）空清单也不放行任意 agent_id；
+		// 未提供清单的旧调用（测试/降级）才沿用「空=不限制」的兼容口径。
+		if next.AgentID != "" {
+			if inv.Enforce {
+				if !agentInInventory(inv, next.AgentID) {
+					return "执行角色不存在或不可用：" + next.AgentID
+				}
+			} else if !hasInventoryItem(inv.Agents, next.AgentID) {
+				return "执行角色不存在：" + next.AgentID
+			}
 		}
 	}
 	if next.Kind == types.SopExecutorCLI {
@@ -1422,10 +1490,13 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 			"需要调用特定外部 API 但清单里没有合适技能/MCP 时，不要编造接口或写联网脚本，保持 agent 节点并写进 capability_gaps。" +
 			"skills、mcp 只能从给定清单中原样选择，禁止编造，且技能必须在节点所选执行角色的允许范围内；清单没有合适的就留空或省略（沿用角色默认）；" +
 			"skills、mcp、task_refs、acceptance_criteria 只能是字符串数组（如 \"mcp\":[\"know-kb\"]），不要写成对象数组；" +
+			"task_prompt、extra_rules、script、approver_hint、preview_entry 必须是单个字符串（多行内容用 \\n 连接），不要写成数组或对象；" +
 			"gate_commands 是派生字段不要输出；carry_over 默认 true。" +
 			"若某步骤找不到合适的技能/MCP（含用户点名但未安装的），在 capability_gaps 里逐条说明：" +
 			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；" +
-			"用户点名但未安装的技能/MCP 不要写进节点 skills/mcp（会被移除），只写进 capability_gaps；没有缺口输出 []。", nil
+			"用户点名但未安装的技能/MCP 不要写进节点 skills/mcp（会被移除），只写进 capability_gaps；没有缺口输出 []。" +
+			"【输出要完整且精炼】节点数量按用户步骤展开（一般 3–6 个），不要把循环/多轮迭代展开成多个节点（用 on_failure/reject_to 表达返工）；" +
+			"task_prompt 不超过 150 字，extra_rules 不超过 80 字，acceptance_criteria 不超过 3 条，确保 JSON 完整闭合、不被长度截断。", nil
 	case OrchestrateModeNode:
 		return "你是 SOP 节点编排助手。只输出 {\"ops\":[...],\"capability_gaps\":[...]}，不要解释、不要用 Markdown 代码块。" +
 			"op 只能是 set|add_node|remove_node|add_edge|remove_edge。" +
@@ -1442,12 +1513,14 @@ func OrchestrateSystemPrompt(mode string) (string, error) {
 			"preview→script/preview_entry/artifact_outputs。" +
 			"artifact_outputs 的元素必须写成对象（{\"name\":...,\"path\":\"out/xxx.md\",\"media_type\":\"text/markdown\",\"required\":true,\"check\":{\"type\":\"exists\"}}），" +
 			"不要写成字符串路径；path 用工作区内相对路径（以 out/ 开头，不要含 .. 或冒号），扩展名与 media_type 一致。" +
+			"task_prompt、extra_rules、script、approver_hint 必须是单个字符串（多行内容用 \\n 连接），不要写成数组或对象；" +
 			"executor.agent_id / cli_kind / model / skills / mcp 必须来自给定清单，不要编造。" +
 			"选型规则：分析、写作、提取、审阅、规划用 agent；只有上游已经产出文件后的确定性文件处理/校验/构建才用 script；" +
 			"需要检索公开网页/联网核验信息的 agent 节点把 web_search_enabled 设为 true（平台已配置搜索服务时可用）；" +
 			"需要调用特定外部 API 但清单里没有合适技能/MCP 时，不要编造接口或写联网脚本，写进 capability_gaps；" +
 			"找不到合适的能力（含用户点名但未安装的技能/MCP）时不要写进 skills/mcp，改写到 capability_gaps：" +
-			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；没有缺口输出 []。", nil
+			"[{\"node_id\":\"节点id\",\"need\":\"缺少的能力\",\"reason\":\"清单里为何没有合适项\",\"suggestion\":\"建议安装/配置什么或替代方案\"}]；没有缺口输出 []。" +
+			"【输出要完整且精炼】task_prompt 不超过 150 字，extra_rules 不超过 80 字，确保 JSON 完整闭合、不被长度截断。", nil
 	default:
 		return "", ErrSopAIModeInvalid
 	}

@@ -17,18 +17,19 @@ import (
 
 // sopItemPayload 新建/修改事项的请求体。指针字段区分「未传」与「置空」。
 type sopItemPayload struct {
-	Title       *string         `json:"title"`
-	Description *string         `json:"description"`
-	Kind        *string         `json:"kind"`
-	Priority    *string         `json:"priority"`
-	Source      *string         `json:"source"`
-	Proposer    *string         `json:"proposer"`
-	Owner       *string         `json:"owner"`
-	Tags        *[]string       `json:"tags"`
-	TemplateID  *string         `json:"template_id"`
-	KBID        *string         `json:"kb_id"`
-	Outcome     *map[string]any `json:"outcome"`
-	DomainData  *map[string]any `json:"domain_data"`
+	Title        *string         `json:"title"`
+	Description  *string         `json:"description"`
+	Kind         *string         `json:"kind"`
+	Priority     *string         `json:"priority"`
+	Source       *string         `json:"source"`
+	Proposer     *string         `json:"proposer"`
+	Owner        *string         `json:"owner"`
+	Tags         *[]string       `json:"tags"`
+	TemplateID   *string         `json:"template_id"`
+	TemplateMode *string         `json:"template_mode"`
+	KBID         *string         `json:"kb_id"`
+	Outcome      *map[string]any `json:"outcome"`
+	DomainData   *map[string]any `json:"domain_data"`
 	// IsBig/ParentID 只在创建时生效（创建态字段，后续修改走拆分/标记专有接口）。
 	IsBig    bool   `json:"is_big"`
 	ParentID string `json:"parent_id"`
@@ -76,6 +77,7 @@ func applyItemPayload(in *sop.CreateItemInput, req sopItemPayload) {
 	str(&in.Proposer, req.Proposer)
 	str(&in.Owner, req.Owner)
 	str(&in.TemplateID, req.TemplateID)
+	str(&in.TemplateMode, req.TemplateMode)
 	str(&in.KBID, req.KBID)
 	if req.Tags != nil {
 		in.Tags = *req.Tags
@@ -93,14 +95,15 @@ func (h *SOPHandler) ListItems(c *gin.Context) {
 		return
 	}
 	f := types.SopItemFilter{
-		Q:        strings.TrimSpace(c.Query("keyword")),
-		Status:   c.Query("status"),
-		Owner:    c.Query("owner"),
-		Source:   c.Query("source"),
-		Kind:     c.Query("kind"),
-		Exec:     c.Query("exec_state"),
-		Page:     atoiOr(c.Query("page"), 0),
-		PageSize: atoiOr(c.Query("page_size"), 0),
+		Q:            strings.TrimSpace(c.Query("keyword")),
+		Status:       c.Query("status"),
+		Owner:        c.Query("owner"),
+		Source:       c.Query("source"),
+		Kind:         c.Query("kind"),
+		Exec:         c.Query("exec_state"),
+		TemplateMode: strings.TrimSpace(c.Query("template_mode")),
+		Page:         atoiOr(c.Query("page"), 0),
+		PageSize:     atoiOr(c.Query("page_size"), 0),
 	}
 	if parent, ok := c.GetQuery("parent_id"); ok {
 		f.ParentID = &parent
@@ -164,7 +167,8 @@ func (h *SOPHandler) UpdateItem(c *gin.Context) {
 	it, err := h.items.Update(c.Request.Context(), tenantID, sopUserID(c), c.Param("id"), sop.UpdateItemInput{
 		Title: req.Title, Description: req.Description, Kind: req.Kind, Priority: req.Priority,
 		Source: req.Source, Proposer: req.Proposer, Owner: req.Owner, Tags: req.Tags,
-		TemplateID: req.TemplateID, KBID: req.KBID, Outcome: req.Outcome, DomainData: req.DomainData,
+		TemplateID: req.TemplateID, TemplateMode: req.TemplateMode,
+		KBID: req.KBID, Outcome: req.Outcome, DomainData: req.DomainData,
 	})
 	if err != nil {
 		sopFail(c, err, "事项不存在")

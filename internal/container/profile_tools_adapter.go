@@ -5,6 +5,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	insightsvc "github.com/Tencent/WeKnora/internal/application/service/insight"
 	profilesvc "github.com/Tencent/WeKnora/internal/application/service/profile"
 	workbenchservice "github.com/Tencent/WeKnora/internal/application/service/workbench"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -61,6 +62,34 @@ func (a workbenchProfileAdapter) ReadProfileFacts(
 		for _, it := range d.Items {
 			facts = append(facts, workbenchservice.ProfileFact{
 				Domain: d.Domain, Name: it.Name, Value: it.Value, Unconfirmed: it.Unconfirmed,
+			})
+		}
+	}
+	return facts, nil
+}
+
+// insightProfileAdapter 把 *profile.Service 适配成洞察「个性探索」的画像读取面。
+// 只读，不回写画像；未装配时个性探索按 0 维降级。
+type insightProfileAdapter struct {
+	inner *profilesvc.Service
+}
+
+// ReadProfileFacts 实现 insight.ProfileReader：按三域返回可读条目。
+func (a insightProfileAdapter) ReadProfileFacts(
+	ctx context.Context, tenantID uint64, ownerID string,
+) ([]insightsvc.ProfileFact, error) {
+	if a.inner == nil {
+		return nil, nil
+	}
+	domains, err := a.inner.LookupForTool(ctx, tenantID, ownerID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	facts := make([]insightsvc.ProfileFact, 0)
+	for _, d := range domains {
+		for _, it := range d.Items {
+			facts = append(facts, insightsvc.ProfileFact{
+				Domain: d.Domain, Name: it.Name, Value: it.Value,
 			})
 		}
 	}

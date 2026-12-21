@@ -74,7 +74,7 @@ func newDocArchiveFixture() (*Service, *memArchiveRepo, *stubDocArchive) {
 	return svc, repo, docSrc
 }
 
-// 章节文档归档：服务端渲染 Markdown 后按 H2 拆 part，source_id 用任务 id。
+// 章节文档归档：服务端渲染 Markdown 后整篇写入，source_id 用任务 id。
 func TestArchiveDocWritesParts(t *testing.T) {
 	svc, repo, docSrc := newDocArchiveFixture()
 	ctx := newTestContext()
@@ -85,7 +85,7 @@ func TestArchiveDocWritesParts(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, archiveStatusActive, state.Status)
-	require.Len(t, state.Parts, 2, "两个 H2 应产生两个分片")
+	require.Len(t, state.Parts, 1, "未超限的文档整篇作为一个分片")
 	assert.Equal(t, 3, *state.ArchivedVersion, "source_version 取最新文档版本")
 
 	for _, row := range repo.rows {
@@ -112,7 +112,7 @@ func TestGetArchiveStateForDoc(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, archiveStatusStale, state.Status)
 	assert.Equal(t, "source_newer", state.StaleReason)
-	assert.Len(t, repo.rows, 2)
+	assert.Len(t, repo.rows, 1)
 }
 
 // 自动归档 worker：已有任何映射（含 deleted）时写 skipped，不重建知识。
@@ -162,7 +162,7 @@ func TestProcessDocArchiveSuccess(t *testing.T) {
 		types.DocArchiveStatusPending,
 		types.DocArchiveStatusArchived,
 	}, docSrc.marked)
-	assert.Len(t, repo.rows, 2)
+	assert.Len(t, repo.rows, 1)
 }
 
 // 自动归档 worker：失败时写 failed 并落 archive_error，同时写 archive_failed 通知；

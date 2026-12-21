@@ -8,6 +8,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -47,6 +48,42 @@ func (h *SOPHandler) BreakdownItems(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
+}
+
+// sopMatchTemplateRequest 独立模板匹配请求：未梳理（draft）或基于已有梳理结果（breakdown）。
+type sopMatchTemplateRequest struct {
+	ProjectID   string        `json:"project_id"`
+	Title       string        `json:"title"`
+	Description string        `json:"description"`
+	Kind        string        `json:"kind"`
+	Attachments []string      `json:"attachments"`
+	Goal        string        `json:"goal"`
+	Acceptance  string        `json:"acceptance"`
+	SubItems    []sop.SubItem `json:"sub_items"`
+	Basis       string        `json:"basis"`
+	AgentID     string        `json:"agent_id"`
+}
+
+// MatchTemplate 独立模板匹配：返回三态结论（matched / no_template / out_of_boundary），不落库。
+func (h *SOPHandler) MatchTemplate(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 || h.ai == nil {
+		return
+	}
+	var req sopMatchTemplateRequest
+	if !sopBindJSON(c, &req) {
+		return
+	}
+	res, err := h.ai.MatchTemplate(c.Request.Context(), tenantID, sop.TemplateMatchInput{
+		ProjectID: req.ProjectID, Title: req.Title, Description: req.Description, Kind: req.Kind,
+		Attachments: req.Attachments, Goal: req.Goal, Acceptance: req.Acceptance,
+		SubItems: req.SubItems, Basis: req.Basis, AgentID: req.AgentID,
+	})
+	if err != nil {
+		sopAbort(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": res})
 }
 
 // sopAnalyzeItemRequest 事项分析请求（首轮分析与追问共用同一端点）。
@@ -189,9 +226,9 @@ func (h *SOPHandler) resolveAIInventory(
 		}
 		inv.Skills, inv.MCPs, inv.Enforce = real.Skills, real.MCPs, true
 		inv.RoleScopes = real.RoleScopes
-		if len(real.Agents) > 0 {
-			inv.Agents = real.Agents
-		}
+		// 角色清单以服务端为准（含空清单）：不回落到前端传入的 agents，
+		// 避免前端或模型把内置智能体/已删除角色带进编排校验。
+		inv.Agents = real.Agents
 	} else {
 		inv.Skills, inv.MCPs = payload.Skills, payload.MCPs
 	}
@@ -306,7 +343,25 @@ func (h *SOPHandler) OrchestrateSop(c *gin.Context) {
 			return
 		}
 		draft, err := h.ai.ParseFlowDraftWithInventory(c.Request.Context(), text, inv)
+		if err != nil && errors.Is(err, sop.ErrSopAIOutputInvalid) {
+			// 模型输出可能因超过输出长度上限被截断（unexpected end of JSON input）：
+			// 换新会话再试一次，明确要求精简输出，避免把截断的 JSON 直接抛给用户。
+			retrySystem := system + "\n注意：上一次输出 JSON 不完整（疑似因内容过长被截断）。" +
+				"请重新输出完整且精简的 JSON：节点不超过 6 个，task_prompt 不超过 100 字，extra_rules 不超过 60 字，acceptance_criteria 不超过 3 条。"
+			retryText, _, retryErr := runner.Ask(c.Request.Context(), sop.AIRequest{
+				TenantID: tenantID,
+				System:   retrySystem,
+				Prompt:   prompt,
+			})
+			if retryErr == nil {
+				draft, err = h.ai.ParseFlowDraftWithInventory(c.Request.Context(), retryText, inv)
+			}
+		}
 		if err != nil {
+			if errors.Is(err, sop.ErrSopAIOutputInvalid) {
+				sopAbort(c, fmt.Errorf("AI 输出内容不完整（可能超过长度上限被截断），请精简需求或减少步骤后重试"))
+				return
+			}
 			sopAbort(c, err)
 			return
 		}

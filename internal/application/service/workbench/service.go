@@ -72,11 +72,19 @@ type Service struct {
 	assetStore AssetStore
 	// 发布门禁（§9.1）：只用于 bootstrap 下发，路由注册由 router 侧判定。
 	features types.WorkbenchFeatureToggles
+	// linksEnabled 显式双链子门禁（默认开，可单独关闭）；关闭时保存不重算显式链接。
+	linksEnabled bool
 }
 
 // NewService 构造服务。
 func NewService(repo interfaces.WorkbenchRepository) *Service {
-	return &Service{repo: repo}
+	return &Service{repo: repo, linksEnabled: true}
+}
+
+// WithLinksEnabled 注入显式双链门禁状态（发布门禁默认开启，可显式关闭）。
+func (s *Service) WithLinksEnabled(enabled bool) *Service {
+	s.linksEnabled = enabled
+	return s
 }
 
 // WithArchiveServices 注入归档所需的写依赖，返回自身便于链式装配。

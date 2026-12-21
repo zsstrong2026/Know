@@ -393,18 +393,20 @@
   white-space: pre-wrap;
 }
 
-// 流程检查反馈卡：先展示拟定步骤、流程问题与待确认项，确认后再生成到画布
+// 流程检查反馈卡：白底卡片 + 清晰分区，避免灰底灰字影响阅读
 .sop-ai-review {
-  margin-bottom: var(--app-space-2);
-  padding: var(--app-space-2);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-secondarycontainer);
-  font-size: var(--app-text-sm);
+  margin-bottom: var(--app-space-3);
+  padding: 12px;
+  border: 1px solid var(--td-component-border, #e3e6eb);
+  border-radius: 10px;
+  background: var(--td-bg-color-container, #fff);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-xs);
   line-height: 1.6;
 
   &.is-ready {
-    border-color: var(--td-success-color);
+    border-color: var(--td-success-color-3, #a7e3c9);
   }
 }
 
@@ -413,19 +415,35 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--app-space-2);
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 
   b {
     color: var(--td-text-color-primary);
+    font-size: var(--app-text-sm);
+    font-weight: 600;
   }
 }
 
 .sop-ai-review-state {
-  padding: 0 6px;
-  border-radius: var(--app-radius-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: var(--app-radius-pill, 999px);
   background: var(--td-warning-color-1);
   color: var(--td-warning-color);
   font-size: var(--app-text-2xs);
+  font-weight: 500;
+  line-height: 1.5;
+
+  &::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+  }
 }
 
 .sop-ai-review.is-ready .sop-ai-review-state {
@@ -434,86 +452,203 @@
 }
 
 .sop-ai-review-summary {
-  margin: 0 0 var(--app-space-2);
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--td-component-stroke, #e7e9ee);
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-xs);
+  line-height: 1.65;
 }
 
 .sop-ai-review-block {
-  margin-top: var(--app-space-2);
+  margin-top: 12px;
+
+  &:first-of-type {
+    margin-top: 10px;
+  }
 
   > b {
-    display: block;
-    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
     color: var(--td-text-color-primary);
     font-size: var(--app-text-xs);
+    font-weight: 600;
+
+    &::before {
+      content: '';
+      width: 3px;
+      height: 12px;
+      border-radius: 2px;
+      background: var(--td-brand-color);
+    }
   }
 
   ol,
   ul {
     margin: 0;
-    padding-left: 18px;
+    padding: 0;
+    list-style: none;
     color: var(--td-text-color-secondary);
     font-size: var(--app-text-xs);
   }
 
   li {
-    margin-bottom: 4px;
+    margin-bottom: 6px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
   }
 }
 
-.sop-ai-review-block .type,
-.sop-ai-review-block .deliverable {
-  margin-left: 6px;
-  color: var(--td-text-color-placeholder);
+// 拟定步骤：序号圆点 + 标题 + 类型/交付物元信息，避免整行挤在一起
+.sop-ai-review-block ol {
+  counter-reset: sop-review-step;
+}
+
+.sop-ai-review-block ol li {
+  position: relative;
+  counter-increment: sop-review-step;
+  padding-left: 24px;
+
+  &::before {
+    content: counter(sop-review-step);
+    position: absolute;
+    top: 1px;
+    left: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--td-brand-color-1);
+    color: var(--td-brand-color);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .name {
+    display: block;
+    color: var(--td-text-color-primary);
+    font-weight: 500;
+  }
+
+  .step-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 2px;
+  }
 }
 
 .sop-ai-review-block .type {
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: var(--app-radius-xs);
-  background: var(--td-bg-color-container);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
+.sop-ai-review-block .deliverable {
+  color: var(--td-text-color-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+// 流程问题：每条独立提示卡，左侧色条区分阻断/提醒
 .sop-ai-review-block.is-issues li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--td-warning-color-2, #ffe4ba);
+  border-left: 3px solid var(--td-warning-color);
+  border-radius: 8px;
+  background: var(--td-warning-color-1, #fff6e8);
+}
+
+.sop-ai-review-block.is-issues li.lv-block {
+  border-color: var(--td-error-color-2, #ffcfd0);
+  border-left-color: var(--td-error-color);
+  background: var(--td-error-color-1, #fff0f0);
 }
 
 .sop-ai-review-block.is-issues .tag {
-  flex: 0 0 auto;
-  padding: 0 4px;
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
   border-radius: var(--app-radius-xs);
-  background: var(--td-warning-color-1);
+  background: var(--td-bg-color-container);
   color: var(--td-warning-color);
-  font-size: var(--app-text-2xs);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: 1px;
 }
 
 .sop-ai-review-block.is-issues li.lv-block .tag {
-  background: var(--td-error-color-1);
   color: var(--td-error-color);
 }
 
 .sop-ai-review-block.is-issues .title {
   color: var(--td-text-color-primary);
+  font-weight: 600;
 }
 
 .sop-ai-review-block.is-issues .detail,
-.sop-ai-review-block.is-issues .suggestion,
+.sop-ai-review-block.is-issues .suggestion {
+  display: block;
+  margin-top: 4px;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-2xs);
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.sop-ai-review-block.is-issues .suggestion {
+  color: var(--td-text-color-primary);
+  opacity: 0.85;
+}
+
+// 待确认项：独立浅色卡片
+.sop-ai-review-block.is-questions li {
+  padding: 8px 10px;
+  border: 1px solid var(--td-component-stroke, #e7e9ee);
+  border-radius: 8px;
+  background: var(--td-bg-color-container, #fff);
+  color: var(--td-text-color-primary);
+}
+
 .sop-ai-review-block.is-questions .guess {
-  color: var(--td-text-color-placeholder);
+  margin-top: 4px;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-2xs);
+  line-height: 1.6;
 }
 
 .sop-ai-review-hint {
-  margin: var(--app-space-2) 0 0;
-  color: var(--td-text-color-placeholder);
+  margin: 10px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
   font-size: var(--app-text-2xs);
+  line-height: 1.6;
 }
 
 .sop-ai-review-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: var(--app-space-2);
-  margin-top: var(--app-space-2);
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--td-component-stroke, #e7e9ee);
+
+  :deep(.t-button) {
+    flex: 1;
+    min-width: 0;
+  }
 }

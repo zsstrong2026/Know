@@ -1,0 +1,13 @@
+/**
+ * 打字机滚动（Obsidian Typewriter mode）留白规则。
+ *
+ * BlockSuite 页面根容器默认 height:100%：正文溢出时它的底部 padding 留在
+ * 视口高度处，而不是正文末尾，文末因此没有可滚动余量，最后几行永远贴底。
+ * 开启时（容器带 wb-typewriter 类）改为随内容增高并补半屏底部留白，
+ * 留白高度由 typewriter-scroll.ts 按容器实时高度写入 CSS 变量。
+ */
+.affine-page-viewport.wb-typewriter .affine-page-root-block-container {
+  height: auto;
+  min-height: 100%;
+  padding-bottom: var(--wb-typewriter-bottom-space, 50vh);
+}

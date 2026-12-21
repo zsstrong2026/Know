@@ -79,8 +79,8 @@ type SopNodeAction struct {
 
 // 节点汇合策略（条件分支后的多个上游如何触发本节点）。
 const (
-	SopJoinAllSuccess                = "all_success"                   // 默认：所有可达上游都成功
-	SopJoinNoneFailedMinOneSuccess   = "none_failed_min_one_success"   // 至少一个上游成功且没有失败
+	SopJoinAllSuccess              = "all_success"                 // 默认：所有可达上游都成功
+	SopJoinNoneFailedMinOneSuccess = "none_failed_min_one_success" // 至少一个上游成功且没有失败
 )
 
 // 边条件值约定（SopEdge.When）：
@@ -99,7 +99,7 @@ type SopActionHTTP struct {
 	URL            string            `json:"url"`
 	Headers        map[string]string `json:"headers,omitempty"`
 	Body           string            `json:"body,omitempty"`
-	SuccessStatus  []int             `json:"success_status,omitempty"` // 空=任意 2xx
+	SuccessStatus  []int             `json:"success_status,omitempty"`  // 空=任意 2xx
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty"` // 空=30
 }
 
@@ -176,8 +176,8 @@ func SopMediaIsText(mediaType string) bool {
 
 // ---- 常量：definition 默认值（与前端检查器默认、spec §16.15 一致）----
 const (
-	SopDefaultMaxAttempts       = 3
-	SopDefaultMaxReworks        = 2
+	SopDefaultMaxAttempts = 3
+	SopDefaultMaxReworks  = 2
 	// SopDefaultLoopMaxIterations 同时作为平台智能体节点的 ReAct 迭代上限：
 	// 过小会让模型在读完输入前就耗尽轮次、来不及写产物与提交结果，默认与
 	// 平台智能体默认上限（20）对齐。
@@ -313,37 +313,37 @@ func (a *SopArtifactOutput) UnmarshalJSON(data []byte) error {
 // ChildTemplateID 只属于 sop；PreviewEntry 只属于 preview；
 // ArtifactOutputs 属于 agent/script/preview（本节点产出）与 sop（交给下一步的产物），approval 不使用。
 type SopNode struct {
-	ID                string              `json:"id"`
-	Name              string              `json:"name"`
-	Type              string              `json:"type"`             // agent | script | action | approval | sop | preview
-	Executor          SopNodeExecutor     `json:"executor"`         // 仅 agent
-	TaskPrompt        string              `json:"task_prompt"`      // 仅 agent
-	TaskRefs          []string            `json:"task_refs"`        // 仅 agent
-	ExtraRules        string              `json:"extra_rules"`      // 仅 agent
-	Skills            []string            `json:"skills"`           // 仅 agent；nil=角色全部（JSON null）
-	MCP               []string            `json:"mcp"`              // 仅 agent
-	Action            *SopNodeAction      `json:"action,omitempty"` // 仅 action：确定性外部动作配置
-	ArtifactOutputs   []SopArtifactOutput `json:"artifact_outputs"` // agent/script/preview 产出；sop 交给下一步；approval/action 不使用
-	GateCommands      []string            `json:"gate_commands"`    // 派生字段，AI/用户不直写
-	GateExtra         string              `json:"gate_extra"`
+	ID              string              `json:"id"`
+	Name            string              `json:"name"`
+	Type            string              `json:"type"`             // agent | script | action | approval | sop | preview
+	Executor        SopNodeExecutor     `json:"executor"`         // 仅 agent
+	TaskPrompt      string              `json:"task_prompt"`      // 仅 agent
+	TaskRefs        []string            `json:"task_refs"`        // 仅 agent
+	ExtraRules      string              `json:"extra_rules"`      // 仅 agent
+	Skills          []string            `json:"skills"`           // 仅 agent；nil=角色全部（JSON null）
+	MCP             []string            `json:"mcp"`              // 仅 agent
+	Action          *SopNodeAction      `json:"action,omitempty"` // 仅 action：确定性外部动作配置
+	ArtifactOutputs []SopArtifactOutput `json:"artifact_outputs"` // agent/script/preview 产出；sop 交给下一步；approval/action 不使用
+	GateCommands    []string            `json:"gate_commands"`    // 派生字段，AI/用户不直写
+	GateExtra       string              `json:"gate_extra"`
 	// AcceptanceCriteria 验收标准（仅 agent）：每条形如「报告需给出至少 3 个可执行建议」，
 	// 由模型逐条判定。为空则只校验产物存在且非空，不做内容校验。
 	AcceptanceCriteria []string `json:"acceptance_criteria"`
-	OnFailure         string              `json:"on_failure"` // loop | reject | fail | human；approval 不设置
-	RejectTo          string              `json:"reject_to"`  // reject 打回目标；approval 为默认打回目标
+	OnFailure          string   `json:"on_failure"` // loop | reject | fail | human；approval 不设置
+	RejectTo           string   `json:"reject_to"`  // reject 打回目标；approval 为默认打回目标
 	// JoinPolicy 汇合策略：空/all_success（所有可达上游成功）或 none_failed_min_one_success。
-	JoinPolicy        string              `json:"join_policy,omitempty"`
-	MaxAttempts       int                 `json:"max_attempts"`
-	MaxReworks        int                 `json:"max_reworks"`
-	LoopMaxIterations int                 `json:"loop_max_iterations"`
-	CarryOver         bool                `json:"carry_over"`
-	SerialGroup       string              `json:"serial_group"`
-	TimeoutMinutes    int                 `json:"timeout_minutes"`
-	Position          SopPosition         `json:"position"`
-	Script            string              `json:"script,omitempty"` // script 的正文 / preview 的构建命令
-	CredentialEnv     map[string]string   `json:"credential_env,omitempty"`
-	ApproverHint      string              `json:"approver_hint,omitempty"` // 仅 approval：需要确认什么
-	Notification      string              `json:"notification,omitempty"`
+	JoinPolicy        string            `json:"join_policy,omitempty"`
+	MaxAttempts       int               `json:"max_attempts"`
+	MaxReworks        int               `json:"max_reworks"`
+	LoopMaxIterations int               `json:"loop_max_iterations"`
+	CarryOver         bool              `json:"carry_over"`
+	SerialGroup       string            `json:"serial_group"`
+	TimeoutMinutes    int               `json:"timeout_minutes"`
+	Position          SopPosition       `json:"position"`
+	Script            string            `json:"script,omitempty"` // script 的正文 / preview 的构建命令
+	CredentialEnv     map[string]string `json:"credential_env,omitempty"`
+	ApproverHint      string            `json:"approver_hint,omitempty"` // 仅 approval：需要确认什么
+	Notification      string            `json:"notification,omitempty"`
 	// ApprovalTimeoutHours 0=无限等待（spec §6 默认）。
 	ApprovalTimeoutHours int `json:"approval_timeout_hours,omitempty"`
 	// ApprovalTimeoutAction notify（默认，提醒）| fail（自动失败）。
@@ -371,6 +371,47 @@ type SopNode struct {
 // sopNodeListFields 是 AI 最容易把形状写错的 ID 列表字段（本应是字符串数组）。
 var sopNodeListFields = []string{"skills", "mcp", "task_refs", "gate_commands", "acceptance_criteria"}
 
+// sopNodeTextFields 是 AI 容易误写成数组/对象的正文字段（本应是字符串）。
+var sopNodeTextFields = []string{"task_prompt", "extra_rules", "script", "approver_hint", "preview_entry"}
+
+// ParseSopNodeText 把模型给的正文字段归一成字符串：兼容字符串、字符串数组与对象写法。
+//
+// 模型偶尔把 extra_rules/task_prompt 写成字符串数组（如 ["规则一","规则二"]），
+// 默认解码会让整份草稿解析失败，这里按行合并成单段文本。
+func ParseSopNodeText(data json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		return s
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(data, &items); err == nil {
+		parts := make([]string, 0, len(items))
+		for _, item := range items {
+			if part := strings.TrimSpace(ParseSopNodeText(item)); part != "" {
+				parts = append(parts, part)
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err == nil {
+		// 单条对象（如 {"rule":"..."} / {"text":"..."}）取常见正文字段。
+		for _, key := range []string{"text", "content", "value", "prompt", "description", "rule", "detail"} {
+			if value, ok := obj[key]; ok {
+				if part := strings.TrimSpace(ParseSopNodeText(value)); part != "" {
+					return part
+				}
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
 // UnmarshalJSON 容忍模型把 ID 列表写成对象数组（如 "mcp":[{"name":"know-kb"}]）。
 //
 // 模型只写错一个字段形状时，默认解码会让整份流程草稿失败，前端只能看到
@@ -388,6 +429,19 @@ func (n *SopNode) UnmarshalJSON(data []byte) error {
 		}
 		lists[key] = parseSopIDList(value)
 		delete(raw, key)
+	}
+	texts := make(map[string]string, len(sopNodeTextFields))
+	for _, key := range sopNodeTextFields {
+		value, ok := raw[key]
+		if !ok {
+			continue
+		}
+		// 只有非字符串形状才需要摘出来改写：字符串交给标准解码，避免不必要的语义变化。
+		var probe string
+		if json.Unmarshal(value, &probe) != nil {
+			texts[key] = ParseSopNodeText(value)
+			delete(raw, key)
+		}
 	}
 	clean, err := json.Marshal(raw)
 	if err != nil {
@@ -410,6 +464,20 @@ func (n *SopNode) UnmarshalJSON(data []byte) error {
 			n.GateCommands = list
 		case "acceptance_criteria":
 			n.AcceptanceCriteria = list
+		}
+	}
+	for key, text := range texts {
+		switch key {
+		case "task_prompt":
+			n.TaskPrompt = text
+		case "extra_rules":
+			n.ExtraRules = text
+		case "script":
+			n.Script = text
+		case "approver_hint":
+			n.ApproverHint = text
+		case "preview_entry":
+			n.PreviewEntry = text
 		}
 	}
 	return nil

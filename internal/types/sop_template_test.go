@@ -293,3 +293,30 @@ func TestSopNodeToleratesObjectIDLists(t *testing.T) {
 		t.Fatalf("普通字段解析异常: %+v", n)
 	}
 }
+
+// 模型把正文字段写成数组/对象（如 extra_rules: ["规则一","规则二"]）时，
+// 不应让整份流程草稿解析失败，按行合并成字符串。
+func TestSopNodeToleratesArrayTextFields(t *testing.T) {
+	var def SopDefinition
+	raw := `{"nodes":[{"id":"n1","type":"agent",
+		"task_prompt":[{"text":"第一步做什么"},{"content":"产出报告"}],
+		"extra_rules":["规则一","规则二"],
+		"script":["echo a","echo b"],
+		"approver_hint":["确认金额","确认时间"]}]}`
+	if err := json.Unmarshal([]byte(raw), &def); err != nil {
+		t.Fatalf("数组形状正文字段不应导致整份定义解析失败: %v", err)
+	}
+	n := def.Nodes[0]
+	if got := n.TaskPrompt; got != "第一步做什么\n产出报告" {
+		t.Fatalf("task_prompt 归一结果 = %q", got)
+	}
+	if got := n.ExtraRules; got != "规则一\n规则二" {
+		t.Fatalf("extra_rules 归一结果 = %q", got)
+	}
+	if got := n.Script; got != "echo a\necho b" {
+		t.Fatalf("script 归一结果 = %q", got)
+	}
+	if got := n.ApproverHint; got != "确认金额\n确认时间" {
+		t.Fatalf("approver_hint 归一结果 = %q", got)
+	}
+}

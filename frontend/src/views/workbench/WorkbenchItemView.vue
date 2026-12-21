@@ -107,6 +107,21 @@
         :disabled="pickerOpen || !ready"
         @change="onModeChange"
       />
+      <!-- 打字机滚动开关：放在编辑页随手可切，不必进入设置页；数据库条目没有正文 -->
+      <t-tooltip
+        v-if="!isDatabase && !loadError"
+        :content="$t('workbench.editor.typewriterHint')"
+        placement="bottom"
+      >
+        <span class="typewriter-toggle">
+          <span class="typewriter-toggle-label">{{ $t('workbench.editor.typewriter') }}</span>
+          <t-switch
+            size="small"
+            :value="editorPrefs.typewriterMode"
+            @change="(value: string | number | boolean) => updateEditorPrefs({ typewriterMode: Boolean(value) })"
+          />
+        </span>
+      </t-tooltip>
       <!-- 空文档才可套模板；已编辑/已保存后消失，避免覆盖用户内容（§9.16.2） -->
       <t-button v-if="canUseTemplate" variant="text" size="small" @click="openTemplatePicker">
         {{ $t('workbench.templates.useTemplate') }}
@@ -395,6 +410,7 @@
       v-if="isDatabase && canUseAI"
       :visible="goalAIOpen"
       :agent-id="aiPrefs.defaultAgentId"
+      :applying="goalAIApplying"
       @cancel="goalAIOpen = false"
       @confirm="onGoalAIConfirm"
     />
@@ -1444,7 +1460,7 @@ function onRevertFormat() {
 
 // ---- Page AI 偏好与适配器（§9.14.5） ----
 // 偏好来自共享单例：设置页改完立即生效，不用刷新（§9.14.6）。
-const { aiPrefs, editorPrefs } = useWorkbenchPrefs()
+const { aiPrefs, editorPrefs, updateEditorPrefs } = useWorkbenchPrefs()
 
 // ---- 文档信息（§9.14.2）：数据来自已加载正文，不额外请求 ----
 const updatedLabel = computed(() => {
@@ -3247,6 +3263,20 @@ onBeforeUnmount(() => {
   gap: var(--app-space-2);
   padding: var(--app-space-2) var(--app-space-4);
   border-bottom: 1px solid var(--td-component-stroke);
+}
+
+/* 顶栏打字机滚动开关：紧凑标签 + 小号开关，不抢标题与动作按钮空间 */
+.typewriter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 0 var(--app-space-1);
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
 }
 
 .title-input {

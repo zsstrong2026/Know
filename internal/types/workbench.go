@@ -279,6 +279,9 @@ type WorkbenchItem struct {
 	Thumbnail            []byte `json:"-" gorm:"column:thumbnail;type:bytea"`
 	ThumbnailContentType string `json:"-" gorm:"column:thumbnail_content_type;type:varchar(32)"`
 	ThumbnailVersion     int    `json:"thumbnail_version" gorm:"column:thumbnail_version;not null;default:0"`
+	// HeadingIndex 是正文标题块索引的 JSON 快照（派生数据，服务端不解析 Y.Doc），
+	// 供显式链接的标题锚点实时解析；只内部读写，不作为条目 DTO 返回。
+	HeadingIndex *string `json:"-" gorm:"column:heading_index;type:text"`
 	// 只读展示字段：只在列表查询时批量填充，不落库；创建/更新/详情响应不返回（详情用 archives/state）。
 	ArchiveStatus   string `json:"archive_status,omitempty" gorm:"-"`
 	ArchivedVersion int    `json:"archived_version,omitempty" gorm:"-"`
@@ -438,6 +441,11 @@ type SaveWorkbenchContentRequest struct {
 	ClientID            string `json:"client_id"`
 	Force               bool   `json:"force"`
 	Checkpoint          bool   `json:"checkpoint"`
+
+	// Links 显式链接清单：nil 表示本次不修改（兼容旧客户端），空数组表示清空。
+	Links []WorkbenchExplicitLink `json:"links"`
+	// Headings 本文档标题索引：nil 表示本次不修改，空数组表示覆盖为空。
+	Headings []WorkbenchHeadingRef `json:"headings"`
 }
 
 // Validate 校验保存请求的服务端约束（§8.3），体积与 base64 解码在服务层做。
@@ -596,8 +604,13 @@ type WorkbenchItemLink struct {
 	SourceItemID  string    `json:"source_item_id"`
 	TargetType    string    `json:"target_type"` // item | doc | knowledge
 	TargetID      string    `json:"target_id"`
-	SourceBlockID string    `json:"source_block_id"`
+	SourceBlockID *string   `json:"source_block_id,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
+	// 显式双链一期新增列（000209 / sqlite 000107）。
+	LinkKind       string  `json:"link_kind" gorm:"type:varchar(16);not null;default:'mention'"`
+	AnchorType     *string `json:"anchor_type,omitempty" gorm:"type:varchar(16)"`
+	AnchorID       *string `json:"anchor_id,omitempty" gorm:"type:varchar(64)"`
+	ContextSnippet *string `json:"context_snippet,omitempty" gorm:"type:varchar(512)"`
 }
 
 // WorkbenchNotice 用户级通知（origin tenant 在 payload 中）。
@@ -673,6 +686,8 @@ type WorkbenchFeatureToggles struct {
 	Meetings bool `json:"meetings"`
 	// Summaries 墨匣「总结」：AI 与模板同时开启才为 true，不单独配置。
 	Summaries bool `json:"summaries"`
+	// Links 墨匣显式双链子开关：默认开启（跟随总开关），可单独关闭。
+	Links bool `json:"links"`
 }
 
 // WorkbenchBootstrap 工作台启动聚合响应。

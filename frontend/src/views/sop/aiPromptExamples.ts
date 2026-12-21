@@ -1,19 +1,9 @@
-// 新建模板与 AI 编排示例弹窗共用的 14 个行业提示词示例。
+// 新建模板与 AI 编排示例弹窗共用的 4 个流程形态骨架示例（按流程形态而非行业划分）。
 export const SOP_AI_PROMPT_EXAMPLES = [
-  { key: 'product', labelKey: 'sop.tpl.aiExampleProduct', promptKey: 'sop.tpl.aiPromptExamples.product' },
-  { key: 'software', labelKey: 'sop.tpl.aiExampleSoftware', promptKey: 'sop.tpl.aiPromptExamples.software' },
-  { key: 'marketing', labelKey: 'sop.tpl.aiExampleMarketing', promptKey: 'sop.tpl.aiPromptExamples.marketing' },
-  { key: 'finance', labelKey: 'sop.tpl.aiExampleFinance', promptKey: 'sop.tpl.aiPromptExamples.finance' },
-  { key: 'hr', labelKey: 'sop.tpl.aiExampleHr', promptKey: 'sop.tpl.aiPromptExamples.hr' },
-  { key: 'research', labelKey: 'sop.tpl.aiExampleResearch', promptKey: 'sop.tpl.aiPromptExamples.research' },
-  { key: 'support', labelKey: 'sop.tpl.aiExampleSupport', promptKey: 'sop.tpl.aiPromptExamples.support' },
-  { key: 'manufacture', labelKey: 'sop.tpl.aiExampleManufacture', promptKey: 'sop.tpl.aiPromptExamples.manufacture' },
-  { key: 'legal', labelKey: 'sop.tpl.aiExampleLegal', promptKey: 'sop.tpl.aiPromptExamples.legal' },
-  { key: 'procurement', labelKey: 'sop.tpl.aiExampleProcurement', promptKey: 'sop.tpl.aiPromptExamples.procurement' },
-  { key: 'data', labelKey: 'sop.tpl.aiExampleData', promptKey: 'sop.tpl.aiPromptExamples.data' },
-  { key: 'education', labelKey: 'sop.tpl.aiExampleEducation', promptKey: 'sop.tpl.aiPromptExamples.education' },
-  { key: 'content', labelKey: 'sop.tpl.aiExampleContent', promptKey: 'sop.tpl.aiPromptExamples.content' },
-  { key: 'security', labelKey: 'sop.tpl.aiExampleSecurity', promptKey: 'sop.tpl.aiPromptExamples.security' },
+  { key: 'single_step', labelKey: 'sop.tpl.aiExampleSingleStep', promptKey: 'sop.tpl.aiPromptExamples.single_step' },
+  { key: 'review_loop', labelKey: 'sop.tpl.aiExampleReviewLoop', promptKey: 'sop.tpl.aiPromptExamples.review_loop' },
+  { key: 'multi_step', labelKey: 'sop.tpl.aiExampleMultiStep', promptKey: 'sop.tpl.aiPromptExamples.multi_step' },
+  { key: 'iterative_loop', labelKey: 'sop.tpl.aiExampleIterativeLoop', promptKey: 'sop.tpl.aiPromptExamples.iterative_loop' },
 ] as const;
 
 export type SopAiPromptExampleKey = (typeof SOP_AI_PROMPT_EXAMPLES)[number]['key'];
