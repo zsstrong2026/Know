@@ -8,7 +8,7 @@ import (
 )
 
 // TestCompileGraphEntitySearchBaseline 验证编译同步到 Neo4j 形态的节点与关系
-// 经 GraphRAG 实体检索后能进入 SearchResult，并保留图谱结果供后续引用。 
+// 经 GraphRAG 实体检索后能进入 SearchResult，并保留图谱结果供后续引用。
 func TestCompileGraphEntitySearchBaseline(t *testing.T) {
 	graph := &types.GraphData{
 		Node: []*types.GraphNode{{

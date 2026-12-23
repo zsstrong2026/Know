@@ -58,6 +58,8 @@ type wikiPageService struct {
 	// embeddingCache 按「模型 + 页面 ID + 版本 + 更新时间」缓存页面向量，有界复用。
 	embeddingCacheMu sync.Mutex
 	embeddingCache   map[string][]float32
+	// embeddingRepo 持久化 Wiki 页面向量索引（P4-A）；为空时回退到关键字检索。
+	embeddingRepo interfaces.WikiPageEmbeddingRepository
 }
 
 // SetWikiPageModelService 在容器装配阶段注入模型服务，避免调整 Wiki 服务构造签名。
@@ -100,6 +102,8 @@ func (s *wikiPageService) CreatePage(ctx context.Context, page *types.WikiPage) 
 
 	// Update inbound links on target pages
 	s.updateInLinks(ctx, page.TenantID, page.KnowledgeBaseID, page.Slug, page.OutLinks)
+	// 同步 Wiki 页面向量索引（尽力而为，失败不影响页面创建）。
+	s.syncWikiPageEmbeddingBestEffort(ctx, page)
 
 	return page, nil
 }
@@ -126,6 +130,7 @@ func (s *wikiPageService) GetOrCreatePage(ctx context.Context, page *types.WikiP
 	if created {
 		// Update inbound links on target pages
 		s.updateInLinks(ctx, page.TenantID, page.KnowledgeBaseID, page.Slug, page.OutLinks)
+		s.syncWikiPageEmbeddingBestEffort(ctx, createdPage)
 		return createdPage, true, nil
 	}
 	return createdPage, false, nil
@@ -343,6 +348,9 @@ func (s *wikiPageService) UpdatePage(ctx context.Context, page *types.WikiPage) 
 	// 快照只约束源页保存，不应误用于反链维护涉及的其他页面。
 	linkCtx := types.WithWikiPageWriteSnapshot(ctx, nil)
 	s.syncInLinks(linkCtx, existing.TenantID, existing.KnowledgeBaseID, existing.Slug, oldOutLinks, existing.OutLinks)
+	if contentChanged {
+		s.syncWikiPageEmbeddingBestEffort(ctx, existing)
+	}
 
 	return existing, nil
 }
@@ -351,7 +359,13 @@ func (s *wikiPageService) UpdatePage(ctx context.Context, page *types.WikiPage) 
 func (s *wikiPageService) UpdatePageMeta(ctx context.Context, page *types.WikiPage) error {
 	normalizeWikiHierarchy(page)
 	page.UpdatedAt = time.Now()
-	return s.repo.UpdateMeta(ctx, page)
+	if err := s.repo.UpdateMeta(ctx, page); err != nil {
+		return err
+	}
+	if page.Status == types.WikiPageStatusArchived {
+		s.deleteWikiPageEmbedding(ctx, page)
+	}
+	return nil
 }
 
 // UpdateAutoLinkedContent persists content produced by machine-only link
@@ -577,6 +591,8 @@ func (s *wikiPageService) DeletePage(ctx context.Context, kbID string, slug stri
 
 	// Delete synced chunk
 	s.deleteChunkForPage(ctx, page)
+	// 同步清理向量索引，避免已删除页面仍被语义召回（幽灵结果）。
+	s.deleteWikiPageEmbedding(ctx, page)
 
 	return nil
 }

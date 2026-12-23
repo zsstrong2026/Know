@@ -1330,6 +1330,54 @@ func (h *WikiPageHandler) RebuildLinks(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Links rebuilt successfully"})
 }
 
+// RebuildEmbeddings godoc
+// @Summary      Rebuild wiki embedding index
+// @Description  Rebuild persisted vector index for one page (slug) or the whole knowledge base
+// @Tags         Wiki
+// @Accept       json
+// @Produce      json
+// @Param        kb_id  path  string  true  "Knowledge base ID"
+// @Param        request body object false "optional slug"
+// @Success      200  {object}  types.WikiEmbeddingRebuildResult
+// @Failure      400  {object}  handler.WikiErrorResponse
+// @Failure      500  {object}  handler.WikiErrorResponse
+// @Security     Bearer
+// @Router       /knowledgebase/{kb_id}/wiki/embeddings/rebuild [post]
+func (h *WikiPageHandler) RebuildEmbeddings(c *gin.Context) {
+	kbID, _, err := h.validateWikiKB(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	var req struct {
+		Slug string `json:"slug"`
+	}
+	if c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+	slug := strings.TrimSpace(req.Slug)
+	if slug == "" {
+		slug = strings.TrimSpace(c.Query("slug"))
+	}
+	rebuilder, ok := h.wikiService.(interface {
+		RebuildWikiEmbeddingIndex(ctx context.Context, kbID, slug string) (*types.WikiEmbeddingRebuildResult, error)
+	})
+	if !ok {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "wiki embedding index is not supported"})
+		return
+	}
+	result, err := rebuilder.RebuildWikiEmbeddingIndex(c.Request.Context(), kbID, slug)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if stderrors.Is(err, context.Canceled) || stderrors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusRequestTimeout
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 // Lint godoc
 // @Summary      Run wiki lint
 // @Description  Perform a comprehensive health check on the wiki

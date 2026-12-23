@@ -291,6 +291,57 @@ type WikiPageSearchCandidate struct {
 	ContentExcerpt  string      `json:"content_excerpt"`
 }
 
+// Wiki 页面向量索引状态（P4-A，独立表 wiki_page_embeddings）。
+const (
+	WikiEmbeddingStatusPending  = "pending"
+	WikiEmbeddingStatusIndexing = "indexing"
+	WikiEmbeddingStatusReady    = "ready"
+	WikiEmbeddingStatusFailed   = "failed"
+)
+
+// WikiPageEmbedding 是 Wiki 页面切片的持久化向量索引记录，一份切片一行。
+// 采用独立表（方案 B）避免复用 chunks 时受 knowledges 元数据 join 与检索引擎
+// 多租户隔离约束；页面归档/删除时同步清理。
+type WikiPageEmbedding struct {
+	ID              string    `json:"id"                gorm:"primaryKey;type:varchar(80)"`
+	TenantID        uint64    `json:"tenant_id"         gorm:"not null;index:idx_wiki_emb_page,priority:1"`
+	KnowledgeBaseID string    `json:"knowledge_base_id" gorm:"type:varchar(36);not null;index:idx_wiki_emb_kb_model,priority:1"`
+	PageID          string    `json:"page_id"           gorm:"type:varchar(36);not null;index:idx_wiki_emb_page,priority:2"`
+	Slug            string    `json:"slug"              gorm:"type:varchar(255);not null;default:''"`
+	PageVersion     int       `json:"page_version"      gorm:"not null;default:0"`
+	ChunkIndex      int       `json:"chunk_index"       gorm:"not null;default:0"`
+	Content         string    `json:"content"           gorm:"type:text;not null;default:''"`
+	ContentHash     string    `json:"content_hash"      gorm:"type:varchar(64);not null;default:''"`
+	ModelID         string    `json:"model_id"          gorm:"type:varchar(128);not null;default:'';index:idx_wiki_emb_kb_model,priority:2"`
+	Dims            int       `json:"dims"              gorm:"not null;default:0;index:idx_wiki_emb_kb_model,priority:3"`
+	Status          string    `json:"status"            gorm:"type:varchar(16);not null;default:'pending'"`
+	Error           string    `json:"error"             gorm:"type:text;not null;default:''"`
+	Vector          []byte    `json:"-"                 gorm:"type:bytea"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// TableName 指定表名。
+func (WikiPageEmbedding) TableName() string { return "wiki_page_embeddings" }
+
+// WikiPageEmbeddingHit 是向量召回命中页面的聚合结果（同页多切片取最高分）。
+type WikiPageEmbeddingHit struct {
+	PageID          string  `json:"page_id"`
+	KnowledgeBaseID string  `json:"knowledge_base_id"`
+	Slug            string  `json:"slug"`
+	Score           float64 `json:"score"`
+}
+
+// WikiEmbeddingRebuildResult 是重建 Wiki 向量索引任务的处理结果。
+type WikiEmbeddingRebuildResult struct {
+	KnowledgeBaseID string   `json:"knowledge_base_id"`
+	Slug            string   `json:"slug,omitempty"`
+	Pages           int      `json:"pages"`
+	Chunks          int      `json:"chunks"`
+	Failed          int      `json:"failed"`
+	Errors          []string `json:"errors,omitempty"`
+}
+
 // WikiPageDetail adds display titles to the page detail response without
 // persisting them or loading backlink content.
 type WikiPageDetail struct {

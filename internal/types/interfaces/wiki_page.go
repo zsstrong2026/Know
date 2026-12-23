@@ -270,6 +270,21 @@ type WikiPageService interface {
 }
 
 // WikiPageRepository defines the wiki page data persistence interface.
+// WikiPageEmbeddingRepository 管理 Wiki 页面独立向量索引（P4-A 方案 B）。
+type WikiPageEmbeddingRepository interface {
+	// ReplacePageEmbeddings 事务内覆盖写入某页面的全部切片索引。
+	ReplacePageEmbeddings(ctx context.Context, pageID string, rows []*types.WikiPageEmbedding) error
+	// DeleteByPageID 清理页面全部切片索引。
+	DeleteByPageID(ctx context.Context, tenantID uint64, pageID string) error
+	// DeleteByKnowledgeBaseID 清理知识库下所有 Wiki 向量索引。
+	DeleteByKnowledgeBaseID(ctx context.Context, tenantID uint64, kbID string) error
+	// RankPagesByVector 在指定知识库范围内按余弦相似度召回页面（同页多切片取最高分）。
+	RankPagesByVector(
+		ctx context.Context, kbIDs []string, queryVector []float32,
+		modelID string, minScore float64, limit int,
+	) ([]*types.WikiPageEmbeddingHit, error)
+}
+
 type WikiPageRepository interface {
 	// Create inserts a new wiki page record.
 	Create(ctx context.Context, page *types.WikiPage) error

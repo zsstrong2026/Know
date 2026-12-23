@@ -34,22 +34,22 @@
 
 **目标：** 将当前「有界候选嵌入重排」升级为面向大库的持久化向量索引检索，同时保留关键字召回与降级回退。
 
-- [ ] **A1 索引方案选型（架构评估）**
+- [x] **A1 索引方案选型（架构评估）**
   - 对比并输出 ADR：
     - 方案 A：复用现有 `chunks` + `ChunkTypeWikiPage` 与检索向量引擎，索引键 `wp-<pageID>-<n>`，解决检索链路对 `knowledges` 的元数据 join 要求；
     - 方案 B：独立 Wiki 向量表/索引命名空间 + 检索适配层，页面与片段元数据独立存储。
   - 明确权限过滤、多租户隔离、维度变更与检索降级的统一口径。
-- [ ] **A2 索引存储与迁移**
+- [x] **A2 索引存储与迁移**
   - 按选定方案新增迁移（PG `versioned` 与 SQLite 同步新增并更新 SQLite 迁移断言测试）。
   - 定义片段切分、内容哈希、模型/维度记录、状态（pending / indexing / ready / failed）。
-- [ ] **A3 页面生命周期同步**
+- [x] **A3 页面生命周期同步**
   - 在 Wiki 页面创建、内容更新、自动链接改写（不改变语义时可跳过）、归档/删除、页面重命名、知识库删除时同步更新/清理索引。
   - 支持重建索引任务（单页 / 单 KB / 全量后台任务）与取消、失败重试。
-- [ ] **A4 混合检索升级**
+- [x] **A4 混合检索升级**
   - `SearchPagesAcrossHybrid` / `SearchPagesHybrid` 接入向量召回 + 关键字召回融合，移除“最近 300 页”候选上限；仍保留嵌入模型不可用时的关键字回退。
   - 检索结果附带 `match_type` 与 `score`，Agent `wiki_search`、`/wiki-search`、单库搜索统一使用新链路。
   - 作用域过滤（文档/标签/跨 KB/组织共享）与现有权限模型保持一致。
-- [ ] **A5 评测与验收**
+- [x] **A5 评测与验收**
   - 构建 Wiki 检索评测集（查询 → 期望页面），记录关键字 / 混合 / 向量召回率对比。
   - 验收标准：
     1. 超过当前候选上限的大库中，语义相关但无字面命中的页面可被召回；
@@ -132,7 +132,7 @@
 ## 四、总验收清单
 
 - [x] P4-0：标准模式与 Lite 编译全链路冒烟通过；浏览器回归可运行。
-- [ ] P4-A：Wiki 全量向量索引生效，大库语义召回达标，索引生命周期一致，回退可用。
+- [x] P4-A：Wiki 全量向量索引生效，大库语义召回达标，索引生命周期一致，回退可用。
 - [ ] P4-B：编译图谱检索加权可配置生效，关闭/无标记时行为不变。
 - [ ] P4-C：消费效果指标可采集、可聚合、可展示，租户隔离。
 - [ ] P4-D：真实模型、真实文件样本、完整 GraphRAG 对话链路与标准模式回归通过。
@@ -160,3 +160,28 @@
 - Docker Linux 容器 `go test -tags anydoc ./internal/application/service/compile/ -run TestParseCompileFilesRealDocuments`：**通过**（真实 DOCX 提取 `Fixture Document` / `Plain paragraph`，真实 PDF 提取 `Compile material: Product A price 100 CNY`）。
 - 前端 `npm run type-check`：本次改动无新增报错（仍有既有 workbench `MeetingDetail.vue` / `TodoDateBoard.vue` 报错）。
 - 回归中发现并修复：`SchemaEditor.vue` 在保存后后端将空 `relations` 序列化为 `null` 时渲染异常，已归一化为数组。
+
+---
+
+## 六、P4-A 实施与验证记录（2026-12-23）
+
+### 交付内容
+
+- **ADR**：[wiki-vector-index-adr.md](../../design/wiki-vector-index-adr.md)，对比方案 A/B 后采纳方案 B（独立 `wiki_page_embeddings` 表 + 检索适配层），明确权限、多租户、模型/维度与降级口径。
+- **迁移**：PostgreSQL `000215_wiki_embeddings.up/down.sql`、SQLite `000112_wiki_embeddings.up/down.sql`，并更新 SQLite 迁移断言表清单与版本（111 → 112）。
+- **存储与召回**：`internal/application/repository/wiki_page_embedding.go`（页面切片覆盖写入、清理、向量召回；PG 有 pgvector 时走 `halfvec` 库内排序，否则应用层余弦排序）。
+- **生命周期与重建**：`internal/application/service/wiki_embedding_index.go`、`wiki_page.go` 生命周期钩子（创建/更新/归档/删除/重命名/知识库删除同步替换或清理；自动链接改写跳过）；`RebuildWikiEmbeddingIndex` 支持单页 / 整库分页重建、上下文取消与单页失败重试一次。
+- **检索升级**：`wiki_search_hybrid.go` 接入持久化向量召回 + 关键字融合，保留 `keyword / semantic / hybrid` 与分数，嵌入模型或索引不可用时回退关键字。
+- **接口**：`POST /api/v1/knowledgebase/:kb_id/wiki/embeddings/rebuild`（可选 `slug`），沿用 Wiki 写权限与 KB 访问控制。
+
+### 验证结果
+
+- `go test ./internal/application/service/ -run "TestWiki"`：**通过**。
+  - `TestWikiVectorIndexRemovesCandidateWindow`：321 页大库中最早创建的语义相关页面被召回（无字面命中）。
+  - `TestWikiVectorIndexLifecycleAndRebuild`：内容更新后旧语义不再命中；归档/删除无幽灵结果；删除索引后重建恢复。
+  - `TestWikiHybridFallbackWhenEmbedUnavailable`：查询嵌入失败或模型缺失时回退关键字且不报错。
+  - `TestWikiHybridSearchEvaluationSetRecall`：固定评测集 `keyword=3/4`、`hybrid=4/4`。
+- `go test ./internal/database/ -run "Test.*Migration|TestSQLite|TestVersioned"`：**通过**（SQLite 迁移到 112）。
+- `go test ./internal/router/ -run Wiki`、`go test ./internal/handler/ -run Wiki`、`go test ./internal/application/repository/ -run "TestWiki|TestDeleteByKnowledgeBaseID"`：**通过**。
+- `scripts/compile_e2e/run_standard.ps1`：**通过**（标准模式 PG 完整迁移至 215 并跑通编译全链路）。
+- 说明：重建接口当前为请求内执行的任务（可随请求取消、逐页重试并返回失败明细）；异步后台调度可复用 `RebuildWikiEmbeddingIndex`，本次未引入新队列类型。

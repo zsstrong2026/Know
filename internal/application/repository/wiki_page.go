@@ -1470,7 +1470,18 @@ func (r *wikiPageRepository) deleteByTenantAndKnowledgeBase(
 func (r *wikiPageRepository) DeleteByKnowledgeBaseID(
 	ctx context.Context, tenantID uint64, kbID string,
 ) error {
-	return r.deleteByTenantAndKnowledgeBase(ctx, tenantID, kbID, &types.WikiPage{})
+	if err := r.deleteByTenantAndKnowledgeBase(ctx, tenantID, kbID, &types.WikiPage{}); err != nil {
+		return err
+	}
+	// 知识库删除时同步清理 Wiki 页面向量索引；旧测试库未建该表时跳过，保持兼容。
+	if kbID != "" && r.db.Migrator().HasTable(&types.WikiPageEmbedding{}) {
+		if err := r.db.WithContext(ctx).
+			Where("tenant_id = ? AND knowledge_base_id = ?", tenantID, kbID).
+			Delete(&types.WikiPageEmbedding{}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeleteFoldersByKnowledgeBaseID soft-deletes all wiki folders in a knowledge

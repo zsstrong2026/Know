@@ -312,6 +312,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewDataSourceRepository))
 	must(container.Provide(repository.NewSyncLogRepository))
 	must(container.Provide(repository.NewWikiPageRepository))
+	must(container.Provide(repository.NewWikiPageEmbeddingRepository))
 	must(container.Provide(repository.NewCompileRepository))
 	must(container.Provide(repository.NewMemoryRepository))
 	// 工作台条目仓储（P0-4b spike：仅条目内容读写）
@@ -1738,9 +1739,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			svc.SetSkillStatusProvider(adapter)
 		}
 	}))
-	// Wiki 混合语义检索：注入模型服务（可为空，为空时自动回退关键字检索）。
-	must(container.Invoke(func(wikiSvc interfaces.WikiPageService, modelSvc interfaces.ModelService) {
+	// Wiki 混合语义检索：注入模型服务与持久化向量索引仓储（为空时自动回退关键字检索）。
+	must(container.Invoke(func(
+		wikiSvc interfaces.WikiPageService,
+		modelSvc interfaces.ModelService,
+		wikiEmbeddingRepo interfaces.WikiPageEmbeddingRepository,
+	) {
 		service.SetWikiPageModelService(wikiSvc, modelSvc)
+		service.SetWikiPageEmbeddingRepository(wikiSvc, wikiEmbeddingRepo)
 	}))
 	// MCP compile 工具组：给 MCP 服务端注入知识编译服务（工具本身在 NewServer 已注册）。
 	must(container.Invoke(func(srv *mcpserver.Server, compileSvc interfaces.CompileService) {
