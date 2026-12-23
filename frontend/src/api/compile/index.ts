@@ -4,6 +4,7 @@ import type {
   CompileAssetDetail,
   CompileAssetRevision,
   CompileEntity,
+  CompileGraphResponse,
   CompileInstanceFilter,
   CompileInstanceListResponse,
   CompileRelation,
@@ -200,6 +201,16 @@ export function listCompileEntities(assetId: string, filter: CompileInstanceFilt
     `/api/v1/compile/assets/${encodeURIComponent(assetId)}/entities`,
     { params: buildFilterQuery(filter) },
   )
+}
+
+/** 图谱探索视图：返回资产工作区的节点、边与属性 */
+export function getCompileGraph(assetId: string, params: { status?: string; limit?: number } = {}) {
+  const query: Record<string, string | number> = {}
+  if (params.status) query.status = params.status
+  if (params.limit) query.limit = params.limit
+  return get<CompileGraphResponse>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}/graph`, {
+    params: query,
+  })
 }
 
 export function listCompileRelations(assetId: string, filter: CompileInstanceFilter = {}) {

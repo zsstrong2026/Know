@@ -10,9 +10,11 @@ const skills = ref<CompileSkill[]>([])
 const selectedAssetId = ref('')
 const busy = ref(false)
 
-// 只有已发布的本体实例资产才能生成轻量指令包
+// 只有已发布的实例资产（本体实例 / 知识图谱）才能生成轻量指令包
 const publishedOntologyAssets = computed(() =>
-  props.assets.filter((a) => a.kind === 'ontology' && a.status === 'published'),
+  props.assets.filter(
+    (a) => (a.kind === 'ontology' || a.kind === 'knowledge_graph') && a.status === 'published',
+  ),
 )
 
 const loadSkills = async () => {
@@ -61,7 +63,7 @@ defineExpose({ loadSkills })
     <div class="skill-desc">仅含 SKILL.md，说明如何通过 MCP / REST 工具查询已发布资产；离线数据请导出 ZIP。</div>
     <div class="skill-form">
       <select v-model="selectedAssetId" class="input select">
-        <option value="">选择已发布本体实例资产</option>
+        <option value="">选择已发布实例资产</option>
         <option v-for="asset in publishedOntologyAssets" :key="asset.id" :value="asset.id">
           {{ asset.name }}（v{{ asset.current_version }}）
         </option>

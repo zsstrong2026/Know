@@ -631,7 +631,8 @@ func (s *Service) RemoveSource(ctx context.Context, sourceID string) error {
 // ---- 任务 ----
 
 func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.CreateCompileRunRequest) (*types.CompileRun, error) {
-	if _, err := s.requireSpace(ctx, spaceID); err != nil {
+	space, err := s.requireSpace(ctx, spaceID)
+	if err != nil {
 		return nil, err
 	}
 	if req == nil {
@@ -645,14 +646,27 @@ func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.Crea
 	if template == "" {
 		template = types.CompileTemplateOntology
 	}
-	if template != types.CompileTemplateOntology {
-		return nil, compileBadRequest("only ontology template is supported in P0")
-	}
-	if runType == types.CompileRunTypePlan && strings.TrimSpace(req.Prompt) == "" {
-		return nil, compileBadRequest("prompt is required for plan")
-	}
-	if runType == types.CompileRunTypeBuild && strings.TrimSpace(req.TargetAssetID) == "" {
-		return nil, compileBadRequest("target_asset_id is required for build")
+	targetAssetID := strings.TrimSpace(req.TargetAssetID)
+	switch template {
+	case types.CompileTemplateOntology:
+		if runType == types.CompileRunTypePlan && strings.TrimSpace(req.Prompt) == "" {
+			return nil, compileBadRequest("prompt is required for plan")
+		}
+		if runType == types.CompileRunTypeBuild && targetAssetID == "" {
+			return nil, compileBadRequest("target_asset_id is required for build")
+		}
+	case types.CompileTemplateGraph:
+		// 知识图谱模板直接构建图谱资产，不需要 Plan 生成 Schema。
+		if runType != types.CompileRunTypeBuild {
+			return nil, compileBadRequest("graph template only supports build runs")
+		}
+		asset, err := s.ensureGraphAsset(ctx, space, req)
+		if err != nil {
+			return nil, err
+		}
+		targetAssetID = asset.ID
+	default:
+		return nil, compileBadRequest("unsupported template")
 	}
 	caller := compileCaller(ctx)
 	now := time.Now()
@@ -664,7 +678,7 @@ func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.Crea
 		Template:      template,
 		Prompt:        req.Prompt,
 		InputSchema:   req.InputSchema,
-		TargetAssetID: strings.TrimSpace(req.TargetAssetID),
+		TargetAssetID: targetAssetID,
 		ModelID:       strings.TrimSpace(req.ModelID),
 		Status:        types.CompileRunStatusQueued,
 		Progress:      mustJSON(types.CompileProgress{Stage: "queued"}),

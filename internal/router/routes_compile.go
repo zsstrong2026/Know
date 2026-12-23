@@ -49,6 +49,7 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		// 实例
 		compileRead.GET("/assets/:id/entities", g.Viewer(), h.ListEntities)
 		compileRead.GET("/assets/:id/relations", g.Viewer(), h.ListRelations)
+		compileRead.GET("/assets/:id/graph", g.Viewer(), h.GetAssetGraph)
 		compile.PATCH("/entities/:id", g.Contributor(), h.UpdateEntityDraft)
 		compile.PATCH("/relations/:id", g.Contributor(), h.UpdateRelationDraft)
 		compile.POST("/assets/:id/review", g.Contributor(), h.ReviewInstances)

@@ -25,9 +25,13 @@ const (
 	CompileRunStatusCancelled = "cancelled"
 
 	CompileTemplateOntology = "ontology"
+	// CompileTemplateGraph 是独立 PostgreSQL 知识图谱模板（不依赖 Neo4j）。
+	CompileTemplateGraph = "graph"
 
 	CompileAssetKindOntologySchema = "ontology_schema"
 	CompileAssetKindOntology       = "ontology"
+	// CompileAssetKindKnowledgeGraph 是知识图谱资产（工作区实例 + 发布快照，与本体共用表）。
+	CompileAssetKindKnowledgeGraph = "knowledge_graph"
 
 	CompileAssetStatusDraft     = "draft"
 	CompileAssetStatusPublished = "published"
@@ -473,6 +477,51 @@ type CompileExportResult struct {
 	Filename    string
 	ContentType string
 	Data        []byte
+}
+
+// CompileGraphQuery 是图谱探索视图查询条件。
+type CompileGraphQuery struct {
+	Status string `json:"status,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
+// CompileGraphNode 是图谱视图中的节点（来自工作区实体）。
+type CompileGraphNode struct {
+	ID           string      `json:"id"`
+	StableKey    string      `json:"stable_key"`
+	EntityType   string      `json:"entity_type"`
+	Name         string      `json:"name"`
+	Label        string      `json:"label"`
+	Properties   JSON        `json:"properties"`
+	QualityFlags StringArray `json:"quality_flags,omitempty"`
+	ReviewStatus string      `json:"review_status"`
+	Confidence   float64     `json:"confidence"`
+	Degree       int         `json:"degree"`
+}
+
+// CompileGraphEdge 是图谱视图中的边（来自工作区关系）。
+type CompileGraphEdge struct {
+	ID           string  `json:"id"`
+	StableKey    string  `json:"stable_key"`
+	RelationType string  `json:"relation_type"`
+	Name         string  `json:"name"`
+	Label        string  `json:"label"`
+	Source       string  `json:"source"`
+	Target       string  `json:"target"`
+	Properties   JSON    `json:"properties"`
+	ReviewStatus string  `json:"review_status"`
+	Confidence   float64 `json:"confidence"`
+}
+
+// CompileGraphResponse 是图谱探索视图响应。
+type CompileGraphResponse struct {
+	AssetID    string              `json:"asset_id"`
+	AssetName  string              `json:"asset_name"`
+	AssetKind  string              `json:"asset_kind"`
+	Nodes      []*CompileGraphNode `json:"nodes"`
+	Edges      []*CompileGraphEdge `json:"edges"`
+	TotalNodes int                 `json:"total_nodes"`
+	TotalEdges int                 `json:"total_edges"`
 }
 
 // CompileQueryRequest 是已发布资产查询请求（Agent / MCP / REST 共用）。

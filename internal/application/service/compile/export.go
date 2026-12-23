@@ -48,8 +48,8 @@ func (s *Service) ExportAsset(ctx context.Context, assetID, format string) (*typ
 func (s *Service) loadPublishedSnapshots(
 	ctx context.Context, asset *types.CompileAsset,
 ) (*types.CompileAssetRevision, []*types.CompileEntityRevision, []*types.CompileRelationRevision, error) {
-	if asset.Kind != types.CompileAssetKindOntology {
-		return nil, nil, nil, compileBadRequest("zip export requires an ontology instance asset")
+	if !isCompileInstanceKind(asset.Kind) {
+		return nil, nil, nil, compileBadRequest("export requires an instance asset")
 	}
 	if asset.Status != types.CompileAssetStatusPublished || asset.CurrentVersion <= 0 {
 		return nil, nil, nil, compileConflict("publish the asset before exporting")
@@ -67,6 +67,14 @@ func (s *Service) loadPublishedSnapshots(
 		return nil, nil, nil, err
 	}
 	return revision, entities, relations, nil
+}
+
+// loadAssetSchemaOptional 读取资产 Schema；知识图谱资产没有独立 Schema，返回空 Schema。
+func (s *Service) loadAssetSchemaOptional(ctx context.Context, asset *types.CompileAsset) (*types.CompileSchema, error) {
+	if asset.Kind == types.CompileAssetKindKnowledgeGraph {
+		return &types.CompileSchema{}, nil
+	}
+	return s.loadAssetSchema(ctx, asset)
 }
 
 func (s *Service) loadAssetSchema(ctx context.Context, asset *types.CompileAsset) (*types.CompileSchema, error) {
@@ -93,7 +101,7 @@ func (s *Service) exportZIP(ctx context.Context, asset *types.CompileAsset) (*ty
 	if err != nil {
 		return nil, err
 	}
-	schema, err := s.loadAssetSchema(ctx, asset)
+	schema, err := s.loadAssetSchemaOptional(ctx, asset)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +251,7 @@ func (s *Service) exportJSON(ctx context.Context, asset *types.CompileAsset) (*t
 	if err != nil {
 		return nil, err
 	}
-	schema, err := s.loadAssetSchema(ctx, asset)
+	schema, err := s.loadAssetSchemaOptional(ctx, asset)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +276,7 @@ func (s *Service) exportJSON(ctx context.Context, asset *types.CompileAsset) (*t
 }
 
 func (s *Service) exportYAML(ctx context.Context, asset *types.CompileAsset) (*types.CompileExportResult, error) {
-	schema, err := s.loadAssetSchema(ctx, asset)
+	schema, err := s.loadAssetSchemaOptional(ctx, asset)
 	if err != nil {
 		return nil, err
 	}

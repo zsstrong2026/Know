@@ -11,7 +11,12 @@ const emit = defineEmits<{
   (e: 'remove', asset: CompileAsset): void
 }>()
 
-const kindLabel = (kind: string) => (kind === 'ontology_schema' ? '本体 Schema' : '本体实例')
+const kindLabel = (kind: string) => {
+  if (kind === 'ontology_schema') return '本体 Schema'
+  if (kind === 'knowledge_graph') return '知识图谱'
+  return '本体实例'
+}
+const isInstanceKind = (kind: string) => kind === 'ontology' || kind === 'knowledge_graph'
 const statusLabel = (status: string) => {
   if (status === 'published') return '已发布'
   if (status === 'offline') return '已下线'
@@ -59,14 +64,14 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
           下线
         </button>
         <button
-          v-if="asset.kind === 'ontology' && asset.status === 'published'"
+          v-if="isInstanceKind(asset.kind) && asset.status === 'published'"
           class="btn small success"
           @click="emit('export', asset, 'zip')"
         >
           导出 ZIP
         </button>
         <button
-          v-if="asset.kind === 'ontology' && asset.status === 'published'"
+          v-if="isInstanceKind(asset.kind) && asset.status === 'published'"
           class="btn small"
           @click="emit('export', asset, 'ttl')"
         >

@@ -36,6 +36,7 @@ import InstanceReviewTable from './components/InstanceReviewTable.vue'
 import AssetList from './components/AssetList.vue'
 import AssetRevisionDrawer from './components/AssetRevisionDrawer.vue'
 import CompileSkillPanel from './components/CompileSkillPanel.vue'
+import CompileGraphView from './components/CompileGraphView.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,6 +50,9 @@ const activeRun = ref<CompileRun | null>(null)
 const selectedAsset = ref<CompileAsset | null>(null)
 const selectedDetail = ref<CompileAssetDetail | null>(null)
 const reviewAssetId = ref('')
+// 实例资产中间区视图：实例审阅 / 图谱探索（P1-C）
+const middleMode = ref<'review' | 'graph'>('review')
+const reviewLocate = ref<{ entityType?: string; query?: string; token?: number } | null>(null)
 const revisionsVisible = ref(false)
 const revisionsAssetId = ref('')
 let pollTimer: number | null = null
@@ -123,8 +127,23 @@ const pollRun = (runId: string) => {
   }, 1500)
 }
 
-const submitPlan = async (payload: { prompt: string; inputSchema?: string }) => {
+const submitPlan = async (payload: {
+  template: 'ontology' | 'graph'
+  prompt: string
+  inputSchema?: string
+}) => {
   try {
+    if (payload.template === 'graph') {
+      const run = await createCompileRun(spaceId.value, {
+        type: 'build',
+        template: 'graph',
+        prompt: payload.prompt,
+      })
+      activeRun.value = run
+      MessagePlugin.success('已创建知识图谱构建任务')
+      pollRun(run.id)
+      return
+    }
     let inputSchema: unknown
     if (payload.inputSchema) {
       try {
@@ -145,6 +164,11 @@ const submitPlan = async (payload: { prompt: string; inputSchema?: string }) => 
   } catch (e: any) {
     MessagePlugin.error(e?.message || '创建任务失败')
   }
+}
+
+const locateInstance = (payload: { entityType: string; query: string }) => {
+  middleMode.value = 'review'
+  reviewLocate.value = { ...payload, token: Date.now() }
 }
 
 const cancelRun = async (runId: string) => {
@@ -227,8 +251,10 @@ const openAsset = async (asset: CompileAsset) => {
     const detail = await getCompileAsset(asset.id)
     selectedAsset.value = detail.asset
     selectedDetail.value = detail
-    if (detail.asset.kind === 'ontology') {
+    if (detail.asset.kind === 'ontology' || detail.asset.kind === 'knowledge_graph') {
       reviewAssetId.value = detail.asset.id
+      middleMode.value = detail.asset.kind === 'knowledge_graph' ? 'graph' : 'review'
+      reviewLocate.value = null
     } else {
       reviewAssetId.value = ''
     }
@@ -453,11 +479,39 @@ onUnmounted(stopPolling)
         <div v-else-if="reviewAssetId" class="panel">
           <div class="panel-head">
             <div>
-              <div class="panel-title">实例审阅</div>
-              <div class="panel-sub">仅已通过实例会进入发布快照；属性编辑需先保存草稿</div>
+              <div class="panel-title">{{ middleMode === 'graph' ? '图谱探索' : '实例审阅' }}</div>
+              <div class="panel-sub">
+                {{
+                  middleMode === 'graph'
+                    ? '展示节点、关系与属性，点击节点可定位到实例列表'
+                    : '仅已通过实例会进入发布快照；属性编辑需先保存草稿'
+                }}
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button
+                class="btn"
+                :class="{ primary: middleMode === 'review' }"
+                @click="middleMode = 'review'"
+              >
+                实例审阅
+              </button>
+              <button
+                class="btn"
+                :class="{ primary: middleMode === 'graph' }"
+                @click="middleMode = 'graph'"
+              >
+                图谱视图
+              </button>
             </div>
           </div>
-          <InstanceReviewTable :asset-id="reviewAssetId" @publish="publishInstances" />
+          <InstanceReviewTable
+            v-if="middleMode === 'review'"
+            :asset-id="reviewAssetId"
+            :locate="reviewLocate"
+            @publish="publishInstances"
+          />
+          <CompileGraphView v-else :asset-id="reviewAssetId" @locate="locateInstance" />
         </div>
         <div v-else class="panel empty-panel">
           从右侧资产列表打开一个 Schema 草稿或本体实例资产开始审阅。

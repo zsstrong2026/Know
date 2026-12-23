@@ -128,7 +128,7 @@ export interface CompileAsset {
   id: string
   tenant_id: number
   space_id: string
-  kind: 'ontology_schema' | 'ontology'
+  kind: 'ontology_schema' | 'ontology' | 'knowledge_graph'
   schema_asset_id: string
   name: string
   description: string
@@ -250,4 +250,41 @@ export interface CompileInstanceFilter {
   source_doc_id?: string
   page?: number
   page_size?: number
+}
+
+/** 图谱探索视图数据（P1-C） */
+export interface CompileGraphNode {
+  id: string
+  stable_key: string
+  entity_type: string
+  name: string
+  label: string
+  properties: Record<string, unknown>
+  quality_flags?: string[]
+  review_status: 'pending' | 'approved' | 'rejected' | string
+  confidence: number
+  degree: number
+}
+
+export interface CompileGraphEdge {
+  id: string
+  stable_key: string
+  relation_type: string
+  name: string
+  label: string
+  source: string
+  target: string
+  properties: Record<string, unknown>
+  review_status: string
+  confidence: number
+}
+
+export interface CompileGraphResponse {
+  asset_id: string
+  asset_name: string
+  asset_kind: string
+  nodes: CompileGraphNode[]
+  edges: CompileGraphEdge[]
+  total_nodes: number
+  total_edges: number
 }

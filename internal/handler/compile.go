@@ -406,6 +406,20 @@ func (h *CompileHandler) ReviewInstances(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"reviewed": count})
 }
 
+// GetAssetGraph 返回资产工作区图谱（节点、边与属性），供图谱探索视图使用（P1-C）。
+func (h *CompileHandler) GetAssetGraph(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "200"))
+	resp, err := h.svc.GetAssetGraph(c.Request.Context(), c.Param("id"), types.CompileGraphQuery{
+		Status: strings.TrimSpace(c.Query("status")),
+		Limit:  limit,
+	})
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
 // MergeEntities 把两条同类型实体合并为一条（P1-B）。
 func (h *CompileHandler) MergeEntities(c *gin.Context) {
 	var req types.MergeCompileEntitiesRequest

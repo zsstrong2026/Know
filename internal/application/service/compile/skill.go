@@ -45,8 +45,8 @@ func (s *Service) GenerateSkill(
 	if asset.SpaceID != spaceID {
 		return nil, compileNotFound("compile asset not found")
 	}
-	if asset.Kind != types.CompileAssetKindOntology {
-		return nil, compileBadRequest("lightweight skill requires an ontology instance asset")
+	if !isCompileInstanceKind(asset.Kind) {
+		return nil, compileBadRequest("lightweight skill requires an instance asset")
 	}
 	if s.skillRegistrar == nil {
 		return nil, compileBadRequest("skill catalog is not configured")

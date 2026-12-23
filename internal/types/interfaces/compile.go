@@ -49,6 +49,8 @@ type CompileService interface {
 	ReviewInstances(ctx context.Context, assetID string, req *types.ReviewCompileInstancesRequest) (int, error)
 	MergeEntities(ctx context.Context, assetID string, req *types.MergeCompileEntitiesRequest) (*types.MergeCompileEntitiesResponse, error)
 	SplitEntity(ctx context.Context, assetID string, req *types.SplitCompileEntityRequest) (*types.SplitCompileEntityResponse, error)
+	// GetAssetGraph 返回资产工作区图谱（节点、边、属性与度数），供图谱探索视图使用。
+	GetAssetGraph(ctx context.Context, assetID string, filter types.CompileGraphQuery) (*types.CompileGraphResponse, error)
 
 	// 导出
 	ExportAsset(ctx context.Context, assetID, format string) (*types.CompileExportResult, error)

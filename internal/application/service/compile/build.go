@@ -116,16 +116,27 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 	if err != nil || asset == nil {
 		return compileNotFound("target compile asset not found")
 	}
-	if asset.Kind != types.CompileAssetKindOntology {
-		return compileBadRequest("build target must be an ontology instance asset")
+	if !isCompileInstanceKind(asset.Kind) {
+		return compileBadRequest("build target must be an ontology or knowledge graph asset")
 	}
-	schemaAsset, err := s.repo.GetAsset(ctx, run.TenantID, asset.SchemaAssetID)
-	if err != nil || schemaAsset == nil {
-		return compileNotFound("schema asset not found")
+	isGraph := asset.Kind == types.CompileAssetKindKnowledgeGraph || run.Template == types.CompileTemplateGraph
+	if isGraph && asset.Kind != types.CompileAssetKindKnowledgeGraph {
+		return compileBadRequest("graph template requires a knowledge_graph asset")
 	}
-	schema, err := decodeSchema(schemaAsset.Content)
-	if err != nil {
-		return fmt.Errorf("decode ontology schema: %w", err)
+	var schema *types.CompileSchema
+	buildPrompt := ontologyBuildPrompt
+	if isGraph {
+		// 知识图谱模板不依赖 Schema 资产与 Neo4j，直接按自由实体 / 关系 Prompt 抽取。
+		buildPrompt = graphBuildPrompt
+	} else {
+		schemaAsset, err := s.repo.GetAsset(ctx, run.TenantID, asset.SchemaAssetID)
+		if err != nil || schemaAsset == nil {
+			return compileNotFound("schema asset not found")
+		}
+		schema, err = decodeSchema(schemaAsset.Content)
+		if err != nil {
+			return fmt.Errorf("decode ontology schema: %w", err)
+		}
 	}
 	docs, err := s.resolveSourceDocs(ctx, run.SpaceID)
 	if err != nil {
@@ -186,7 +197,7 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 		for i, doc := range batch {
 			i, doc := i, doc
 			g.Go(func() error {
-				results[i] = s.extractDocument(gctx, chatModel, schema, doc)
+				results[i] = s.extractDocument(gctx, chatModel, schema, buildPrompt, doc)
 				return nil
 			})
 		}
@@ -217,7 +228,7 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 	if s.runCancelled(ctx, run) {
 		return nil
 	}
-	entityCount, relationCount, err := s.reduceBuild(ctx, run, asset, space, allResults)
+	entityCount, relationCount, err := s.reduceBuild(ctx, run, asset, space, schema, allResults)
 	if err != nil {
 		return err
 	}
@@ -247,7 +258,7 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 }
 
 func (s *Service) extractDocument(
-	ctx context.Context, chatModel chat.Chat, schema *types.CompileSchema, doc *compileSourceDoc,
+	ctx context.Context, chatModel chat.Chat, schema *types.CompileSchema, buildPrompt string, doc *compileSourceDoc,
 ) *docExtraction {
 	docRef := compileSourceDocRef(doc.Knowledge)
 	out := &docExtraction{doc: doc, docRef: docRef}
@@ -266,10 +277,13 @@ func (s *Service) extractDocument(
 	for _, chunk := range chunks {
 		chunkNorm[chunk.ID] = NormalizeEvidenceText(chunk.Content)
 	}
-	schemaJSON, _ := json.Marshal(schema)
-	b.WriteString("本体 Schema：\n")
-	b.Write(schemaJSON)
-	b.WriteString("\n\n文档引用：")
+	if schema != nil {
+		schemaJSON, _ := json.Marshal(schema)
+		b.WriteString("本体 Schema：\n")
+		b.Write(schemaJSON)
+		b.WriteString("\n\n")
+	}
+	b.WriteString("文档引用：")
 	b.WriteString(docRef)
 	b.WriteString("\n\n文档内容：\n")
 	total := 0
@@ -292,7 +306,7 @@ func (s *Service) extractDocument(
 		return out
 	}
 	messages := []chat.Message{
-		{Role: "system", Content: ontologyBuildPrompt},
+		{Role: "system", Content: buildPrompt},
 		{Role: "user", Content: b.String()},
 	}
 	resp, err := chatModel.Chat(ctx, messages, compileBuildChatOptions())
@@ -618,13 +632,8 @@ type entityCandidate struct {
 
 func (s *Service) reduceBuild(
 	ctx context.Context, run *types.CompileRun, asset *types.CompileAsset,
-	space *types.CompileSpace, results []*docExtraction,
+	space *types.CompileSpace, schema *types.CompileSchema, results []*docExtraction,
 ) (int, int, error) {
-	schemaAsset, err := s.repo.GetAsset(ctx, run.TenantID, asset.SchemaAssetID)
-	if err != nil {
-		return 0, 0, err
-	}
-	schema, _ := decodeSchema(schemaAsset.Content)
 	allowedObjects := map[string]types.CompileObjectSchema{}
 	allowedRelations := map[string]types.CompileRelationSchema{}
 	if schema != nil {
@@ -648,8 +657,10 @@ func (s *Service) reduceBuild(
 			if e.Type == "" || e.Name == "" {
 				continue
 			}
-			if _, ok := allowedObjects[e.Type]; !ok {
-				continue
+			if len(allowedObjects) > 0 {
+				if _, ok := allowedObjects[e.Type]; !ok {
+					continue
+				}
 			}
 			key := CompileEntityStableKey(e.Type, e.Name)
 			sourceRefs, chunkRefs := normalizeEvidence(e.SourceRefs, e.ChunkRefs, res.docRef, res.chunkIDs)
@@ -806,8 +817,10 @@ func (s *Service) reduceBuild(
 			if rel.Type == "" || rel.SourceName == "" || rel.TargetName == "" {
 				continue
 			}
-			if _, ok := allowedRelations[rel.Type]; !ok {
-				continue
+			if len(allowedRelations) > 0 {
+				if _, ok := allowedRelations[rel.Type]; !ok {
+					continue
+				}
 			}
 			sourceKey, ok := resolveRelationEntityKey(rel.SourceType, rel.SourceName, entityByKey)
 			if !ok {

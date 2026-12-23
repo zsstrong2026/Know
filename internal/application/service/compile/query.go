@@ -130,7 +130,7 @@ func (s *Service) QueryAsset(
 		TotalRelations: len(filteredRelations),
 	}
 	if req.IncludeSchema {
-		schema, err := s.loadAssetSchema(ctx, asset)
+		schema, err := s.loadAssetSchemaOptional(ctx, asset)
 		if err != nil {
 			return nil, err
 		}

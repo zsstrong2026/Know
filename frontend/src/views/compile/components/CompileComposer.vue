@@ -4,9 +4,10 @@ import { MessagePlugin } from 'tdesign-vue-next'
 
 const props = defineProps<{ disabled?: boolean }>()
 const emit = defineEmits<{
-  (e: 'submit', payload: { prompt: string; inputSchema?: string }): void
+  (e: 'submit', payload: { template: 'ontology' | 'graph'; prompt: string; inputSchema?: string }): void
 }>()
 
+const template = ref<'ontology' | 'graph'>('ontology')
 const prompt = ref('')
 const schemaText = ref('')
 const schemaFileName = ref('')
@@ -27,21 +28,24 @@ const onFileChange = async (event: Event) => {
 
 const submit = () => {
   const value = prompt.value.trim()
-  if (!value) {
+  // 知识图谱模板直接构建图谱，不要求填写目标；本体语义模板需要业务目标
+  if (template.value === 'ontology' && !value) {
     MessagePlugin.warning('请输入编译目标')
     return
   }
   let inputSchema: string | undefined
-  const rawSchema = schemaText.value.trim()
-  if (rawSchema) {
-    try {
-      JSON.parse(rawSchema)
-      inputSchema = rawSchema
-    } catch {
-      MessagePlugin.warning('Schema 约束不是合法 JSON，已忽略')
+  if (template.value === 'ontology') {
+    const rawSchema = schemaText.value.trim()
+    if (rawSchema) {
+      try {
+        JSON.parse(rawSchema)
+        inputSchema = rawSchema
+      } catch {
+        MessagePlugin.warning('Schema 约束不是合法 JSON，已忽略')
+      }
     }
   }
-  emit('submit', { prompt: value, inputSchema })
+  emit('submit', { template: template.value, prompt: value, inputSchema })
 }
 
 const clear = () => {
@@ -55,17 +59,42 @@ const clear = () => {
   <div class="composer">
     <div class="composer-title">编译目标</div>
     <div class="template-row">
-      <span class="template-chip active">本体语义</span>
-      <span class="template-hint">按 Schema 抽取对象与关系实例，人工审阅后发布</span>
+      <button
+        class="template-chip"
+        :class="{ active: template === 'ontology' }"
+        :disabled="props.disabled"
+        @click="template = 'ontology'"
+      >
+        本体语义
+      </button>
+      <button
+        class="template-chip"
+        :class="{ active: template === 'graph' }"
+        :disabled="props.disabled"
+        @click="template = 'graph'"
+      >
+        知识图谱
+      </button>
+      <span class="template-hint">
+        {{
+          template === 'graph'
+            ? '直接从文档抽取实体与关系，不依赖 Neo4j，可图谱探索与审阅'
+            : '按 Schema 抽取对象与关系实例，人工审阅后发布'
+        }}
+      </span>
     </div>
     <textarea
       v-model="prompt"
       class="textarea"
       rows="5"
-      placeholder="用自然语言描述业务目标，例如：梳理设备维修手册中的设备、部件、故障与维修工单之间的关系"
+      :placeholder="
+        template === 'graph'
+          ? '可选：描述抽取关注点，例如：重点是产品、套餐、价格与竞品之间的关系'
+          : '用自然语言描述业务目标，例如：梳理设备维修手册中的设备、部件、故障与维修工单之间的关系'
+      "
       :disabled="props.disabled"
     />
-    <div class="schema-box">
+    <div v-if="template === 'ontology'" class="schema-box">
       <div class="schema-head">
         <span>可选：Schema 约束（JSON）</span>
         <label class="file-btn">
@@ -83,7 +112,9 @@ const clear = () => {
       <div v-if="schemaFileName" class="file-name">已选择：{{ schemaFileName }}</div>
     </div>
     <div class="composer-actions">
-      <button class="btn primary" :disabled="props.disabled" @click="submit">生成 Schema 提案</button>
+      <button class="btn primary" :disabled="props.disabled" @click="submit">
+        {{ template === 'graph' ? '构建知识图谱' : '生成 Schema 提案' }}
+      </button>
       <button class="btn" :disabled="props.disabled" @click="clear">清空</button>
     </div>
   </div>
@@ -108,9 +139,20 @@ const clear = () => {
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 12px;
+  background: #fff;
+  color: #4b5563;
+  border: 1px solid #d1d5db;
+  cursor: pointer;
+}
+.template-chip.active {
   background: #eff6ff;
   color: #2563eb;
-  border: 1px solid #bfdbfe;
+  border-color: #bfdbfe;
+  font-weight: 600;
+}
+.template-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .template-hint {
   font-size: 12px;

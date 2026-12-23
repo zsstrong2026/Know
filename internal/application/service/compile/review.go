@@ -47,6 +47,9 @@ func (s *Service) GetAsset(ctx context.Context, assetID string) (*types.CompileA
 	schemaAssetID := asset.ID
 	if asset.Kind == types.CompileAssetKindOntology {
 		schemaAssetID = asset.SchemaAssetID
+	} else if asset.Kind != types.CompileAssetKindOntologySchema {
+		// 知识图谱资产没有独立 Schema。
+		schemaAssetID = ""
 	}
 	if schemaAssetID != "" {
 		if schemaAsset, err := s.repo.GetAsset(ctx, asset.TenantID, schemaAssetID); err == nil && schemaAsset != nil {
@@ -131,7 +134,7 @@ func (s *Service) PublishAsset(
 	switch asset.Kind {
 	case types.CompileAssetKindOntologySchema:
 		return s.publishSchemaAsset(ctx, asset, req)
-	case types.CompileAssetKindOntology:
+	case types.CompileAssetKindOntology, types.CompileAssetKindKnowledgeGraph:
 		return s.publishOntologyAsset(ctx, asset, req)
 	default:
 		return nil, compileBadRequest("unsupported asset kind")
@@ -386,7 +389,7 @@ func (s *Service) RevertAsset(
 		}
 		return asset, nil
 	}
-	if asset.Kind == types.CompileAssetKindOntology {
+	if isCompileInstanceKind(asset.Kind) {
 		entitySnaps, err := s.repo.ListEntitySnapshots(ctx, asset.TenantID, asset.ID, revision.ID)
 		if err != nil {
 			return nil, err

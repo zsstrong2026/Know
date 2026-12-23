@@ -17,7 +17,7 @@ func (s *Service) exportTTL(ctx context.Context, asset *types.CompileAsset) (*ty
 	if err != nil {
 		return nil, err
 	}
-	schema, err := s.loadAssetSchema(ctx, asset)
+	schema, err := s.loadAssetSchemaOptional(ctx, asset)
 	if err != nil {
 		return nil, err
 	}

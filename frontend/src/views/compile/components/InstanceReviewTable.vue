@@ -12,11 +12,17 @@ import {
 } from '@/api/compile'
 import type { CompileEntity, CompileRelation } from '@/api/compile/types'
 
-const props = defineProps<{ assetId: string }>()
+const props = defineProps<{
+  assetId: string
+  /** 图谱视图联动：定位到指定类型 / 名称的实例 */
+  locate?: { entityType?: string; query?: string; token?: number } | null
+}>()
 const emit = defineEmits<{ (e: 'publish'): void }>()
 
 const tab = ref<'entity' | 'relation'>('entity')
 const statusFilter = ref('')
+const entityTypeFilter = ref('')
+const queryFilter = ref('')
 const page = ref(1)
 const pageSize = 50
 const total = ref(0)
@@ -34,6 +40,8 @@ const load = async () => {
   try {
     const filter = {
       status: statusFilter.value || undefined,
+      entity_type: entityTypeFilter.value.trim() || undefined,
+      query: queryFilter.value.trim() || undefined,
       page: page.value,
       page_size: pageSize,
     }
@@ -53,12 +61,25 @@ const load = async () => {
   }
 }
 
-watch([tab, statusFilter, () => props.assetId], () => {
+watch([tab, statusFilter, entityTypeFilter, queryFilter, () => props.assetId], () => {
   page.value = 1
   editingId.value = ''
   selectedEntityIds.value = []
   load()
 })
+
+watch(
+  () => props.locate,
+  (locate) => {
+    if (!locate) return
+    tab.value = 'entity'
+    entityTypeFilter.value = locate.entityType || ''
+    queryFilter.value = locate.query || ''
+    statusFilter.value = ''
+    page.value = 1
+    load()
+  },
+)
 
 const toggleSelectEntity = (id: string) => {
   const index = selectedEntityIds.value.indexOf(id)
@@ -202,6 +223,13 @@ onMounted(load)
           <option value="approved">已通过</option>
           <option value="rejected">已驳回</option>
         </select>
+        <input
+          v-if="tab === 'entity'"
+          v-model="entityTypeFilter"
+          class="input"
+          placeholder="类型筛选"
+        />
+        <input v-model="queryFilter" class="input" placeholder="名称/关键词" />
         <button class="btn" @click="load">刷新</button>
         <button
           v-if="tab === 'entity'"
