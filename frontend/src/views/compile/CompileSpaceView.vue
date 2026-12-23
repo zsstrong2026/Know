@@ -37,6 +37,7 @@ import AssetList from './components/AssetList.vue'
 import AssetRevisionDrawer from './components/AssetRevisionDrawer.vue'
 import CompileSkillPanel from './components/CompileSkillPanel.vue'
 import CompileGraphView from './components/CompileGraphView.vue'
+import CompileQualityReportDrawer from './components/CompileQualityReportDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -55,6 +56,10 @@ const middleMode = ref<'review' | 'graph'>('review')
 const reviewLocate = ref<{ entityType?: string; query?: string; token?: number } | null>(null)
 const revisionsVisible = ref(false)
 const revisionsAssetId = ref('')
+// 质量报告抽屉（P2-A）
+const qualityVisible = ref(false)
+const qualityAssetId = ref('')
+const qualityAssetName = ref('')
 let pollTimer: number | null = null
 
 const sourceForm = ref({
@@ -353,6 +358,12 @@ const openRevisions = (asset: CompileAsset) => {
   revisionsVisible.value = true
 }
 
+const openQuality = (asset: CompileAsset) => {
+  qualityAssetId.value = asset.id
+  qualityAssetName.value = asset.name
+  qualityVisible.value = true
+}
+
 const saveSchemaDraft = async (schema: CompileSchema) => {
   if (!selectedAsset.value) return
   try {
@@ -394,6 +405,12 @@ const publishInstances = async () => {
 onMounted(async () => {
   try {
     await Promise.all([loadSpace(), loadSources(), loadAssets(), loadKnowledgeBases()])
+    // 从行业模板一键创建后带 asset 参数进入，直接打开生成的初始 Schema
+    const targetAssetId = String(route.query.asset || '')
+    if (targetAssetId) {
+      const matched = assets.value.find((a) => a.id === targetAssetId)
+      if (matched) await openAsset(matched)
+    }
   } catch (e: any) {
     MessagePlugin.error(e?.message || '加载编译空间失败')
   }
@@ -579,6 +596,7 @@ onUnmounted(stopPolling)
             @offline="offlineAsset"
             @export="exportAsset"
             @revisions="openRevisions"
+            @quality="openQuality"
             @remove="removeAsset"
           />
         </div>
@@ -594,6 +612,13 @@ onUnmounted(stopPolling)
       :asset-id="revisionsAssetId"
       @close="revisionsVisible = false"
       @reverted="loadAssets"
+    />
+
+    <CompileQualityReportDrawer
+      :visible="qualityVisible"
+      :asset-id="qualityAssetId"
+      :asset-name="qualityAssetName"
+      @close="qualityVisible = false"
     />
   </div>
 </template>

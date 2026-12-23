@@ -288,3 +288,72 @@ export interface CompileGraphResponse {
   total_nodes: number
   total_edges: number
 }
+
+/** 资产质量报告（P2-A） */
+export interface CompileQualityIssue {
+  kind: 'entity' | 'relation' | string
+  id: string
+  type: string
+  name: string
+  confidence: number
+  review_status: string
+  quality_flags?: string[]
+  conflicts: number
+  has_evidence: boolean
+  reasons: string[]
+}
+
+export interface CompileQualityReport {
+  asset_id: string
+  asset_name: string
+  asset_kind: string
+  asset_status: string
+  current_version: number
+  generated_at: string
+  entity_total: number
+  entity_pending: number
+  entity_approved: number
+  entity_rejected: number
+  relation_total: number
+  relation_pending: number
+  relation_approved: number
+  relation_rejected: number
+  review_progress: number
+  evidence_covered: number
+  evidence_coverage: number
+  average_confidence: number
+  low_confidence_count: number
+  conflict_count: number
+  flagged_count: number
+  quality_flag_counts?: Record<string, number>
+  schema_covered_docs: number
+  schema_total_docs: number
+  schema_coverage: number
+  schema_objects?: number
+  schema_relations?: number
+  missing_docs: number
+  updated_docs: number
+  low_confidence_threshold: number
+  issue_total: number
+  issues: CompileQualityIssue[]
+}
+
+/** 行业模板（P2-A） */
+export interface CompileTemplateInfo {
+  id: string
+  name: string
+  description: string
+  scenario: string
+  goal: string
+  schema: CompileSchema
+}
+
+export interface CompileTemplateListResponse {
+  templates: CompileTemplateInfo[]
+}
+
+export interface CreateCompileSpaceFromTemplateResult {
+  space: CompileSpace
+  asset: CompileAsset
+  template: CompileTemplateInfo
+}

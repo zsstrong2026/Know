@@ -449,3 +449,46 @@ func (h *CompileHandler) SplitEntity(c *gin.Context) {
 	}
 	c.JSON(http.StatusCreated, resp)
 }
+
+// ---- 质量报告与行业模板（P2-A） ----
+
+// GetQualityReport 返回单个资产的质量指标与低质量实例清单。
+func (h *CompileHandler) GetQualityReport(c *gin.Context) {
+	threshold, _ := strconv.ParseFloat(c.DefaultQuery("low_confidence_threshold", "0.85"), 64)
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	report, err := h.svc.GetQualityReport(c.Request.Context(), c.Param("id"), types.CompileQualityReportQuery{
+		LowConfidenceThreshold: threshold,
+		Limit:                  limit,
+	})
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, report)
+}
+
+// ListTemplates 返回内置行业模板（含预置 Schema 与推荐编译目标）。
+func (h *CompileHandler) ListTemplates(c *gin.Context) {
+	templates, err := h.svc.ListTemplates(c.Request.Context())
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, types.CompileTemplateListResponse{Templates: templates})
+}
+
+// CreateSpaceFromTemplate 按行业模板一键创建空间并生成初始 Schema 草稿。
+func (h *CompileHandler) CreateSpaceFromTemplate(c *gin.Context) {
+	var req types.CreateCompileSpaceFromTemplateRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	req.TemplateID = c.Param("template_id")
+	resp, err := h.svc.CreateSpaceFromTemplate(c.Request.Context(), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, resp)
+}

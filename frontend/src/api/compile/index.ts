@@ -8,12 +8,15 @@ import type {
   CompileInstanceFilter,
   CompileInstanceListResponse,
   CompileRelation,
+  CompileQualityReport,
   CompileRun,
   CompileSchema,
   CompileSkill,
   CompileSource,
   CompileSourceSyncResult,
   CompileSpace,
+  CompileTemplateListResponse,
+  CreateCompileSpaceFromTemplateResult,
   MergeCompileEntitiesResult,
   SplitCompileEntityResult,
 } from './types'
@@ -284,6 +287,36 @@ export function generateCompileSkill(spaceId: string, assetId: string) {
   return post<CompileSkill>(`/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/skills`, {
     asset_id: assetId,
   })
+}
+
+/** 内置行业模板列表（P2-A） */
+export function listCompileTemplates() {
+  return get<CompileTemplateListResponse>('/api/v1/compile/templates')
+}
+
+/** 按行业模板一键创建空间并生成初始 Schema 草稿（P2-A） */
+export function createCompileSpaceFromTemplate(
+  templateId: string,
+  data: { name?: string; description?: string; visibility?: 'workspace' | 'private' } = {},
+) {
+  return post<CreateCompileSpaceFromTemplateResult>(
+    `/api/v1/compile/templates/${encodeURIComponent(templateId)}/spaces`,
+    data,
+  )
+}
+
+/** 资产质量报告：关键指标与低质量实例清单（P2-A） */
+export function getCompileQualityReport(
+  assetId: string,
+  params: { low_confidence_threshold?: number; limit?: number } = {},
+) {
+  const query: Record<string, string | number> = {}
+  if (params.low_confidence_threshold) query.low_confidence_threshold = params.low_confidence_threshold
+  if (params.limit) query.limit = params.limit
+  return get<CompileQualityReport>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/quality-report`,
+    { params: query },
+  )
 }
 
 export async function downloadCompileSkill(skillId: string, name: string) {

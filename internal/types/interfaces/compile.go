@@ -63,6 +63,13 @@ type CompileService interface {
 	ListSkills(ctx context.Context, spaceID string) ([]*types.CompileSkill, error)
 	GenerateSkill(ctx context.Context, spaceID string, req *types.GenerateCompileSkillRequest) (*types.CompileSkill, error)
 	DownloadSkill(ctx context.Context, skillID string) (*types.CompileExportResult, error)
+
+	// 质量报告（P2-A）
+	GetQualityReport(ctx context.Context, assetID string, query types.CompileQualityReportQuery) (*types.CompileQualityReport, error)
+
+	// 行业模板与一键创建空间（P2-A）
+	ListTemplates(ctx context.Context) ([]*types.CompileTemplateInfo, error)
+	CreateSpaceFromTemplate(ctx context.Context, req *types.CreateCompileSpaceFromTemplateRequest) (*types.CreateCompileSpaceFromTemplateResponse, error)
 }
 
 // CompileRepository 是知识编译的数据访问层。

@@ -224,6 +224,8 @@ const (
 	AuditActionCompileSourceSynced AuditAction = "compile.source_synced"
 	AuditActionCompileEntityMerged AuditAction = "compile.entity_merged"
 	AuditActionCompileEntitySplit  AuditAction = "compile.entity_split"
+	// 知识编译 P2-A：按行业模板一键创建空间并生成初始 Schema。
+	AuditActionCompileTemplateApplied AuditAction = "compile.template_applied"
 )
 
 // AuditOutcome separates asynchronous acceptance from terminal business

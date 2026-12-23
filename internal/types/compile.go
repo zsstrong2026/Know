@@ -555,3 +555,98 @@ type GenerateCompileSkillRequest struct {
 type CompileSkillListResponse struct {
 	Skills []*CompileSkill `json:"skills"`
 }
+
+// ---- 质量报告（P2-A） ----
+
+// CompileQualityReportQuery 是资产质量报告查询条件。
+type CompileQualityReportQuery struct {
+	LowConfidenceThreshold float64 `json:"low_confidence_threshold,omitempty"`
+	Limit                  int     `json:"limit,omitempty"`
+}
+
+// CompileQualityIssue 是低质量实例条目（低置信度 / 冲突 / 缺少证据 / 带质量提示）。
+type CompileQualityIssue struct {
+	Kind         string      `json:"kind"` // entity / relation
+	ID           string      `json:"id"`
+	Type         string      `json:"type"`
+	Name         string      `json:"name"`
+	Confidence   float64     `json:"confidence"`
+	ReviewStatus string      `json:"review_status"`
+	QualityFlags StringArray `json:"quality_flags,omitempty"`
+	Conflicts    int         `json:"conflicts"`
+	HasEvidence  bool        `json:"has_evidence"`
+	Reasons      StringArray `json:"reasons"`
+}
+
+// CompileQualityReport 是单个编译资产的质量报告。
+type CompileQualityReport struct {
+	AssetID        string    `json:"asset_id"`
+	AssetName      string    `json:"asset_name"`
+	AssetKind      string    `json:"asset_kind"`
+	AssetStatus    string    `json:"asset_status"`
+	CurrentVersion int       `json:"current_version"`
+	GeneratedAt    time.Time `json:"generated_at"`
+
+	EntityTotal      int `json:"entity_total"`
+	EntityPending    int `json:"entity_pending"`
+	EntityApproved   int `json:"entity_approved"`
+	EntityRejected   int `json:"entity_rejected"`
+	RelationTotal    int `json:"relation_total"`
+	RelationPending  int `json:"relation_pending"`
+	RelationApproved int `json:"relation_approved"`
+	RelationRejected int `json:"relation_rejected"`
+
+	ReviewProgress     float64        `json:"review_progress"`
+	EvidenceCovered    int            `json:"evidence_covered"`
+	EvidenceCoverage   float64        `json:"evidence_coverage"`
+	AverageConfidence  float64        `json:"average_confidence"`
+	LowConfidenceCount int            `json:"low_confidence_count"`
+	ConflictCount      int            `json:"conflict_count"`
+	FlaggedCount       int            `json:"flagged_count"`
+	QualityFlagCounts  map[string]int `json:"quality_flag_counts,omitempty"`
+
+	SchemaCoveredDocs int     `json:"schema_covered_docs"`
+	SchemaTotalDocs   int     `json:"schema_total_docs"`
+	SchemaCoverage    float64 `json:"schema_coverage"`
+	SchemaObjects     int     `json:"schema_objects,omitempty"`
+	SchemaRelations   int     `json:"schema_relations,omitempty"`
+
+	MissingDocs int `json:"missing_docs"`
+	UpdatedDocs int `json:"updated_docs"`
+
+	LowConfidenceThreshold float64                `json:"low_confidence_threshold"`
+	IssueTotal             int                    `json:"issue_total"`
+	Issues                 []*CompileQualityIssue `json:"issues"`
+}
+
+// ---- 行业模板（P2-A） ----
+
+// CompileTemplateInfo 是预置行业模板（含初始 Schema 与推荐编译目标）。
+type CompileTemplateInfo struct {
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Scenario    string         `json:"scenario"`
+	Goal        string         `json:"goal"`
+	Schema      *CompileSchema `json:"schema"`
+}
+
+// CompileTemplateListResponse 是行业模板列表响应。
+type CompileTemplateListResponse struct {
+	Templates []*CompileTemplateInfo `json:"templates"`
+}
+
+// CreateCompileSpaceFromTemplateRequest 是一键按行业模板创建空间的请求。
+type CreateCompileSpaceFromTemplateRequest struct {
+	TemplateID  string `json:"template_id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Visibility  string `json:"visibility"`
+}
+
+// CreateCompileSpaceFromTemplateResponse 是一键按行业模板创建空间的结果。
+type CreateCompileSpaceFromTemplateResponse struct {
+	Space    *CompileSpace        `json:"space"`
+	Asset    *CompileAsset        `json:"asset"`
+	Template *CompileTemplateInfo `json:"template"`
+}

@@ -18,6 +18,10 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compile.PATCH("/spaces/:id", g.Owner(), h.UpdateSpace)
 		compile.DELETE("/spaces/:id", g.Owner(), h.DeleteSpace)
 
+		// 行业模板（P2-A）
+		compileRead.GET("/templates", g.Viewer(), h.ListTemplates)
+		compile.POST("/templates/:template_id/spaces", g.Contributor(), h.CreateSpaceFromTemplate)
+
 		// 引用知识
 		compileRead.GET("/spaces/:id/sources", g.Viewer(), h.ListSources)
 		compile.POST("/spaces/:id/sources", g.Contributor(), h.AddSource)
@@ -40,6 +44,7 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compile.POST("/assets/:id/revert", g.Contributor(), h.RevertAsset)
 		compileRead.GET("/assets/:id/export", g.Viewer(), h.ExportAsset)
 		compileRead.POST("/assets/:id/query", g.Viewer(), h.QueryAsset)
+		compileRead.GET("/assets/:id/quality-report", g.Viewer(), h.GetQualityReport)
 
 		// 轻量 Skill 指令包
 		compileRead.GET("/spaces/:id/skills", g.Viewer(), h.ListSkills)

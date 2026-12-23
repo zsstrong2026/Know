@@ -8,6 +8,7 @@ const emit = defineEmits<{
   (e: 'offline', asset: CompileAsset): void
   (e: 'export', asset: CompileAsset, format: 'zip' | 'json' | 'yaml' | 'ttl'): void
   (e: 'revisions', asset: CompileAsset): void
+  (e: 'quality', asset: CompileAsset): void
   (e: 'remove', asset: CompileAsset): void
 }>()
 
@@ -81,6 +82,7 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
           导出 JSON
         </button>
         <button class="btn small" @click="emit('revisions', asset)">版本</button>
+        <button class="btn small" @click="emit('quality', asset)">质量报告</button>
         <button class="btn small danger" @click="emit('remove', asset)">删除</button>
       </div>
     </div>

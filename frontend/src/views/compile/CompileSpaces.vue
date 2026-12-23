@@ -4,15 +4,19 @@ import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
   createCompileSpace,
+  createCompileSpaceFromTemplate,
   deleteCompileSpace,
   listCompileSpaces,
+  listCompileTemplates,
 } from '@/api/compile'
-import type { CompileSpace } from '@/api/compile/types'
+import type { CompileSpace, CompileTemplateInfo } from '@/api/compile/types'
 
 const router = useRouter()
 const spaces = ref<CompileSpace[]>([])
+const templates = ref<CompileTemplateInfo[]>([])
 const loading = ref(false)
 const creating = ref(false)
+const creatingTemplateId = ref('')
 const form = ref({ name: '', description: '', visibility: 'workspace' as 'workspace' | 'private' })
 
 const load = async () => {
@@ -24,6 +28,32 @@ const load = async () => {
     MessagePlugin.error(e?.message || '加载编译空间失败')
   } finally {
     loading.value = false
+  }
+}
+
+const loadTemplates = async () => {
+  try {
+    const resp = await listCompileTemplates()
+    templates.value = resp.templates || []
+  } catch {
+    templates.value = []
+  }
+}
+
+// 按行业模板一键创建空间，并带上生成的 Schema 资产 ID 直接进入编辑
+const applyTemplate = async (template: CompileTemplateInfo) => {
+  creatingTemplateId.value = template.id
+  try {
+    const res = await createCompileSpaceFromTemplate(template.id)
+    MessagePlugin.success(`已按「${template.name}」创建空间并生成初始 Schema`)
+    router.push({
+      path: `/platform/compile/${res.space.id}`,
+      query: { asset: res.asset.id },
+    })
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '模板创建失败')
+  } finally {
+    creatingTemplateId.value = ''
   }
 }
 
@@ -64,7 +94,10 @@ const remove = async (space: CompileSpace) => {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadTemplates()
+})
 </script>
 
 <template>
@@ -89,6 +122,33 @@ onMounted(load)
         </button>
       </div>
       <input v-model="form.description" class="input full" placeholder="描述（可选）" maxlength="200" />
+    </div>
+
+    <div v-if="templates.length" class="template-section">
+      <div class="template-section-title">行业模板 · 一键创建空间</div>
+      <div class="template-section-sub">
+        选择模板将自动创建编译空间，并生成可继续编辑的初始 Schema 草稿。
+      </div>
+      <div class="template-grid">
+        <div v-for="tpl in templates" :key="tpl.id" class="template-card">
+          <div class="template-head">
+            <div class="template-name">{{ tpl.name }}</div>
+            <span class="badge">
+              {{ tpl.schema?.objects?.length || 0 }} 对象 / {{ tpl.schema?.relations?.length || 0 }} 关系
+            </span>
+          </div>
+          <div class="template-desc">{{ tpl.description }}</div>
+          <div class="template-scenario">{{ tpl.scenario }}</div>
+          <div class="template-goal">推荐目标：{{ tpl.goal }}</div>
+          <button
+            class="btn primary small"
+            :disabled="creatingTemplateId === tpl.id"
+            @click="applyTemplate(tpl)"
+          >
+            {{ creatingTemplateId === tpl.id ? '创建中…' : '用此模板创建空间' }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <div v-if="loading" class="empty">加载中…</div>
@@ -195,6 +255,63 @@ onMounted(load)
   color: #9ca3af;
   border: 1px dashed #e5e7eb;
   border-radius: 10px;
+}
+.template-section {
+  margin-top: 20px;
+}
+.template-section-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.template-section-sub {
+  margin-top: 4px;
+  color: #6b7280;
+  font-size: 12px;
+}
+.template-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.template-card {
+  padding: 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.template-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.template-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+.template-desc {
+  color: #4b5563;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.template-scenario {
+  color: #6b7280;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.template-goal {
+  color: #6b7280;
+  font-size: 11px;
+  line-height: 1.6;
+  flex: 1;
+}
+.template-card .btn {
+  align-self: flex-start;
+  margin-top: 4px;
 }
 .space-grid {
   margin-top: 20px;
