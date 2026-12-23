@@ -200,6 +200,7 @@ const clear = () => {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .template-chip {
   padding: 3px 10px;
@@ -251,6 +252,8 @@ const clear = () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   font-size: 12px;
   color: #4b5563;
   margin-bottom: 6px;
@@ -288,6 +291,7 @@ const clear = () => {
 .composer-actions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .btn {
   height: 32px;

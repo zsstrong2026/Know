@@ -214,6 +214,7 @@ const publish = () => {
 .toolbar-actions {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
 }
 .file-import-btn {
   display: inline-flex;
@@ -249,6 +250,10 @@ const publish = () => {
   display: flex;
   gap: 6px;
   align-items: center;
+  flex-wrap: wrap;
+}
+.row .input {
+  flex: 1 1 120px;
 }
 .attrs-head {
   display: flex;

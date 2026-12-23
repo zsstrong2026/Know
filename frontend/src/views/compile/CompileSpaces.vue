@@ -275,6 +275,10 @@ onMounted(() => {
 .compile-spaces-page {
   padding: 24px 32px;
   color: #1f2937;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 .page-header h2 {
   margin: 0 0 6px;
@@ -289,9 +293,11 @@ onMounted(() => {
   margin-top: 16px;
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
 }
 .filter-row .input {
-  flex: 1;
+  flex: 1 1 180px;
+  min-width: 0;
 }
 .edit-mask {
   position: fixed;
@@ -330,6 +336,11 @@ onMounted(() => {
   display: flex;
   gap: 10px;
   margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.create-row .input {
+  min-width: 0;
+  flex: 1 1 160px;
 }
 .input {
   height: 34px;
@@ -499,5 +510,14 @@ onMounted(() => {
   display: flex;
   gap: 8px;
   margin-top: 4px;
+  flex-wrap: wrap;
+}
+@media (max-width: 768px) {
+  .compile-spaces-page {
+    padding: 16px;
+  }
+  .template-head {
+    flex-wrap: wrap;
+  }
 }
 </style>

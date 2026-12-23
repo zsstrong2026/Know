@@ -716,6 +716,8 @@ onUnmounted(stopPolling)
   padding: 18px 24px;
   color: #1f2937;
   height: 100%;
+  min-height: 0;
+  overflow-y: auto;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -724,18 +726,23 @@ onUnmounted(stopPolling)
 .page-top {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
+  flex-wrap: wrap;
 }
 .top-left {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 .top-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 .auto-approve {
   display: flex;
@@ -760,6 +767,7 @@ onUnmounted(stopPolling)
 .space-sub {
   font-size: 12px;
   color: #6b7280;
+  overflow-wrap: anywhere;
 }
 .badge {
   padding: 3px 10px;
@@ -774,13 +782,23 @@ onUnmounted(stopPolling)
 }
 .columns {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(270px, 320px);
   gap: 14px;
   align-items: start;
 }
-@media (max-width: 1200px) {
+@media (max-width: 1500px) {
+  .columns {
+    grid-template-columns: minmax(240px, 270px) minmax(0, 1fr) minmax(250px, 290px);
+  }
+}
+@media (max-width: 1280px) {
   .columns {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 768px) {
+  .compile-space-page {
+    padding: 14px;
   }
 }
 .col {
@@ -814,6 +832,7 @@ onUnmounted(stopPolling)
 .panel-actions {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
 }
 .hint {
   background: #fafafa;
@@ -846,6 +865,14 @@ onUnmounted(stopPolling)
 .source-row {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
+}
+.source-row .input {
+  flex: 1 1 110px;
+}
+.source-row .input.select {
+  flex: 1 1 110px;
+  min-width: 0;
 }
 .input {
   height: 30px;
@@ -869,7 +896,7 @@ onUnmounted(stopPolling)
 .source-item {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 8px;
   border: 1px solid #f3f4f6;

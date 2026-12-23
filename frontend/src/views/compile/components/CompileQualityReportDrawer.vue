@@ -335,6 +335,12 @@ const close = () => emit('close')
   font-weight: 500;
   background: #fafafa;
 }
+.issues-block {
+  overflow-x: auto;
+}
+.issue-table {
+  min-width: 640px;
+}
 .name-cell {
   max-width: 160px;
   word-break: break-all;

@@ -424,6 +424,11 @@ onMounted(load)
   display: flex;
   gap: 6px;
   align-items: center;
+  flex-wrap: wrap;
+}
+.filters .input {
+  min-width: 0;
+  max-width: 180px;
 }
 .input.select {
   height: 30px;

@@ -280,4 +280,16 @@ const close = () => emit('close')
 .muted { color: #9ca3af; text-align: center; }
 .placeholder { padding: 24px; text-align: center; color: #9ca3af; font-size: 13px; }
 .placeholder.error { color: #dc2626; }
+@media (max-width: 900px) {
+  .drawer-panel {
+    padding: 14px;
+  }
+  .section-grid {
+    grid-template-columns: 1fr;
+  }
+  .trend-meta {
+    width: auto;
+    min-width: 150px;
+  }
+}
 </style>
