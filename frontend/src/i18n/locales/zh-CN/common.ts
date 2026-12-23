@@ -656,6 +656,7 @@ export default {
     agents: '智能体',
     automations: '自动化',
     artifacts: '产物',
+    compile: '知识编译',
     organizations: '共享空间',
     newChat: '新对话',
     settings: '系统设置',

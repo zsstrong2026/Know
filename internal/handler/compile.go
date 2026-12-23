@@ -1,0 +1,338 @@
+package handler
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/gin-gonic/gin"
+)
+
+// CompileHandler 是知识编译 P0 的 HTTP 入口。
+type CompileHandler struct {
+	svc interfaces.CompileService
+}
+
+// NewCompileHandler 创建知识编译 Handler。
+func NewCompileHandler(svc interfaces.CompileService) *CompileHandler {
+	return &CompileHandler{svc: svc}
+}
+
+func writeCompileError(c *gin.Context, err error) {
+	if err == nil {
+		return
+	}
+	var appErr *apperrors.AppError
+	if errors.As(err, &appErr) {
+		c.JSON(appErr.HTTPCode, gin.H{"code": appErr.Code, "error": appErr.Message})
+		return
+	}
+	if errors.Is(err, repository.ErrCompileNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "compile resource not found"})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+}
+
+func parseCompileFilter(c *gin.Context) types.CompileInstanceFilter {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	return types.CompileInstanceFilter{
+		EntityType:   strings.TrimSpace(c.Query("entity_type")),
+		RelationType: strings.TrimSpace(c.Query("relation_type")),
+		Status:       strings.TrimSpace(c.Query("status")),
+		Query:        strings.TrimSpace(c.Query("query")),
+		SourceDocID:  strings.TrimSpace(c.Query("source_doc_id")),
+		Page:         page,
+		PageSize:     pageSize,
+	}
+}
+
+// ---- 空间 ----
+
+func (h *CompileHandler) ListSpaces(c *gin.Context) {
+	spaces, err := h.svc.ListSpaces(c.Request.Context())
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, types.CompileSpaceListResponse{Spaces: spaces})
+}
+
+func (h *CompileHandler) CreateSpace(c *gin.Context) {
+	var req types.CreateCompileSpaceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	space, err := h.svc.CreateSpace(c.Request.Context(), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, space)
+}
+
+func (h *CompileHandler) GetSpace(c *gin.Context) {
+	space, err := h.svc.GetSpace(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, space)
+}
+
+func (h *CompileHandler) UpdateSpace(c *gin.Context) {
+	var req types.UpdateCompileSpaceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	space, err := h.svc.UpdateSpace(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, space)
+}
+
+func (h *CompileHandler) DeleteSpace(c *gin.Context) {
+	if err := h.svc.DeleteSpace(c.Request.Context(), c.Param("id")); err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// ---- 引用知识 ----
+
+func (h *CompileHandler) ListSources(c *gin.Context) {
+	sources, err := h.svc.ListSources(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, types.CompileSourceListResponse{Sources: sources})
+}
+
+func (h *CompileHandler) AddSource(c *gin.Context) {
+	var req types.AddCompileSourceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	source, err := h.svc.AddSource(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, source)
+}
+
+func (h *CompileHandler) RemoveSource(c *gin.Context) {
+	if err := h.svc.RemoveSource(c.Request.Context(), c.Param("source_id")); err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// ---- 任务 ----
+
+func (h *CompileHandler) CreateRun(c *gin.Context) {
+	var req types.CreateCompileRunRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	run, err := h.svc.CreateRun(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, run)
+}
+
+func (h *CompileHandler) GetRun(c *gin.Context) {
+	run, err := h.svc.GetRun(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, run)
+}
+
+func (h *CompileHandler) CancelRun(c *gin.Context) {
+	if err := h.svc.CancelRun(c.Request.Context(), c.Param("id")); err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// ---- 资产 ----
+
+func (h *CompileHandler) ListAssets(c *gin.Context) {
+	assets, err := h.svc.ListAssets(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"assets": assets})
+}
+
+func (h *CompileHandler) GetAsset(c *gin.Context) {
+	detail, err := h.svc.GetAsset(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, detail)
+}
+
+func (h *CompileHandler) UpdateAssetDraft(c *gin.Context) {
+	var req types.UpdateCompileDraftRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	asset, err := h.svc.UpdateAssetDraft(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, asset)
+}
+
+func (h *CompileHandler) DeleteAsset(c *gin.Context) {
+	if err := h.svc.DeleteAsset(c.Request.Context(), c.Param("id")); err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *CompileHandler) PublishAsset(c *gin.Context) {
+	var req types.PublishCompileAssetRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	asset, err := h.svc.PublishAsset(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, asset)
+}
+
+func (h *CompileHandler) OfflineAsset(c *gin.Context) {
+	asset, err := h.svc.OfflineAsset(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, asset)
+}
+
+func (h *CompileHandler) ListRevisions(c *gin.Context) {
+	revisions, err := h.svc.ListRevisions(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"revisions": revisions})
+}
+
+func (h *CompileHandler) RevertAsset(c *gin.Context) {
+	var req types.RevertCompileAssetRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	asset, err := h.svc.RevertAsset(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, asset)
+}
+
+func (h *CompileHandler) ExportAsset(c *gin.Context) {
+	format := strings.TrimSpace(c.DefaultQuery("format", "zip"))
+	result, err := h.svc.ExportAsset(c.Request.Context(), c.Param("id"), format)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, result.Filename))
+	c.Data(http.StatusOK, result.ContentType, result.Data)
+}
+
+// ---- 实例 ----
+
+func (h *CompileHandler) ListEntities(c *gin.Context) {
+	resp, err := h.svc.ListEntities(c.Request.Context(), c.Param("id"), parseCompileFilter(c))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *CompileHandler) ListRelations(c *gin.Context) {
+	resp, err := h.svc.ListRelations(c.Request.Context(), c.Param("id"), parseCompileFilter(c))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *CompileHandler) UpdateEntityDraft(c *gin.Context) {
+	var req types.UpdateCompileDraftRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	entity, err := h.svc.UpdateEntityDraft(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, entity)
+}
+
+func (h *CompileHandler) UpdateRelationDraft(c *gin.Context) {
+	var req types.UpdateCompileDraftRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	relation, err := h.svc.UpdateRelationDraft(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, relation)
+}
+
+func (h *CompileHandler) ReviewInstances(c *gin.Context) {
+	var req types.ReviewCompileInstancesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	count, err := h.svc.ReviewInstances(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"reviewed": count})
+}

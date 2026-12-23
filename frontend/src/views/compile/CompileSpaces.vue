@@ -1,0 +1,253 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { MessagePlugin } from 'tdesign-vue-next'
+import {
+  createCompileSpace,
+  deleteCompileSpace,
+  listCompileSpaces,
+} from '@/api/compile'
+import type { CompileSpace } from '@/api/compile/types'
+
+const router = useRouter()
+const spaces = ref<CompileSpace[]>([])
+const loading = ref(false)
+const creating = ref(false)
+const form = ref({ name: '', description: '', visibility: 'workspace' as 'workspace' | 'private' })
+
+const load = async () => {
+  loading.value = true
+  try {
+    const resp = await listCompileSpaces()
+    spaces.value = resp.spaces || []
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '加载编译空间失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+const submitCreate = async () => {
+  if (!form.value.name.trim()) {
+    MessagePlugin.warning('请输入空间名称')
+    return
+  }
+  creating.value = true
+  try {
+    const space = await createCompileSpace({
+      name: form.value.name.trim(),
+      description: form.value.description,
+      visibility: form.value.visibility,
+    })
+    spaces.value.unshift(space)
+    form.value = { name: '', description: '', visibility: 'workspace' }
+    MessagePlugin.success('编译空间已创建')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '创建失败')
+  } finally {
+    creating.value = false
+  }
+}
+
+const enter = (space: CompileSpace) => {
+  router.push(`/platform/compile/${space.id}`)
+}
+
+const remove = async (space: CompileSpace) => {
+  if (!window.confirm(`确认删除编译空间「${space.name}」？其资产与实例将一并清理。`)) return
+  try {
+    await deleteCompileSpace(space.id)
+    spaces.value = spaces.value.filter((s) => s.id !== space.id)
+    MessagePlugin.success('已删除')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '删除失败')
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="compile-spaces-page">
+    <div class="page-header">
+      <div>
+        <h2>知识编译</h2>
+        <p class="subtitle">按业务域将文档编译为本体 Schema 与结构化实例，经人工审阅后发布与导出。</p>
+      </div>
+    </div>
+
+    <div class="create-card">
+      <div class="create-title">新建编译空间</div>
+      <div class="create-row">
+        <input v-model="form.name" class="input" placeholder="空间名称（必填）" maxlength="80" />
+        <select v-model="form.visibility" class="input select">
+          <option value="workspace">工作空间可见</option>
+          <option value="private">私有（仅创建者）</option>
+        </select>
+        <button class="btn primary" :disabled="creating" @click="submitCreate">
+          {{ creating ? '创建中…' : '新建空间' }}
+        </button>
+      </div>
+      <input v-model="form.description" class="input full" placeholder="描述（可选）" maxlength="200" />
+    </div>
+
+    <div v-if="loading" class="empty">加载中…</div>
+    <div v-else-if="spaces.length === 0" class="empty">暂无编译空间，先新建一个业务域空间。</div>
+    <div v-else class="space-grid">
+      <div v-for="space in spaces" :key="space.id" class="space-card">
+        <div class="space-card-head">
+          <div class="space-name">{{ space.name }}</div>
+          <span class="badge" :class="space.visibility">
+            {{ space.visibility === 'private' ? '私有' : '工作空间' }}
+          </span>
+        </div>
+        <div class="space-desc">{{ space.description || '暂无描述' }}</div>
+        <div class="space-meta">更新于 {{ new Date(space.updated_at).toLocaleString() }}</div>
+        <div class="space-actions">
+          <button class="btn primary small" @click="enter(space)">进入</button>
+          <button class="btn danger small" @click="remove(space)">删除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.compile-spaces-page {
+  padding: 24px 32px;
+  color: #1f2937;
+}
+.page-header h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+.subtitle {
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+}
+.create-card {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fafafa;
+}
+.create-title {
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.create-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 13px;
+  outline: none;
+}
+.input:focus {
+  border-color: #2563eb;
+}
+.input.full {
+  width: 100%;
+  box-sizing: border-box;
+}
+.input.select {
+  min-width: 160px;
+}
+.btn {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+.btn.primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+.btn.danger {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+.btn.small {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.empty {
+  margin-top: 24px;
+  padding: 32px;
+  text-align: center;
+  color: #9ca3af;
+  border: 1px dashed #e5e7eb;
+  border-radius: 10px;
+}
+.space-grid {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+.space-card {
+  padding: 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.space-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.space-name {
+  font-weight: 600;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #eff6ff;
+  color: #2563eb;
+  flex-shrink: 0;
+}
+.badge.private {
+  background: #fef3c7;
+  color: #b45309;
+}
+.space-desc {
+  color: #4b5563;
+  font-size: 13px;
+  min-height: 34px;
+}
+.space-meta {
+  color: #9ca3af;
+  font-size: 11px;
+}
+.space-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+</style>

@@ -1,0 +1,385 @@
+package types
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// 知识编译 P0 常量。
+const (
+	CompileSpaceVisibilityWorkspace = "workspace"
+	CompileSpaceVisibilityPrivate   = "private"
+
+	CompileRunTypePlan  = "plan"
+	CompileRunTypeBuild = "build"
+
+	CompileRunStatusQueued    = "queued"
+	CompileRunStatusRunning   = "running"
+	CompileRunStatusSucceeded = "succeeded"
+	CompileRunStatusFailed    = "failed"
+	CompileRunStatusCancelled = "cancelled"
+
+	CompileTemplateOntology = "ontology"
+
+	CompileAssetKindOntologySchema = "ontology_schema"
+	CompileAssetKindOntology       = "ontology"
+
+	CompileAssetStatusDraft     = "draft"
+	CompileAssetStatusPublished = "published"
+	CompileAssetStatusOffline   = "offline"
+
+	CompileReviewStatusPending  = "pending"
+	CompileReviewStatusApproved = "approved"
+	CompileReviewStatusRejected = "rejected"
+
+	CompileSourceModeOnce       = "once"
+	CompileSourceModeContinuous = "continuous"
+
+	CompileScopeTypeKB        = "kb"
+	CompileScopeTypeFolder    = "folder"
+	CompileScopeTypeKnowledge = "knowledge"
+)
+
+// CompileSpace 是按业务域划分的编译容器。
+type CompileSpace struct {
+	ID             string         `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID       uint64         `json:"tenant_id" gorm:"index"`
+	Name           string         `json:"name" gorm:"type:varchar(255);not null"`
+	Description    string         `json:"description" gorm:"type:text;not null;default:''"`
+	Visibility     string         `json:"visibility" gorm:"type:varchar(16);not null;default:'workspace'"`
+	DefaultModelID string         `json:"default_model_id" gorm:"type:varchar(64);not null;default:''"`
+	CreatedBy      string         `json:"created_by" gorm:"type:varchar(64);not null;default:''"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+}
+
+func (CompileSpace) TableName() string { return "compile_spaces" }
+
+// CompileSource 是编译空间引用的知识范围。
+type CompileSource struct {
+	ID           string         `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID     uint64         `json:"tenant_id" gorm:"index"`
+	SpaceID      string         `json:"space_id" gorm:"type:varchar(36);not null;index"`
+	Mode         string         `json:"mode" gorm:"type:varchar(16);not null;default:'once'"`
+	KBID         string         `json:"kb_id" gorm:"type:varchar(36);not null;index"`
+	ScopeType    string         `json:"scope_type" gorm:"type:varchar(16);not null"`
+	ScopeIDs     StringArray    `json:"scope_ids" gorm:"type:json"`
+	LastSyncedAt *time.Time     `json:"last_synced_at,omitempty"`
+	Watermark    JSON           `json:"watermark,omitempty" gorm:"type:json"`
+	Status       string         `json:"status" gorm:"type:varchar(16);not null;default:'active'"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	DeletedAt    gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+}
+
+func (CompileSource) TableName() string { return "compile_sources" }
+
+// CompileProgress 描述一次编译任务的阶段进度。
+type CompileProgress struct {
+	Stage         string      `json:"stage"`
+	Total         int         `json:"total"`
+	Done          int         `json:"done"`
+	Failed        int         `json:"failed"`
+	CurrentStep   string      `json:"current_step,omitempty"`
+	CompletedDocs StringArray `json:"completed_docs,omitempty"`
+}
+
+// CompileRun 是一次编译动作。
+type CompileRun struct {
+	ID             string     `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID       uint64     `json:"tenant_id" gorm:"index"`
+	SpaceID        string     `json:"space_id" gorm:"type:varchar(36);not null;index"`
+	Type           string     `json:"type" gorm:"type:varchar(16);not null"`
+	Template       string     `json:"template" gorm:"type:varchar(32);not null;default:'ontology'"`
+	Prompt         string     `json:"prompt" gorm:"type:text;not null;default:''"`
+	InputSchema    JSON       `json:"input_schema,omitempty" gorm:"type:json"`
+	SourceSnapshot JSON       `json:"source_snapshot,omitempty" gorm:"type:json"`
+	TargetAssetID  string     `json:"target_asset_id" gorm:"type:varchar(36);not null;default:''"`
+	ModelID        string     `json:"model_id" gorm:"type:varchar(64);not null;default:''"`
+	Status         string     `json:"status" gorm:"type:varchar(16);not null;default:'queued'"`
+	Progress       JSON       `json:"progress,omitempty" gorm:"type:json"`
+	Error          string     `json:"error" gorm:"type:text;not null;default:''"`
+	CreatedBy      string     `json:"created_by" gorm:"type:varchar(64);not null;default:''"`
+	StartedAt      *time.Time `json:"started_at,omitempty"`
+	FinishedAt     *time.Time `json:"finished_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+func (CompileRun) TableName() string { return "compile_runs" }
+
+// CompileSourceState 记录已发布资产与源文档的一致性状态。
+type CompileSourceState struct {
+	MissingDocs StringArray `json:"missing_docs,omitempty"`
+	UpdatedDocs StringArray `json:"updated_docs,omitempty"`
+	CheckedAt   *time.Time  `json:"checked_at,omitempty"`
+}
+
+// CompileAsset 是可发布的编译产物。
+type CompileAsset struct {
+	ID             string         `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID       uint64         `json:"tenant_id" gorm:"index"`
+	SpaceID        string         `json:"space_id" gorm:"type:varchar(36);not null;index"`
+	Kind           string         `json:"kind" gorm:"type:varchar(32);not null"`
+	SchemaAssetID  string         `json:"schema_asset_id" gorm:"type:varchar(36);not null;default:''"`
+	Name           string         `json:"name" gorm:"type:varchar(255);not null"`
+	Description    string         `json:"description" gorm:"type:text;not null;default:''"`
+	Status         string         `json:"status" gorm:"type:varchar(16);not null;default:'draft'"`
+	CurrentVersion int            `json:"current_version" gorm:"not null;default:0"`
+	Content        JSON           `json:"content,omitempty" gorm:"type:json"`
+	Stats          JSON           `json:"stats,omitempty" gorm:"type:json"`
+	SourceRefs     StringArray    `json:"source_refs" gorm:"type:json"`
+	SourceState    JSON           `json:"source_state,omitempty" gorm:"type:json"`
+	PublishedAt    *time.Time     `json:"published_at,omitempty"`
+	CreatedBy      string         `json:"created_by" gorm:"type:varchar(64);not null;default:''"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+}
+
+func (CompileAsset) TableName() string { return "compile_assets" }
+
+// CompileAssetRevision 是资产版本的元数据与统计快照。
+type CompileAssetRevision struct {
+	ID            string    `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID      uint64    `json:"tenant_id" gorm:"index"`
+	AssetID       string    `json:"asset_id" gorm:"type:varchar(36);not null;index"`
+	Version       int       `json:"version" gorm:"not null"`
+	Content       JSON      `json:"content,omitempty" gorm:"type:json"`
+	ChangeSummary string    `json:"change_summary" gorm:"type:text;not null;default:''"`
+	CreatedBy     string    `json:"created_by" gorm:"type:varchar(64);not null;default:''"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+func (CompileAssetRevision) TableName() string { return "compile_asset_revisions" }
+
+// CompileConflictCandidate 是一个冲突候选值及其证据。
+type CompileConflictCandidate struct {
+	Value         interface{} `json:"value"`
+	EvidenceCount int         `json:"evidence_count"`
+	Confidence    float64     `json:"confidence"`
+	SourceRefs    StringArray `json:"source_refs,omitempty"`
+	ChunkRefs     StringArray `json:"chunk_refs,omitempty"`
+}
+
+// CompileConflict 记录同一属性在不同来源中的冲突。
+type CompileConflict struct {
+	Attribute  string                     `json:"attribute"`
+	Chosen     interface{}                `json:"chosen,omitempty"`
+	Candidates []CompileConflictCandidate `json:"candidates,omitempty"`
+}
+
+// CompileEntity 是工作区的对象实例，也是实例数据的唯一真源。
+type CompileEntity struct {
+	ID              string      `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID        uint64      `json:"tenant_id" gorm:"index"`
+	AssetID         string      `json:"asset_id" gorm:"type:varchar(36);not null;index"`
+	StableKey       string      `json:"stable_key" gorm:"type:varchar(512);not null"`
+	EntityType      string      `json:"entity_type" gorm:"type:varchar(128);not null"`
+	Name            string      `json:"name" gorm:"type:varchar(512);not null"`
+	Label           string      `json:"label" gorm:"type:varchar(512);not null;default:''"`
+	Aliases         StringArray `json:"aliases" gorm:"type:json"`
+	Properties      JSON        `json:"properties" gorm:"type:json"`
+	DraftProperties JSON        `json:"draft_properties,omitempty" gorm:"type:json"`
+	Conflicts       JSON        `json:"conflicts,omitempty" gorm:"type:json"`
+	SourceRefs      StringArray `json:"source_refs" gorm:"type:json"`
+	ChunkRefs       StringArray `json:"chunk_refs" gorm:"type:json"`
+	Confidence      float64     `json:"confidence" gorm:"type:numeric(5,4);not null;default:0"`
+	ReviewStatus    string      `json:"review_status" gorm:"type:varchar(16);not null;default:'pending'"`
+	ReviewNote      string      `json:"review_note" gorm:"type:text;not null;default:''"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+}
+
+func (CompileEntity) TableName() string { return "compile_entities" }
+
+// CompileRelation 是工作区的关系实例。
+type CompileRelation struct {
+	ID              string      `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID        uint64      `json:"tenant_id" gorm:"index"`
+	AssetID         string      `json:"asset_id" gorm:"type:varchar(36);not null;index"`
+	StableKey       string      `json:"stable_key" gorm:"type:varchar(512);not null"`
+	RelationType    string      `json:"relation_type" gorm:"type:varchar(128);not null"`
+	Name            string      `json:"name" gorm:"type:varchar(512);not null"`
+	Label           string      `json:"label" gorm:"type:varchar(512);not null;default:''"`
+	SourceEntityID  string      `json:"source_entity_id" gorm:"type:varchar(36);not null;default:''"`
+	TargetEntityID  string      `json:"target_entity_id" gorm:"type:varchar(36);not null;default:''"`
+	Properties      JSON        `json:"properties" gorm:"type:json"`
+	DraftProperties JSON        `json:"draft_properties,omitempty" gorm:"type:json"`
+	Conflicts       JSON        `json:"conflicts,omitempty" gorm:"type:json"`
+	SourceRefs      StringArray `json:"source_refs" gorm:"type:json"`
+	ChunkRefs       StringArray `json:"chunk_refs" gorm:"type:json"`
+	Confidence      float64     `json:"confidence" gorm:"type:numeric(5,4);not null;default:0"`
+	ReviewStatus    string      `json:"review_status" gorm:"type:varchar(16);not null;default:'pending'"`
+	ReviewNote      string      `json:"review_note" gorm:"type:text;not null;default:''"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+}
+
+func (CompileRelation) TableName() string { return "compile_relations" }
+
+// CompileEntityRevision 是发布版本中的不可变对象实例快照。
+type CompileEntityRevision struct {
+	ID         string      `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID   uint64      `json:"tenant_id" gorm:"index"`
+	AssetID    string      `json:"asset_id" gorm:"type:varchar(36);not null;index"`
+	RevisionID string      `json:"revision_id" gorm:"type:varchar(36);not null;index"`
+	StableKey  string      `json:"stable_key" gorm:"type:varchar(512);not null"`
+	EntityType string      `json:"entity_type" gorm:"type:varchar(128);not null"`
+	Name       string      `json:"name" gorm:"type:varchar(512);not null"`
+	Label      string      `json:"label" gorm:"type:varchar(512);not null;default:''"`
+	Properties JSON        `json:"properties" gorm:"type:json"`
+	SourceRefs StringArray `json:"source_refs" gorm:"type:json"`
+	ChunkRefs  StringArray `json:"chunk_refs" gorm:"type:json"`
+	Confidence float64     `json:"confidence" gorm:"type:numeric(5,4);not null;default:0"`
+	CreatedAt  time.Time   `json:"created_at"`
+}
+
+func (CompileEntityRevision) TableName() string { return "compile_entity_revisions" }
+
+// CompileRelationRevision 是发布版本中的不可变关系实例快照。
+type CompileRelationRevision struct {
+	ID              string      `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID        uint64      `json:"tenant_id" gorm:"index"`
+	AssetID         string      `json:"asset_id" gorm:"type:varchar(36);not null;index"`
+	RevisionID      string      `json:"revision_id" gorm:"type:varchar(36);not null;index"`
+	StableKey       string      `json:"stable_key" gorm:"type:varchar(512);not null"`
+	RelationType    string      `json:"relation_type" gorm:"type:varchar(128);not null"`
+	Name            string      `json:"name" gorm:"type:varchar(512);not null"`
+	Label           string      `json:"label" gorm:"type:varchar(512);not null;default:''"`
+	SourceEntityKey string      `json:"source_entity_key" gorm:"type:varchar(512);not null;default:''"`
+	TargetEntityKey string      `json:"target_entity_key" gorm:"type:varchar(512);not null;default:''"`
+	Properties      JSON        `json:"properties" gorm:"type:json"`
+	SourceRefs      StringArray `json:"source_refs" gorm:"type:json"`
+	ChunkRefs       StringArray `json:"chunk_refs" gorm:"type:json"`
+	Confidence      float64     `json:"confidence" gorm:"type:numeric(5,4);not null;default:0"`
+	CreatedAt       time.Time   `json:"created_at"`
+}
+
+func (CompileRelationRevision) TableName() string { return "compile_relation_revisions" }
+
+// CompileSchema 是本体 Schema 提案与发布内容。
+type CompileSchema struct {
+	Objects   []CompileObjectSchema   `json:"objects"`
+	Relations []CompileRelationSchema `json:"relations"`
+}
+
+type CompileObjectSchema struct {
+	Name        string                   `json:"name"`
+	Label       string                   `json:"label,omitempty"`
+	Description string                   `json:"description,omitempty"`
+	Attributes  []CompileAttributeSchema `json:"attributes,omitempty"`
+}
+
+type CompileAttributeSchema struct {
+	Name        string   `json:"name"`
+	Label       string   `json:"label,omitempty"`
+	Type        string   `json:"type"`
+	Required    bool     `json:"required,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+type CompileRelationSchema struct {
+	Name        string `json:"name"`
+	Label       string `json:"label,omitempty"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Cardinality string `json:"cardinality,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// CompileInstanceFilter 是工作区实例列表筛选条件。
+type CompileInstanceFilter struct {
+	EntityType   string `json:"entity_type,omitempty"`
+	RelationType string `json:"relation_type,omitempty"`
+	Status       string `json:"status,omitempty"`
+	Query        string `json:"query,omitempty"`
+	SourceDocID  string `json:"source_doc_id,omitempty"`
+	Page         int    `json:"page,omitempty"`
+	PageSize     int    `json:"page_size,omitempty"`
+}
+
+// CompileInstanceListResponse 是实例列表响应。
+type CompileInstanceListResponse struct {
+	Items    interface{} `json:"items"`
+	Total    int64       `json:"total"`
+	Page     int         `json:"page"`
+	PageSize int         `json:"page_size"`
+}
+
+// ---- 请求与响应 ----
+
+type CreateCompileSpaceRequest struct {
+	Name           string `json:"name" binding:"required"`
+	Description    string `json:"description"`
+	Visibility     string `json:"visibility"`
+	DefaultModelID string `json:"default_model_id"`
+}
+
+type UpdateCompileSpaceRequest struct {
+	Name           *string `json:"name,omitempty"`
+	Description    *string `json:"description,omitempty"`
+	Visibility     *string `json:"visibility,omitempty"`
+	DefaultModelID *string `json:"default_model_id,omitempty"`
+}
+
+type CompileSpaceListResponse struct {
+	Spaces []*CompileSpace `json:"spaces"`
+}
+
+type AddCompileSourceRequest struct {
+	KBID      string   `json:"kb_id" binding:"required"`
+	ScopeType string   `json:"scope_type" binding:"required"`
+	ScopeIDs  []string `json:"scope_ids"`
+	Mode      string   `json:"mode"`
+}
+
+type CompileSourceListResponse struct {
+	Sources []*CompileSource `json:"sources"`
+}
+
+type CreateCompileRunRequest struct {
+	Type          string `json:"type" binding:"required"`
+	Template      string `json:"template"`
+	Prompt        string `json:"prompt"`
+	InputSchema   JSON   `json:"input_schema,omitempty"`
+	TargetAssetID string `json:"target_asset_id,omitempty"`
+	ModelID       string `json:"model_id,omitempty"`
+}
+
+type PublishCompileAssetRequest struct {
+	ChangeSummary     string `json:"change_summary"`
+	TargetAssetID     string `json:"target_asset_id,omitempty"`
+	InstanceAssetName string `json:"instance_asset_name,omitempty"`
+}
+
+type RevertCompileAssetRequest struct {
+	Version int `json:"version" binding:"required"`
+}
+
+type UpdateCompileDraftRequest struct {
+	Properties JSON `json:"properties" binding:"required"`
+}
+
+type ReviewCompileInstancesRequest struct {
+	Kind     string                `json:"kind" binding:"required"` // entity / relation
+	Decision string                `json:"decision" binding:"required"`
+	IDs      []string              `json:"ids,omitempty"`
+	All      bool                  `json:"all,omitempty"`
+	Filter   CompileInstanceFilter `json:"filter,omitempty"`
+}
+
+type CompileAssetDetailResponse struct {
+	Asset     *CompileAsset           `json:"asset"`
+	Revisions []*CompileAssetRevision `json:"revisions,omitempty"`
+	Schema    *CompileSchema          `json:"schema,omitempty"`
+}
+
+type CompileExportResult struct {
+	Filename    string
+	ContentType string
+	Data        []byte
+}

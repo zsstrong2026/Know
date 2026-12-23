@@ -1,0 +1,774 @@
+package compile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/google/uuid"
+	"github.com/hibiken/asynq"
+)
+
+const (
+	compilePlanTaskTimeout  = 30 * time.Minute
+	compileBuildTaskTimeout = 60 * time.Minute
+	compileMaxSourceDocs    = 500
+)
+
+// Service 实现知识编译 P0 的业务逻辑。
+type Service struct {
+	repo             interfaces.CompileRepository
+	kbService        interfaces.KnowledgeBaseService
+	knowledgeService interfaces.KnowledgeService
+	chunkRepo        interfaces.ChunkRepository
+	modelService     interfaces.ModelService
+	taskEnqueuer     interfaces.TaskEnqueuer
+	audit            interfaces.AuditLogService
+}
+
+// NewService 创建知识编译服务。
+func NewService(
+	repo interfaces.CompileRepository,
+	kbService interfaces.KnowledgeBaseService,
+	knowledgeService interfaces.KnowledgeService,
+	chunkRepo interfaces.ChunkRepository,
+	modelService interfaces.ModelService,
+	taskEnqueuer interfaces.TaskEnqueuer,
+	audit interfaces.AuditLogService,
+) interfaces.CompileService {
+	return &Service{
+		repo:             repo,
+		kbService:        kbService,
+		knowledgeService: knowledgeService,
+		chunkRepo:        chunkRepo,
+		modelService:     modelService,
+		taskEnqueuer:     taskEnqueuer,
+		audit:            audit,
+	}
+}
+
+// ---- 通用辅助 ----
+
+func compileCaller(ctx context.Context) types.Caller {
+	return types.CallerFromContext(ctx).Normalize()
+}
+
+func compileTenantID(ctx context.Context) uint64 {
+	tenantID, _ := types.TenantIDFromContext(ctx)
+	return tenantID
+}
+
+func compileBadRequest(msg string) error { return apperrors.NewBadRequestError(msg) }
+func compileNotFound(msg string) error   { return apperrors.NewNotFoundError(msg) }
+func compileForbidden(msg string) error  { return apperrors.NewForbiddenError(msg) }
+func compileConflict(msg string) error   { return apperrors.NewConflictError(msg) }
+
+func (s *Service) logAudit(ctx context.Context, action types.AuditAction, scopeID, targetID string, details map[string]interface{}) {
+	if s.audit == nil {
+		return
+	}
+	caller := compileCaller(ctx)
+	var raw types.JSON
+	if details != nil {
+		if b, err := json.Marshal(details); err == nil {
+			raw = types.JSON(b)
+		}
+	}
+	_ = s.audit.Log(ctx, &types.AuditLog{
+		TenantID:    compileTenantID(ctx),
+		ActorUserID: caller.UserID,
+		ActorRole:   string(caller.Role),
+		Action:      action,
+		ScopeType:   "compile",
+		ScopeID:     scopeID,
+		TargetType:  "compile",
+		TargetID:    targetID,
+		Outcome:     types.AuditOutcomeSuccess,
+		Details:     raw,
+	})
+}
+
+func (s *Service) requireSpace(ctx context.Context, spaceID string) (*types.CompileSpace, error) {
+	tenantID := compileTenantID(ctx)
+	if tenantID == 0 {
+		return nil, compileForbidden("missing tenant context")
+	}
+	space, err := s.repo.GetSpace(ctx, tenantID, spaceID)
+	if err != nil {
+		if errors.Is(err, repository.ErrCompileNotFound) {
+			return nil, compileNotFound("compile space not found")
+		}
+		return nil, err
+	}
+	caller := compileCaller(ctx)
+	if space.Visibility == types.CompileSpaceVisibilityPrivate && space.CreatedBy != caller.UserID {
+		return nil, compileNotFound("compile space not found")
+	}
+	return space, nil
+}
+
+func (s *Service) requireAsset(ctx context.Context, assetID string) (*types.CompileAsset, error) {
+	tenantID := compileTenantID(ctx)
+	asset, err := s.repo.GetAsset(ctx, tenantID, assetID)
+	if err != nil {
+		if errors.Is(err, repository.ErrCompileNotFound) {
+			return nil, compileNotFound("compile asset not found")
+		}
+		return nil, err
+	}
+	if _, err := s.requireSpace(ctx, asset.SpaceID); err != nil {
+		return nil, err
+	}
+	if err := s.checkAssetSourceAccess(ctx, asset); err != nil {
+		return nil, err
+	}
+	return asset, nil
+}
+
+// checkAssetSourceAccess 校验调用者对资产全部源知识库的读权限。
+func (s *Service) checkAssetSourceAccess(ctx context.Context, asset *types.CompileAsset) error {
+	kbIDs := compileAssetKBIDs(asset.SourceRefs)
+	for _, kbID := range kbIDs {
+		kb, err := s.kbService.GetKnowledgeBaseByID(ctx, kbID)
+		if err != nil || kb == nil {
+			return compileNotFound("compile asset not found")
+		}
+		if kb.TenantID != compileTenantID(ctx) {
+			return compileNotFound("compile asset not found")
+		}
+		if !access.CanSeeKB(ctx, kb) {
+			return compileNotFound("compile asset not found")
+		}
+		if err := types.AuthorizeTenantAPIKeyKnowledgeBases(ctx, kb.ID); err != nil {
+			return compileNotFound("compile asset not found")
+		}
+	}
+	return nil
+}
+
+func compileAssetKBIDs(refs types.StringArray) []string {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, ref := range refs {
+		if strings.HasPrefix(ref, "kb:") {
+			id := strings.TrimPrefix(ref, "kb:")
+			if id != "" {
+				if _, ok := seen[id]; !ok {
+					seen[id] = struct{}{}
+					out = append(out, id)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func compileAssetDocRefs(refs types.StringArray) []string {
+	var out []string
+	for _, ref := range refs {
+		if strings.HasPrefix(ref, "doc:") {
+			out = append(out, strings.TrimPrefix(ref, "doc:"))
+		}
+	}
+	return out
+}
+
+func compileDocIDFromRef(ref string) string {
+	ref = strings.TrimPrefix(ref, "doc:")
+	if i := strings.IndexByte(ref, '|'); i >= 0 {
+		return ref[:i]
+	}
+	return ref
+}
+
+func compileDocTitleFromRef(ref string) string {
+	ref = strings.TrimPrefix(ref, "doc:")
+	if i := strings.IndexByte(ref, '|'); i >= 0 {
+		return ref[i+1:]
+	}
+	return ""
+}
+
+func compileSourceDocRef(knowledge *types.Knowledge) string {
+	title := knowledge.Title
+	if title == "" {
+		title = knowledge.FileName
+	}
+	return "doc:" + knowledge.ID + "|" + title
+}
+
+type compileSourceDoc struct {
+	Knowledge *types.Knowledge
+	KB        *types.KnowledgeBase
+}
+
+// resolveSourceDocs 把空间的引用知识解析为具体文档（仅文档型知识库）。
+func (s *Service) resolveSourceDocs(ctx context.Context, spaceID string) ([]*compileSourceDoc, error) {
+	tenantID := compileTenantID(ctx)
+	sources, err := s.repo.ListSources(ctx, tenantID, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]struct{}{}
+	var docs []*compileSourceDoc
+	for _, source := range sources {
+		kb, err := s.kbService.GetKnowledgeBaseByID(ctx, source.KBID)
+		if err != nil || kb == nil {
+			continue
+		}
+		if kb.TenantID != tenantID || kb.Type != types.KnowledgeBaseTypeDocument {
+			continue
+		}
+		if !access.CanSeeKB(ctx, kb) {
+			continue
+		}
+		all, err := s.knowledgeService.ListKnowledgeByKnowledgeBaseID(ctx, kb.ID)
+		if err != nil {
+			return nil, err
+		}
+		scopeSet := map[string]struct{}{}
+		for _, id := range source.ScopeIDs {
+			scopeSet[id] = struct{}{}
+		}
+		for _, knowledge := range all {
+			if knowledge == nil || knowledge.ID == "" {
+				continue
+			}
+			if !compileDocInScope(knowledge, source, scopeSet) {
+				continue
+			}
+			if _, ok := seen[knowledge.ID]; ok {
+				continue
+			}
+			seen[knowledge.ID] = struct{}{}
+			docs = append(docs, &compileSourceDoc{Knowledge: knowledge, KB: kb})
+			if len(docs) >= compileMaxSourceDocs {
+				return docs, nil
+			}
+		}
+	}
+	return docs, nil
+}
+
+func compileDocInScope(knowledge *types.Knowledge, source *types.CompileSource, scopeSet map[string]struct{}) bool {
+	switch source.ScopeType {
+	case types.CompileScopeTypeKB:
+		return true
+	case types.CompileScopeTypeKnowledge:
+		_, ok := scopeSet[knowledge.ID]
+		return ok
+	case types.CompileScopeTypeFolder:
+		folder := strings.Trim(knowledge.FolderPath, "/")
+		for scope := range scopeSet {
+			s := strings.Trim(scope, "/")
+			if s == "" {
+				if folder == "" {
+					return true
+				}
+				continue
+			}
+			if folder == s || strings.HasPrefix(folder, s+"/") {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func (s *Service) loadDocChunks(ctx context.Context, knowledgeID string) ([]*types.Chunk, error) {
+	tenantID := compileTenantID(ctx)
+	chunks, err := s.chunkRepo.ListChunksByKnowledgeID(ctx, tenantID, knowledgeID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*types.Chunk, 0, len(chunks))
+	for _, c := range chunks {
+		if c == nil || strings.TrimSpace(c.Content) == "" {
+			continue
+		}
+		if c.ChunkType == types.ChunkTypeParentText {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (s *Service) assetSourceRefs(ctx context.Context, spaceID string) (types.StringArray, []string, error) {
+	docs, err := s.resolveSourceDocs(ctx, spaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	refs := types.StringArray{}
+	seenKB := map[string]struct{}{}
+	var docIDs []string
+	for _, doc := range docs {
+		if _, ok := seenKB[doc.KB.ID]; !ok {
+			seenKB[doc.KB.ID] = struct{}{}
+			refs = append(refs, "kb:"+doc.KB.ID)
+		}
+		refs = append(refs, compileSourceDocRef(doc.Knowledge))
+		docIDs = append(docIDs, doc.Knowledge.ID)
+	}
+	return refs, docIDs, nil
+}
+
+// ---- 空间 ----
+
+func (s *Service) ListSpaces(ctx context.Context) ([]*types.CompileSpace, error) {
+	caller := compileCaller(ctx)
+	if compileTenantID(ctx) == 0 {
+		return nil, compileForbidden("missing tenant context")
+	}
+	return s.repo.ListSpaces(ctx, compileTenantID(ctx), caller.UserID)
+}
+
+func (s *Service) CreateSpace(ctx context.Context, req *types.CreateCompileSpaceRequest) (*types.CompileSpace, error) {
+	if req == nil || strings.TrimSpace(req.Name) == "" {
+		return nil, compileBadRequest("space name is required")
+	}
+	visibility := strings.TrimSpace(req.Visibility)
+	if visibility == "" {
+		visibility = types.CompileSpaceVisibilityWorkspace
+	}
+	if visibility != types.CompileSpaceVisibilityWorkspace && visibility != types.CompileSpaceVisibilityPrivate {
+		return nil, compileBadRequest("invalid visibility")
+	}
+	caller := compileCaller(ctx)
+	now := time.Now()
+	space := &types.CompileSpace{
+		ID:             uuid.NewString(),
+		TenantID:       compileTenantID(ctx),
+		Name:           strings.TrimSpace(req.Name),
+		Description:    req.Description,
+		Visibility:     visibility,
+		DefaultModelID: strings.TrimSpace(req.DefaultModelID),
+		CreatedBy:      caller.UserID,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := s.repo.CreateSpace(ctx, space); err != nil {
+		return nil, err
+	}
+	s.logAudit(ctx, types.AuditActionCompileSpaceCreated, space.ID, space.ID, map[string]interface{}{"name": space.Name})
+	return space, nil
+}
+
+func (s *Service) GetSpace(ctx context.Context, id string) (*types.CompileSpace, error) {
+	return s.requireSpace(ctx, id)
+}
+
+func (s *Service) UpdateSpace(ctx context.Context, id string, req *types.UpdateCompileSpaceRequest) (*types.CompileSpace, error) {
+	space, err := s.requireSpace(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	caller := compileCaller(ctx)
+	if caller.Role != types.TenantRoleOwner && space.CreatedBy != caller.UserID {
+		return nil, compileForbidden("only the owner or creator can update the compile space")
+	}
+	if req != nil {
+		if req.Name != nil {
+			name := strings.TrimSpace(*req.Name)
+			if name == "" {
+				return nil, compileBadRequest("space name is required")
+			}
+			space.Name = name
+		}
+		if req.Description != nil {
+			space.Description = *req.Description
+		}
+		if req.Visibility != nil {
+			v := strings.TrimSpace(*req.Visibility)
+			if v != types.CompileSpaceVisibilityWorkspace && v != types.CompileSpaceVisibilityPrivate {
+				return nil, compileBadRequest("invalid visibility")
+			}
+			space.Visibility = v
+		}
+		if req.DefaultModelID != nil {
+			space.DefaultModelID = strings.TrimSpace(*req.DefaultModelID)
+		}
+	}
+	space.UpdatedAt = time.Now()
+	if err := s.repo.UpdateSpace(ctx, space); err != nil {
+		return nil, err
+	}
+	s.logAudit(ctx, types.AuditActionCompileSpaceUpdated, space.ID, space.ID, nil)
+	return space, nil
+}
+
+func (s *Service) DeleteSpace(ctx context.Context, id string) error {
+	space, err := s.requireSpace(ctx, id)
+	if err != nil {
+		return err
+	}
+	caller := compileCaller(ctx)
+	if caller.Role != types.TenantRoleOwner && space.CreatedBy != caller.UserID {
+		return compileForbidden("only the owner or creator can delete the compile space")
+	}
+	if err := s.repo.DeleteSpaceCascade(ctx, compileTenantID(ctx), space.ID); err != nil {
+		return err
+	}
+	s.logAudit(ctx, types.AuditActionCompileSpaceDeleted, space.ID, space.ID, nil)
+	return nil
+}
+
+// ---- 引用知识 ----
+
+func (s *Service) ListSources(ctx context.Context, spaceID string) ([]*types.CompileSource, error) {
+	if _, err := s.requireSpace(ctx, spaceID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListSources(ctx, compileTenantID(ctx), spaceID)
+}
+
+func (s *Service) AddSource(ctx context.Context, spaceID string, req *types.AddCompileSourceRequest) (*types.CompileSource, error) {
+	space, err := s.requireSpace(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil || strings.TrimSpace(req.KBID) == "" {
+		return nil, compileBadRequest("kb_id is required")
+	}
+	mode := strings.TrimSpace(req.Mode)
+	if mode == "" {
+		mode = types.CompileSourceModeOnce
+	}
+	if mode != types.CompileSourceModeOnce {
+		return nil, compileBadRequest("continuous import is not supported in P0")
+	}
+	scopeType := strings.TrimSpace(req.ScopeType)
+	if scopeType != types.CompileScopeTypeKB && scopeType != types.CompileScopeTypeFolder &&
+		scopeType != types.CompileScopeTypeKnowledge {
+		return nil, compileBadRequest("invalid scope_type")
+	}
+	kb, err := s.kbService.GetKnowledgeBaseByID(ctx, req.KBID)
+	if err != nil || kb == nil {
+		return nil, compileNotFound("knowledge base not found")
+	}
+	if kb.TenantID != compileTenantID(ctx) {
+		return nil, compileNotFound("knowledge base not found")
+	}
+	if kb.Type != types.KnowledgeBaseTypeDocument {
+		return nil, compileBadRequest("only document knowledge bases can be compiled")
+	}
+	if !access.CanSeeKB(ctx, kb) {
+		return nil, compileNotFound("knowledge base not found")
+	}
+	if err := types.AuthorizeTenantAPIKeyKnowledgeBases(ctx, kb.ID); err != nil {
+		return nil, compileNotFound("knowledge base not found")
+	}
+	if kb.IsPrivate() && space.Visibility != types.CompileSpaceVisibilityPrivate {
+		return nil, compileBadRequest("private knowledge base can only be referenced by a private compile space")
+	}
+
+	scopeIDs := cleanCompileScopeIDs(req.ScopeIDs)
+	if scopeType != types.CompileScopeTypeKB && len(scopeIDs) == 0 {
+		return nil, compileBadRequest("scope_ids is required for folder or knowledge scope")
+	}
+	if scopeType == types.CompileScopeTypeKnowledge {
+		docs, err := s.knowledgeService.ListKnowledgeByKnowledgeBaseID(ctx, kb.ID)
+		if err != nil {
+			return nil, err
+		}
+		existing := map[string]struct{}{}
+		for _, doc := range docs {
+			if doc != nil {
+				existing[doc.ID] = struct{}{}
+			}
+		}
+		for _, id := range scopeIDs {
+			if _, ok := existing[id]; !ok {
+				return nil, compileBadRequest("knowledge document does not belong to the knowledge base")
+			}
+		}
+	}
+	if scopeType == types.CompileScopeTypeFolder {
+		docs, err := s.knowledgeService.ListKnowledgeByKnowledgeBaseID(ctx, kb.ID)
+		if err != nil {
+			return nil, err
+		}
+		matched := false
+		for _, doc := range docs {
+			if doc == nil {
+				continue
+			}
+			folder := strings.Trim(doc.FolderPath, "/")
+			for _, scope := range scopeIDs {
+				s := strings.Trim(scope, "/")
+				if s == "" && folder == "" || s != "" && (folder == s || strings.HasPrefix(folder, s+"/")) {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				break
+			}
+		}
+		if !matched {
+			return nil, compileBadRequest("folder scope has no documents")
+		}
+	}
+
+	now := time.Now()
+	source := &types.CompileSource{
+		ID:        uuid.NewString(),
+		TenantID:  compileTenantID(ctx),
+		SpaceID:   spaceID,
+		Mode:      mode,
+		KBID:      kb.ID,
+		ScopeType: scopeType,
+		ScopeIDs:  scopeIDs,
+		Watermark: types.JSON(`{}`),
+		Status:    "active",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.repo.CreateSource(ctx, source); err != nil {
+		return nil, err
+	}
+	s.logAudit(ctx, types.AuditActionCompileSourceAdded, spaceID, source.ID, map[string]interface{}{"kb_id": kb.ID})
+	return source, nil
+}
+
+func cleanCompileScopeIDs(ids []string) types.StringArray {
+	seen := map[string]struct{}{}
+	out := types.StringArray{}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+func (s *Service) RemoveSource(ctx context.Context, sourceID string) error {
+	tenantID := compileTenantID(ctx)
+	source, err := s.repo.GetSource(ctx, tenantID, sourceID)
+	if err != nil {
+		if errors.Is(err, repository.ErrCompileNotFound) {
+			return compileNotFound("compile source not found")
+		}
+		return err
+	}
+	if _, err := s.requireSpace(ctx, source.SpaceID); err != nil {
+		return err
+	}
+	if err := s.repo.DeleteSource(ctx, tenantID, sourceID); err != nil {
+		return err
+	}
+	s.logAudit(ctx, types.AuditActionCompileSourceRemoved, source.SpaceID, sourceID, nil)
+	return nil
+}
+
+// ---- 任务 ----
+
+func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.CreateCompileRunRequest) (*types.CompileRun, error) {
+	if _, err := s.requireSpace(ctx, spaceID); err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, compileBadRequest("request is required")
+	}
+	runType := strings.TrimSpace(req.Type)
+	if runType != types.CompileRunTypePlan && runType != types.CompileRunTypeBuild {
+		return nil, compileBadRequest("invalid run type")
+	}
+	template := strings.TrimSpace(req.Template)
+	if template == "" {
+		template = types.CompileTemplateOntology
+	}
+	if template != types.CompileTemplateOntology {
+		return nil, compileBadRequest("only ontology template is supported in P0")
+	}
+	if runType == types.CompileRunTypePlan && strings.TrimSpace(req.Prompt) == "" {
+		return nil, compileBadRequest("prompt is required for plan")
+	}
+	if runType == types.CompileRunTypeBuild && strings.TrimSpace(req.TargetAssetID) == "" {
+		return nil, compileBadRequest("target_asset_id is required for build")
+	}
+	caller := compileCaller(ctx)
+	now := time.Now()
+	run := &types.CompileRun{
+		ID:            uuid.NewString(),
+		TenantID:      compileTenantID(ctx),
+		SpaceID:       spaceID,
+		Type:          runType,
+		Template:      template,
+		Prompt:        req.Prompt,
+		InputSchema:   req.InputSchema,
+		TargetAssetID: strings.TrimSpace(req.TargetAssetID),
+		ModelID:       strings.TrimSpace(req.ModelID),
+		Status:        types.CompileRunStatusQueued,
+		Progress:      mustJSON(types.CompileProgress{Stage: "queued"}),
+		CreatedBy:     caller.UserID,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if err := s.repo.CreateRun(ctx, run); err != nil {
+		return nil, err
+	}
+
+	taskType := types.TypeCompilePlan
+	timeout := compilePlanTaskTimeout
+	if runType == types.CompileRunTypeBuild {
+		taskType = types.TypeCompileBuild
+		timeout = compileBuildTaskTimeout
+	}
+	payload, err := json.Marshal(types.CompileTaskPayload{
+		TenantID:  run.TenantID,
+		RunID:     run.ID,
+		SpaceID:   spaceID,
+		Initiator: types.TaskInitiatorFromContext(ctx),
+	})
+	if err != nil {
+		return nil, err
+	}
+	task := asynq.NewTask(taskType, payload,
+		asynq.Queue(types.QueueCompile), asynq.MaxRetry(1), asynq.Timeout(timeout))
+	if _, err := s.taskEnqueuer.Enqueue(task); err != nil {
+		run.Status = types.CompileRunStatusFailed
+		run.Error = "enqueue task failed: " + err.Error()
+		run.FinishedAt = &now
+		run.UpdatedAt = now
+		_ = s.repo.UpdateRun(ctx, run)
+		return nil, fmt.Errorf("enqueue compile task: %w", err)
+	}
+	return run, nil
+}
+
+func (s *Service) GetRun(ctx context.Context, runID string) (*types.CompileRun, error) {
+	run, err := s.repo.GetRun(ctx, compileTenantID(ctx), runID)
+	if err != nil {
+		if errors.Is(err, repository.ErrCompileNotFound) {
+			return nil, compileNotFound("compile run not found")
+		}
+		return nil, err
+	}
+	if _, err := s.requireSpace(ctx, run.SpaceID); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+func (s *Service) CancelRun(ctx context.Context, runID string) error {
+	run, err := s.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if run.Status != types.CompileRunStatusQueued && run.Status != types.CompileRunStatusRunning {
+		return nil
+	}
+	now := time.Now()
+	run.Status = types.CompileRunStatusCancelled
+	run.FinishedAt = &now
+	run.UpdatedAt = now
+	return s.repo.UpdateRun(ctx, run)
+}
+
+func (s *Service) ProcessTask(ctx context.Context, task *asynq.Task) error {
+	var payload types.CompileTaskPayload
+	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
+		logger.Errorf(ctx, "compile: unmarshal task payload: %v", err)
+		return err
+	}
+	ctx = payload.Initiator.Apply(ctx)
+	ctx = context.WithValue(ctx, types.TenantIDContextKey, payload.TenantID)
+	run, err := s.repo.GetRun(ctx, payload.TenantID, payload.RunID)
+	if err != nil {
+		logger.Warnf(ctx, "compile: run %s not found: %v", payload.RunID, err)
+		return nil
+	}
+	if run.Status == types.CompileRunStatusCancelled {
+		return nil
+	}
+	now := time.Now()
+	run.Status = types.CompileRunStatusRunning
+	run.StartedAt = &now
+	run.UpdatedAt = now
+	run.Progress = mustJSON(types.CompileProgress{Stage: "running"})
+	if err := s.repo.UpdateRun(ctx, run); err != nil {
+		return err
+	}
+	switch task.Type() {
+	case types.TypeCompilePlan:
+		err = s.runPlan(ctx, run)
+	case types.TypeCompileBuild:
+		err = s.runBuild(ctx, run)
+	default:
+		err = fmt.Errorf("unsupported compile task type: %s", task.Type())
+	}
+	finished := time.Now()
+	run.UpdatedAt = finished
+	run.FinishedAt = &finished
+	if err != nil {
+		run.Status = types.CompileRunStatusFailed
+		run.Error = err.Error()
+		if saveErr := s.repo.UpdateRun(ctx, run); saveErr != nil {
+			logger.Errorf(ctx, "compile: save failed run %s: %v", run.ID, saveErr)
+		}
+		return err
+	}
+	run.Status = types.CompileRunStatusSucceeded
+	run.Error = ""
+	return s.repo.UpdateRun(ctx, run)
+}
+
+func (s *Service) updateRunProgress(ctx context.Context, run *types.CompileRun, progress types.CompileProgress) {
+	run.Progress = mustJSON(progress)
+	run.UpdatedAt = time.Now()
+	_ = s.repo.UpdateRun(ctx, run)
+}
+
+func (s *Service) runCancelled(ctx context.Context, run *types.CompileRun) bool {
+	latest, err := s.repo.GetRun(ctx, run.TenantID, run.ID)
+	if err != nil {
+		return false
+	}
+	return latest.Status == types.CompileRunStatusCancelled
+}
+
+func mustJSON(v interface{}) types.JSON {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return types.JSON(`{}`)
+	}
+	return types.JSON(b)
+}
+
+func decodeSchema(raw types.JSON) (*types.CompileSchema, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("empty schema")
+	}
+	var schema types.CompileSchema
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, err
+	}
+	return &schema, nil
+}
+
+func decodeStringMap(raw types.JSON) map[string]interface{} {
+	out := map[string]interface{}{}
+	if len(raw) == 0 {
+		return out
+	}
+	_ = json.Unmarshal(raw, &out)
+	return out
+}

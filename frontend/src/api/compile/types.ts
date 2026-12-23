@@ -1,0 +1,199 @@
+export interface CompileSpace {
+  id: string
+  tenant_id: number
+  name: string
+  description: string
+  visibility: 'workspace' | 'private'
+  default_model_id: string
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CompileSource {
+  id: string
+  tenant_id: number
+  space_id: string
+  mode: string
+  kb_id: string
+  scope_type: 'kb' | 'folder' | 'knowledge'
+  scope_ids: string[]
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CompileProgress {
+  stage: string
+  total: number
+  done: number
+  failed: number
+  current_step?: string
+  completed_docs?: string[]
+}
+
+export interface CompileRun {
+  id: string
+  tenant_id: number
+  space_id: string
+  type: 'plan' | 'build'
+  template: string
+  prompt: string
+  target_asset_id: string
+  model_id: string
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  progress?: CompileProgress
+  error: string
+  created_by: string
+  created_at: string
+  updated_at: string
+  started_at?: string
+  finished_at?: string
+}
+
+export interface CompileAttributeSchema {
+  name: string
+  label?: string
+  type: string
+  required?: boolean
+  enum?: string[]
+  description?: string
+}
+
+export interface CompileObjectSchema {
+  name: string
+  label?: string
+  description?: string
+  attributes?: CompileAttributeSchema[]
+}
+
+export interface CompileRelationSchema {
+  name: string
+  label?: string
+  from: string
+  to: string
+  cardinality?: string
+  description?: string
+}
+
+export interface CompileSchema {
+  objects: CompileObjectSchema[]
+  relations: CompileRelationSchema[]
+}
+
+export interface CompileConflictCandidate {
+  value: unknown
+  evidence_count: number
+  confidence: number
+  source_refs?: string[]
+  chunk_refs?: string[]
+}
+
+export interface CompileConflict {
+  attribute: string
+  chosen?: unknown
+  candidates?: CompileConflictCandidate[]
+}
+
+export interface CompileAsset {
+  id: string
+  tenant_id: number
+  space_id: string
+  kind: 'ontology_schema' | 'ontology'
+  schema_asset_id: string
+  name: string
+  description: string
+  status: 'draft' | 'published' | 'offline'
+  current_version: number
+  content?: unknown
+  stats?: Record<string, unknown>
+  source_refs: string[]
+  source_state?: CompileSourceState
+  published_at?: string
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CompileSourceState {
+  missing_docs?: string[]
+  updated_docs?: string[]
+  checked_at?: string
+}
+
+export interface CompileAssetRevision {
+  id: string
+  tenant_id: number
+  asset_id: string
+  version: number
+  content?: unknown
+  change_summary: string
+  created_by: string
+  created_at: string
+}
+
+export interface CompileAssetDetail {
+  asset: CompileAsset
+  revisions?: CompileAssetRevision[]
+  schema?: CompileSchema
+}
+
+export interface CompileEntity {
+  id: string
+  tenant_id: number
+  asset_id: string
+  stable_key: string
+  entity_type: string
+  name: string
+  label: string
+  aliases: string[]
+  properties: Record<string, unknown>
+  draft_properties?: Record<string, unknown> | null
+  conflicts?: CompileConflict[]
+  source_refs: string[]
+  chunk_refs: string[]
+  confidence: number
+  review_status: 'pending' | 'approved' | 'rejected'
+  review_note: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CompileRelation {
+  id: string
+  tenant_id: number
+  asset_id: string
+  stable_key: string
+  relation_type: string
+  name: string
+  label: string
+  source_entity_id: string
+  target_entity_id: string
+  properties: Record<string, unknown>
+  draft_properties?: Record<string, unknown> | null
+  conflicts?: CompileConflict[]
+  source_refs: string[]
+  chunk_refs: string[]
+  confidence: number
+  review_status: 'pending' | 'approved' | 'rejected'
+  review_note: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CompileInstanceListResponse<T> {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface CompileInstanceFilter {
+  entity_type?: string
+  relation_type?: string
+  status?: string
+  query?: string
+  source_doc_id?: string
+  page?: number
+  page_size?: number
+}

@@ -31,6 +31,7 @@ export const useMenuStore = defineStore('menuStore', () => {
       children: createMenuChildren()
     },
     { title: '', titleKey: 'menu.knowledgeBase', icon: 'zhishiku', path: 'knowledge-bases' },
+    { title: '', titleKey: 'menu.compile', icon: 'compile', path: 'compile' },
     // 工作台：个人私有的画布/数据库/日历。入口靠后端 workbench 路由自身鉴权，
     // 不做能力位过滤（P1 不引入 workbench_enabled 开关）。
     { title: '', titleKey: 'menu.workbench', icon: 'workbench', path: 'workbench' },

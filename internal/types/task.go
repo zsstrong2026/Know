@@ -50,6 +50,9 @@ const (
 	// 无人在线等待的批处理，因此与其它维护性任务共用 maintenance 池，
 	// 但单开一条队列，避免拼装任务被数据源同步等批量任务压在后面。
 	QueueMeeting = "meeting"
+	// QueueCompile 承载知识编译的 Plan / Build 任务。与 QueueMeeting 相同，
+	// 复用 maintenance 池但单开队列，避免被数据源同步等批量任务压在后面。
+	QueueCompile = "compile"
 )
 
 // QueueDefinition is the single source of truth for queue topology. Worker
@@ -93,6 +96,10 @@ var queueDefinitions = []QueueDefinition{
 	// 会议录音：拼装分片 + 逐片转写 + 回音壁文章生成。放 maintenance 池，没人等着看结果。
 	{Name: QueueMeeting, Pool: WorkerPoolMaintenance, Weight: 1, TaskTypes: []string{
 		TypeMeetingChunkFinalize, TypeMeetingTranscribe, TypeMeetingEchoArticle,
+	}},
+	// 知识编译：Plan 生成 Schema 提案、Build 抽取实例。复用 maintenance 池。
+	{Name: QueueCompile, Pool: WorkerPoolMaintenance, Weight: 1, TaskTypes: []string{
+		TypeCompilePlan, TypeCompileBuild,
 	}},
 }
 
@@ -276,7 +283,22 @@ const (
 	TypeMeetingTranscribe = "meeting:transcribe"
 	// TypeMeetingEchoArticle 把一场回声的转写交给智能体（可带技能）整理成文章。
 	TypeMeetingEchoArticle = "meeting:echo-article"
+
+	// TypeCompilePlan 知识编译 Plan：生成本体 Schema 提案。
+	TypeCompilePlan = "compile:plan"
+	// TypeCompileBuild 知识编译 Build：按 Schema 抽取对象 / 关系实例。
+	TypeCompileBuild = "compile:build"
 )
+
+// CompileTaskPayload 是知识编译异步任务的载荷。
+// 只带定位信息与调用者，任务参数从 compile_runs 读取，避免队列里的载荷过期。
+type CompileTaskPayload struct {
+	TracingContext
+	TenantID  uint64        `json:"tenant_id"`
+	RunID     string        `json:"run_id"`
+	SpaceID   string        `json:"space_id"`
+	Initiator TaskInitiator `json:"initiator,omitempty"`
+}
 
 // MeetingTranscribePayload 是转写任务的载荷。
 //

@@ -56,9 +56,11 @@ type AsynqTaskParams struct {
 	WorkbenchService *workbenchservice.Service
 	// MeetingRecordingService 会议录音的拼装与转写 worker；为 nil 时不注册。
 	MeetingRecordingService *meetingrecordingservice.Service
-	PMTaskService           interfaces.PMTaskService
-	DeadLetterRepo          interfaces.TaskDeadLetterRepository
-	SpanTracker             service.SpanTracker
+	// CompileService 知识编译 worker；为 nil 时不注册。
+	CompileService interfaces.CompileService
+	PMTaskService  interfaces.PMTaskService
+	DeadLetterRepo interfaces.TaskDeadLetterRepository
+	SpanTracker    service.SpanTracker
 }
 
 // defaultRedisOpTimeout is the previous hard-coded read timeout. The 100ms
@@ -342,6 +344,12 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 		mux.HandleFunc(types.TypeMeetingTranscribe, params.MeetingRecordingService.ProcessTranscribe)
 		// 回音壁：把转写交给智能体（可带技能）整理成文章。
 		mux.HandleFunc(types.TypeMeetingEchoArticle, params.MeetingRecordingService.ProcessEchoArticle)
+	}
+
+	// 知识编译：Plan / Build 都投在 QueueCompile（maintenance 池）。
+	if params.CompileService != nil {
+		mux.HandleFunc(types.TypeCompilePlan, params.CompileService.ProcessTask)
+		mux.HandleFunc(types.TypeCompileBuild, params.CompileService.ProcessTask)
 	}
 
 	// PM 工作站已并入 SOP 工作台（T58）：PM 只剩只读归档，不再产生新的生成任务。

@@ -1,0 +1,115 @@
+package interfaces
+
+import (
+	"context"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/hibiken/asynq"
+)
+
+// CompileService 是知识编译 P0 的业务入口。
+type CompileService interface {
+	// 空间
+	ListSpaces(ctx context.Context) ([]*types.CompileSpace, error)
+	CreateSpace(ctx context.Context, req *types.CreateCompileSpaceRequest) (*types.CompileSpace, error)
+	GetSpace(ctx context.Context, id string) (*types.CompileSpace, error)
+	UpdateSpace(ctx context.Context, id string, req *types.UpdateCompileSpaceRequest) (*types.CompileSpace, error)
+	DeleteSpace(ctx context.Context, id string) error
+
+	// 引用知识
+	ListSources(ctx context.Context, spaceID string) ([]*types.CompileSource, error)
+	AddSource(ctx context.Context, spaceID string, req *types.AddCompileSourceRequest) (*types.CompileSource, error)
+	RemoveSource(ctx context.Context, sourceID string) error
+
+	// 任务
+	CreateRun(ctx context.Context, spaceID string, req *types.CreateCompileRunRequest) (*types.CompileRun, error)
+	GetRun(ctx context.Context, runID string) (*types.CompileRun, error)
+	CancelRun(ctx context.Context, runID string) error
+	ProcessTask(ctx context.Context, task *asynq.Task) error
+
+	// 资产
+	ListAssets(ctx context.Context, spaceID string) ([]*types.CompileAsset, error)
+	GetAsset(ctx context.Context, assetID string) (*types.CompileAssetDetailResponse, error)
+	UpdateAssetDraft(ctx context.Context, assetID string, req *types.UpdateCompileDraftRequest) (*types.CompileAsset, error)
+	DeleteAsset(ctx context.Context, assetID string) error
+	PublishAsset(ctx context.Context, assetID string, req *types.PublishCompileAssetRequest) (*types.CompileAsset, error)
+	OfflineAsset(ctx context.Context, assetID string) (*types.CompileAsset, error)
+	ListRevisions(ctx context.Context, assetID string) ([]*types.CompileAssetRevision, error)
+	RevertAsset(ctx context.Context, assetID string, req *types.RevertCompileAssetRequest) (*types.CompileAsset, error)
+
+	// 实例
+	ListEntities(ctx context.Context, assetID string, filter types.CompileInstanceFilter) (*types.CompileInstanceListResponse, error)
+	ListRelations(ctx context.Context, assetID string, filter types.CompileInstanceFilter) (*types.CompileInstanceListResponse, error)
+	UpdateEntityDraft(ctx context.Context, entityID string, req *types.UpdateCompileDraftRequest) (*types.CompileEntity, error)
+	UpdateRelationDraft(ctx context.Context, relationID string, req *types.UpdateCompileDraftRequest) (*types.CompileRelation, error)
+	ReviewInstances(ctx context.Context, assetID string, req *types.ReviewCompileInstancesRequest) (int, error)
+
+	// 导出
+	ExportAsset(ctx context.Context, assetID, format string) (*types.CompileExportResult, error)
+}
+
+// CompileRepository 是知识编译的数据访问层。
+type CompileRepository interface {
+	// 空间
+	CreateSpace(ctx context.Context, space *types.CompileSpace) error
+	GetSpace(ctx context.Context, tenantID uint64, id string) (*types.CompileSpace, error)
+	ListSpaces(ctx context.Context, tenantID uint64, callerUserID string) ([]*types.CompileSpace, error)
+	UpdateSpace(ctx context.Context, space *types.CompileSpace) error
+	DeleteSpaceCascade(ctx context.Context, tenantID uint64, spaceID string) error
+
+	// 引用知识
+	CreateSource(ctx context.Context, source *types.CompileSource) error
+	GetSource(ctx context.Context, tenantID uint64, id string) (*types.CompileSource, error)
+	ListSources(ctx context.Context, tenantID uint64, spaceID string) ([]*types.CompileSource, error)
+	DeleteSource(ctx context.Context, tenantID uint64, id string) error
+	DeleteSourcesBySpace(ctx context.Context, tenantID uint64, spaceID string) error
+
+	// 任务
+	CreateRun(ctx context.Context, run *types.CompileRun) error
+	GetRun(ctx context.Context, tenantID uint64, id string) (*types.CompileRun, error)
+	UpdateRun(ctx context.Context, run *types.CompileRun) error
+	DeleteRunsBySpace(ctx context.Context, tenantID uint64, spaceID string) error
+
+	// 资产
+	CreateAsset(ctx context.Context, asset *types.CompileAsset) error
+	GetAsset(ctx context.Context, tenantID uint64, id string) (*types.CompileAsset, error)
+	ListAssets(ctx context.Context, tenantID uint64, spaceID string) ([]*types.CompileAsset, error)
+	FindAssetBySchema(ctx context.Context, tenantID uint64, spaceID, kind, schemaAssetID string) (*types.CompileAsset, error)
+	UpdateAsset(ctx context.Context, asset *types.CompileAsset) error
+	UpdateAssetStats(ctx context.Context, tenantID uint64, assetID string, stats, sourceState types.JSON, updatedAt time.Time) error
+	DeleteAsset(ctx context.Context, tenantID uint64, id string) error
+	DeleteAssetsBySpace(ctx context.Context, tenantID uint64, spaceID string) error
+	CreateAssetRevision(ctx context.Context, revision *types.CompileAssetRevision) error
+	ListAssetRevisions(ctx context.Context, tenantID uint64, assetID string) ([]*types.CompileAssetRevision, error)
+	GetAssetRevision(ctx context.Context, tenantID uint64, assetID string, version int) (*types.CompileAssetRevision, error)
+	PublishAssetSnapshot(
+		ctx context.Context,
+		asset *types.CompileAsset,
+		revision *types.CompileAssetRevision,
+		entities []*types.CompileEntityRevision,
+		relations []*types.CompileRelationRevision,
+	) error
+
+	// 实体工作区
+	UpsertEntities(ctx context.Context, tenantID uint64, entities []*types.CompileEntity) error
+	ListEntities(ctx context.Context, tenantID uint64, assetID string, filter types.CompileInstanceFilter) ([]*types.CompileEntity, int64, error)
+	GetEntity(ctx context.Context, tenantID uint64, id string) (*types.CompileEntity, error)
+	UpdateEntity(ctx context.Context, entity *types.CompileEntity) error
+	UpdateEntities(ctx context.Context, entities []*types.CompileEntity) error
+	ListEntitiesByStableKeys(ctx context.Context, tenantID uint64, assetID string, keys []string) ([]*types.CompileEntity, error)
+	DeleteEntitiesByAsset(ctx context.Context, tenantID uint64, assetID string) error
+	ListEntitySnapshots(ctx context.Context, tenantID uint64, assetID, revisionID string) ([]*types.CompileEntityRevision, error)
+	DeleteEntitySnapshotsByAsset(ctx context.Context, tenantID uint64, assetID string) error
+
+	// 关系工作区
+	UpsertRelations(ctx context.Context, tenantID uint64, relations []*types.CompileRelation) error
+	ListRelations(ctx context.Context, tenantID uint64, assetID string, filter types.CompileInstanceFilter) ([]*types.CompileRelation, int64, error)
+	GetRelation(ctx context.Context, tenantID uint64, id string) (*types.CompileRelation, error)
+	UpdateRelation(ctx context.Context, relation *types.CompileRelation) error
+	UpdateRelations(ctx context.Context, relations []*types.CompileRelation) error
+	ListRelationsByStableKeys(ctx context.Context, tenantID uint64, assetID string, keys []string) ([]*types.CompileRelation, error)
+	DeleteRelationsByAsset(ctx context.Context, tenantID uint64, assetID string) error
+	ListRelationSnapshots(ctx context.Context, tenantID uint64, assetID, revisionID string) ([]*types.CompileRelationRevision, error)
+	DeleteRelationSnapshotsByAsset(ctx context.Context, tenantID uint64, assetID string) error
+}

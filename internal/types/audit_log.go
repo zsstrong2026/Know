@@ -206,6 +206,18 @@ const (
 	AuditActionFAQImportStarted   AuditAction = "faq.import_started"
 	AuditActionFAQImportCompleted AuditAction = "faq.import_completed"
 	AuditActionFAQImportFailed    AuditAction = "faq.import_failed"
+
+	// 知识编译 P0：空间、引用知识、资产发布与审阅。
+	AuditActionCompileSpaceCreated    AuditAction = "compile.space_created"
+	AuditActionCompileSpaceUpdated    AuditAction = "compile.space_updated"
+	AuditActionCompileSpaceDeleted    AuditAction = "compile.space_deleted"
+	AuditActionCompileSourceAdded     AuditAction = "compile.source_added"
+	AuditActionCompileSourceRemoved   AuditAction = "compile.source_removed"
+	AuditActionCompileSchemaPublished AuditAction = "compile.schema_published"
+	AuditActionCompileAssetPublished  AuditAction = "compile.asset_published"
+	AuditActionCompileAssetOffline    AuditAction = "compile.asset_offline"
+	AuditActionCompileAssetExported   AuditAction = "compile.asset_exported"
+	AuditActionCompileReviewUpdated   AuditAction = "compile.review_updated"
 )
 
 // AuditOutcome separates asynchronous acceptance from terminal business

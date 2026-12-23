@@ -656,6 +656,7 @@ export default {
     agents: '에이전트',
     automations: '자동화',
     artifacts: '산출물',
+    compile: '지식 컴파일',
     organizations: '공유 공간',
     newChat: '새 대화',
     settings: '시스템 설정',

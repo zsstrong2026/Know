@@ -1,6 +1,6 @@
 # 知识编译产品化优化方案
 
-> 关联文档：[VeKnow 对标分析](../veknow-benchmark-analysis.md)
+> 关联文档：[VeKnow 对标分析](../veknow-benchmark-analysis.md) ｜ [P0 实施计划](../superpowers/plans/2026-12-23-knowledge-compilation-p0.md)
 > 状态：方案定稿（Q1–Q27 已确认，待实施）
 > 目标模块：知识管理 / 知识编译（新增），复用现有 Wiki、知识图谱、技能、MCP 与 Agent 体系
 > 决策记录见文末「七、已确认决策」

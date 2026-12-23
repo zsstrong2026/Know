@@ -1,0 +1,199 @@
+import { get, post, patch, del } from '@/utils/request'
+import type {
+  CompileAsset,
+  CompileAssetDetail,
+  CompileAssetRevision,
+  CompileEntity,
+  CompileInstanceFilter,
+  CompileInstanceListResponse,
+  CompileRelation,
+  CompileRun,
+  CompileSchema,
+  CompileSource,
+  CompileSpace,
+} from './types'
+
+export function listCompileSpaces() {
+  return get<{ spaces: CompileSpace[] }>('/api/v1/compile/spaces')
+}
+
+export function createCompileSpace(data: {
+  name: string
+  description?: string
+  visibility?: 'workspace' | 'private'
+  default_model_id?: string
+}) {
+  return post<CompileSpace>('/api/v1/compile/spaces', data)
+}
+
+export function getCompileSpace(id: string) {
+  return get<CompileSpace>(`/api/v1/compile/spaces/${encodeURIComponent(id)}`)
+}
+
+export function updateCompileSpace(
+  id: string,
+  data: Partial<Pick<CompileSpace, 'name' | 'description' | 'visibility' | 'default_model_id'>>,
+) {
+  return patch<CompileSpace>(`/api/v1/compile/spaces/${encodeURIComponent(id)}`, data)
+}
+
+export function deleteCompileSpace(id: string) {
+  return del<void>(`/api/v1/compile/spaces/${encodeURIComponent(id)}`)
+}
+
+export function listCompileSources(spaceId: string) {
+  return get<{ sources: CompileSource[] }>(
+    `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/sources`,
+  )
+}
+
+export function addCompileSource(
+  spaceId: string,
+  data: { kb_id: string; scope_type: 'kb' | 'folder' | 'knowledge'; scope_ids?: string[]; mode?: 'once' },
+) {
+  return post<CompileSource>(
+    `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/sources`,
+    data,
+  )
+}
+
+export function removeCompileSource(sourceId: string) {
+  return del<void>(`/api/v1/compile/sources/${encodeURIComponent(sourceId)}`)
+}
+
+export function createCompileRun(
+  spaceId: string,
+  data: {
+    type: 'plan' | 'build'
+    template?: string
+    prompt?: string
+    input_schema?: unknown
+    target_asset_id?: string
+    model_id?: string
+  },
+) {
+  return post<CompileRun>(`/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/runs`, data)
+}
+
+export function getCompileRun(runId: string) {
+  return get<CompileRun>(`/api/v1/compile/runs/${encodeURIComponent(runId)}`)
+}
+
+export function cancelCompileRun(runId: string) {
+  return post<void>(`/api/v1/compile/runs/${encodeURIComponent(runId)}/cancel`)
+}
+
+export function listCompileAssets(spaceId: string) {
+  return get<{ assets: CompileAsset[] }>(
+    `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/assets`,
+  )
+}
+
+export function getCompileAsset(assetId: string) {
+  return get<CompileAssetDetail>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}`)
+}
+
+export function updateCompileAssetDraft(assetId: string, schema: CompileSchema) {
+  return patch<CompileAsset>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}`, {
+    properties: schema,
+  })
+}
+
+export function deleteCompileAsset(assetId: string) {
+  return del<void>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}`)
+}
+
+export function publishCompileAsset(
+  assetId: string,
+  data: { change_summary?: string; target_asset_id?: string; instance_asset_name?: string } = {},
+) {
+  return post<CompileAsset>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}/publish`, data)
+}
+
+export function offlineCompileAsset(assetId: string) {
+  return post<CompileAsset>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}/offline`)
+}
+
+export function listCompileRevisions(assetId: string) {
+  return get<{ revisions: CompileAssetRevision[] }>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/revisions`,
+  )
+}
+
+export function revertCompileAsset(assetId: string, version: number) {
+  return post<CompileAsset>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}/revert`, {
+    version,
+  })
+}
+
+function buildFilterQuery(filter: CompileInstanceFilter = {}) {
+  const query: Record<string, string | number> = {}
+  if (filter.entity_type) query.entity_type = filter.entity_type
+  if (filter.relation_type) query.relation_type = filter.relation_type
+  if (filter.status) query.status = filter.status
+  if (filter.query) query.query = filter.query
+  if (filter.source_doc_id) query.source_doc_id = filter.source_doc_id
+  if (filter.page) query.page = filter.page
+  if (filter.page_size) query.page_size = filter.page_size
+  return query
+}
+
+export function listCompileEntities(assetId: string, filter: CompileInstanceFilter = {}) {
+  return get<CompileInstanceListResponse<CompileEntity>>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/entities`,
+    { params: buildFilterQuery(filter) },
+  )
+}
+
+export function listCompileRelations(assetId: string, filter: CompileInstanceFilter = {}) {
+  return get<CompileInstanceListResponse<CompileRelation>>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/relations`,
+    { params: buildFilterQuery(filter) },
+  )
+}
+
+export function updateCompileEntityDraft(entityId: string, properties: Record<string, unknown>) {
+  return patch<CompileEntity>(`/api/v1/compile/entities/${encodeURIComponent(entityId)}`, {
+    properties,
+  })
+}
+
+export function updateCompileRelationDraft(
+  relationId: string,
+  properties: Record<string, unknown>,
+) {
+  return patch<CompileRelation>(`/api/v1/compile/relations/${encodeURIComponent(relationId)}`, {
+    properties,
+  })
+}
+
+export function reviewCompileInstances(
+  assetId: string,
+  data: {
+    kind: 'entity' | 'relation'
+    decision: 'approved' | 'rejected'
+    ids?: string[]
+    all?: boolean
+    filter?: CompileInstanceFilter
+  },
+) {
+  return post<{ reviewed: number }>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/review`,
+    data,
+  )
+}
+
+export async function downloadCompileExport(assetId: string, format: 'zip' | 'json' | 'yaml') {
+  const blob = await get<Blob>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}/export`, {
+    params: { format },
+    responseType: 'blob',
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `compile-asset-${assetId}.${format}`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}

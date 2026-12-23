@@ -51,6 +51,7 @@ export default {
     agents: 'Agents',
     automations: 'Automations',
     artifacts: 'Artifacts',
+    compile: 'Knowledge Compile',
     organizations: 'Shared Spaces',
     newChat: 'New Chat',
     settings: 'System Settings',

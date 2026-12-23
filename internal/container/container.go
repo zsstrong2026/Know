@@ -57,6 +57,7 @@ import (
 	weaviateRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/weaviate"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
+	compilesvc "github.com/Tencent/WeKnora/internal/application/service/compile"
 	"github.com/Tencent/WeKnora/internal/application/service/credential"
 	docassistant "github.com/Tencent/WeKnora/internal/application/service/doc_assistant"
 	"github.com/Tencent/WeKnora/internal/application/service/file"
@@ -310,6 +311,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewDataSourceRepository))
 	must(container.Provide(repository.NewSyncLogRepository))
 	must(container.Provide(repository.NewWikiPageRepository))
+	must(container.Provide(repository.NewCompileRepository))
 	must(container.Provide(repository.NewMemoryRepository))
 	// 工作台条目仓储（P0-4b spike：仅条目内容读写）
 	must(container.Provide(repository.NewWorkbenchRepository))
@@ -557,6 +559,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewAgentEvalService))
 	must(container.Provide(service.NewUserResourceFavoriteService))
 	must(container.Provide(service.NewWikiPageService))
+	must(container.Provide(compilesvc.NewService))
 	must(container.Provide(service.NewWikiIngestService, dig.Name("wikiIngest")))
 	must(container.Provide(service.NewWikiLintService))
 	must(container.Provide(service.NewEmbedChannelService))
@@ -1261,6 +1264,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewDataSourceScopeHandler))
 	// Wiki page handler
 	must(container.Provide(handler.NewWikiPageHandler))
+	must(container.Provide(handler.NewCompileHandler))
 	// IM integration
 	logger.Debugf(ctx, "[Container] Registering IM integration...")
 	// Identity binding: repository → service (one-time codes, membership

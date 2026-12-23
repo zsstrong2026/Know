@@ -136,6 +136,18 @@ const router = createRouter({
           },
         },
         {
+          path: "compile",
+          name: "compileSpaces",
+          component: () => import("../views/compile/CompileSpaces.vue"),
+          meta: { requiresInit: true, requiresAuth: true }
+        },
+        {
+          path: "compile/:spaceId",
+          name: "compileSpace",
+          component: () => import("../views/compile/CompileSpaceView.vue"),
+          meta: { requiresInit: true, requiresAuth: true }
+        },
+        {
           path: "artifacts",
           name: "artifactLibrary",
           component: () => import("../views/artifacts/ArtifactLibrary.vue"),

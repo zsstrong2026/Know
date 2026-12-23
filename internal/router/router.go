@@ -99,6 +99,7 @@ type RouterParams struct {
 	DataSourceScopeHandler       *handler.DataSourceScopeHandler
 	WeKnoraCloudHandler          *handler.WeKnoraCloudHandler
 	WikiPageHandler              *handler.WikiPageHandler
+	CompileHandler               *handler.CompileHandler
 	MemoryHandler                *handler.MemoryHandler
 	DocAssistantHandler          *handler.DocAssistantHandler
 	// WorkbenchItemHandler 工作台条目/内容/版本；WorkbenchFolderHandler 文件夹；
@@ -402,6 +403,9 @@ func NewRouter(params RouterParams) *gin.Engine {
 		RegisterDataSourceRoutes(v1, params.DataSourceHandler, params.DataSourceCredentialsHandler, params.DataSourceScopeHandler, rbacGuards)
 		RegisterWeKnoraCloudRoutes(v1, params.WeKnoraCloudHandler, rbacGuards)
 		RegisterWikiPageRoutes(v1, params.WikiPageHandler, rbacGuards)
+		if params.CompileHandler != nil {
+			RegisterCompileRoutes(v1, params.CompileHandler, rbacGuards)
+		}
 		RegisterMemoryRoutes(v1, params.MemoryHandler, rbacGuards)
 		// 用户画像：个人资源，随记忆同层注册；未注入 no-op。
 		RegisterUserProfileRoutes(v1, params.UserProfileHandler, rbacGuards)

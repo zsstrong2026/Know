@@ -656,6 +656,7 @@ export default {
     agents: '智慧代理',
     automations: '自動化',
     artifacts: '產物',
+    compile: '知識編譯',
     organizations: '共享空間',
     newChat: '新對話',
     settings: '系統設定',

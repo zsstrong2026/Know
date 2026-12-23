@@ -1,0 +1,638 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { MessagePlugin } from 'tdesign-vue-next'
+import {
+  addCompileSource,
+  cancelCompileRun,
+  createCompileRun,
+  deleteCompileAsset,
+  downloadCompileExport,
+  getCompileAsset,
+  getCompileRun,
+  getCompileSpace,
+  listCompileAssets,
+  listCompileSources,
+  offlineCompileAsset,
+  publishCompileAsset,
+  removeCompileSource,
+  updateCompileAssetDraft,
+} from '@/api/compile'
+import type {
+  CompileAsset,
+  CompileAssetDetail,
+  CompileRun,
+  CompileSchema,
+  CompileSource,
+  CompileSpace,
+} from '@/api/compile/types'
+import { listKnowledgeBases } from '@/api/knowledge-base'
+import CompileComposer from './components/CompileComposer.vue'
+import CompileTaskCard from './components/CompileTaskCard.vue'
+import SchemaEditor from './components/SchemaEditor.vue'
+import InstanceReviewTable from './components/InstanceReviewTable.vue'
+import AssetList from './components/AssetList.vue'
+import AssetRevisionDrawer from './components/AssetRevisionDrawer.vue'
+
+const route = useRoute()
+const router = useRouter()
+const spaceId = computed(() => String(route.params.spaceId || ''))
+
+const space = ref<CompileSpace | null>(null)
+const sources = ref<CompileSource[]>([])
+const assets = ref<CompileAsset[]>([])
+const knowledgeBases = ref<any[]>([])
+const activeRun = ref<CompileRun | null>(null)
+const selectedAsset = ref<CompileAsset | null>(null)
+const selectedDetail = ref<CompileAssetDetail | null>(null)
+const reviewAssetId = ref('')
+const revisionsVisible = ref(false)
+const revisionsAssetId = ref('')
+let pollTimer: number | null = null
+
+const sourceForm = ref({
+  kbId: '',
+  scopeType: 'kb' as 'kb' | 'folder' | 'knowledge',
+  scopeIds: '',
+})
+
+const documentKbs = computed(() =>
+  knowledgeBases.value.filter((kb) => (kb.type || 'document') === 'document'),
+)
+
+const selectedSchema = computed<CompileSchema | null>(() => {
+  if (!selectedDetail.value?.schema) return null
+  return selectedDetail.value.schema
+})
+const schemaReadonly = computed(() => selectedAsset.value?.status === 'published')
+
+const loadSpace = async () => {
+  space.value = await getCompileSpace(spaceId.value)
+}
+const loadSources = async () => {
+  const resp = await listCompileSources(spaceId.value)
+  sources.value = resp.sources || []
+}
+const loadAssets = async () => {
+  const resp = await listCompileAssets(spaceId.value)
+  assets.value = resp.assets || []
+  if (selectedAsset.value) {
+    const fresh = assets.value.find((a) => a.id === selectedAsset.value?.id)
+    if (fresh) selectedAsset.value = fresh
+  }
+}
+const loadKnowledgeBases = async () => {
+  try {
+    const resp: any = await listKnowledgeBases()
+    const list = resp?.data ?? resp?.knowledge_bases ?? (Array.isArray(resp) ? resp : [])
+    knowledgeBases.value = Array.isArray(list) ? list : []
+  } catch {
+    knowledgeBases.value = []
+  }
+}
+
+const stopPolling = () => {
+  if (pollTimer !== null) {
+    window.clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+const pollRun = (runId: string) => {
+  stopPolling()
+  pollTimer = window.setInterval(async () => {
+    try {
+      const run = await getCompileRun(runId)
+      activeRun.value = run
+      if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
+        stopPolling()
+        await loadAssets()
+        if (run.status === 'succeeded') {
+          MessagePlugin.success(run.type === 'plan' ? 'Schema 提案已生成，可在右侧资产中打开审阅' : '实例构建已完成')
+        } else if (run.status === 'failed') {
+          MessagePlugin.error(run.error || '编译任务失败')
+        }
+      }
+    } catch {
+      stopPolling()
+    }
+  }, 1500)
+}
+
+const submitPlan = async (payload: { prompt: string; inputSchema?: string }) => {
+  try {
+    let inputSchema: unknown
+    if (payload.inputSchema) {
+      try {
+        inputSchema = JSON.parse(payload.inputSchema)
+      } catch {
+        inputSchema = undefined
+      }
+    }
+    const run = await createCompileRun(spaceId.value, {
+      type: 'plan',
+      template: 'ontology',
+      prompt: payload.prompt,
+      input_schema: inputSchema,
+    })
+    activeRun.value = run
+    MessagePlugin.success('已创建 Schema 提案任务')
+    pollRun(run.id)
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '创建任务失败')
+  }
+}
+
+const cancelRun = async (runId: string) => {
+  try {
+    await cancelCompileRun(runId)
+    stopPolling()
+    const run = await getCompileRun(runId)
+    activeRun.value = run
+    MessagePlugin.success('任务已取消')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '取消失败')
+  }
+}
+
+const addSource = async () => {
+  if (!sourceForm.value.kbId) {
+    MessagePlugin.warning('请选择文档型知识库')
+    return
+  }
+  const scopeIds =
+    sourceForm.value.scopeType === 'kb'
+      ? []
+      : sourceForm.value.scopeIds
+          .split(/[,，\n]/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+  if (sourceForm.value.scopeType !== 'kb' && scopeIds.length === 0) {
+    MessagePlugin.warning('请输入文件夹或文档 ID')
+    return
+  }
+  try {
+    await addCompileSource(spaceId.value, {
+      kb_id: sourceForm.value.kbId,
+      scope_type: sourceForm.value.scopeType,
+      scope_ids: scopeIds,
+      mode: 'once',
+    })
+    sourceForm.value = { kbId: '', scopeType: 'kb', scopeIds: '' }
+    await loadSources()
+    MessagePlugin.success('引用知识已添加')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '添加失败')
+  }
+}
+
+const removeSource = async (source: CompileSource) => {
+  if (!window.confirm('确认移除该引用知识？已发布资产不会被删除。')) return
+  try {
+    await removeCompileSource(source.id)
+    await loadSources()
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '移除失败')
+  }
+}
+
+const openAsset = async (asset: CompileAsset) => {
+  try {
+    const detail = await getCompileAsset(asset.id)
+    selectedAsset.value = detail.asset
+    selectedDetail.value = detail
+    if (detail.asset.kind === 'ontology') {
+      reviewAssetId.value = detail.asset.id
+    } else {
+      reviewAssetId.value = ''
+    }
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '打开资产失败')
+  }
+}
+
+const publishAsset = async (asset: CompileAsset) => {
+  try {
+    if (asset.kind === 'ontology_schema') {
+      if (!window.confirm('发布 Schema 后将自动创建/更新实例资产并触发构建，确认发布？')) return
+      await publishCompileAsset(asset.id, { change_summary: '发布 Schema' })
+      MessagePlugin.success('Schema 已发布，已触发实例构建')
+    } else {
+      if (!window.confirm('确认将已通过审阅的实例发布为不可变版本？')) return
+      await publishCompileAsset(asset.id, { change_summary: '发布实例' })
+      MessagePlugin.success('实例资产已发布')
+    }
+    await loadAssets()
+    if (selectedAsset.value?.id === asset.id) await openAsset(asset)
+    window.setTimeout(loadAssets, 2500)
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '发布失败')
+  }
+}
+
+const offlineAsset = async (asset: CompileAsset) => {
+  try {
+    await offlineCompileAsset(asset.id)
+    MessagePlugin.success('已下线')
+    await loadAssets()
+    if (selectedAsset.value?.id === asset.id) await openAsset(asset)
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '下线失败')
+  }
+}
+
+const exportAsset = async (asset: CompileAsset, format: 'zip' | 'json' | 'yaml') => {
+  try {
+    await downloadCompileExport(asset.id, format)
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '导出失败')
+  }
+}
+
+const removeAsset = async (asset: CompileAsset) => {
+  if (!window.confirm(`确认删除资产「${asset.name}」？`)) return
+  try {
+    await deleteCompileAsset(asset.id)
+    if (selectedAsset.value?.id === asset.id) {
+      selectedAsset.value = null
+      selectedDetail.value = null
+    }
+    if (reviewAssetId.value === asset.id) reviewAssetId.value = ''
+    await loadAssets()
+    MessagePlugin.success('已删除')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '删除失败')
+  }
+}
+
+const openRevisions = (asset: CompileAsset) => {
+  revisionsAssetId.value = asset.id
+  revisionsVisible.value = true
+}
+
+const saveSchemaDraft = async (schema: CompileSchema) => {
+  if (!selectedAsset.value) return
+  try {
+    const updated = await updateCompileAssetDraft(selectedAsset.value.id, schema)
+    selectedAsset.value = updated
+    MessagePlugin.success('Schema 草稿已保存')
+    await loadAssets()
+    const detail = await getCompileAsset(updated.id)
+    selectedDetail.value = detail
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '保存失败')
+  }
+}
+
+const publishSchema = async (schema: CompileSchema) => {
+  if (!selectedAsset.value) return
+  try {
+    await updateCompileAssetDraft(selectedAsset.value.id, schema)
+    if (!window.confirm('发布 Schema 后将自动创建/更新实例资产并触发构建，确认发布？')) return
+    await publishCompileAsset(selectedAsset.value.id, { change_summary: '发布 Schema' })
+    MessagePlugin.success('Schema 已发布，已触发实例构建')
+    await loadAssets()
+    const detail = await getCompileAsset(selectedAsset.value.id)
+    selectedDetail.value = detail
+    selectedAsset.value = detail.asset
+    window.setTimeout(loadAssets, 2500)
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '发布失败')
+  }
+}
+
+const publishInstances = async () => {
+  if (!reviewAssetId.value) return
+  const asset = assets.value.find((a) => a.id === reviewAssetId.value)
+  if (!asset) return
+  await publishAsset(asset)
+}
+
+onMounted(async () => {
+  try {
+    await Promise.all([loadSpace(), loadSources(), loadAssets(), loadKnowledgeBases()])
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '加载编译空间失败')
+  }
+})
+onUnmounted(stopPolling)
+</script>
+
+<template>
+  <div class="compile-space-page">
+    <div class="page-top">
+      <div class="top-left">
+        <button class="btn" @click="router.push('/platform/compile')">← 返回列表</button>
+        <div>
+          <div class="space-title">{{ space?.name || '编译空间' }}</div>
+          <div class="space-sub">{{ space?.description || '按业务域编译本体知识资产' }}</div>
+        </div>
+      </div>
+      <div class="top-right">
+        <span class="badge">{{ space?.visibility === 'private' ? '私有空间' : '工作空间' }}</span>
+      </div>
+    </div>
+
+    <div class="columns">
+      <section class="col left">
+        <div class="panel">
+          <CompileComposer :disabled="activeRun?.status === 'running' || activeRun?.status === 'queued'" @submit="submitPlan" />
+        </div>
+        <div v-if="activeRun" class="panel">
+          <CompileTaskCard :run="activeRun" @cancel="cancelRun" />
+        </div>
+        <div class="panel hint">
+          <div class="hint-title">使用流程</div>
+          <ol>
+            <li>在右侧添加文档型知识库引用（文档 / 文件夹 / 文档 ID）。</li>
+            <li>输入业务目标，生成 Schema 提案。</li>
+            <li>打开 Schema 资产编辑并发布，自动触发实例构建。</li>
+            <li>在实例审阅中编辑草稿、通过或驳回，再发布实例。</li>
+            <li>发布后可导出 ZIP / JSON / YAML。</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="col middle">
+        <div v-if="selectedAsset && selectedAsset.kind === 'ontology_schema' && selectedSchema" class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">{{ selectedAsset.name }}</div>
+              <div class="panel-sub">状态：{{ selectedAsset.status }} · 版本 v{{ selectedAsset.current_version }}</div>
+            </div>
+            <div class="panel-actions">
+              <button v-if="selectedAsset.status === 'published'" class="btn" @click="offlineAsset(selectedAsset)">
+                下线后编辑
+              </button>
+            </div>
+          </div>
+          <SchemaEditor
+            :schema="selectedSchema"
+            :readonly="schemaReadonly"
+            @save="saveSchemaDraft"
+            @publish="publishSchema"
+          />
+        </div>
+        <div v-else-if="reviewAssetId" class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">实例审阅</div>
+              <div class="panel-sub">仅已通过实例会进入发布快照；属性编辑需先保存草稿</div>
+            </div>
+          </div>
+          <InstanceReviewTable :asset-id="reviewAssetId" @publish="publishInstances" />
+        </div>
+        <div v-else class="panel empty-panel">
+          从右侧资产列表打开一个 Schema 草稿或本体实例资产开始审阅。
+        </div>
+      </section>
+
+      <section class="col right">
+        <div class="panel">
+          <div class="panel-title">引用知识</div>
+          <div class="source-form">
+            <select v-model="sourceForm.kbId" class="input select full">
+              <option value="">选择文档型知识库</option>
+              <option v-for="kb in documentKbs" :key="kb.id" :value="kb.id">{{ kb.name }}</option>
+            </select>
+            <div class="source-row">
+              <select v-model="sourceForm.scopeType" class="input select">
+                <option value="kb">整个知识库</option>
+                <option value="folder">文件夹路径</option>
+                <option value="knowledge">文档 ID</option>
+              </select>
+              <input
+                v-if="sourceForm.scopeType !== 'kb'"
+                v-model="sourceForm.scopeIds"
+                class="input"
+                :placeholder="sourceForm.scopeType === 'folder' ? '如 docs/spec，逗号分隔' : '文档 ID，逗号分隔'"
+              />
+            </div>
+            <button class="btn primary" @click="addSource">添加引用</button>
+          </div>
+          <div v-if="sources.length === 0" class="empty-inline">暂无引用知识</div>
+          <div v-for="src in sources" :key="src.id" class="source-item">
+            <div class="source-info">
+              <div class="source-kb">{{ knowledgeBases.find((k) => k.id === src.kb_id)?.name || src.kb_id }}</div>
+              <div class="source-meta">{{ src.scope_type }} · {{ src.scope_ids?.join(', ') || '全部文档' }}</div>
+            </div>
+            <button class="btn small danger" @click="removeSource(src)">移除</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">编译资产</div>
+            <button class="btn small" @click="loadAssets">刷新</button>
+          </div>
+          <AssetList
+            :assets="assets"
+            :active-asset-id="selectedAsset?.id"
+            @open="openAsset"
+            @publish="publishAsset"
+            @offline="offlineAsset"
+            @export="exportAsset"
+            @revisions="openRevisions"
+            @remove="removeAsset"
+          />
+        </div>
+      </section>
+    </div>
+
+    <AssetRevisionDrawer
+      :visible="revisionsVisible"
+      :asset-id="revisionsAssetId"
+      @close="revisionsVisible = false"
+      @reverted="loadAssets"
+    />
+  </div>
+</template>
+
+<style scoped>
+.compile-space-page {
+  padding: 18px 24px;
+  color: #1f2937;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.page-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.top-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.space-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+.space-sub {
+  font-size: 12px;
+  color: #6b7280;
+}
+.badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr) 340px;
+  gap: 14px;
+  align-items: start;
+}
+@media (max-width: 1200px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.panel {
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fff;
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.panel-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.panel-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #6b7280;
+}
+.panel-actions {
+  display: flex;
+  gap: 6px;
+}
+.hint {
+  background: #fafafa;
+}
+.hint-title {
+  font-weight: 600;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.hint ol {
+  margin: 0;
+  padding-left: 18px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.empty-panel {
+  padding: 48px;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 13px;
+  border-style: dashed;
+}
+.source-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.source-row {
+  display: flex;
+  gap: 6px;
+}
+.input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  outline: none;
+  min-width: 0;
+  flex: 1;
+}
+.input.select {
+  flex: 0 0 auto;
+  min-width: 110px;
+}
+.input.select.full {
+  width: 100%;
+  flex: 1;
+}
+.source-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid #f3f4f6;
+  border-radius: 8px;
+  margin-bottom: 6px;
+}
+.source-info {
+  min-width: 0;
+}
+.source-kb {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-meta {
+  font-size: 11px;
+  color: #9ca3af;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.btn.primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+.btn.small {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.btn.danger {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+.empty-inline {
+  padding: 8px;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 12px;
+}
+</style>

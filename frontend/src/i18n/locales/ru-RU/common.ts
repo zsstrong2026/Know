@@ -656,6 +656,7 @@ export default {
     agents: 'Агенты',
     automations: 'Автоматизации',
     artifacts: 'Артефакты',
+    compile: 'Компиляция знаний',
     organizations: 'Общие пространства',
     newChat: 'Новый диалог',
     settings: 'Настройки системы',

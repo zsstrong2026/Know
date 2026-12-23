@@ -270,7 +270,9 @@ type SyncTaskParams struct {
 	DocAssistantService  interfaces.DocAssistantService
 	// WorkbenchService 只用于注册章节文档自动归档 worker（§6.9）。
 	WorkbenchService *workbenchservice.Service
-	PMTaskService    interfaces.PMTaskService
+	// CompileService 知识编译 worker；为 nil 时不注册。
+	CompileService interfaces.CompileService
+	PMTaskService  interfaces.PMTaskService
 }
 
 // RegisterSyncHandlers registers all task handlers on the SyncTaskExecutor.
@@ -305,6 +307,10 @@ func RegisterSyncHandlers(params SyncTaskParams) {
 	params.Executor.RegisterHandler(types.TypeDocumentGenerate, params.DocAssistantService.ProcessGeneration)
 	if params.WorkbenchService != nil {
 		params.Executor.RegisterHandler(types.TypeWorkbenchArchiveDoc, params.WorkbenchService.ProcessDocArchive)
+	}
+	if params.CompileService != nil {
+		params.Executor.RegisterHandler(types.TypeCompilePlan, params.CompileService.ProcessTask)
+		params.Executor.RegisterHandler(types.TypeCompileBuild, params.CompileService.ProcessTask)
 	}
 	params.Executor.RegisterHandler(types.TypePMPRDGenerate, params.PMTaskService.ProcessTask)
 	params.Executor.RegisterHandler(types.TypePMPrototypeGenerate, params.PMTaskService.ProcessTask)

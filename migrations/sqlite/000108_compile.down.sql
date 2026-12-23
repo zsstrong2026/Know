@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS compile_relation_revisions;
+DROP TABLE IF EXISTS compile_entity_revisions;
+DROP TABLE IF EXISTS compile_relations;
+DROP TABLE IF EXISTS compile_entities;
+DROP TABLE IF EXISTS compile_asset_revisions;
+DROP TABLE IF EXISTS compile_assets;
+DROP TABLE IF EXISTS compile_runs;
+DROP TABLE IF EXISTS compile_sources;
+DROP TABLE IF EXISTS compile_spaces;
