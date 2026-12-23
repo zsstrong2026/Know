@@ -20,6 +20,7 @@ import type {
   CompileTemplateListResponse,
   CreateCompileSpaceFromTemplateResult,
   ShareCompileSpaceResult,
+  SyncCompileGraphResponse,
   MergeCompileEntitiesResult,
   SplitCompileEntityResult,
 } from './types'
@@ -74,7 +75,7 @@ export function addCompileSource(
   spaceId: string,
   data: {
     kb_id: string
-    scope_type: 'kb' | 'folder' | 'knowledge'
+    scope_type: 'kb' | 'folder' | 'knowledge' | 'wiki'
     scope_ids?: string[]
     mode?: 'once' | 'continuous'
   },
@@ -305,6 +306,13 @@ export function createCompileSpaceFromTemplate(
   return post<CreateCompileSpaceFromTemplateResult>(
     `/api/v1/compile/templates/${encodeURIComponent(templateId)}/spaces`,
     data,
+  )
+}
+
+/** 把已发布的编译图谱实例同步到 Neo4j，供 GraphRAG 检索（P2-C） */
+export function syncCompileAssetNeo4j(assetId: string) {
+  return post<SyncCompileGraphResponse>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/sync-neo4j`,
   )
 }
 

@@ -1148,6 +1148,19 @@ func (h *WikiPageHandler) SearchPages(c *gin.Context) {
 
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
 
+	// 单库搜索优先走混合语义检索；实现不可用时回退原有关键字检索。
+	if hs, ok := h.wikiService.(interface {
+		SearchPagesHybrid(ctx context.Context, kbID, query string, limit int) ([]*types.WikiPage, error)
+	}); ok {
+		pages, err := hs.SearchPagesHybrid(c.Request.Context(), kbID, query, limit)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"pages": pages})
+		return
+	}
+
 	pages, err := h.wikiService.SearchPages(c.Request.Context(), kbID, query, limit)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -1163,6 +1176,8 @@ type SearchWikiRequest struct {
 	KnowledgeBaseID  string   `json:"knowledge_base_id"`
 	KnowledgeBaseIDs []string `json:"knowledge_base_ids"`
 	Limit            int      `json:"limit"`
+	// Mode 支持 hybrid（默认，关键字 + 语义重排）与 keyword（仅关键字）。
+	Mode string `json:"mode,omitempty"`
 }
 
 // WikiSearchHit is the slim POST /wiki-search hit. Full page body is on
@@ -1176,6 +1191,8 @@ type WikiSearchHit struct {
 	Aliases         types.StringArray `json:"aliases"`
 	Summary         string            `json:"summary"`
 	MatchSnippet    string            `json:"match_snippet,omitempty"`
+	Score           float64           `json:"score,omitempty"`
+	MatchType       string            `json:"match_type,omitempty"`
 }
 
 // SearchPagesAcross godoc
@@ -1217,7 +1234,21 @@ func (h *WikiPageHandler) SearchPagesAcross(c *gin.Context) {
 	logger.Infof(ctx, "Wiki search request, knowledge base IDs: %v, query: %s",
 		secutils.SanitizeForLogArray(kbIDs), secutils.SanitizeForLog(request.Query))
 
-	pages, err := h.wikiService.SearchPagesAcross(ctx, kbIDs, request.Query, request.Limit)
+	var pages []*types.WikiPage
+	var err error
+	if strings.EqualFold(strings.TrimSpace(request.Mode), "keyword") {
+		if hs, ok := h.wikiService.(interface {
+			SearchPagesAcrossHybrid(
+				ctx context.Context, kbIDs []string, query string, limit int, semantic bool,
+			) ([]*types.WikiPage, error)
+		}); ok {
+			pages, err = hs.SearchPagesAcrossHybrid(ctx, kbIDs, request.Query, request.Limit, false)
+		} else {
+			pages, err = h.wikiService.SearchPagesAcross(ctx, kbIDs, request.Query, request.Limit)
+		}
+	} else {
+		pages, err = h.wikiService.SearchPagesAcross(ctx, kbIDs, request.Query, request.Limit)
+	}
 	if err != nil {
 		if _, ok := errors.IsAppError(err); ok {
 			_ = c.Error(err)
@@ -1248,6 +1279,8 @@ func wikiPagesToSearchHits(pages []*types.WikiPage, query string) []WikiSearchHi
 			Aliases:         page.Aliases,
 			Summary:         page.Summary,
 			MatchSnippet:    searchutil.ExtractSnippet(page.Content, query),
+			Score:           page.SearchScore,
+			MatchType:       page.SearchMatch,
 		})
 	}
 	return hits

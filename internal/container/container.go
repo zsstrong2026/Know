@@ -249,6 +249,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewModelCatalogRepository))
 	must(container.Provide(neo4jRepo.NewNeo4jRepository))
 	must(container.Provide(neo4jRepo.NewGraphSearchRepository))
+	must(container.Provide(neo4jRepo.NewCompileGraphSyncRepository))
 	must(container.Provide(repository.NewGraphSearchEvidenceRepository))
 	must(container.Provide(repository.NewMCPServiceRepository))
 	must(container.Provide(repository.NewMCPToolApprovalRepository))
@@ -1718,18 +1719,27 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			})
 		}
 	}))
-	// 编译轻量 Skill 注册器与安装器、组织目录：在容器装配完成后注入，避免构造期循环依赖。
+	// 编译外部依赖：Skill 注册器与安装器、组织目录、Neo4j 同步器、Wiki 仓储，
+	// 在容器装配完成后注入，避免构造期循环依赖。
 	must(container.Invoke(func(
 		compileSvc interfaces.CompileService,
 		skillSvc *service.TenantSkillService,
 		orgSvc interfaces.OrganizationService,
+		graphSync interfaces.CompileGraphSyncRepository,
+		wikiSvc interfaces.WikiPageService,
 	) {
 		if svc, ok := compileSvc.(*compilesvc.Service); ok {
 			adapter := compileSkillRegistrar{svc: skillSvc}
 			svc.SetSkillRegistrar(adapter)
 			svc.SetSkillInstaller(adapter)
 			svc.SetOrgDirectory(orgSvc)
+			svc.SetGraphSyncer(graphSync)
+			svc.SetWikiSourceRepository(wikiSvc)
 		}
+	}))
+	// Wiki 混合语义检索：注入模型服务（可为空，为空时自动回退关键字检索）。
+	must(container.Invoke(func(wikiSvc interfaces.WikiPageService, modelSvc interfaces.ModelService) {
+		service.SetWikiPageModelService(wikiSvc, modelSvc)
 	}))
 	// MCP compile 工具组：给 MCP 服务端注入知识编译服务（工具本身在 NewServer 已注册）。
 	must(container.Invoke(func(srv *mcpserver.Server, compileSvc interfaces.CompileService) {

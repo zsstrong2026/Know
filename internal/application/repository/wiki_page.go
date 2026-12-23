@@ -1653,6 +1653,36 @@ func (r *wikiPageRepository) SearchAcross(
 	return pages, nil
 }
 
+// ListSearchCandidates 返回混合语义检索使用的有界候选（标题、摘要、别名与正文片段）。
+// 候选按最近更新优先截断，避免在超大 Wiki 上一次性加载全部正文；关键字命中结果仍由
+// SearchAcross 独立召回，两路结果在服务层合并打分。
+func (r *wikiPageRepository) ListSearchCandidates(
+	ctx context.Context, kbIDs []string, limit int,
+) ([]*types.WikiPageSearchCandidate, error) {
+	if len(kbIDs) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 300
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	var rows []*types.WikiPageSearchCandidate
+	err := r.db.WithContext(ctx).
+		Model(&types.WikiPage{}).
+		Select("id, knowledge_base_id, slug, title, page_type, summary, aliases, version, updated_at, "+
+			"SUBSTR(COALESCE(content, ''), 1, 1600) AS content_excerpt").
+		Where("knowledge_base_id IN ? AND status <> ?", kbIDs, types.WikiPageStatusArchived).
+		Order("updated_at DESC").
+		Limit(limit).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // CountByType returns page counts grouped by type for a knowledge base
 func (r *wikiPageRepository) CountByType(ctx context.Context, kbID string) (map[string]int64, error) {
 	type result struct {

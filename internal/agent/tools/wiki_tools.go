@@ -1067,6 +1067,11 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 	}, nil
 }
 
+// wikiQueryIsPlain 判断查询是否不含正则元字符，可用于语义检索（正则表达式不走向量）。
+func wikiQueryIsPlain(query string) bool {
+	return !strings.ContainsAny(query, `\.+*?()|[]{}^$`)
+}
+
 // ---- wiki_search ----
 
 type wikiSearchTool struct {
@@ -1093,9 +1098,10 @@ func NewWikiSearchTool(
 			ToolWikiSearch,
 			"Search the wiki pages of the knowledge bases in scope by title, slug, alias, summary and content. "+
 				"Returns page slugs with summaries; read a page with wiki_read_page.\n"+
-				"query is a case-insensitive POSIX regular expression (for example \"stardust|skyvault\" matches "+
-				"either term); text that is not a valid regular expression, such as \"C++\", is matched literally. "+
-				"Set regex=false to force a literal match. Pass knowledge_base_ids to restrict the search.",
+				"Plain-text queries use hybrid keyword + semantic ranking when an embedding model is configured; "+
+				"regex patterns (for example \"stardust|skyvault\") and regex=true use keyword regex matching, and "+
+				"invalid patterns such as \"C++\" are matched literally. Set regex=false to force a literal match. "+
+				"Pass knowledge_base_ids to restrict the search.",
 			json.RawMessage(`{
   "type": "object",
   "properties": {
@@ -1232,6 +1238,15 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 			var err error
 			if literal {
 				pages, err = t.wikiService.SearchPagesLiteral(ctx, kbID, query, fetchLimit)
+			} else if params.Regex == nil && wikiQueryIsPlain(query) {
+				// 普通关键词查询优先走混合语义检索；服务未实现时回退关键字正则匹配。
+				if hs, ok := t.wikiService.(interface {
+					SearchPagesHybrid(ctx context.Context, kbID, query string, limit int) ([]*types.WikiPage, error)
+				}); ok {
+					pages, err = hs.SearchPagesHybrid(ctx, kbID, query, fetchLimit)
+				} else {
+					pages, err = t.wikiService.SearchPages(ctx, kbID, pattern, fetchLimit)
+				}
 			} else {
 				pages, err = t.wikiService.SearchPages(ctx, kbID, pattern, fetchLimit)
 			}

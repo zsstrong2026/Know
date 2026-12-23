@@ -234,10 +234,11 @@ func accumulateQualityStats(
 	}
 }
 
-// collectCoverageDocs 把实例引用到的文档计入覆盖率分子，仅统计仍在资产引用范围内的文档。
+// collectCoverageDocs 把实例引用到的文档（含 Wiki 派生来源）计入覆盖率分子，
+// 仅统计仍在资产引用范围内的文档。
 func collectCoverageDocs(refs types.StringArray, totalDocs, coveredDocs map[string]struct{}) {
 	for _, ref := range refs {
-		if !strings.HasPrefix(ref, "doc:") {
+		if !strings.HasPrefix(ref, "doc:") && !strings.HasPrefix(ref, "wiki:") {
 			continue
 		}
 		id := compileDocIDFromRef(ref)

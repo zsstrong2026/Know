@@ -271,6 +271,24 @@ type WikiPage struct {
 	UpdatedAt time.Time `json:"updated_at" extensions:"x-agent"`
 	// Soft delete
 	DeletedAt gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+
+	// 混合检索得分与命中方式（仅查询返回，不落库）。
+	SearchScore float64 `json:"-" gorm:"-"`
+	SearchMatch string  `json:"-" gorm:"-"`
+}
+
+// WikiPageSearchCandidate 是混合语义检索的轻量候选（标题/摘要/别名/正文片段）。
+type WikiPageSearchCandidate struct {
+	ID              string      `json:"id"`
+	KnowledgeBaseID string      `json:"knowledge_base_id"`
+	Slug            string      `json:"slug"`
+	Title           string      `json:"title"`
+	PageType        string      `json:"page_type"`
+	Summary         string      `json:"summary"`
+	Aliases         StringArray `json:"aliases"`
+	Version         int         `json:"version"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+	ContentExcerpt  string      `json:"content_excerpt"`
 }
 
 // WikiPageDetail adds display titles to the page detail response without

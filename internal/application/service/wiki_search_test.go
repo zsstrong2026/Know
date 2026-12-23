@@ -21,6 +21,15 @@ type wikiSearchKBService struct {
 	byID map[string]*types.KnowledgeBase
 }
 
+func (s *wikiSearchKBService) GetKnowledgeBaseByIDOnly(
+	_ context.Context, id string,
+) (*types.KnowledgeBase, error) {
+	if kb, ok := s.byID[id]; ok {
+		return kb, nil
+	}
+	return nil, nil
+}
+
 func (s *wikiSearchKBService) GetKnowledgeBasesByIDsOnly(
 	_ context.Context, ids []string,
 ) ([]*types.KnowledgeBase, error) {

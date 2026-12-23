@@ -260,9 +260,9 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 func (s *Service) extractDocument(
 	ctx context.Context, chatModel chat.Chat, schema *types.CompileSchema, buildPrompt string, doc *compileSourceDoc,
 ) *docExtraction {
-	docRef := compileSourceDocRef(doc.Knowledge)
+	docRef := compileSourceDocRefFor(doc)
 	out := &docExtraction{doc: doc, docRef: docRef}
-	chunks, err := s.loadDocChunks(ctx, doc.Knowledge.ID)
+	chunks, err := s.loadSourceDocChunks(ctx, doc)
 	if err != nil {
 		out.err = err
 		return out

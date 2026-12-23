@@ -37,6 +37,14 @@ type Service struct {
 	skillRegistrar   SkillRegistrar
 	skillInstaller   SkillInstaller
 	orgDirectory     OrgDirectory
+	graphSyncer      interfaces.CompileGraphSyncRepository
+	wikiRepo         WikiSourceProvider
+}
+
+// WikiSourceProvider 是 Wiki 编译输入依赖的窄接口，由容器注入 Wiki 页面服务。
+type WikiSourceProvider interface {
+	GetPageBySlug(ctx context.Context, kbID, slug string) (*types.WikiPage, error)
+	ListAllPages(ctx context.Context, kbID string) ([]*types.WikiPage, error)
 }
 
 // NewService 创建知识编译服务。
@@ -73,6 +81,16 @@ func (s *Service) SetSkillInstaller(installer SkillInstaller) {
 // SetOrgDirectory 在容器装配阶段注入组织目录（用于编译空间组织共享）。
 func (s *Service) SetOrgDirectory(directory OrgDirectory) {
 	s.orgDirectory = directory
+}
+
+// SetGraphSyncer 在容器装配阶段注入编译图谱 Neo4j 同步适配器。
+func (s *Service) SetGraphSyncer(syncer interfaces.CompileGraphSyncRepository) {
+	s.graphSyncer = syncer
+}
+
+// SetWikiSourceRepository 在容器装配阶段注入 Wiki 页面来源（用于 Wiki 编译输入）。
+func (s *Service) SetWikiSourceRepository(provider WikiSourceProvider) {
+	s.wikiRepo = provider
 }
 
 // ---- 通用辅助 ----
@@ -214,6 +232,9 @@ func compileAssetDocRefs(refs types.StringArray) []string {
 	for _, ref := range refs {
 		if strings.HasPrefix(ref, "doc:") {
 			out = append(out, strings.TrimPrefix(ref, "doc:"))
+		} else if strings.HasPrefix(ref, "wiki:") {
+			// Wiki 派生来源保留完整 wiki 引用前缀，供来源状态按页面版本校验。
+			out = append(out, ref)
 		}
 	}
 	return out
@@ -246,6 +267,9 @@ func compileSourceDocRef(knowledge *types.Knowledge) string {
 type compileSourceDoc struct {
 	Knowledge *types.Knowledge
 	KB        *types.KnowledgeBase
+	// WikiPage 非空表示来源为 Wiki 派生文档，证据引用指向页面 slug 与版本。
+	WikiPage   *types.WikiPage
+	WikiChunks []*types.Chunk
 }
 
 // resolveSourceDocs 把空间的引用知识解析为具体文档（仅文档型知识库）。
@@ -275,6 +299,19 @@ func (s *Service) resolveDocsForSources(ctx context.Context, sources []*types.Co
 			continue
 		}
 		if !access.CanSeeKB(ctx, kb) {
+			continue
+		}
+		if source.ScopeType == types.CompileScopeTypeWiki {
+			wikiDocs, wikiErr := s.resolveWikiSourceDocs(ctx, kb, source, seen)
+			if wikiErr != nil {
+				return nil, wikiErr
+			}
+			for _, doc := range wikiDocs {
+				docs = append(docs, doc)
+				if len(docs) >= compileMaxSourceDocs {
+					return docs, nil
+				}
+			}
 			continue
 		}
 		all, err := s.knowledgeService.ListKnowledgeByKnowledgeBaseID(ctx, kb.ID)
@@ -364,7 +401,7 @@ func (s *Service) assetSourceRefs(ctx context.Context, spaceID string) (types.St
 			seenKB[doc.KB.ID] = struct{}{}
 			refs = append(refs, "kb:"+doc.KB.ID)
 		}
-		refs = append(refs, compileSourceDocRef(doc.Knowledge))
+		refs = append(refs, compileSourceDocRefFor(doc))
 		docIDs = append(docIDs, doc.Knowledge.ID)
 	}
 	return refs, docIDs, nil
@@ -570,7 +607,7 @@ func (s *Service) AddSource(ctx context.Context, spaceID string, req *types.AddC
 	}
 	scopeType := strings.TrimSpace(req.ScopeType)
 	if scopeType != types.CompileScopeTypeKB && scopeType != types.CompileScopeTypeFolder &&
-		scopeType != types.CompileScopeTypeKnowledge {
+		scopeType != types.CompileScopeTypeKnowledge && scopeType != types.CompileScopeTypeWiki {
 		return nil, compileBadRequest("invalid scope_type")
 	}
 	kb, err := s.kbService.GetKnowledgeBaseByID(ctx, req.KBID)
@@ -595,7 +632,7 @@ func (s *Service) AddSource(ctx context.Context, spaceID string, req *types.AddC
 
 	scopeIDs := cleanCompileScopeIDs(req.ScopeIDs)
 	if scopeType != types.CompileScopeTypeKB && len(scopeIDs) == 0 {
-		return nil, compileBadRequest("scope_ids is required for folder or knowledge scope")
+		return nil, compileBadRequest("scope_ids is required for folder, knowledge, or wiki scope")
 	}
 	if scopeType == types.CompileScopeTypeKnowledge {
 		docs, err := s.knowledgeService.ListKnowledgeByKnowledgeBaseID(ctx, kb.ID)
@@ -638,6 +675,30 @@ func (s *Service) AddSource(ctx context.Context, spaceID string, req *types.AddC
 		}
 		if !matched {
 			return nil, compileBadRequest("folder scope has no documents")
+		}
+	}
+	if scopeType == types.CompileScopeTypeWiki {
+		if s.wikiRepo == nil {
+			return nil, compileBadRequest("wiki source is not configured")
+		}
+		if !kb.IsWikiEnabled() {
+			return nil, compileBadRequest("wiki is not enabled for this knowledge base")
+		}
+		pages, err := s.wikiRepo.ListAllPages(ctx, kb.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, scopeID := range scopeIDs {
+			matched := false
+			for _, page := range pages {
+				if page != nil && page.Status != types.WikiPageStatusArchived && wikiPageMatchesScope(page, scopeID) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return nil, compileBadRequest("wiki scope has no pages")
+			}
 		}
 	}
 

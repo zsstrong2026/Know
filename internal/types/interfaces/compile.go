@@ -78,6 +78,21 @@ type CompileService interface {
 
 	// Skill 自动安装到沙箱配置（P2-B）
 	InstallSkill(ctx context.Context, skillID string, req *types.InstallCompileSkillRequest) (*types.CompileSkillInstallResponse, error)
+
+	// 编译图谱同步到 Neo4j（P2-C）
+	SyncAssetToNeo4j(ctx context.Context, assetID string) (*types.SyncCompileGraphResponse, error)
+}
+
+// CompileGraphSyncRepository 是编译图谱写入 Neo4j 的适配器接口。
+type CompileGraphSyncRepository interface {
+	// SyncCompileGraph 用给定资产快照覆盖写入 Neo4j；kbIDs 用于挂载检索标签，
+	// 使 GraphRAG 按知识库检索时能够命中编译图谱。
+	SyncCompileGraph(
+		ctx context.Context, assetID string, kbIDs []string,
+		nodes []*types.CompileGraphSyncNode, relations []*types.CompileGraphSyncRelation,
+	) error
+	// DeleteCompileGraph 删除该资产已同步的编译图谱节点与关系。
+	DeleteCompileGraph(ctx context.Context, assetID string) error
 }
 
 // CompileRepository 是知识编译的数据访问层。

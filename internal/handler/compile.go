@@ -543,3 +543,13 @@ func (h *CompileHandler) InstallSkill(c *gin.Context) {
 	}
 	c.JSON(http.StatusAccepted, resp)
 }
+
+// SyncAssetNeo4j 把已发布的编译图谱实例同步到 Neo4j，供 GraphRAG 检索（P2-C）。
+func (h *CompileHandler) SyncAssetNeo4j(c *gin.Context) {
+	resp, err := h.svc.SyncAssetToNeo4j(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}

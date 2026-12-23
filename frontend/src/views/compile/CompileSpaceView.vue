@@ -16,6 +16,7 @@ import {
   offlineCompileAsset,
   publishCompileAsset,
   removeCompileSource,
+  syncCompileAssetNeo4j,
   syncCompileSource,
   updateCompileAssetDraft,
   updateCompileSpace,
@@ -71,7 +72,7 @@ let pollTimer: number | null = null
 
 const sourceForm = ref({
   kbId: '',
-  scopeType: 'kb' as 'kb' | 'folder' | 'knowledge',
+  scopeType: 'kb' as 'kb' | 'folder' | 'knowledge' | 'wiki',
   scopeIds: '',
   mode: 'once' as 'once' | 'continuous',
 })
@@ -210,7 +211,7 @@ const addSource = async () => {
           .map((s) => s.trim())
           .filter(Boolean)
   if (sourceForm.value.scopeType !== 'kb' && scopeIds.length === 0) {
-    MessagePlugin.warning('请输入文件夹或文档 ID')
+    MessagePlugin.warning('请输入文件夹、文档 ID 或 Wiki 页面 / 目录')
     return
   }
   try {
@@ -371,6 +372,16 @@ const openQuality = (asset: CompileAsset) => {
   qualityAssetId.value = asset.id
   qualityAssetName.value = asset.name
   qualityVisible.value = true
+}
+
+// 可选把已发布编译图谱同步到 Neo4j（P2-C；未启用时后端返回明确提示）
+const syncNeo4j = async (asset: CompileAsset) => {
+  try {
+    const resp = await syncCompileAssetNeo4j(asset.id)
+    MessagePlugin.success(`已同步到 Neo4j：${resp.nodes} 个节点 / ${resp.relations} 条关系，GraphRAG 可按源知识库检索`)
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '同步 Neo4j 失败')
+  }
 }
 
 const saveSchemaDraft = async (schema: CompileSchema) => {
@@ -578,6 +589,7 @@ onUnmounted(stopPolling)
                 <option value="kb">整个知识库</option>
                 <option value="folder">文件夹路径</option>
                 <option value="knowledge">文档 ID</option>
+                <option value="wiki">Wiki 页面/目录</option>
               </select>
               <select v-model="sourceForm.mode" class="input select">
                 <option value="once">一次性引用</option>
@@ -587,7 +599,13 @@ onUnmounted(stopPolling)
                 v-if="sourceForm.scopeType !== 'kb'"
                 v-model="sourceForm.scopeIds"
                 class="input"
-                :placeholder="sourceForm.scopeType === 'folder' ? '如 docs/spec，逗号分隔' : '文档 ID，逗号分隔'"
+                :placeholder="
+                  sourceForm.scopeType === 'folder'
+                    ? '如 docs/spec，逗号分隔'
+                    : sourceForm.scopeType === 'wiki'
+                      ? 'Wiki 页面 slug 或目录，如 entity/产品A、concept'
+                      : '文档 ID，逗号分隔'
+                "
               />
             </div>
             <button class="btn primary" @click="addSource">添加引用</button>
@@ -597,7 +615,8 @@ onUnmounted(stopPolling)
             <div class="source-info">
               <div class="source-kb">{{ knowledgeBases.find((k) => k.id === src.kb_id)?.name || src.kb_id }}</div>
               <div class="source-meta">
-                {{ src.scope_type }} · {{ src.scope_ids?.join(', ') || '全部文档' }} ·
+                {{ src.scope_type === 'wiki' ? 'Wiki 页面/目录' : src.scope_type }} ·
+                {{ src.scope_ids?.join(', ') || '全部文档' }} ·
                 {{ src.mode === 'continuous' ? '持续导入' : '一次性' }}
                 <template v-if="src.last_synced_at">
                   · 上次同步 {{ new Date(src.last_synced_at).toLocaleString() }}
@@ -628,6 +647,7 @@ onUnmounted(stopPolling)
             @export="exportAsset"
             @revisions="openRevisions"
             @quality="openQuality"
+            @sync-neo4j="syncNeo4j"
             @remove="removeAsset"
           />
         </div>

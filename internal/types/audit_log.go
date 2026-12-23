@@ -230,6 +230,8 @@ const (
 	AuditActionCompileSpaceShared    AuditAction = "compile.space_shared"
 	AuditActionCompileSpaceUnshare   AuditAction = "compile.space_unshared"
 	AuditActionCompileSkillInstalled AuditAction = "compile.skill_installed"
+	// 知识编译 P2-C：编译图谱同步到 Neo4j。
+	AuditActionCompileNeo4jSynced AuditAction = "compile.neo4j_synced"
 )
 
 // AuditOutcome separates asynchronous acceptance from terminal business

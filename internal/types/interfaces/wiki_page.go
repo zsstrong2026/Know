@@ -364,6 +364,10 @@ type WikiPageRepository interface {
 	// LLM prompt size is bounded on large KBs.
 	ListByTypeRecent(ctx context.Context, kbID string, pageType string, limit int) ([]types.WikiIndexEntry, error)
 
+	// ListSearchCandidates returns bounded lightweight candidates for hybrid
+	// semantic search (title, summary, aliases and a content excerpt).
+	ListSearchCandidates(ctx context.Context, kbIDs []string, limit int) ([]*types.WikiPageSearchCandidate, error)
+
 	// FindSimilarPages returns the top-k pages whose lowercase title
 	// is most similar to the query under pg_trgm. `pageTypes` empty
 	// defaults to entity+concept. Used by the dedup pre-filter to

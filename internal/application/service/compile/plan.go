@@ -136,7 +136,7 @@ func (s *Service) buildPlanUserPrompt(ctx context.Context, run *types.CompileRun
 		if total >= planSampleMaxChars {
 			break
 		}
-		chunks, err := s.loadDocChunks(ctx, doc.Knowledge.ID)
+		chunks, err := s.loadSourceDocChunks(ctx, doc)
 		if err != nil {
 			return "", err
 		}

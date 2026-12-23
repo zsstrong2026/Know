@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -52,6 +53,18 @@ type wikiPageService struct {
 	kbShareService  interfaces.KBShareService
 	taskPendingRepo interfaces.TaskPendingOpsRepository
 	redisClient     *redis.Client
+	// modelService 用于 Wiki 混合语义检索的查询 / 页面向量化；可为空（回退关键字检索）。
+	modelService interfaces.ModelService
+	// embeddingCache 按「模型 + 页面 ID + 版本 + 更新时间」缓存页面向量，有界复用。
+	embeddingCacheMu sync.Mutex
+	embeddingCache   map[string][]float32
+}
+
+// SetWikiPageModelService 在容器装配阶段注入模型服务，避免调整 Wiki 服务构造签名。
+func SetWikiPageModelService(svc interfaces.WikiPageService, modelService interfaces.ModelService) {
+	if s, ok := svc.(*wikiPageService); ok {
+		s.modelService = modelService
+	}
 }
 
 const maxWikiSearchKnowledgeBases = 32
@@ -1320,6 +1333,14 @@ func (s *wikiPageService) SearchPagesLiteral(
 func (s *wikiPageService) SearchPagesAcross(
 	ctx context.Context, kbIDs []string, query string, limit int,
 ) ([]*types.WikiPage, error) {
+	return s.SearchPagesAcrossHybrid(ctx, kbIDs, query, limit, true)
+}
+
+// SearchPagesAcrossHybrid 执行跨知识库 Wiki 检索：semantic=true 时在关键字结果基础上
+// 叠加有界候选的嵌入语义重排，嵌入模型缺失或失败时自动回退为纯关键字结果。
+func (s *wikiPageService) SearchPagesAcrossHybrid(
+	ctx context.Context, kbIDs []string, query string, limit int, semantic bool,
+) ([]*types.WikiPage, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, apperrors.NewBadRequestError("query is required")
@@ -1377,18 +1398,28 @@ func (s *wikiPageService) SearchPagesAcross(
 			return nil, apperrors.NewBadRequestError("Wiki feature is not enabled for this knowledge base")
 		}
 	}
+	return s.hybridSearchPages(ctx, authorized, ids, query, limit, semantic)
+}
 
-	pages, err := s.repo.SearchAcross(ctx, ids, query, limit)
-	if err != nil {
-		if isInvalidWikiSearchQuery(err) {
-			return nil, apperrors.NewBadRequestError("invalid search query")
-		}
-		return nil, err
+// SearchPagesHybrid 对单个知识库执行混合语义检索（供单库搜索接口与 Agent 工具使用）。
+func (s *wikiPageService) SearchPagesHybrid(
+	ctx context.Context, kbID, query string, limit int,
+) ([]*types.WikiPage, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, apperrors.NewBadRequestError("query is required")
 	}
-	if pages == nil {
-		return []*types.WikiPage{}, nil
+	if s.kbService == nil {
+		return s.hybridSearchPages(ctx, nil, []string{kbID}, query, limit, false)
 	}
-	return pages, nil
+	kb, err := s.kbService.GetKnowledgeBaseByIDOnly(ctx, kbID)
+	if err != nil || kb == nil {
+		return nil, apperrors.NewNotFoundError("knowledge base not found")
+	}
+	if !kb.IsWikiEnabled() {
+		return nil, apperrors.NewBadRequestError("Wiki feature is not enabled for this knowledge base")
+	}
+	return s.hybridSearchPages(ctx, []*types.KnowledgeBase{kb}, []string{kbID}, query, limit, true)
 }
 
 func uniqueNonEmptyWikiSearchKBIDs(ids []string) []string {

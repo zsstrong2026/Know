@@ -50,6 +50,7 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compileRead.GET("/assets/:id/export", g.Viewer(), h.ExportAsset)
 		compileRead.POST("/assets/:id/query", g.Viewer(), h.QueryAsset)
 		compileRead.GET("/assets/:id/quality-report", g.Viewer(), h.GetQualityReport)
+		compile.POST("/assets/:id/sync-neo4j", g.Contributor(), h.SyncAssetNeo4j)
 
 		// 轻量 Skill 指令包
 		compileRead.GET("/spaces/:id/skills", g.Viewer(), h.ListSkills)

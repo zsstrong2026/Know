@@ -47,6 +47,8 @@ const (
 	CompileScopeTypeKB        = "kb"
 	CompileScopeTypeFolder    = "folder"
 	CompileScopeTypeKnowledge = "knowledge"
+	// CompileScopeTypeWiki 表示以 Wiki 页面（slug 或分类目录）作为编译输入。
+	CompileScopeTypeWiki = "wiki"
 )
 
 // CompileSpace 是按业务域划分的编译容器。
@@ -731,4 +733,36 @@ type CompileSkillInstallResponse struct {
 type CompileCatalogInstallResult struct {
 	Installs map[string]string
 	Errors   map[string]string
+}
+
+// ---- Neo4j 图谱同步（P2-C） ----
+
+// CompileGraphSyncNode 是同步到 Neo4j 的编译实体节点。
+type CompileGraphSyncNode struct {
+	Name        string   `json:"name"`
+	EntityType  string   `json:"entity_type"`
+	KnowledgeID string   `json:"knowledge_id"`
+	Chunks      []string `json:"chunks,omitempty"`
+	Attributes  []string `json:"attributes,omitempty"`
+}
+
+// CompileGraphSyncRelation 是同步到 Neo4j 的编译关系边。
+type CompileGraphSyncRelation struct {
+	SourceName        string `json:"source_name"`
+	SourceEntityType  string `json:"source_entity_type"`
+	SourceKnowledgeID string `json:"source_knowledge_id"`
+	TargetName        string `json:"target_name"`
+	TargetEntityType  string `json:"target_entity_type"`
+	TargetKnowledgeID string `json:"target_knowledge_id"`
+	RelationType      string `json:"relation_type"`
+}
+
+// SyncCompileGraphResponse 是编译图谱同步到 Neo4j 的结果。
+type SyncCompileGraphResponse struct {
+	AssetID        string    `json:"asset_id"`
+	Synced         bool      `json:"synced"`
+	Nodes          int       `json:"nodes"`
+	Relations      int       `json:"relations"`
+	KnowledgeBases []string  `json:"knowledge_bases"`
+	SyncedAt       time.Time `json:"synced_at"`
 }

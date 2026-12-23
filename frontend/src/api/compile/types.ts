@@ -52,13 +52,23 @@ export interface CompileSkillInstallResponse {
   rollback_note?: string
 }
 
+/** 编译图谱同步到 Neo4j 的结果（P2-C） */
+export interface SyncCompileGraphResponse {
+  asset_id: string
+  synced: boolean
+  nodes: number
+  relations: number
+  knowledge_bases: string[]
+  synced_at: string
+}
+
 export interface CompileSource {
   id: string
   tenant_id: number
   space_id: string
   mode: 'once' | 'continuous' | string
   kb_id: string
-  scope_type: 'kb' | 'folder' | 'knowledge'
+  scope_type: 'kb' | 'folder' | 'knowledge' | 'wiki'
   scope_ids: string[]
   status: string
   last_synced_at?: string | null

@@ -113,6 +113,7 @@ func (s *Service) DeleteAsset(ctx context.Context, assetID string) error {
 			return compileConflict("delete the ontology instance asset first")
 		}
 	}
+	s.cleanupAssetNeo4jGraph(ctx, asset.ID)
 	tenantID := asset.TenantID
 	if err := s.repo.DeleteEntitySnapshotsByAsset(ctx, tenantID, asset.ID); err != nil {
 		return err
@@ -358,6 +359,7 @@ func (s *Service) OfflineAsset(ctx context.Context, assetID string) (*types.Comp
 	if err := s.repo.UpdateAsset(ctx, asset); err != nil {
 		return nil, err
 	}
+	s.cleanupAssetNeo4jGraph(ctx, asset.ID)
 	s.logAudit(ctx, types.AuditActionCompileAssetOffline, asset.SpaceID, asset.ID, nil)
 	return asset, nil
 }
@@ -809,6 +811,25 @@ func (s *Service) refreshSourceState(ctx context.Context, asset *types.CompileAs
 	missing := types.StringArray{}
 	updated := types.StringArray{}
 	for _, ref := range docRefs {
+		if strings.HasPrefix(ref, "wiki:") {
+			// Wiki 派生来源按页面 slug 与版本校验状态。
+			if s.wikiRepo == nil {
+				continue
+			}
+			kbID, slug, version, ok := parseCompileWikiRef(ref)
+			if !ok {
+				continue
+			}
+			page, pageErr := s.wikiRepo.GetPageBySlug(ctx, kbID, slug)
+			if pageErr != nil || page == nil {
+				missing = append(missing, ref)
+				continue
+			}
+			if page.Version != version {
+				updated = append(updated, ref)
+			}
+			continue
+		}
 		docID := compileDocIDFromRef(ref)
 		if docID == "" {
 			continue
