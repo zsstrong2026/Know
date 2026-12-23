@@ -19,7 +19,14 @@ const emit = defineEmits<{
   (e: 'export-yaml'): void
 }>()
 
-const clone = (value: CompileSchema): CompileSchema => JSON.parse(JSON.stringify(value || { objects: [], relations: [] }))
+// 归一化 Schema：后端对空 relations / objects 可能序列化为 null，统一补齐为数组避免渲染异常。
+const clone = (value?: CompileSchema | null): CompileSchema => {
+  const src = JSON.parse(JSON.stringify(value || {}))
+  return {
+    objects: Array.isArray(src.objects) ? src.objects : [],
+    relations: Array.isArray(src.relations) ? src.relations : [],
+  }
+}
 const model = reactive<CompileSchema>(clone(props.schema))
 
 watch(

@@ -1,0 +1,32 @@
+# 知识编译标准模式 E2E 测试环境（PostgreSQL/ParadeDB + Redis）。
+# 显式项目名隔离，避免与主 docker-compose.yml（项目 know）的容器/卷/网络冲突。
+# 用法：
+#   docker compose -f docker-compose.compile-e2e.yml up -d --wait
+#   bash scripts/compile_e2e/run_standard.sh
+name: weknora-compile-e2e
+
+services:
+  postgres:
+    image: paradedb/paradedb:v0.25.11-pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: compilee2e
+      POSTGRES_DB: weknora_compile_e2e
+    ports:
+      - "${COMPILE_E2E_PG_PORT:-15432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d weknora_compile_e2e"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  redis:
+    image: redis:7.0-alpine
+    ports:
+      - "${COMPILE_E2E_REDIS_PORT:-16379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

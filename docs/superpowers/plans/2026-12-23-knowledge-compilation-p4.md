@@ -20,12 +20,12 @@
 
 ### P4-0 验证基线与基础设施（前置，建议先做）
 
-- [ ] **0.1 标准模式测试环境**
+- [x] **0.1 标准模式测试环境**
   - 提供可重复启动的 PostgreSQL + Redis 标准模式测试环境（Docker Compose 或现有 CI 服务），执行全部迁移（重点 `000211`–`000214`）。
   - 增加标准模式编译冒烟用例：建空间 → 绑定来源 → Plan/Build → 审阅 → 发布 → 查询 → 导出 → 组织共享。
-- [ ] **0.2 浏览器级回归基线**
+- [x] **0.2 浏览器级回归基线**
   - 使用现有前端测试/浏览器自动化能力覆盖编译核心页面：空间列表（计数/筛选/编辑/模板创建）、空间详情（来源/Composer 上传/Schema 编辑/导入导出）、实例审阅（证据/冲突/合并拆分）、图谱视图、质量报告、组织共享、Skill 面板、引用抽屉与跨模块跳转。
-- [ ] **0.3 测试样本与模型桩**
+- [x] **0.3 测试样本与模型桩**
   - 准备真实 DOCX/PDF 辅助文件样本与解析比对断言。
   - 准备可控的嵌入模型桩 / 本地嵌入服务，用于语义检索与 Wiki 检索评测；准备 GraphRAG 对话链路回归用例。
 - **验收：** 标准模式与 Lite 均可一键跑编译全链路冒烟；浏览器回归可在 CI 或本地一条命令运行。
@@ -131,8 +131,32 @@
 
 ## 四、总验收清单
 
-- [ ] P4-0：标准模式与 Lite 编译全链路冒烟通过；浏览器回归可运行。
+- [x] P4-0：标准模式与 Lite 编译全链路冒烟通过；浏览器回归可运行。
 - [ ] P4-A：Wiki 全量向量索引生效，大库语义召回达标，索引生命周期一致，回退可用。
 - [ ] P4-B：编译图谱检索加权可配置生效，关闭/无标记时行为不变。
 - [ ] P4-C：消费效果指标可采集、可聚合、可展示，租户隔离。
 - [ ] P4-D：真实模型、真实文件样本、完整 GraphRAG 对话链路与标准模式回归通过。
+
+---
+
+## 五、P4-0 实施与验证记录（2026-12-23）
+
+### 交付内容
+
+- **标准模式测试环境**：`docker-compose.compile-e2e.yml`（独立项目名 `weknora-compile-e2e`，ParadeDB PostgreSQL + Redis）、`scripts/compile_e2e/run_standard.{ps1,sh}`、`tests/compile_standard/compile_e2e_test.go`。
+- **Lite 全链路复用**：同一冒烟用例通过 `WEKNORA_COMPILE_E2E_LITE=1` 切换 Lite（`sqlite_fts5` 标签、SQLite + 内存队列），入口 `scripts/compile_e2e/run_lite.{ps1,sh}`。
+- **浏览器级回归基线**：`scripts/compile_e2e/run_browser.{ps1,sh}` + `scripts/compile_e2e/browser/`（零第三方依赖 Node CDP 驱动无头 Edge/Chrome，标准模式后端 + 前端 `dist` 静态代理 + 本地模型桩 + 种子数据）。
+- **测试样本与模型桩**：
+  - `internal/application/service/compile/testdata/compile_manual.docx`、`compile_material.pdf`，配套 `p3_docs_test.go`（`anydoc` 标签下真实解析断言）与 `p3_docs_unavailable_test.go`（未链接 anydoc 的逐文件降级断言）。
+  - 标准 E2E 与浏览器回归共用 OpenAI 兼容 loopback 模型桩（嵌入 + 抽取 / Schema / SSE 对话）。
+  - `internal/application/service/chat_pipeline/search_entity_compile_graph_test.go`：编译图谱形态的节点 / 关系进入 GraphRAG `SearchResult` 基线回归。
+
+### 验证结果
+
+- `powershell -ExecutionPolicy Bypass -File scripts/compile_e2e/run_standard.ps1`：**通过**（PG 迁移版本 ≥ 214 且无 dirty；建空间 → 来源 → Plan → Schema 发布 → Build → 审阅 → 发布 → 查询 → 导出 → 组织共享全链路通过）。
+- `powershell -ExecutionPolicy Bypass -File scripts/compile_e2e/run_lite.ps1`：**通过**（Lite 版本同样完成全链路，`edition=lite`）。
+- `powershell -ExecutionPolicy Bypass -File scripts/compile_e2e/run_browser.ps1`：**通过**，7 组场景：登录进入列表、空间列表计数/模板/新建/筛选/编辑、模板创建 + Schema 导入/保存/导出入口、Composer 上传解析、实例审阅证据/冲突/合并/拆分、图谱视图/质量报告/组织共享/Skill 面板、SOP 引用抽屉与知识库编译入口跨模块跳转。
+- `go test ./internal/application/service/compile/... ./internal/application/service/chat_pipeline/...`：**通过**。
+- Docker Linux 容器 `go test -tags anydoc ./internal/application/service/compile/ -run TestParseCompileFilesRealDocuments`：**通过**（真实 DOCX 提取 `Fixture Document` / `Plain paragraph`，真实 PDF 提取 `Compile material: Product A price 100 CNY`）。
+- 前端 `npm run type-check`：本次改动无新增报错（仍有既有 workbench `MeetingDetail.vue` / `TodoDateBoard.vue` 报错）。
+- 回归中发现并修复：`SchemaEditor.vue` 在保存后后端将空 `relations` 序列化为 `null` 时渲染异常，已归一化为数组。
