@@ -22,6 +22,7 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compileRead.GET("/spaces/:id/sources", g.Viewer(), h.ListSources)
 		compile.POST("/spaces/:id/sources", g.Contributor(), h.AddSource)
 		compile.DELETE("/sources/:source_id", g.Contributor(), h.RemoveSource)
+		compile.POST("/sources/:source_id/sync", g.Contributor(), h.SyncSource)
 
 		// 任务
 		compile.POST("/spaces/:id/runs", g.Contributor(), h.CreateRun)
@@ -51,5 +52,7 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compile.PATCH("/entities/:id", g.Contributor(), h.UpdateEntityDraft)
 		compile.PATCH("/relations/:id", g.Contributor(), h.UpdateRelationDraft)
 		compile.POST("/assets/:id/review", g.Contributor(), h.ReviewInstances)
+		compile.POST("/assets/:id/merge", g.Contributor(), h.MergeEntities)
+		compile.POST("/assets/:id/split", g.Contributor(), h.SplitEntity)
 	}
 }

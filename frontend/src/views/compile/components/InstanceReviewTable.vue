@@ -4,7 +4,9 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import {
   listCompileEntities,
   listCompileRelations,
+  mergeCompileEntities,
   reviewCompileInstances,
+  splitCompileEntity,
   updateCompileEntityDraft,
   updateCompileRelationDraft,
 } from '@/api/compile'
@@ -23,6 +25,8 @@ const entities = ref<CompileEntity[]>([])
 const relations = ref<CompileRelation[]>([])
 const editingId = ref('')
 const editText = ref('')
+// 实体合并：勾选两条同类型实体，第一条作为保留目标，第二条并入目标
+const selectedEntityIds = ref<string[]>([])
 
 const load = async () => {
   if (!props.assetId) return
@@ -52,8 +56,65 @@ const load = async () => {
 watch([tab, statusFilter, () => props.assetId], () => {
   page.value = 1
   editingId.value = ''
+  selectedEntityIds.value = []
   load()
 })
+
+const toggleSelectEntity = (id: string) => {
+  const index = selectedEntityIds.value.indexOf(id)
+  if (index >= 0) {
+    selectedEntityIds.value.splice(index, 1)
+  } else {
+    selectedEntityIds.value.push(id)
+  }
+}
+
+const mergeSelectedEntities = async () => {
+  if (selectedEntityIds.value.length !== 2) {
+    MessagePlugin.warning('请勾选两条同类型实体进行合并')
+    return
+  }
+  const targetId = selectedEntityIds.value[0]
+  const sourceId = selectedEntityIds.value[1]
+  const target = entities.value.find((e) => e.id === targetId)
+  const source = entities.value.find((e) => e.id === sourceId)
+  if (!target || !source) return
+  if (target.entity_type !== source.entity_type) {
+    MessagePlugin.warning('只能合并同一类型的实体')
+    return
+  }
+  if (!window.confirm(`将「${source.name}」合并到「${target.name}」？合并后来源实体将被移除，关系端点会自动重连。`)) {
+    return
+  }
+  try {
+    const resp = await mergeCompileEntities(props.assetId, {
+      target_entity_id: targetId,
+      source_entity_id: sourceId,
+    })
+    MessagePlugin.success(
+      `已合并：迁移关系 ${resp.moved_relations} 条，合并重复关系 ${resp.merged_relations} 条`,
+    )
+    selectedEntityIds.value = []
+    await load()
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '合并失败')
+  }
+}
+
+const splitOneEntity = async (item: CompileEntity) => {
+  const name = window.prompt(`从「${item.name}」拆分新实体，请输入新实体名称：`)
+  if (!name || !name.trim()) return
+  try {
+    const resp = await splitCompileEntity(props.assetId, {
+      entity_id: item.id,
+      name: name.trim(),
+    })
+    MessagePlugin.success(`已拆分出新实体「${resp.entity.name}」，可在关系实例中迁移端点`)
+    await load()
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '拆分失败')
+  }
+}
 
 const startEdit = (item: CompileEntity | CompileRelation) => {
   editingId.value = item.id
@@ -142,6 +203,14 @@ onMounted(load)
           <option value="rejected">已驳回</option>
         </select>
         <button class="btn" @click="load">刷新</button>
+        <button
+          v-if="tab === 'entity'"
+          class="btn"
+          :disabled="selectedEntityIds.length !== 2"
+          @click="mergeSelectedEntities"
+        >
+          合并所选（{{ selectedEntityIds.length }}）
+        </button>
         <button class="btn primary" @click="approveAllPending">一键通过待审阅</button>
         <button class="btn success" @click="emit('publish')">发布实例</button>
       </div>
@@ -153,6 +222,7 @@ onMounted(load)
       <table class="table">
         <thead>
           <tr>
+            <th v-if="tab === 'entity'" style="width: 32px">选</th>
             <th>名称 / 类型</th>
             <th>属性</th>
             <th>证据</th>
@@ -163,6 +233,13 @@ onMounted(load)
         </thead>
         <tbody v-if="tab === 'entity'">
           <tr v-for="item in entities" :key="item.id">
+            <td>
+              <input
+                type="checkbox"
+                :checked="selectedEntityIds.includes(item.id)"
+                @change="toggleSelectEntity(item.id)"
+              />
+            </td>
             <td>
               <div class="name">{{ item.name }}</div>
               <div class="meta">{{ item.entity_type }}</div>
@@ -199,6 +276,7 @@ onMounted(load)
                   <button class="btn small" @click="startEdit(item)">编辑</button>
                   <button class="btn small success" @click="reviewOne(item, 'approved')">通过</button>
                   <button class="btn small danger" @click="reviewOne(item, 'rejected')">驳回</button>
+                  <button class="btn small" @click="splitOneEntity(item)">拆分</button>
                 </template>
               </div>
             </td>

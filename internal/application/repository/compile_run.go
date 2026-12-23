@@ -28,6 +28,18 @@ func (r *compileRepository) UpdateRun(ctx context.Context, run *types.CompileRun
 	return r.db.WithContext(ctx).Save(run).Error
 }
 
+func (r *compileRepository) ListRunsBySpace(ctx context.Context, tenantID uint64, spaceID string) ([]*types.CompileRun, error) {
+	var runs []*types.CompileRun
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND space_id = ?", tenantID, spaceID).
+		Order("created_at DESC").
+		Find(&runs).Error
+	if err != nil {
+		return nil, err
+	}
+	return runs, nil
+}
+
 func (r *compileRepository) DeleteRunsBySpace(ctx context.Context, tenantID uint64, spaceID string) error {
 	return r.db.WithContext(ctx).Where("tenant_id = ? AND space_id = ?", tenantID, spaceID).
 		Delete(&types.CompileRun{}).Error

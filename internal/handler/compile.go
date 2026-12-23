@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -141,6 +142,25 @@ func (h *CompileHandler) RemoveSource(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// SyncSource 按水位扫描来源变更并触发增量构建（P1-B）。
+func (h *CompileHandler) SyncSource(c *gin.Context) {
+	var req types.SyncCompileSourceRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	resp, err := h.svc.SyncSource(c.Request.Context(), c.Param("source_id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	if resp != nil && resp.Run == nil {
+		c.JSON(http.StatusOK, resp)
+		return
+	}
+	c.JSON(http.StatusAccepted, resp)
 }
 
 // ---- 任务 ----
@@ -384,4 +404,34 @@ func (h *CompileHandler) ReviewInstances(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"reviewed": count})
+}
+
+// MergeEntities 把两条同类型实体合并为一条（P1-B）。
+func (h *CompileHandler) MergeEntities(c *gin.Context) {
+	var req types.MergeCompileEntitiesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	resp, err := h.svc.MergeEntities(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// SplitEntity 从原实体拆分出新实体并迁移指定关系（P1-B）。
+func (h *CompileHandler) SplitEntity(c *gin.Context) {
+	var req types.SplitCompileEntityRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	resp, err := h.svc.SplitEntity(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, resp)
 }

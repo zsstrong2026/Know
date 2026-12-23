@@ -232,9 +232,18 @@ func (s *Service) resolveSourceDocs(ctx context.Context, spaceID string) ([]*com
 	if err != nil {
 		return nil, err
 	}
+	return s.resolveDocsForSources(ctx, sources)
+}
+
+// resolveDocsForSources 把给定来源列表解析为去重后的文档集合（仅文档型知识库）。
+func (s *Service) resolveDocsForSources(ctx context.Context, sources []*types.CompileSource) ([]*compileSourceDoc, error) {
+	tenantID := compileTenantID(ctx)
 	seen := map[string]struct{}{}
 	var docs []*compileSourceDoc
 	for _, source := range sources {
+		if source == nil {
+			continue
+		}
 		kb, err := s.kbService.GetKnowledgeBaseByID(ctx, source.KBID)
 		if err != nil || kb == nil {
 			continue
@@ -486,8 +495,8 @@ func (s *Service) AddSource(ctx context.Context, spaceID string, req *types.AddC
 	if mode == "" {
 		mode = types.CompileSourceModeOnce
 	}
-	if mode != types.CompileSourceModeOnce {
-		return nil, compileBadRequest("continuous import is not supported in P0")
+	if mode != types.CompileSourceModeOnce && mode != types.CompileSourceModeContinuous {
+		return nil, compileBadRequest("invalid source mode")
 	}
 	scopeType := strings.TrimSpace(req.ScopeType)
 	if scopeType != types.CompileScopeTypeKB && scopeType != types.CompileScopeTypeFolder &&
@@ -667,32 +676,44 @@ func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.Crea
 		return nil, err
 	}
 
+	if err := s.enqueueRun(ctx, run); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// enqueueRun 把新建的 Plan / Build 任务投递到编译队列；投递失败时把任务标记为 failed。
+func (s *Service) enqueueRun(ctx context.Context, run *types.CompileRun) error {
+	if run == nil {
+		return compileBadRequest("run is required")
+	}
 	taskType := types.TypeCompilePlan
 	timeout := compilePlanTaskTimeout
-	if runType == types.CompileRunTypeBuild {
+	if run.Type == types.CompileRunTypeBuild {
 		taskType = types.TypeCompileBuild
 		timeout = compileBuildTaskTimeout
 	}
 	payload, err := json.Marshal(types.CompileTaskPayload{
 		TenantID:  run.TenantID,
 		RunID:     run.ID,
-		SpaceID:   spaceID,
+		SpaceID:   run.SpaceID,
 		Initiator: types.TaskInitiatorFromContext(ctx),
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	task := asynq.NewTask(taskType, payload,
 		asynq.Queue(types.QueueCompile), asynq.MaxRetry(1), asynq.Timeout(timeout))
 	if _, err := s.taskEnqueuer.Enqueue(task); err != nil {
+		now := time.Now()
 		run.Status = types.CompileRunStatusFailed
 		run.Error = "enqueue task failed: " + err.Error()
 		run.FinishedAt = &now
 		run.UpdatedAt = now
 		_ = s.repo.UpdateRun(ctx, run)
-		return nil, fmt.Errorf("enqueue compile task: %w", err)
+		return fmt.Errorf("enqueue compile task: %w", err)
 	}
-	return run, nil
+	return nil
 }
 
 func (s *Service) GetRun(ctx context.Context, runID string) (*types.CompileRun, error) {

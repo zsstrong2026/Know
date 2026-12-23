@@ -11,7 +11,10 @@ import type {
   CompileSchema,
   CompileSkill,
   CompileSource,
+  CompileSourceSyncResult,
   CompileSpace,
+  MergeCompileEntitiesResult,
+  SplitCompileEntityResult,
 } from './types'
 
 export function listCompileSpaces() {
@@ -62,7 +65,12 @@ export function listCompileSources(spaceId: string) {
 
 export function addCompileSource(
   spaceId: string,
-  data: { kb_id: string; scope_type: 'kb' | 'folder' | 'knowledge'; scope_ids?: string[]; mode?: 'once' },
+  data: {
+    kb_id: string
+    scope_type: 'kb' | 'folder' | 'knowledge'
+    scope_ids?: string[]
+    mode?: 'once' | 'continuous'
+  },
 ) {
   return post<CompileSource>(
     `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/sources`,
@@ -72,6 +80,42 @@ export function addCompileSource(
 
 export function removeCompileSource(sourceId: string) {
   return del<void>(`/api/v1/compile/sources/${encodeURIComponent(sourceId)}`)
+}
+
+/** 按水位扫描来源变更并触发增量构建 */
+export function syncCompileSource(sourceId: string, assetId?: string) {
+  return post<CompileSourceSyncResult>(
+    `/api/v1/compile/sources/${encodeURIComponent(sourceId)}/sync`,
+    assetId ? { asset_id: assetId } : {},
+  )
+}
+
+/** 合并两条同类型实体到 target */
+export function mergeCompileEntities(
+  assetId: string,
+  data: { source_entity_id: string; target_entity_id: string },
+) {
+  return post<MergeCompileEntitiesResult>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/merge`,
+    data,
+  )
+}
+
+/** 从原实体拆分出新实体 */
+export function splitCompileEntity(
+  assetId: string,
+  data: {
+    entity_id: string
+    name: string
+    entity_type?: string
+    properties?: Record<string, unknown>
+    relation_ids?: string[]
+  },
+) {
+  return post<SplitCompileEntityResult>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/split`,
+    data,
+  )
 }
 
 export function createCompileRun(

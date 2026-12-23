@@ -220,6 +220,10 @@ const (
 	AuditActionCompileReviewUpdated   AuditAction = "compile.review_updated"
 	// 知识编译 P1-A：轻量 Skill 指令包生成。
 	AuditActionCompileSkillGenerated AuditAction = "compile.skill_generated"
+	// 知识编译 P1-B：持续导入同步、实例合并 / 拆分。
+	AuditActionCompileSourceSynced AuditAction = "compile.source_synced"
+	AuditActionCompileEntityMerged AuditAction = "compile.entity_merged"
+	AuditActionCompileEntitySplit  AuditAction = "compile.entity_split"
 )
 
 // AuditOutcome separates asynchronous acceptance from terminal business

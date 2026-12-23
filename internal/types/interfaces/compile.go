@@ -21,6 +21,9 @@ type CompileService interface {
 	ListSources(ctx context.Context, spaceID string) ([]*types.CompileSource, error)
 	AddSource(ctx context.Context, spaceID string, req *types.AddCompileSourceRequest) (*types.CompileSource, error)
 	RemoveSource(ctx context.Context, sourceID string) error
+	SyncSource(ctx context.Context, sourceID string, req *types.SyncCompileSourceRequest) (*types.CompileSourceSyncResponse, error)
+	// ScanContinuousSources 扫描所有 continuous 来源并触发增量构建，供后台调度调用。
+	ScanContinuousSources(ctx context.Context) (int, error)
 
 	// 任务
 	CreateRun(ctx context.Context, spaceID string, req *types.CreateCompileRunRequest) (*types.CompileRun, error)
@@ -44,6 +47,8 @@ type CompileService interface {
 	UpdateEntityDraft(ctx context.Context, entityID string, req *types.UpdateCompileDraftRequest) (*types.CompileEntity, error)
 	UpdateRelationDraft(ctx context.Context, relationID string, req *types.UpdateCompileDraftRequest) (*types.CompileRelation, error)
 	ReviewInstances(ctx context.Context, assetID string, req *types.ReviewCompileInstancesRequest) (int, error)
+	MergeEntities(ctx context.Context, assetID string, req *types.MergeCompileEntitiesRequest) (*types.MergeCompileEntitiesResponse, error)
+	SplitEntity(ctx context.Context, assetID string, req *types.SplitCompileEntityRequest) (*types.SplitCompileEntityResponse, error)
 
 	// 导出
 	ExportAsset(ctx context.Context, assetID, format string) (*types.CompileExportResult, error)
@@ -71,6 +76,9 @@ type CompileRepository interface {
 	CreateSource(ctx context.Context, source *types.CompileSource) error
 	GetSource(ctx context.Context, tenantID uint64, id string) (*types.CompileSource, error)
 	ListSources(ctx context.Context, tenantID uint64, spaceID string) ([]*types.CompileSource, error)
+	UpdateSource(ctx context.Context, source *types.CompileSource) error
+	// ListContinuousSources 跨租户列出 continuous 模式来源，仅供后台水位扫描使用。
+	ListContinuousSources(ctx context.Context) ([]*types.CompileSource, error)
 	DeleteSource(ctx context.Context, tenantID uint64, id string) error
 	DeleteSourcesBySpace(ctx context.Context, tenantID uint64, spaceID string) error
 
@@ -78,6 +86,7 @@ type CompileRepository interface {
 	CreateRun(ctx context.Context, run *types.CompileRun) error
 	GetRun(ctx context.Context, tenantID uint64, id string) (*types.CompileRun, error)
 	UpdateRun(ctx context.Context, run *types.CompileRun) error
+	ListRunsBySpace(ctx context.Context, tenantID uint64, spaceID string) ([]*types.CompileRun, error)
 	DeleteRunsBySpace(ctx context.Context, tenantID uint64, spaceID string) error
 
 	// 资产
@@ -119,6 +128,16 @@ type CompileRepository interface {
 	UpdateRelations(ctx context.Context, relations []*types.CompileRelation) error
 	ListRelationsByStableKeys(ctx context.Context, tenantID uint64, assetID string, keys []string) ([]*types.CompileRelation, error)
 	DeleteRelationsByAsset(ctx context.Context, tenantID uint64, assetID string) error
+	// MergeEntityWorkspace 在一个事务内保存合并后的目标实体、重连关系并删除被合并实体。
+	MergeEntityWorkspace(
+		ctx context.Context, tenantID uint64, target *types.CompileEntity, deleteEntityID string,
+		relations []*types.CompileRelation, deleteRelationIDs []string,
+	) error
+	// SplitEntityWorkspace 在一个事务内创建拆分出的新实体并重连关系。
+	SplitEntityWorkspace(
+		ctx context.Context, tenantID uint64, entity *types.CompileEntity,
+		relations []*types.CompileRelation, deleteRelationIDs []string,
+	) error
 	ListRelationSnapshots(ctx context.Context, tenantID uint64, assetID, revisionID string) ([]*types.CompileRelationRevision, error)
 	DeleteRelationSnapshotsByAsset(ctx context.Context, tenantID uint64, assetID string) error
 

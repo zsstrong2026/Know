@@ -136,6 +136,78 @@ func (r *compileRepository) ListEntitiesByStableKeys(
 	return entities, nil
 }
 
+// MergeEntityWorkspace 在一个事务内保存合并后的目标实体、重连关系并删除被合并实体。
+func (r *compileRepository) MergeEntityWorkspace(
+	ctx context.Context, tenantID uint64, target *types.CompileEntity, deleteEntityID string,
+	relations []*types.CompileRelation, deleteRelationIDs []string,
+) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if target != nil {
+			target.UpdatedAt = time.Now()
+			if err := tx.Save(target).Error; err != nil {
+				return err
+			}
+		}
+		if len(deleteRelationIDs) > 0 {
+			if err := tx.Where("tenant_id = ? AND id IN ?", tenantID, deleteRelationIDs).
+				Delete(&types.CompileRelation{}).Error; err != nil {
+				return err
+			}
+		}
+		for _, rel := range relations {
+			if rel == nil {
+				continue
+			}
+			rel.UpdatedAt = time.Now()
+			if err := tx.Save(rel).Error; err != nil {
+				return err
+			}
+		}
+		if deleteEntityID != "" {
+			if err := tx.Where("tenant_id = ? AND id = ?", tenantID, deleteEntityID).
+				Delete(&types.CompileEntity{}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SplitEntityWorkspace 在一个事务内创建拆分出的新实体并重连关系。
+func (r *compileRepository) SplitEntityWorkspace(
+	ctx context.Context, tenantID uint64, entity *types.CompileEntity,
+	relations []*types.CompileRelation, deleteRelationIDs []string,
+) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if entity != nil {
+			now := time.Now()
+			if entity.CreatedAt.IsZero() {
+				entity.CreatedAt = now
+			}
+			entity.UpdatedAt = now
+			if err := tx.Create(entity).Error; err != nil {
+				return err
+			}
+		}
+		if len(deleteRelationIDs) > 0 {
+			if err := tx.Where("tenant_id = ? AND id IN ?", tenantID, deleteRelationIDs).
+				Delete(&types.CompileRelation{}).Error; err != nil {
+				return err
+			}
+		}
+		for _, rel := range relations {
+			if rel == nil {
+				continue
+			}
+			rel.UpdatedAt = time.Now()
+			if err := tx.Save(rel).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (r *compileRepository) DeleteEntitiesByAsset(ctx context.Context, tenantID uint64, assetID string) error {
 	return r.db.WithContext(ctx).Where("tenant_id = ? AND asset_id = ?", tenantID, assetID).
 		Delete(&types.CompileEntity{}).Error

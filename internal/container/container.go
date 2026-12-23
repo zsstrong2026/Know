@@ -944,6 +944,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(datasource.NewScheduler))
 	must(container.Provide(service.NewDataSourceService))
 	must(container.Invoke(startDataSourceScheduler))
+	must(container.Invoke(startCompileContinuousSync))
 	logger.Debugf(ctx, "[Container] Data source sync framework registered")
 	must(container.Invoke(startAuditLogRetention))
 	logger.Debugf(ctx, "[Container] Audit log retention runner registered")
@@ -3283,6 +3284,29 @@ func initConnectorRegistry(
 }
 
 // startDataSourceScheduler starts the data source cron scheduler and registers cleanup.
+// startCompileContinuousSync 启动知识编译持续导入水位扫描（每分钟一轮，只处理 continuous 来源）。
+func startCompileContinuousSync(svc interfaces.CompileService, cleaner interfaces.ResourceCleaner) {
+	if svc == nil {
+		return
+	}
+	runner := scheduler.NewRunner(scheduler.NewJob("compile-continuous-sync", time.Minute,
+		func(ctx context.Context, _ time.Time) error {
+			triggered, err := svc.ScanContinuousSources(ctx)
+			if err != nil {
+				return err
+			}
+			if triggered > 0 {
+				logger.Infof(ctx, "[CompileSync] triggered %d incremental builds", triggered)
+			}
+			return nil
+		}))
+	runner.Start(context.Background())
+	cleaner.RegisterWithName("CompileContinuousSync", func() error {
+		runner.Stop()
+		return nil
+	})
+}
+
 func startDataSourceScheduler(scheduler *datasource.Scheduler, cleaner interfaces.ResourceCleaner) {
 	if err := scheduler.Start(context.Background()); err != nil {
 		logger.Warnf(context.Background(), "[Container] data source scheduler start failed: %v", err)

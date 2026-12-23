@@ -134,6 +134,30 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 	if len(docs) == 0 {
 		return compileBadRequest("no document knowledge in the compile space")
 	}
+	// 增量构建只处理来源变更的文档，未变更文档不重复编译。
+	scope := decodeRunScope(run.SourceSnapshot)
+	incrementalDocAt := map[string]time.Time{}
+	if scope.Incremental && scope.SourceID != "" {
+		docSet := make(map[string]struct{}, len(scope.DocIDs))
+		for _, id := range scope.DocIDs {
+			docSet[id] = struct{}{}
+		}
+		filtered := make([]*compileSourceDoc, 0, len(scope.DocIDs))
+		for _, doc := range docs {
+			if doc == nil || doc.Knowledge == nil {
+				continue
+			}
+			if _, ok := docSet[doc.Knowledge.ID]; !ok {
+				continue
+			}
+			filtered = append(filtered, doc)
+			incrementalDocAt[doc.Knowledge.ID] = doc.Knowledge.UpdatedAt
+		}
+		docs = filtered
+		if len(docs) == 0 {
+			return fmt.Errorf("no changed documents to build")
+		}
+	}
 	modelID, err := s.resolveCompileModelID(ctx, space, run.ModelID)
 	if err != nil {
 		return err
@@ -207,6 +231,12 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 	sourceState := mustJSON(types.CompileSourceState{CheckedAt: &now})
 	if err := s.repo.UpdateAssetStats(ctx, run.TenantID, asset.ID, stats, sourceState, now); err != nil {
 		return err
+	}
+	// 增量构建完成后仅按成功处理的文档推进来源水位，失败文档留待下次同步重试。
+	if scope.Incremental && scope.SourceID != "" {
+		if err := s.updateSourceWatermark(ctx, run.TenantID, scope.SourceID, progress.CompletedDocs, incrementalDocAt); err != nil {
+			logger.Warnf(ctx, "compile build: update source watermark failed: %v", err)
+		}
 	}
 	progress.Stage = "done"
 	progress.CurrentStep = "completed"
@@ -667,16 +697,60 @@ func (s *Service) reduceBuild(
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	existingEntities, err := s.repo.ListEntitiesByStableKeys(ctx, run.TenantID, asset.ID, keys)
+	// 读取资产全部工作区实体：既用于按稳定键合并，也用于把候选名称按已有别名解析到目标实体
+	// （人工合并后的来源名称记录在目标别名中，再次构建应归并到目标而不是重建被合并实体）。
+	existingAll, err := s.listAllEntities(ctx, run.TenantID, asset.ID, types.CompileInstanceFilter{})
 	if err != nil {
 		return 0, 0, err
 	}
 	existingEntityMap := map[string]*types.CompileEntity{}
-	for _, e := range existingEntities {
+	aliasIndex := map[string]*types.CompileEntity{}
+	for _, e := range existingAll {
+		if e == nil {
+			continue
+		}
 		existingEntityMap[e.StableKey] = e
+		names := append([]string{e.Name, e.Label}, []string(e.Aliases)...)
+		for _, raw := range names {
+			norm := NormalizeCompileName(raw)
+			if norm == "" {
+				continue
+			}
+			aliasKey := e.EntityType + "\x00" + norm
+			if _, exists := aliasIndex[aliasKey]; !exists {
+				aliasIndex[aliasKey] = e
+			}
+		}
 	}
+	resolved := make(map[string]*entityCandidate, len(candidates))
+	for _, key := range keys {
+		cand := candidates[key]
+		if _, ok := existingEntityMap[key]; ok {
+			resolved[key] = cand
+			continue
+		}
+		norm := NormalizeCompileName(cand.entity.Name)
+		if norm != "" {
+			if targetEntity := aliasIndex[cand.entity.EntityType+"\x00"+norm]; targetEntity != nil {
+				targetKey := targetEntity.StableKey
+				if prev, exists := resolved[targetKey]; exists {
+					mergeEntityCandidateInto(prev, cand)
+				} else {
+					resolved[targetKey] = cand
+				}
+				continue
+			}
+		}
+		resolved[key] = cand
+	}
+	candidates = resolved
+	keys = make([]string, 0, len(candidates))
+	for k := range candidates {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 
-	mergedEntities := make([]*types.CompileEntity, 0, len(candidates)+len(existingEntities))
+	mergedEntities := make([]*types.CompileEntity, 0, len(candidates)+len(existingAll))
 	entityIDByKey := map[string]string{}
 	entityByKey := map[string]*types.CompileEntity{}
 	for _, key := range keys {
@@ -820,6 +894,26 @@ func (s *Service) reduceBuild(
 		}
 	}
 	return len(mergedEntities), len(mergedRelations), nil
+}
+
+// mergeEntityCandidateInto 把同一目标键下的多个候选实体合并为一个候选。
+func mergeEntityCandidateInto(dst, src *entityCandidate) {
+	if dst == nil || src == nil {
+		return
+	}
+	mergeProperties(dst.properties, &dst.conflicts, src.properties, src.entity.Confidence,
+		[]string(src.entity.SourceRefs), []string(src.entity.ChunkRefs))
+	for _, c := range src.conflicts {
+		dst.conflicts = appendConflict(dst.conflicts, c)
+	}
+	dst.entity.QualityFlags = mergeStringArray(dst.entity.QualityFlags, src.entity.QualityFlags)
+	dst.entity.SourceRefs = mergeStringArray(dst.entity.SourceRefs, src.entity.SourceRefs)
+	dst.entity.ChunkRefs = mergeStringArray(dst.entity.ChunkRefs, src.entity.ChunkRefs)
+	aliasExtra := append([]string{src.entity.Name}, []string(src.entity.Aliases)...)
+	dst.entity.Aliases = mergeAliases(dst.entity.Name, dst.entity.Aliases, aliasExtra)
+	if src.entity.Confidence > dst.entity.Confidence {
+		dst.entity.Confidence = src.entity.Confidence
+	}
 }
 
 func mergeEntityWithExisting(existing *types.CompileEntity, cand *entityCandidate) *types.CompileEntity {

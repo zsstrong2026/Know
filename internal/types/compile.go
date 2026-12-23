@@ -84,6 +84,19 @@ type CompileSource struct {
 
 func (CompileSource) TableName() string { return "compile_sources" }
 
+// CompileSourceWatermark 是持续导入的文档级水位：记录已处理文档的 updated_at。
+type CompileSourceWatermark struct {
+	Docs     map[string]string `json:"docs,omitempty"`
+	SyncedAt *time.Time        `json:"synced_at,omitempty"`
+}
+
+// CompileRunScope 记录增量构建任务的处理范围（来源与变更文档）。
+type CompileRunScope struct {
+	Incremental bool        `json:"incremental,omitempty"`
+	SourceID    string      `json:"source_id,omitempty"`
+	DocIDs      StringArray `json:"doc_ids,omitempty"`
+}
+
 // CompileProgress 描述一次编译任务的阶段进度。
 type CompileProgress struct {
 	Stage         string      `json:"stage"`
@@ -370,6 +383,53 @@ type AddCompileSourceRequest struct {
 
 type CompileSourceListResponse struct {
 	Sources []*CompileSource `json:"sources"`
+}
+
+// SyncCompileSourceRequest 是触发来源增量同步的请求；asset_id 为空时使用空间内最新的本体实例资产。
+type SyncCompileSourceRequest struct {
+	AssetID string `json:"asset_id,omitempty"`
+}
+
+// CompileSourceSyncResponse 是来源增量同步的响应。
+type CompileSourceSyncResponse struct {
+	SourceID       string      `json:"source_id"`
+	AssetID        string      `json:"asset_id"`
+	Mode           string      `json:"mode"`
+	Added          int         `json:"added"`
+	Updated        int         `json:"updated"`
+	Changed        int         `json:"changed"`
+	DocIDs         StringArray `json:"doc_ids,omitempty"`
+	Run            *CompileRun `json:"run,omitempty"`
+	AlreadyRunning bool        `json:"already_running,omitempty"`
+	Message        string      `json:"message,omitempty"`
+}
+
+// MergeCompileEntitiesRequest 是把 source_entity_id 合并进 target_entity_id 的请求。
+type MergeCompileEntitiesRequest struct {
+	SourceEntityID string `json:"source_entity_id" binding:"required"`
+	TargetEntityID string `json:"target_entity_id" binding:"required"`
+}
+
+// MergeCompileEntitiesResponse 是实例合并结果。
+type MergeCompileEntitiesResponse struct {
+	Entity          *CompileEntity `json:"entity"`
+	MovedRelations  int            `json:"moved_relations"`
+	MergedRelations int            `json:"merged_relations"`
+}
+
+// SplitCompileEntityRequest 是从原实体拆分出新实体的请求。
+type SplitCompileEntityRequest struct {
+	EntityID    string   `json:"entity_id" binding:"required"`
+	Name        string   `json:"name" binding:"required"`
+	EntityType  string   `json:"entity_type,omitempty"`
+	Properties  JSON     `json:"properties,omitempty"`
+	RelationIDs []string `json:"relation_ids,omitempty"`
+}
+
+// SplitCompileEntityResponse 是实例拆分结果。
+type SplitCompileEntityResponse struct {
+	Entity    *CompileEntity     `json:"entity"`
+	Relations []*CompileRelation `json:"relations,omitempty"`
 }
 
 type CreateCompileRunRequest struct {

@@ -16,6 +16,7 @@ import {
   offlineCompileAsset,
   publishCompileAsset,
   removeCompileSource,
+  syncCompileSource,
   updateCompileAssetDraft,
   updateCompileSpace,
 } from '@/api/compile'
@@ -56,6 +57,7 @@ const sourceForm = ref({
   kbId: '',
   scopeType: 'kb' as 'kb' | 'folder' | 'knowledge',
   scopeIds: '',
+  mode: 'once' as 'once' | 'continuous',
 })
 
 const documentKbs = computed(() =>
@@ -178,13 +180,35 @@ const addSource = async () => {
       kb_id: sourceForm.value.kbId,
       scope_type: sourceForm.value.scopeType,
       scope_ids: scopeIds,
-      mode: 'once',
+      mode: sourceForm.value.mode,
     })
-    sourceForm.value = { kbId: '', scopeType: 'kb', scopeIds: '' }
+    sourceForm.value = { kbId: '', scopeType: 'kb', scopeIds: '', mode: 'once' }
     await loadSources()
     MessagePlugin.success('引用知识已添加')
   } catch (e: any) {
     MessagePlugin.error(e?.message || '添加失败')
+  }
+}
+
+const syncingSourceId = ref('')
+const syncSource = async (source: CompileSource) => {
+  syncingSourceId.value = source.id
+  try {
+    const resp = await syncCompileSource(source.id)
+    if (resp.already_running) {
+      MessagePlugin.info('该来源已有增量构建任务在执行')
+    } else if (resp.changed === 0) {
+      MessagePlugin.success('没有变更文档，无需构建')
+    } else {
+      MessagePlugin.success(`已触发增量构建：新增 ${resp.added}，更新 ${resp.updated}`)
+      if (resp.run) pollRun(resp.run.id)
+      window.setTimeout(loadAssets, 2500)
+    }
+    await loadSources()
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '同步失败')
+  } finally {
+    syncingSourceId.value = ''
   }
 }
 
@@ -454,6 +478,10 @@ onUnmounted(stopPolling)
                 <option value="folder">文件夹路径</option>
                 <option value="knowledge">文档 ID</option>
               </select>
+              <select v-model="sourceForm.mode" class="input select">
+                <option value="once">一次性引用</option>
+                <option value="continuous">持续导入（自动增量）</option>
+              </select>
               <input
                 v-if="sourceForm.scopeType !== 'kb'"
                 v-model="sourceForm.scopeIds"
@@ -467,9 +495,20 @@ onUnmounted(stopPolling)
           <div v-for="src in sources" :key="src.id" class="source-item">
             <div class="source-info">
               <div class="source-kb">{{ knowledgeBases.find((k) => k.id === src.kb_id)?.name || src.kb_id }}</div>
-              <div class="source-meta">{{ src.scope_type }} · {{ src.scope_ids?.join(', ') || '全部文档' }}</div>
+              <div class="source-meta">
+                {{ src.scope_type }} · {{ src.scope_ids?.join(', ') || '全部文档' }} ·
+                {{ src.mode === 'continuous' ? '持续导入' : '一次性' }}
+                <template v-if="src.last_synced_at">
+                  · 上次同步 {{ new Date(src.last_synced_at).toLocaleString() }}
+                </template>
+              </div>
             </div>
-            <button class="btn small danger" @click="removeSource(src)">移除</button>
+            <div class="source-actions">
+              <button class="btn small" :disabled="syncingSourceId === src.id" @click="syncSource(src)">
+                同步
+              </button>
+              <button class="btn small danger" @click="removeSource(src)">移除</button>
+            </div>
           </div>
         </div>
 
@@ -668,6 +707,11 @@ onUnmounted(stopPolling)
 }
 .source-info {
   min-width: 0;
+}
+.source-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
 }
 .source-kb {
   font-size: 12px;

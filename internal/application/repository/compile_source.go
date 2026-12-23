@@ -36,6 +36,23 @@ func (r *compileRepository) ListSources(ctx context.Context, tenantID uint64, sp
 	return sources, nil
 }
 
+func (r *compileRepository) UpdateSource(ctx context.Context, source *types.CompileSource) error {
+	return r.db.WithContext(ctx).Save(source).Error
+}
+
+// ListContinuousSources 跨租户列出 continuous 模式来源，仅供后台水位扫描使用。
+func (r *compileRepository) ListContinuousSources(ctx context.Context) ([]*types.CompileSource, error) {
+	var sources []*types.CompileSource
+	err := r.db.WithContext(ctx).
+		Where("mode = ? AND status = ?", types.CompileSourceModeContinuous, "active").
+		Order("updated_at ASC").
+		Find(&sources).Error
+	if err != nil {
+		return nil, err
+	}
+	return sources, nil
+}
+
 func (r *compileRepository) DeleteSource(ctx context.Context, tenantID uint64, id string) error {
 	return r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).
 		Delete(&types.CompileSource{}).Error

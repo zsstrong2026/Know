@@ -18,13 +18,38 @@ export interface CompileSource {
   id: string
   tenant_id: number
   space_id: string
-  mode: string
+  mode: 'once' | 'continuous' | string
   kb_id: string
   scope_type: 'kb' | 'folder' | 'knowledge'
   scope_ids: string[]
   status: string
+  last_synced_at?: string | null
   created_at: string
   updated_at: string
+}
+
+export interface CompileSourceSyncResult {
+  source_id: string
+  asset_id: string
+  mode: string
+  added: number
+  updated: number
+  changed: number
+  doc_ids?: string[]
+  run?: CompileRun
+  already_running?: boolean
+  message?: string
+}
+
+export interface MergeCompileEntitiesResult {
+  entity: CompileEntity
+  moved_relations: number
+  merged_relations: number
+}
+
+export interface SplitCompileEntityResult {
+  entity: CompileEntity
+  relations?: CompileRelation[]
 }
 
 export interface CompileProgress {
