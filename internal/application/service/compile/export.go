@@ -32,6 +32,8 @@ func (s *Service) ExportAsset(ctx context.Context, assetID, format string) (*typ
 		result, err = s.exportJSON(ctx, asset)
 	case "yaml":
 		result, err = s.exportYAML(ctx, asset)
+	case "ttl":
+		result, err = s.exportTTL(ctx, asset)
 	default:
 		return nil, compileBadRequest("unsupported export format")
 	}

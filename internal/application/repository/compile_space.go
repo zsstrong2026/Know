@@ -86,6 +86,7 @@ func (r *compileRepository) DeleteSpaceCascade(ctx context.Context, tenantID uin
 			&types.CompileAsset{},
 			&types.CompileRun{},
 			&types.CompileSource{},
+			&types.CompileSkill{},
 		} {
 			if err := tx.Unscoped().Where("tenant_id = ? AND space_id = ?", tenantID, spaceID).
 				Delete(model).Error; err != nil {

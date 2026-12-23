@@ -11,6 +11,10 @@ const (
 	CompileSpaceVisibilityWorkspace = "workspace"
 	CompileSpaceVisibilityPrivate   = "private"
 
+	// CompileDefaultAutoApproveThreshold 是高置信度自动通过的默认阈值（开关默认关闭）。
+	CompileDefaultAutoApproveThreshold = 0.85
+	CompileAutoApproveNote             = "高置信度自动通过"
+
 	CompileRunTypePlan  = "plan"
 	CompileRunTypeBuild = "build"
 
@@ -43,16 +47,20 @@ const (
 
 // CompileSpace 是按业务域划分的编译容器。
 type CompileSpace struct {
-	ID             string         `json:"id" gorm:"type:varchar(36);primaryKey"`
-	TenantID       uint64         `json:"tenant_id" gorm:"index"`
-	Name           string         `json:"name" gorm:"type:varchar(255);not null"`
-	Description    string         `json:"description" gorm:"type:text;not null;default:''"`
-	Visibility     string         `json:"visibility" gorm:"type:varchar(16);not null;default:'workspace'"`
-	DefaultModelID string         `json:"default_model_id" gorm:"type:varchar(64);not null;default:''"`
-	CreatedBy      string         `json:"created_by" gorm:"type:varchar(64);not null;default:''"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
-	DeletedAt      gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+	ID             string `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID       uint64 `json:"tenant_id" gorm:"index"`
+	Name           string `json:"name" gorm:"type:varchar(255);not null"`
+	Description    string `json:"description" gorm:"type:text;not null;default:''"`
+	Visibility     string `json:"visibility" gorm:"type:varchar(16);not null;default:'workspace'"`
+	DefaultModelID string `json:"default_model_id" gorm:"type:varchar(64);not null;default:''"`
+	// AutoApproveEnabled 是高置信度自动通过开关，默认关闭。
+	AutoApproveEnabled bool `json:"auto_approve_enabled" gorm:"not null;default:false"`
+	// AutoApproveThreshold 是自动通过的置信度阈值，仅开关开启时生效。
+	AutoApproveThreshold float64        `json:"auto_approve_threshold" gorm:"type:numeric(5,4);not null;default:0.85"`
+	CreatedBy            string         `json:"created_by" gorm:"type:varchar(64);not null;default:''"`
+	CreatedAt            time.Time      `json:"created_at"`
+	UpdatedAt            time.Time      `json:"updated_at"`
+	DeletedAt            gorm.DeletedAt `json:"deleted_at" gorm:"index"`
 }
 
 func (CompileSpace) TableName() string { return "compile_spaces" }
@@ -154,6 +162,23 @@ type CompileAssetRevision struct {
 }
 
 func (CompileAssetRevision) TableName() string { return "compile_asset_revisions" }
+
+// CompileSkill 是空间生成的轻量 Skill 指令包记录：仅含 SKILL.md，说明如何调用编译 MCP / REST 工具。
+type CompileSkill struct {
+	ID          string    `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID    uint64    `json:"tenant_id" gorm:"index"`
+	SpaceID     string    `json:"space_id" gorm:"type:varchar(36);not null;index"`
+	AssetID     string    `json:"asset_id" gorm:"type:varchar(36);not null;default:''"`
+	CatalogID   string    `json:"catalog_id" gorm:"type:varchar(64);not null;default:''"`
+	Name        string    `json:"name" gorm:"type:varchar(255);not null"`
+	Description string    `json:"description" gorm:"type:text;not null;default:''"`
+	Archive     []byte    `json:"-" gorm:"type:bytea;not null"`
+	CreatedBy   string    `json:"created_by" gorm:"type:varchar(64);not null;default:''"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (CompileSkill) TableName() string { return "compile_skills" }
 
 // CompileConflictCandidate 是一个冲突候选值及其证据。
 type CompileConflictCandidate struct {
@@ -315,17 +340,21 @@ type CompileInstanceListResponse struct {
 // ---- 请求与响应 ----
 
 type CreateCompileSpaceRequest struct {
-	Name           string `json:"name" binding:"required"`
-	Description    string `json:"description"`
-	Visibility     string `json:"visibility"`
-	DefaultModelID string `json:"default_model_id"`
+	Name                 string  `json:"name" binding:"required"`
+	Description          string  `json:"description"`
+	Visibility           string  `json:"visibility"`
+	DefaultModelID       string  `json:"default_model_id"`
+	AutoApproveEnabled   bool    `json:"auto_approve_enabled"`
+	AutoApproveThreshold float64 `json:"auto_approve_threshold"`
 }
 
 type UpdateCompileSpaceRequest struct {
-	Name           *string `json:"name,omitempty"`
-	Description    *string `json:"description,omitempty"`
-	Visibility     *string `json:"visibility,omitempty"`
-	DefaultModelID *string `json:"default_model_id,omitempty"`
+	Name                 *string  `json:"name,omitempty"`
+	Description          *string  `json:"description,omitempty"`
+	Visibility           *string  `json:"visibility,omitempty"`
+	DefaultModelID       *string  `json:"default_model_id,omitempty"`
+	AutoApproveEnabled   *bool    `json:"auto_approve_enabled,omitempty"`
+	AutoApproveThreshold *float64 `json:"auto_approve_threshold,omitempty"`
 }
 
 type CompileSpaceListResponse struct {
@@ -384,4 +413,36 @@ type CompileExportResult struct {
 	Filename    string
 	ContentType string
 	Data        []byte
+}
+
+// CompileQueryRequest 是已发布资产查询请求（Agent / MCP / REST 共用）。
+type CompileQueryRequest struct {
+	EntityType    string   `json:"entity_type,omitempty"`
+	RelationType  string   `json:"relation_type,omitempty"`
+	Query         string   `json:"query,omitempty"`
+	EntityKeys    []string `json:"entity_keys,omitempty"`
+	Limit         int      `json:"limit,omitempty"`
+	IncludeSchema bool     `json:"include_schema,omitempty"`
+}
+
+// CompileQueryResponse 是已发布资产查询结果，仅包含当前发布版本的不可变快照。
+type CompileQueryResponse struct {
+	AssetID        string                     `json:"asset_id"`
+	AssetName      string                     `json:"asset_name"`
+	Version        int                        `json:"version"`
+	Schema         *CompileSchema             `json:"schema,omitempty"`
+	Entities       []*CompileEntityRevision   `json:"entities"`
+	Relations      []*CompileRelationRevision `json:"relations"`
+	TotalEntities  int                        `json:"total_entities"`
+	TotalRelations int                        `json:"total_relations"`
+}
+
+// GenerateCompileSkillRequest 是生成轻量 Skill 指令包的请求。
+type GenerateCompileSkillRequest struct {
+	AssetID string `json:"asset_id" binding:"required"`
+}
+
+// CompileSkillListResponse 是空间 Skill 列表响应。
+type CompileSkillListResponse struct {
+	Skills []*CompileSkill `json:"skills"`
 }

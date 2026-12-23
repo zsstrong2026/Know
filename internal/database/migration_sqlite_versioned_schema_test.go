@@ -102,6 +102,8 @@ var versionedSQLiteTables = []string{
 	"compile_relations",
 	"compile_entity_revisions",
 	"compile_relation_revisions",
+	// 000110（对应 PG 000213）知识编译 P1-A。
+	"compile_skills",
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -152,9 +154,10 @@ var versionedSQLiteColumns = map[string][]string{
 	"sop_projects": { // 000068 / 000084
 		"kb_owner", "brief_knowledge_id", "brief_rendered_seq", "default_agent_id",
 	},
-	"sop_items": {"parent_id", "split_source"}, // 000069
-	"compile_entities":  {"quality_flags"},     // 000109（对应 PG 000212）
-	"compile_relations": {"quality_flags"},     // 000109（对应 PG 000212）
+	"sop_items":         {"parent_id", "split_source"},                      // 000069
+	"compile_entities":  {"quality_flags"},                                  // 000109（对应 PG 000212）
+	"compile_relations": {"quality_flags"},                                  // 000109（对应 PG 000212）
+	"compile_spaces":    {"auto_approve_enabled", "auto_approve_threshold"}, // 000110（对应 PG 000213）
 }
 
 // expectedSQLiteMigrationVersion 跟随目录内最高 sqlite 迁移号。
@@ -171,8 +174,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 000086（IM 身份绑定 im_user_bindings / im_binding_codes，对应 PG 000187）推到 86；
 // 000087（IM 待办候选 / 提醒镜像 / 待应用变更三表，对应 PG 000188）推到 87；
 // 后续本地/上游迁移继续追加，000106（SOP 事项模板方式）、000107（墨匣显式双链）、
-// 000108（知识编译 P0，对应 PG 000211）与 000109（编译质量标记，对应 PG 000212）后为 109。
-const expectedSQLiteMigrationVersion = 109
+// 000108（知识编译 P0，对应 PG 000211）与 000109（编译质量标记，对应 PG 000212）后为 109；
+// 000110（知识编译 P1-A：自动通过开关 + 轻量 Skill，对应 PG 000213）后为 110。
+const expectedSQLiteMigrationVersion = 110
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

@@ -503,7 +503,8 @@ export default {
         retrieve: '검색 및 읽기',
         chat: '질의응답',
         wiki: 'Wiki',
-        ingest: '쓰기 (신중하게 활성화)'
+        ingest: '쓰기 (신중하게 활성화)',
+        compile: '지식 컴파일'
       },
       tools: {
         list_knowledge_bases: '지식 베이스 목록',
@@ -531,7 +532,11 @@ export default {
         update_document: '문서 업데이트',
         update_documentDesc: 'Markdown 문서의 내용 또는 제목을 교체합니다',
         delete_document: '문서 삭제',
-        delete_documentDesc: '문서와 인덱스 데이터를 영구 삭제합니다'
+        delete_documentDesc: '문서와 인덱스 데이터를 영구 삭제합니다',
+        compile_list_assets: '컴파일된 자산 목록',
+        compile_list_assetsDesc: '워크스페이스에 게시된 지식 컴파일 자산(온톨로지 인스턴스와 스키마)을 나열합니다',
+        compile_query_asset: '컴파일된 자산 조회',
+        compile_query_assetDesc: '게시된 자산의 온톨로지 Schema, 객체 인스턴스와 관계 인스턴스 스냅샷을 조회합니다'
       },
       sectionAsk: '질문 설정',
       defaultAgentLabel: '기본 에이전트',

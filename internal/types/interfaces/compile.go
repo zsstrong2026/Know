@@ -47,6 +47,15 @@ type CompileService interface {
 
 	// 导出
 	ExportAsset(ctx context.Context, assetID, format string) (*types.CompileExportResult, error)
+
+	// 资产查询（Agent / MCP / REST 共用，仅返回已发布快照）
+	ListPublishedAssets(ctx context.Context, kind string) ([]*types.CompileAsset, error)
+	QueryAsset(ctx context.Context, assetID string, req *types.CompileQueryRequest) (*types.CompileQueryResponse, error)
+
+	// 轻量 Skill 指令包
+	ListSkills(ctx context.Context, spaceID string) ([]*types.CompileSkill, error)
+	GenerateSkill(ctx context.Context, spaceID string, req *types.GenerateCompileSkillRequest) (*types.CompileSkill, error)
+	DownloadSkill(ctx context.Context, skillID string) (*types.CompileExportResult, error)
 }
 
 // CompileRepository 是知识编译的数据访问层。
@@ -112,4 +121,13 @@ type CompileRepository interface {
 	DeleteRelationsByAsset(ctx context.Context, tenantID uint64, assetID string) error
 	ListRelationSnapshots(ctx context.Context, tenantID uint64, assetID, revisionID string) ([]*types.CompileRelationRevision, error)
 	DeleteRelationSnapshotsByAsset(ctx context.Context, tenantID uint64, assetID string) error
+
+	// 轻量 Skill 指令包
+	CreateSkill(ctx context.Context, skill *types.CompileSkill) error
+	GetSkill(ctx context.Context, tenantID uint64, id string) (*types.CompileSkill, error)
+	ListSkillsBySpace(ctx context.Context, tenantID uint64, spaceID string) ([]*types.CompileSkill, error)
+	FindSkillByAsset(ctx context.Context, tenantID uint64, spaceID, assetID string) (*types.CompileSkill, error)
+	UpdateSkill(ctx context.Context, skill *types.CompileSkill) error
+	DeleteSkill(ctx context.Context, tenantID uint64, id string) error
+	DeleteSkillsBySpace(ctx context.Context, tenantID uint64, spaceID string) error
 }

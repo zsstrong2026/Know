@@ -90,6 +90,12 @@ var ToolCapabilityRequirements = map[string]ToolRequirement{
 	// ---- Data analysis (reads table summary/column chunks from RAG ingest) ----
 	"data_analysis": {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
 	"data_schema":   {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
+
+	// ---- 知识编译资产查询（只读已发布快照，不依赖当前知识库范围） ----
+	"compile_list_assets":     {},
+	"compile_get_schema":      {},
+	"compile_query_entities":  {},
+	"compile_query_relations": {},
 }
 
 // documentReaderRequirement: document readers work on stored chunks, which

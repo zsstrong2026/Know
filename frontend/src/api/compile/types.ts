@@ -5,6 +5,10 @@ export interface CompileSpace {
   description: string
   visibility: 'workspace' | 'private'
   default_model_id: string
+  /** 高置信度自动通过开关，默认关闭 */
+  auto_approve_enabled: boolean
+  /** 自动通过置信度阈值，仅开关开启时生效 */
+  auto_approve_threshold: number
   created_by: string
   created_at: string
   updated_at: string
@@ -136,6 +140,29 @@ export interface CompileAssetDetail {
   asset: CompileAsset
   revisions?: CompileAssetRevision[]
   schema?: CompileSchema
+}
+
+/** 轻量 Skill 指令包记录（仅含 SKILL.md，说明如何调用编译 MCP / REST 工具） */
+export interface CompileSkill {
+  id: string
+  tenant_id: number
+  space_id: string
+  asset_id: string
+  catalog_id: string
+  name: string
+  description: string
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CompileQueryRequest {
+  entity_type?: string
+  relation_type?: string
+  query?: string
+  entity_keys?: string[]
+  limit?: number
+  include_schema?: boolean
 }
 
 export interface CompileEntity {

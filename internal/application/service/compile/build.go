@@ -193,7 +193,7 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 	if s.runCancelled(ctx, run) {
 		return nil
 	}
-	entityCount, relationCount, err := s.reduceBuild(ctx, run, asset, allResults)
+	entityCount, relationCount, err := s.reduceBuild(ctx, run, asset, space, allResults)
 	if err != nil {
 		return err
 	}
@@ -587,7 +587,8 @@ type entityCandidate struct {
 }
 
 func (s *Service) reduceBuild(
-	ctx context.Context, run *types.CompileRun, asset *types.CompileAsset, results []*docExtraction,
+	ctx context.Context, run *types.CompileRun, asset *types.CompileAsset,
+	space *types.CompileSpace, results []*docExtraction,
 ) (int, int, error) {
 	schemaAsset, err := s.repo.GetAsset(ctx, run.TenantID, asset.SchemaAssetID)
 	if err != nil {
@@ -685,12 +686,23 @@ func (s *Service) reduceBuild(
 			cand.entity.Properties = mapToJSON(cand.properties)
 			cand.entity.Conflicts = mustJSON(cand.conflicts)
 			cand.entity.UpdatedAt = time.Now()
+			// 高置信度自动通过：仅开关开启且无质量提示、无属性冲突时生效。
+			if shouldAutoApprove(space, cand.entity.Confidence, cand.entity.QualityFlags, cand.entity.Conflicts) {
+				cand.entity.ReviewStatus = types.CompileReviewStatusApproved
+				cand.entity.ReviewNote = types.CompileAutoApproveNote
+			}
 			mergedEntities = append(mergedEntities, cand.entity)
 			entityIDByKey[key] = cand.entity.ID
 			entityByKey[key] = cand.entity
 			continue
 		}
 		merged := mergeEntityWithExisting(existing, cand)
+		// 已有待审实例合并后若达到条件也自动通过；已通过、已驳回或有人工草稿的保持原状态。
+		if existing.ReviewStatus == types.CompileReviewStatusPending && len(existing.DraftProperties) == 0 &&
+			shouldAutoApprove(space, merged.Confidence, merged.QualityFlags, merged.Conflicts) {
+			merged.ReviewStatus = types.CompileReviewStatusApproved
+			merged.ReviewNote = types.CompileAutoApproveNote
+		}
 		mergedEntities = append(mergedEntities, merged)
 		entityIDByKey[key] = merged.ID
 		entityByKey[key] = merged
@@ -787,10 +799,19 @@ func (s *Service) reduceBuild(
 			cand.relation.Properties = mapToJSON(cand.properties)
 			cand.relation.Conflicts = mustJSON(cand.conflicts)
 			cand.relation.UpdatedAt = time.Now()
+			if shouldAutoApprove(space, cand.relation.Confidence, cand.relation.QualityFlags, cand.relation.Conflicts) {
+				cand.relation.ReviewStatus = types.CompileReviewStatusApproved
+				cand.relation.ReviewNote = types.CompileAutoApproveNote
+			}
 			mergedRelations = append(mergedRelations, cand.relation)
 			continue
 		}
 		merged := mergeRelationWithExisting(existing, cand.relation, cand.properties, cand.conflicts)
+		if existing.ReviewStatus == types.CompileReviewStatusPending && len(existing.DraftProperties) == 0 &&
+			shouldAutoApprove(space, merged.Confidence, merged.QualityFlags, merged.Conflicts) {
+			merged.ReviewStatus = types.CompileReviewStatusApproved
+			merged.ReviewNote = types.CompileAutoApproveNote
+		}
 		mergedRelations = append(mergedRelations, merged)
 	}
 	if len(mergedRelations) > 0 {
@@ -973,6 +994,27 @@ func normalizeEvidence(
 		chunks = append(chunks, validChunkIDs...)
 	}
 	return src, chunks
+}
+
+// shouldAutoApprove 判断实例是否满足高置信度自动通过条件：
+// 空间开关开启、置信度达到阈值、无质量提示、无属性冲突。
+func shouldAutoApprove(
+	space *types.CompileSpace, confidence float64, flags types.StringArray, conflicts types.JSON,
+) bool {
+	if space == nil || !space.AutoApproveEnabled {
+		return false
+	}
+	threshold := space.AutoApproveThreshold
+	if threshold <= 0 || threshold > 1 {
+		threshold = types.CompileDefaultAutoApproveThreshold
+	}
+	if confidence < threshold {
+		return false
+	}
+	if len(flags) > 0 || len(decodeConflicts(conflicts)) > 0 {
+		return false
+	}
+	return true
 }
 
 func normalizeConfidence(c float64) float64 {

@@ -165,6 +165,12 @@ var toolHandlePolicies = map[string]toolHandlePolicy{
 	// workspace identifiers.
 	"search_weknora_docs": {},
 	"read_weknora_doc":    {},
+	// 知识编译资产查询：返回已发布快照中的实体 / 关系与来源引用文本，不携带
+	// chunk/doc 句柄，无需压缩或句柄编解码。
+	"compile_list_assets":     {},
+	"compile_get_schema":      {},
+	"compile_query_entities":  {},
+	"compile_query_relations": {},
 	// The operation catalog names parameters and result fields with the
 	// canonical keys below, so handles decode inside params and returned IDs
 	// come back as handles. Catalog metadata itself carries no identifiers.

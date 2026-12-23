@@ -32,8 +32,13 @@ const (
 	ToolDatabaseQuery       = "database_query"
 	ToolDataAnalysis        = "data_analysis"
 	ToolDataSchema          = "data_schema"
-	ToolWebSearch           = "web_search"
-	ToolWebFetch            = "web_fetch"
+	// 知识编译资产查询（P1-A）：只读已发布快照，权限由编译服务按源知识库校验。
+	ToolCompileListAssets     = "compile_list_assets"
+	ToolCompileGetSchema      = "compile_get_schema"
+	ToolCompileQueryEntities  = "compile_query_entities"
+	ToolCompileQueryRelations = "compile_query_relations"
+	ToolWebSearch             = "web_search"
+	ToolWebFetch              = "web_fetch"
 	// Unified reading: workspace access follows sandbox file capability;
 	// skill resources follow SkillsEnabled and do not require a sandbox.
 	// attachment:// is added whenever the session has stored attachments,
@@ -133,6 +138,10 @@ func AvailableToolDefinitions() []AvailableTool {
 		{Name: ToolReadDocument, Label: "阅读文档", Description: "读取文档元数据与分块内容，支持分页和文内查找", Group: ToolGroupRAG},
 		{Name: ToolListDocuments, Label: "浏览文档列表", Description: "分页列出知识库中的文档", Group: ToolGroupRAG},
 		{Name: ToolQueryKnowledgeGraph, Label: "查询知识图谱", Description: "从知识图谱中查询关系", Group: ToolGroupRAG},
+		{Name: ToolCompileListAssets, Label: "列出编译资产", Description: "列出工作区已发布的知识编译资产", Group: ToolGroupRAG},
+		{Name: ToolCompileGetSchema, Label: "读取编译 Schema", Description: "读取已发布编译资产的本体 Schema", Group: ToolGroupRAG},
+		{Name: ToolCompileQueryEntities, Label: "查询编译对象", Description: "查询已发布编译资产的对象实例", Group: ToolGroupRAG},
+		{Name: ToolCompileQueryRelations, Label: "查询编译关系", Description: "查询已发布编译资产的关系实例", Group: ToolGroupRAG},
 		{Name: ToolDatabaseQuery, Label: "查询数据库", Description: "查询数据库中的信息", Group: ToolGroupRAG},
 		{Name: ToolWikiSearch, Label: "搜索Wiki", Description: "在Wiki中搜索页面", Group: ToolGroupWikiRead},
 		{Name: ToolWikiReadPage, Label: "读取Wiki页面", Description: "读取指定的Wiki页面内容", Group: ToolGroupWikiRead},

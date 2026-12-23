@@ -16,6 +16,8 @@ const (
 	// MCPEndpointToolGroupSOP drives the SOP workbench: create/inspect runs,
 	// approve nodes, and read/write the run workspace.
 	MCPEndpointToolGroupSOP MCPEndpointToolGroup = "sop"
+	// MCPEndpointToolGroupCompile 查询已发布的知识编译资产（只读快照）。
+	MCPEndpointToolGroupCompile MCPEndpointToolGroup = "compile"
 )
 
 // MCP endpoint tool names. These are the names external MCP clients see.
@@ -46,6 +48,10 @@ const (
 	MCPEndpointToolSOPWorkspaceList  = "sop_workspace_list"
 	MCPEndpointToolSOPWorkspaceRead  = "sop_workspace_read"
 	MCPEndpointToolSOPWorkspaceWrite = "sop_workspace_write"
+
+	// 知识编译工具（"compile" 组）。
+	MCPEndpointToolCompileListAssets = "compile_list_assets"
+	MCPEndpointToolCompileQueryAsset = "compile_query_asset"
 )
 
 // MCPEndpointToolDefinition is the settings-facing description of one tool.
@@ -83,6 +89,8 @@ var mcpEndpointToolCatalog = []MCPEndpointToolDefinition{
 	{Name: MCPEndpointToolSOPWorkspaceList, Group: MCPEndpointToolGroupSOP},
 	{Name: MCPEndpointToolSOPWorkspaceRead, Group: MCPEndpointToolGroupSOP},
 	{Name: MCPEndpointToolSOPWorkspaceWrite, Group: MCPEndpointToolGroupSOP, Destructive: true},
+	{Name: MCPEndpointToolCompileListAssets, Group: MCPEndpointToolGroupCompile},
+	{Name: MCPEndpointToolCompileQueryAsset, Group: MCPEndpointToolGroupCompile},
 }
 
 // MCPEndpointToolCatalog returns a copy of the ordered tool catalog.
@@ -100,6 +108,7 @@ func MCPEndpointToolGroups() []MCPEndpointToolGroup {
 		MCPEndpointToolGroupWiki,
 		MCPEndpointToolGroupIngest,
 		MCPEndpointToolGroupSOP,
+		MCPEndpointToolGroupCompile,
 	}
 }
 
@@ -156,7 +165,8 @@ func MCPEndpointCapabilitiesForTools(tools []string) []string {
 		}
 	}
 	caps := []string{}
-	if groups[MCPEndpointToolGroupRetrieve] || groups[MCPEndpointToolGroupWiki] || groups[MCPEndpointToolGroupChat] {
+	if groups[MCPEndpointToolGroupRetrieve] || groups[MCPEndpointToolGroupWiki] ||
+		groups[MCPEndpointToolGroupChat] || groups[MCPEndpointToolGroupCompile] {
 		caps = append(caps, string(APIKeyCapabilityRetrieve))
 	}
 	if groups[MCPEndpointToolGroupChat] {

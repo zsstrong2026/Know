@@ -219,6 +219,7 @@ type agentService struct {
 	storageResolver       interfaces.StorageBackendResolver
 	toolApprovalGate      approval.MCPApproval
 	customAgentService    interfaces.CustomAgentService
+	compileService        interfaces.CompileService
 	operationDispatcher   operations.Dispatcher
 	collaboration         *AgentCollaboration
 	sandboxMgr            sandbox.Manager
@@ -293,9 +294,11 @@ func NewAgentService(
 	operationDispatcher *operations.HandlerDispatcher,
 	customAgentService interfaces.CustomAgentService,
 	collaboration *AgentCollaboration,
+	compileService interfaces.CompileService,
 ) interfaces.AgentService {
 	svc := &agentService{
 		customAgentService:   customAgentService,
+		compileService:       compileService,
 		operationDispatcher:  operationDispatcher,
 		browserSkill:         browserSkill,
 		userRepo:             userRepo,
@@ -1781,6 +1784,16 @@ func (s *agentService) registerTools(
 			toolToRegister = tools.NewWikiRenamePageTool(s.wikiPageService, writableWikiKBIDs, wikiRoutes)
 		case tools.ToolWikiDeletePage:
 			toolToRegister = tools.NewWikiDeletePageTool(s.wikiPageService, writableWikiKBIDs, wikiRoutes)
+
+		// 知识编译资产查询工具：只读已发布快照，服务层按源知识库与空间权限过滤。
+		case tools.ToolCompileListAssets:
+			toolToRegister = tools.NewCompileListAssetsTool(s.compileService)
+		case tools.ToolCompileGetSchema:
+			toolToRegister = tools.NewCompileGetSchemaTool(s.compileService)
+		case tools.ToolCompileQueryEntities:
+			toolToRegister = tools.NewCompileQueryEntitiesTool(s.compileService)
+		case tools.ToolCompileQueryRelations:
+			toolToRegister = tools.NewCompileQueryRelationsTool(s.compileService)
 
 		case tools.ToolShellExec, tools.ToolReadFile, tools.LegacyToolReadSkill, tools.LegacyToolExecuteSkillScript,
 			tools.ToolListSandboxFiles, tools.LegacyToolReadSandboxFile, tools.ToolWriteSandboxFile,

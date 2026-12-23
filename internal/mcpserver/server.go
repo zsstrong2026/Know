@@ -66,7 +66,9 @@ type Server struct {
 	sopDeps SOPToolDeps
 	// webSearchDeps 由 RegisterWebSearchTools 填入（web_search 依赖平台搜索服务）。
 	webSearchDeps WebSearchToolDeps
-	handler       http.Handler
+	// compileDeps 由 RegisterCompileTools 填入（知识编译资产查询依赖编译服务）。
+	compileDeps CompileToolDeps
+	handler     http.Handler
 }
 
 // NewServer builds the MCP server and its Streamable HTTP transport.
@@ -121,6 +123,7 @@ func NewServer(
 	s.mcp.AddTools(s.toolCatalog()...)
 	s.mcp.AddTools(s.sopTools()...)
 	s.mcp.AddTools(s.webSearchTools()...)
+	s.mcp.AddTools(s.compileTools()...)
 
 	s.handler = server.NewStreamableHTTPServer(
 		s.mcp,

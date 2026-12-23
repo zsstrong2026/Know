@@ -503,7 +503,8 @@ export default {
         retrieve: 'Поиск и чтение',
         chat: 'Вопросы и ответы',
         wiki: 'Wiki',
-        ingest: 'Запись (включайте осторожно)'
+        ingest: 'Запись (включайте осторожно)',
+        compile: 'Компиляция знаний'
       },
       tools: {
         list_knowledge_bases: 'Список баз знаний',
@@ -531,7 +532,11 @@ export default {
         update_document: 'Обновить документ',
         update_documentDesc: 'Заменяет содержимое или заголовок Markdown-документа',
         delete_document: 'Удалить документ',
-        delete_documentDesc: 'Безвозвратно удаляет документ и его индекс'
+        delete_documentDesc: 'Безвозвратно удаляет документ и его индекс',
+        compile_list_assets: 'Список скомпилированных активов',
+        compile_list_assetsDesc: 'Список опубликованных активов компиляции знаний (экземпляры онтологии и схемы)',
+        compile_query_asset: 'Запрос скомпилированного актива',
+        compile_query_assetDesc: 'Запрос опубликованного снимка актива: онтологическая Schema, экземпляры объектов и связей'
       },
       sectionAsk: 'Настройки вопросов',
       defaultAgentLabel: 'Агент по умолчанию',

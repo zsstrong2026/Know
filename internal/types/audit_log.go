@@ -218,6 +218,8 @@ const (
 	AuditActionCompileAssetOffline    AuditAction = "compile.asset_offline"
 	AuditActionCompileAssetExported   AuditAction = "compile.asset_exported"
 	AuditActionCompileReviewUpdated   AuditAction = "compile.review_updated"
+	// 知识编译 P1-A：轻量 Skill 指令包生成。
+	AuditActionCompileSkillGenerated AuditAction = "compile.skill_generated"
 )
 
 // AuditOutcome separates asynchronous acceptance from terminal business

@@ -6,7 +6,7 @@ const emit = defineEmits<{
   (e: 'open', asset: CompileAsset): void
   (e: 'publish', asset: CompileAsset): void
   (e: 'offline', asset: CompileAsset): void
-  (e: 'export', asset: CompileAsset, format: 'zip' | 'json' | 'yaml'): void
+  (e: 'export', asset: CompileAsset, format: 'zip' | 'json' | 'yaml' | 'ttl'): void
   (e: 'revisions', asset: CompileAsset): void
   (e: 'remove', asset: CompileAsset): void
 }>()
@@ -64,6 +64,13 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
           @click="emit('export', asset, 'zip')"
         >
           导出 ZIP
+        </button>
+        <button
+          v-if="asset.kind === 'ontology' && asset.status === 'published'"
+          class="btn small"
+          @click="emit('export', asset, 'ttl')"
+        >
+          导出 TTL
         </button>
         <button v-if="asset.kind === 'ontology_schema'" class="btn small" @click="emit('export', asset, 'json')">
           导出 JSON

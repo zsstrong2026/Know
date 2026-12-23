@@ -726,7 +726,8 @@ export default {
         retrieve: '検索と閲覧',
         chat: '質問応答',
         wiki: 'Wiki',
-        ingest: '書き込み（慎重に有効化）'
+        ingest: '書き込み（慎重に有効化）',
+        compile: 'ナレッジコンパイル'
       },
       tools: {
         list_knowledge_bases: 'ナレッジベース一覧',
@@ -754,7 +755,11 @@ export default {
         update_document: 'ドキュメント更新',
         update_documentDesc: 'Markdown ドキュメントの内容やタイトルを置き換えます',
         delete_document: 'ドキュメント削除',
-        delete_documentDesc: 'ドキュメントとインデックスを完全に削除します'
+        delete_documentDesc: 'ドキュメントとインデックスを完全に削除します',
+        compile_list_assets: 'コンパイル済みアセット一覧',
+        compile_list_assetsDesc: 'ワークスペースの公開済みナレッジコンパイルアセット（オントロジーインスタンスとスキーマ）を一覧します',
+        compile_query_asset: 'コンパイル済みアセットを照会',
+        compile_query_assetDesc: '公開済みアセットのオントロジー Schema、オブジェクトインスタンス、関係インスタンスのスナップショットを照会します'
       },
       sectionAsk: '質問応答の設定',
       defaultAgentLabel: '既定のエージェント',

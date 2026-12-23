@@ -9,6 +9,7 @@ import type {
   CompileRelation,
   CompileRun,
   CompileSchema,
+  CompileSkill,
   CompileSource,
   CompileSpace,
 } from './types'
@@ -22,6 +23,8 @@ export function createCompileSpace(data: {
   description?: string
   visibility?: 'workspace' | 'private'
   default_model_id?: string
+  auto_approve_enabled?: boolean
+  auto_approve_threshold?: number
 }) {
   return post<CompileSpace>('/api/v1/compile/spaces', data)
 }
@@ -32,7 +35,17 @@ export function getCompileSpace(id: string) {
 
 export function updateCompileSpace(
   id: string,
-  data: Partial<Pick<CompileSpace, 'name' | 'description' | 'visibility' | 'default_model_id'>>,
+  data: Partial<
+    Pick<
+      CompileSpace,
+      | 'name'
+      | 'description'
+      | 'visibility'
+      | 'default_model_id'
+      | 'auto_approve_enabled'
+      | 'auto_approve_threshold'
+    >
+  >,
 ) {
   return patch<CompileSpace>(`/api/v1/compile/spaces/${encodeURIComponent(id)}`, data)
 }
@@ -183,7 +196,7 @@ export function reviewCompileInstances(
   )
 }
 
-export async function downloadCompileExport(assetId: string, format: 'zip' | 'json' | 'yaml') {
+export async function downloadCompileExport(assetId: string, format: 'zip' | 'json' | 'yaml' | 'ttl') {
   const blob = await get<Blob>(`/api/v1/compile/assets/${encodeURIComponent(assetId)}/export`, {
     params: { format },
     responseType: 'blob',
@@ -192,6 +205,41 @@ export async function downloadCompileExport(assetId: string, format: 'zip' | 'js
   const link = document.createElement('a')
   link.href = url
   link.download = `compile-asset-${assetId}.${format}`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+/** 已发布资产查询（Agent / MCP / REST 共用） */
+export function queryCompileAsset(assetId: string, data: Record<string, unknown>) {
+  return post<Record<string, unknown>>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/query`,
+    data,
+  )
+}
+
+export function listCompileSkills(spaceId: string) {
+  return get<{ skills: CompileSkill[] }>(
+    `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/skills`,
+  )
+}
+
+export function generateCompileSkill(spaceId: string, assetId: string) {
+  return post<CompileSkill>(`/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/skills`, {
+    asset_id: assetId,
+  })
+}
+
+export async function downloadCompileSkill(skillId: string, name: string) {
+  const blob = await get<Blob>(
+    `/api/v1/compile/skills/${encodeURIComponent(skillId)}/download`,
+    { responseType: 'blob' },
+  )
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${name || 'compile-skill'}.zip`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)

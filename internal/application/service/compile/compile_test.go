@@ -1,6 +1,9 @@
 package compile
 
 import (
+	"archive/zip"
+	"bytes"
+	"io"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/agent/skills"
@@ -132,4 +135,107 @@ func TestEnrichRelationEvidenceAddsEndpointChunks(t *testing.T) {
 	}
 	enrichRelationEvidence(result, chunkNorm)
 	require.Contains(t, result.Relations[0].ChunkRefs, "c2")
+}
+
+func TestBuildCompileTurtle(t *testing.T) {
+	asset := &types.CompileAsset{ID: "asset-1", Name: "设备\"本体\"\n"}
+	schema := &types.CompileSchema{
+		Objects: []types.CompileObjectSchema{{
+			Name:  "Product",
+			Label: "产品",
+			Attributes: []types.CompileAttributeSchema{
+				{Name: "product_code", Type: "string", Required: true},
+			},
+		}},
+		Relations: []types.CompileRelationSchema{
+			{Name: "product_has_form", From: "Product", To: "ProductForm", Label: "有形态"},
+		},
+	}
+	entities := []*types.CompileEntityRevision{{
+		StableKey:  "product:信息平台",
+		EntityType: "Product",
+		Name:       "信息平台",
+		Label:      "信息平台",
+		Properties: mapToJSON(map[string]interface{}{
+			"product_code": "P-01",
+			"amount":       12.5,
+			"active":       true,
+		}),
+		SourceRefs: types.StringArray{"doc:1|产品定价"},
+	}}
+	relations := []*types.CompileRelationRevision{{
+		StableKey:       "product_has_form|product:信息平台->form:纯软",
+		RelationType:    "product_has_form",
+		Name:            "product_has_form",
+		Label:           "有形态",
+		SourceEntityKey: "product:信息平台",
+		TargetEntityKey: "form:纯软",
+	}}
+	out := buildCompileTurtle(asset, 2, schema, entities, relations)
+	require.Contains(t, out, "@prefix compile: <https://weknora.local/compile/> .")
+	require.Contains(t, out, "compile:class/Product a rdfs:Class")
+	require.Contains(t, out, "compile:attr/Product/product_code a rdf:Property")
+	require.Contains(t, out, "compile:required true")
+	require.Contains(t, out, "compile:rel/product_has_form a rdf:Property")
+	require.Contains(t, out, `rdfs:label "设备\"本体\"\n"`)
+	require.Contains(t, out, `compile:prop/product_code "P-01"`)
+	require.Contains(t, out, `"12.5"^^xsd:double`)
+	require.Contains(t, out, `"true"^^xsd:boolean`)
+	require.Contains(t, out, "compile:source compile:entity/")
+	require.Contains(t, out, "compile:target compile:entity/")
+}
+
+func TestShouldAutoApprove(t *testing.T) {
+	space := &types.CompileSpace{AutoApproveEnabled: true, AutoApproveThreshold: 0.85}
+	require.True(t, shouldAutoApprove(space, 0.9, nil, nil))
+	require.False(t, shouldAutoApprove(space, 0.8, nil, nil))
+	require.False(t, shouldAutoApprove(space, 0.95, types.StringArray{"缺少必填属性: product_code"}, nil))
+	require.False(t, shouldAutoApprove(space, 0.95, nil, mustJSON([]types.CompileConflict{{Attribute: "amount"}})))
+	require.True(t, shouldAutoApprove(space, 0.9, nil, mustJSON([]types.CompileConflict{})))
+	require.False(t, shouldAutoApprove(&types.CompileSpace{}, 0.99, nil, nil), "开关默认关闭")
+	require.False(t, shouldAutoApprove(nil, 0.99, nil, nil))
+}
+
+func TestBuildLightSkillArchive(t *testing.T) {
+	asset := &types.CompileAsset{
+		ID:             "c6e58a39-3e50-4108-8672-ccf18b43f168",
+		Name:           "产品定价本体",
+		CurrentVersion: 4,
+	}
+	archive, err := buildLightSkillArchive("compile-c6e58a39", "1.4.0", "轻量指令包", asset, "space-1", 147, 271)
+	require.NoError(t, err)
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	require.NoError(t, err)
+	require.Len(t, zr.File, 1, "轻量指令包只包含 SKILL.md")
+	require.Equal(t, "compile-c6e58a39/SKILL.md", zr.File[0].Name)
+	rc, err := zr.File[0].Open()
+	require.NoError(t, err)
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	parsed, err := skills.ParseSkillFile(string(data))
+	require.NoError(t, err)
+	require.Equal(t, "compile-c6e58a39", parsed.Name)
+	require.Contains(t, string(data), "compile_query_asset")
+	require.Contains(t, string(data), "v4")
+}
+
+func TestRevisionFiltersAndTruncate(t *testing.T) {
+	entity := &types.CompileEntityRevision{
+		StableKey:  "product:信息平台",
+		Name:       "信息平台",
+		Label:      "信息平台",
+		Properties: mapToJSON(map[string]interface{}{"product_code": "P-01"}),
+	}
+	require.True(t, revisionEntityMatches(entity, "p-01"))
+	require.False(t, revisionEntityMatches(entity, "不存在"))
+	rel := &types.CompileRelationRevision{
+		RelationType:    "product_has_form",
+		SourceEntityKey: "product:a",
+		TargetEntityKey: "form:b",
+	}
+	require.True(t, revisionRelationMatches(rel, "product_has_form"))
+	require.True(t, relationTouchesKeys(rel, map[string]struct{}{"form:b": {}}))
+	require.False(t, relationTouchesKeys(rel, map[string]struct{}{"form:c": {}}))
+	require.Len(t, truncateRevisions([]int{1, 2, 3}, 2), 2)
 }

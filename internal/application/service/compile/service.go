@@ -33,6 +33,7 @@ type Service struct {
 	modelService     interfaces.ModelService
 	taskEnqueuer     interfaces.TaskEnqueuer
 	audit            interfaces.AuditLogService
+	skillRegistrar   SkillRegistrar
 }
 
 // NewService 创建知识编译服务。
@@ -56,6 +57,11 @@ func NewService(
 	}
 }
 
+// SetSkillRegistrar 在容器装配阶段注入技能目录注册器，避免编译服务与技能服务构造期循环依赖。
+func (s *Service) SetSkillRegistrar(registrar SkillRegistrar) {
+	s.skillRegistrar = registrar
+}
+
 // ---- 通用辅助 ----
 
 func compileCaller(ctx context.Context) types.Caller {
@@ -68,9 +74,17 @@ func compileTenantID(ctx context.Context) uint64 {
 }
 
 func compileBadRequest(msg string) error { return apperrors.NewBadRequestError(msg) }
-func compileNotFound(msg string) error   { return apperrors.NewNotFoundError(msg) }
-func compileForbidden(msg string) error  { return apperrors.NewForbiddenError(msg) }
-func compileConflict(msg string) error   { return apperrors.NewConflictError(msg) }
+
+// validateAutoApproveThreshold 校验自动通过阈值必须落在 (0, 1] 区间。
+func validateAutoApproveThreshold(threshold float64) error {
+	if threshold <= 0 || threshold > 1 {
+		return compileBadRequest("auto_approve_threshold must be within (0, 1]")
+	}
+	return nil
+}
+func compileNotFound(msg string) error  { return apperrors.NewNotFoundError(msg) }
+func compileForbidden(msg string) error { return apperrors.NewForbiddenError(msg) }
+func compileConflict(msg string) error  { return apperrors.NewConflictError(msg) }
 
 func (s *Service) logAudit(ctx context.Context, action types.AuditAction, scopeID, targetID string, details map[string]interface{}) {
 	if s.audit == nil {
@@ -346,17 +360,26 @@ func (s *Service) CreateSpace(ctx context.Context, req *types.CreateCompileSpace
 		return nil, compileBadRequest("invalid visibility")
 	}
 	caller := compileCaller(ctx)
+	threshold := req.AutoApproveThreshold
+	if threshold == 0 {
+		threshold = types.CompileDefaultAutoApproveThreshold
+	}
+	if err := validateAutoApproveThreshold(threshold); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	space := &types.CompileSpace{
-		ID:             uuid.NewString(),
-		TenantID:       compileTenantID(ctx),
-		Name:           strings.TrimSpace(req.Name),
-		Description:    req.Description,
-		Visibility:     visibility,
-		DefaultModelID: strings.TrimSpace(req.DefaultModelID),
-		CreatedBy:      caller.UserID,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:                   uuid.NewString(),
+		TenantID:             compileTenantID(ctx),
+		Name:                 strings.TrimSpace(req.Name),
+		Description:          req.Description,
+		Visibility:           visibility,
+		DefaultModelID:       strings.TrimSpace(req.DefaultModelID),
+		AutoApproveEnabled:   req.AutoApproveEnabled,
+		AutoApproveThreshold: threshold,
+		CreatedBy:            caller.UserID,
+		CreatedAt:            now,
+		UpdatedAt:            now,
 	}
 	if err := s.repo.CreateSpace(ctx, space); err != nil {
 		return nil, err
@@ -399,6 +422,15 @@ func (s *Service) UpdateSpace(ctx context.Context, id string, req *types.UpdateC
 		if req.DefaultModelID != nil {
 			space.DefaultModelID = strings.TrimSpace(*req.DefaultModelID)
 		}
+		if req.AutoApproveEnabled != nil {
+			space.AutoApproveEnabled = *req.AutoApproveEnabled
+		}
+		if req.AutoApproveThreshold != nil {
+			if err := validateAutoApproveThreshold(*req.AutoApproveThreshold); err != nil {
+				return nil, err
+			}
+			space.AutoApproveThreshold = *req.AutoApproveThreshold
+		}
 	}
 	space.UpdatedAt = time.Now()
 	if err := s.repo.UpdateSpace(ctx, space); err != nil {
@@ -417,8 +449,17 @@ func (s *Service) DeleteSpace(ctx context.Context, id string) error {
 	if caller.Role != types.TenantRoleOwner && space.CreatedBy != caller.UserID {
 		return compileForbidden("only the owner or creator can delete the compile space")
 	}
+	// 先记录空间 Skill，级联删除后尽力清理技能目录中的对应定义。
+	skills, _ := s.repo.ListSkillsBySpace(ctx, compileTenantID(ctx), space.ID)
 	if err := s.repo.DeleteSpaceCascade(ctx, compileTenantID(ctx), space.ID); err != nil {
 		return err
+	}
+	if s.skillRegistrar != nil {
+		for _, skill := range skills {
+			if skill != nil && skill.CatalogID != "" {
+				_ = s.skillRegistrar.DeleteCatalog(ctx, compileTenantID(ctx), skill.CatalogID)
+			}
+		}
 	}
 	s.logAudit(ctx, types.AuditActionCompileSpaceDeleted, space.ID, space.ID, nil)
 	return nil

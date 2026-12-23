@@ -726,7 +726,8 @@ export default {
         retrieve: 'Retrieval & reading',
         chat: 'Question answering',
         wiki: 'Wiki',
-        ingest: 'Writes (enable with care)'
+        ingest: 'Writes (enable with care)',
+        compile: 'Knowledge compilation'
       },
       tools: {
         list_knowledge_bases: 'List knowledge bases',
@@ -754,7 +755,11 @@ export default {
         update_document: 'Update document',
         update_documentDesc: 'Replace the content or title of a Markdown document',
         delete_document: 'Delete document',
-        delete_documentDesc: 'Permanently delete a document and its index data'
+        delete_documentDesc: 'Permanently delete a document and its index data',
+        compile_list_assets: 'List compiled assets',
+        compile_list_assetsDesc: 'List published knowledge compilation assets (ontology instances and schemas)',
+        compile_query_asset: 'Query compiled asset',
+        compile_query_assetDesc: 'Query the published snapshot of an asset: schema, object instances and relation instances'
       },
       sectionAsk: 'Ask settings',
       defaultAgentLabel: 'Default agent',

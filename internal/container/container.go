@@ -1717,6 +1717,18 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			})
 		}
 	}))
+	// 编译轻量 Skill 注册器：在容器装配完成后注入，避免与技能服务的构造期循环依赖。
+	must(container.Invoke(func(compileSvc interfaces.CompileService, skillSvc *service.TenantSkillService) {
+		if svc, ok := compileSvc.(*compilesvc.Service); ok {
+			svc.SetSkillRegistrar(compileSkillRegistrar{svc: skillSvc})
+		}
+	}))
+	// MCP compile 工具组：给 MCP 服务端注入知识编译服务（工具本身在 NewServer 已注册）。
+	must(container.Invoke(func(srv *mcpserver.Server, compileSvc interfaces.CompileService) {
+		if srv != nil {
+			srv.RegisterCompileTools(mcpserver.CompileToolDeps{Service: compileSvc})
+		}
+	}))
 	// MCP web_search 工具：复用租户默认搜索服务商（供外部 MCP 客户端与 SOP CLI 节点使用）。
 	must(container.Invoke(func(
 		srv *mcpserver.Server, webSearch interfaces.WebSearchService,

@@ -275,6 +275,55 @@ func (h *CompileHandler) ExportAsset(c *gin.Context) {
 	c.Data(http.StatusOK, result.ContentType, result.Data)
 }
 
+// ---- 资产查询与轻量 Skill（P1-A） ----
+
+func (h *CompileHandler) QueryAsset(c *gin.Context) {
+	var req types.CompileQueryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	resp, err := h.svc.QueryAsset(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *CompileHandler) ListSkills(c *gin.Context) {
+	skills, err := h.svc.ListSkills(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, types.CompileSkillListResponse{Skills: skills})
+}
+
+func (h *CompileHandler) GenerateSkill(c *gin.Context) {
+	var req types.GenerateCompileSkillRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	skill, err := h.svc.GenerateSkill(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, skill)
+}
+
+func (h *CompileHandler) DownloadSkill(c *gin.Context) {
+	result, err := h.svc.DownloadSkill(c.Request.Context(), c.Param("skill_id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, result.Filename))
+	c.Data(http.StatusOK, result.ContentType, result.Data)
+}
+
 // ---- 实例 ----
 
 func (h *CompileHandler) ListEntities(c *gin.Context) {

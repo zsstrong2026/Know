@@ -91,6 +91,12 @@ export const TOOL_CAPABILITY_REQUIREMENTS: Record<string, ToolRequirement> = {
   // ---- Data analysis (reads table summary/column chunks produced by RAG ingest) ----
   data_analysis: { anyOf: ['vector', 'keyword'], consumesFiles: true },
   data_schema:   { anyOf: ['vector', 'keyword'], consumesFiles: true },
+
+  // ---- Knowledge compilation assets (published snapshots, independent of KB scope) ----
+  compile_list_assets:     {},
+  compile_get_schema:      {},
+  compile_query_entities:  {},
+  compile_query_relations: {},
 };
 
 /**

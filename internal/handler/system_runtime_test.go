@@ -247,8 +247,8 @@ func TestGetRuntimeQueuesReportsIsolatedPoolCapacity(t *testing.T) {
 		types.WorkerPoolCore:        {8, 2},
 		types.WorkerPoolPostProcess: {2, 1},
 		types.WorkerPoolEnrichment:  {12, 5},
-		// maintenance 池挂三个队列：同步、维护、会议（转写 + 回音壁生成）。
-		types.WorkerPoolMaintenance: {4, 3},
+		// maintenance 池挂四个队列：同步、维护、会议（转写 + 回音壁生成）、知识编译。
+		types.WorkerPoolMaintenance: {4, 4},
 		types.WorkerPoolShared:      {6, 7},
 		types.WorkerPoolWiki:        {8, 1},
 	}

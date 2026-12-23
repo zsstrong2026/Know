@@ -17,6 +17,7 @@ import {
   publishCompileAsset,
   removeCompileSource,
   updateCompileAssetDraft,
+  updateCompileSpace,
 } from '@/api/compile'
 import type {
   CompileAsset,
@@ -33,6 +34,7 @@ import SchemaEditor from './components/SchemaEditor.vue'
 import InstanceReviewTable from './components/InstanceReviewTable.vue'
 import AssetList from './components/AssetList.vue'
 import AssetRevisionDrawer from './components/AssetRevisionDrawer.vue'
+import CompileSkillPanel from './components/CompileSkillPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -241,11 +243,42 @@ const offlineAsset = async (asset: CompileAsset) => {
   }
 }
 
-const exportAsset = async (asset: CompileAsset, format: 'zip' | 'json' | 'yaml') => {
+const exportAsset = async (asset: CompileAsset, format: 'zip' | 'json' | 'yaml' | 'ttl') => {
   try {
     await downloadCompileExport(asset.id, format)
   } catch (e: any) {
     MessagePlugin.error(e?.message || '导出失败')
+  }
+}
+
+// 高置信度自动通过开关：默认关闭，开启后仅达到阈值且无质量提示 / 冲突的实例自动通过
+const savingAutoApprove = ref(false)
+const onAutoApproveChange = async (event: Event) => {
+  const enabled = (event.target as HTMLInputElement).checked
+  savingAutoApprove.value = true
+  try {
+    space.value = await updateCompileSpace(spaceId.value, { auto_approve_enabled: enabled })
+    MessagePlugin.success(enabled ? '已开启高置信度自动通过' : '已关闭高置信度自动通过')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '更新失败')
+    await loadSpace()
+  } finally {
+    savingAutoApprove.value = false
+  }
+}
+const onThresholdChange = async (event: Event) => {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value) || value <= 0 || value > 1) {
+    MessagePlugin.warning('自动通过阈值需在 (0, 1] 之间')
+    await loadSpace()
+    return
+  }
+  try {
+    space.value = await updateCompileSpace(spaceId.value, { auto_approve_threshold: value })
+    MessagePlugin.success('自动通过阈值已更新')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '更新失败')
+    await loadSpace()
   }
 }
 
@@ -329,6 +362,26 @@ onUnmounted(stopPolling)
         </div>
       </div>
       <div class="top-right">
+        <label class="auto-approve">
+          <input
+            type="checkbox"
+            :checked="space?.auto_approve_enabled"
+            :disabled="savingAutoApprove"
+            @change="onAutoApproveChange"
+          />
+          高置信度自动通过
+        </label>
+        <input
+          v-if="space?.auto_approve_enabled"
+          class="threshold-input"
+          type="number"
+          min="0.01"
+          max="1"
+          step="0.01"
+          :value="space?.auto_approve_threshold"
+          title="自动通过置信度阈值 (0, 1]"
+          @change="onThresholdChange"
+        />
         <span class="badge">{{ space?.visibility === 'private' ? '私有空间' : '工作空间' }}</span>
       </div>
     </div>
@@ -348,7 +401,7 @@ onUnmounted(stopPolling)
             <li>输入业务目标，生成 Schema 提案。</li>
             <li>打开 Schema 资产编辑并发布，自动触发实例构建。</li>
             <li>在实例审阅中编辑草稿、通过或驳回，再发布实例。</li>
-            <li>发布后可导出 ZIP / JSON / YAML。</li>
+            <li>发布后可导出 ZIP / JSON / YAML / TTL，或生成轻量 Skill 指令包。</li>
           </ol>
         </div>
       </section>
@@ -436,6 +489,10 @@ onUnmounted(stopPolling)
             @remove="removeAsset"
           />
         </div>
+
+        <div class="panel">
+          <CompileSkillPanel :space-id="spaceId" :assets="assets" />
+        </div>
       </section>
     </div>
 
@@ -468,6 +525,27 @@ onUnmounted(stopPolling)
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.auto-approve {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #4b5563;
+  cursor: pointer;
+}
+.threshold-input {
+  width: 68px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12px;
 }
 .space-title {
   font-size: 18px;

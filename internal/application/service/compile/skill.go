@@ -1,0 +1,191 @@
+package compile
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/google/uuid"
+)
+
+// SkillRegistrar 是轻量 Skill 注册到工作区技能目录的窄接口，由容器注入。
+type SkillRegistrar interface {
+	RegisterCatalogFromArchive(ctx context.Context, tenantID uint64, archive []byte) (catalogID string, err error)
+	DeleteCatalog(ctx context.Context, tenantID uint64, catalogID string) error
+}
+
+// ListSkills 列出空间已生成的轻量 Skill 指令包（不含二进制内容）。
+func (s *Service) ListSkills(ctx context.Context, spaceID string) ([]*types.CompileSkill, error) {
+	if _, err := s.requireSpace(ctx, spaceID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListSkillsBySpace(ctx, compileTenantID(ctx), spaceID)
+}
+
+// GenerateSkill 为已发布的本体实例资产生成轻量 Skill 指令包并注册到工作区技能目录。
+func (s *Service) GenerateSkill(
+	ctx context.Context, spaceID string, req *types.GenerateCompileSkillRequest,
+) (*types.CompileSkill, error) {
+	if _, err := s.requireSpace(ctx, spaceID); err != nil {
+		return nil, err
+	}
+	if req == nil || strings.TrimSpace(req.AssetID) == "" {
+		return nil, compileBadRequest("asset_id is required")
+	}
+	asset, err := s.requireAsset(ctx, strings.TrimSpace(req.AssetID))
+	if err != nil {
+		return nil, err
+	}
+	if asset.SpaceID != spaceID {
+		return nil, compileNotFound("compile asset not found")
+	}
+	if asset.Kind != types.CompileAssetKindOntology {
+		return nil, compileBadRequest("lightweight skill requires an ontology instance asset")
+	}
+	if s.skillRegistrar == nil {
+		return nil, compileBadRequest("skill catalog is not configured")
+	}
+	revision, entities, relations, err := s.loadPublishedSnapshots(ctx, asset)
+	if err != nil {
+		return nil, err
+	}
+	name := "compile-" + strings.ToLower(strings.ReplaceAll(asset.ID[:8], "-", ""))
+	version := fmt.Sprintf("1.%d.0", revision.Version)
+	description := fmt.Sprintf("本体语义编译资产「%s」的轻量指令包：通过 MCP / REST 工具在线查询已发布资产。", asset.Name)
+	archive, err := buildLightSkillArchive(name, version, description, asset, spaceID, len(entities), len(relations))
+	if err != nil {
+		return nil, err
+	}
+	catalogID, err := s.skillRegistrar.RegisterCatalogFromArchive(ctx, compileTenantID(ctx), archive)
+	if err != nil {
+		return nil, fmt.Errorf("register compile skill to catalog: %w", err)
+	}
+	now := time.Now()
+	caller := compileCaller(ctx)
+	existing, err := s.repo.FindSkillByAsset(ctx, compileTenantID(ctx), spaceID, asset.ID)
+	if err != nil {
+		return nil, err
+	}
+	var skill *types.CompileSkill
+	if existing == nil {
+		skill = &types.CompileSkill{
+			ID:          uuid.NewString(),
+			TenantID:    compileTenantID(ctx),
+			SpaceID:     spaceID,
+			AssetID:     asset.ID,
+			CatalogID:   catalogID,
+			Name:        name,
+			Description: description,
+			Archive:     archive,
+			CreatedBy:   caller.UserID,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		if err := s.repo.CreateSkill(ctx, skill); err != nil {
+			return nil, err
+		}
+	} else {
+		existing.CatalogID = catalogID
+		existing.Name = name
+		existing.Description = description
+		existing.Archive = archive
+		existing.UpdatedAt = now
+		if err := s.repo.UpdateSkill(ctx, existing); err != nil {
+			return nil, err
+		}
+		skill = existing
+	}
+	s.logAudit(ctx, types.AuditActionCompileSkillGenerated, spaceID, skill.ID,
+		map[string]interface{}{"asset_id": asset.ID, "catalog_id": catalogID, "name": name})
+	return skill, nil
+}
+
+// DownloadSkill 下载已生成的轻量 Skill ZIP 指令包。
+func (s *Service) DownloadSkill(ctx context.Context, skillID string) (*types.CompileExportResult, error) {
+	skill, err := s.repo.GetSkill(ctx, compileTenantID(ctx), strings.TrimSpace(skillID))
+	if err != nil {
+		if errors.Is(err, repository.ErrCompileNotFound) {
+			return nil, compileNotFound("compile skill not found")
+		}
+		return nil, err
+	}
+	if _, err := s.requireSpace(ctx, skill.SpaceID); err != nil {
+		return nil, err
+	}
+	if skill.AssetID != "" {
+		if _, err := s.requireAsset(ctx, skill.AssetID); err != nil {
+			return nil, err
+		}
+	}
+	return &types.CompileExportResult{
+		Filename:    skill.Name + ".zip",
+		ContentType: "application/zip",
+		Data:        skill.Archive,
+	}, nil
+}
+
+// buildLightSkillArchive 生成只含 SKILL.md 的轻量指令包（与 P0 ZIP 相同的单层目录结构）。
+func buildLightSkillArchive(
+	name, version, description string,
+	asset *types.CompileAsset,
+	spaceID string,
+	entityCount, relationCount int,
+) ([]byte, error) {
+	md := buildLightSkillMarkdown(name, version, description, asset, spaceID, entityCount, relationCount)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create(name + "/SKILL.md")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write([]byte(md)); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func buildLightSkillMarkdown(
+	name, version, description string,
+	asset *types.CompileAsset,
+	spaceID string,
+	entityCount, relationCount int,
+) string {
+	var b strings.Builder
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "name: %s\n", name)
+	fmt.Fprintf(&b, "slug: %s\n", name)
+	fmt.Fprintf(&b, "version: %s\n", version)
+	fmt.Fprintf(&b, "description: %s\n", strings.ReplaceAll(description, "\n", " "))
+	b.WriteString("---\n\n")
+	b.WriteString("# 本体语义编译资产（轻量指令包）\n\n")
+	b.WriteString("本指令包只包含 `SKILL.md`，不携带离线数据；需要离线数据时，请在编译空间导出 ZIP。\n\n")
+	b.WriteString("## 资产信息\n\n")
+	fmt.Fprintf(&b, "- 资产名称：%s\n", asset.Name)
+	fmt.Fprintf(&b, "- 资产 ID：`%s`\n", asset.ID)
+	fmt.Fprintf(&b, "- 编译空间 ID：`%s`\n", spaceID)
+	fmt.Fprintf(&b, "- 资产版本：v%d\n", asset.CurrentVersion)
+	fmt.Fprintf(&b, "- 对象实例：%d\n", entityCount)
+	fmt.Fprintf(&b, "- 关系实例：%d\n\n", relationCount)
+	b.WriteString("## 调用方式\n\n")
+	b.WriteString("### MCP 工具（推荐）\n\n")
+	b.WriteString("- `compile_list_assets`：列出当前工作区已发布的编译资产。\n")
+	b.WriteString("- `compile_query_asset`：按 `asset_id` 查询已发布版本快照；支持 `entity_type` / `relation_type` / `query` / `entity_keys` / `limit` / `include_schema`。\n\n")
+	b.WriteString("### REST API\n\n")
+	fmt.Fprintf(&b, "- `GET /api/v1/compile/spaces/%s/assets`：列出空间资产。\n", spaceID)
+	fmt.Fprintf(&b, "- `POST /api/v1/compile/assets/%s/query`：查询已发布快照。\n", asset.ID)
+	fmt.Fprintf(&b, "- `GET /api/v1/compile/assets/%s/export?format=zip|json|yaml|ttl`：导出资产。\n\n", asset.ID)
+	b.WriteString("## 使用要求\n\n")
+	b.WriteString("1. 先调用 `compile_query_asset`（`include_schema=true`）了解对象与关系定义，再按类型检索实例。\n")
+	b.WriteString("2. 回答中引用实例时，保留 `source_refs` 与 `chunk_refs` 作为来源证据。\n")
+	b.WriteString("3. 不要编造数据中不存在的对象、属性或关系；草稿与已下线资产不可查询。\n")
+	return b.String()
+}

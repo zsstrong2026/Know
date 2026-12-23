@@ -503,7 +503,8 @@ export default {
         retrieve: '檢索與閱讀',
         chat: '問答',
         wiki: 'Wiki',
-        ingest: '寫入（謹慎開啟）'
+        ingest: '寫入（謹慎開啟）',
+        compile: '知識編譯'
       },
       tools: {
         list_knowledge_bases: '列出知識庫',
@@ -531,7 +532,11 @@ export default {
         update_document: '更新文件',
         update_documentDesc: '取代 Markdown 文件的內容或標題',
         delete_document: '刪除文件',
-        delete_documentDesc: '永久刪除文件及其索引資料'
+        delete_documentDesc: '永久刪除文件及其索引資料',
+        compile_list_assets: '列出編譯資產',
+        compile_list_assetsDesc: '列出工作區已發佈的知識編譯資產（本體實例與 Schema）',
+        compile_query_asset: '查詢編譯資產',
+        compile_query_assetDesc: '查詢已發佈編譯資產的本體 Schema、物件實例與關係實例快照'
       },
       sectionAsk: '問答設定',
       defaultAgentLabel: '預設 Agent',

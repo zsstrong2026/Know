@@ -38,6 +38,12 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compileRead.GET("/assets/:id/revisions", g.Viewer(), h.ListRevisions)
 		compile.POST("/assets/:id/revert", g.Contributor(), h.RevertAsset)
 		compileRead.GET("/assets/:id/export", g.Viewer(), h.ExportAsset)
+		compileRead.POST("/assets/:id/query", g.Viewer(), h.QueryAsset)
+
+		// 轻量 Skill 指令包
+		compileRead.GET("/spaces/:id/skills", g.Viewer(), h.ListSkills)
+		compile.POST("/spaces/:id/skills", g.Contributor(), h.GenerateSkill)
+		compileRead.GET("/skills/:skill_id/download", g.Viewer(), h.DownloadSkill)
 
 		// 实例
 		compileRead.GET("/assets/:id/entities", g.Viewer(), h.ListEntities)
