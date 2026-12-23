@@ -150,6 +150,7 @@ export interface CompileEntity {
   properties: Record<string, unknown>
   draft_properties?: Record<string, unknown> | null
   conflicts?: CompileConflict[]
+  quality_flags?: string[]
   source_refs: string[]
   chunk_refs: string[]
   confidence: number
@@ -172,6 +173,7 @@ export interface CompileRelation {
   properties: Record<string, unknown>
   draft_properties?: Record<string, unknown> | null
   conflicts?: CompileConflict[]
+  quality_flags?: string[]
   source_refs: string[]
   chunk_refs: string[]
   confidence: number

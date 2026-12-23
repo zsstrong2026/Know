@@ -181,7 +181,10 @@ onMounted(load)
               <span v-if="item.conflicts && item.conflicts.length" class="badge conflict" :title="JSON.stringify(item.conflicts)">
                 冲突 {{ item.conflicts.length }}
               </span>
-              <span v-else class="meta">—</span>
+              <span v-if="item.quality_flags && item.quality_flags.length" class="badge quality" :title="item.quality_flags.join('\n')">
+                质量提示 {{ item.quality_flags.length }}
+              </span>
+              <span v-if="!(item.conflicts && item.conflicts.length) && !(item.quality_flags && item.quality_flags.length)" class="meta">—</span>
             </td>
             <td>
               <span class="badge" :class="item.review_status">{{ item.review_status }}</span>
@@ -221,7 +224,10 @@ onMounted(load)
               <span v-if="item.conflicts && item.conflicts.length" class="badge conflict" :title="JSON.stringify(item.conflicts)">
                 冲突 {{ item.conflicts.length }}
               </span>
-              <span v-else class="meta">—</span>
+              <span v-if="item.quality_flags && item.quality_flags.length" class="badge quality" :title="item.quality_flags.join('\n')">
+                质量提示 {{ item.quality_flags.length }}
+              </span>
+              <span v-if="!(item.conflicts && item.conflicts.length) && !(item.quality_flags && item.quality_flags.length)" class="meta">—</span>
             </td>
             <td>
               <span class="badge" :class="item.review_status">{{ item.review_status }}</span>
@@ -409,6 +415,10 @@ onMounted(load)
 .badge.conflict {
   background: #fef2f2;
   color: #b91c1c;
+}
+.badge.quality {
+  background: #fffbeb;
+  color: #b45309;
 }
 .row-actions {
   display: flex;

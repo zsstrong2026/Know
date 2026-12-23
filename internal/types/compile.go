@@ -184,6 +184,7 @@ type CompileEntity struct {
 	Properties      JSON        `json:"properties" gorm:"type:json"`
 	DraftProperties JSON        `json:"draft_properties,omitempty" gorm:"type:json"`
 	Conflicts       JSON        `json:"conflicts,omitempty" gorm:"type:json"`
+	QualityFlags    StringArray `json:"quality_flags,omitempty" gorm:"type:json"`
 	SourceRefs      StringArray `json:"source_refs" gorm:"type:json"`
 	ChunkRefs       StringArray `json:"chunk_refs" gorm:"type:json"`
 	Confidence      float64     `json:"confidence" gorm:"type:numeric(5,4);not null;default:0"`
@@ -209,6 +210,7 @@ type CompileRelation struct {
 	Properties      JSON        `json:"properties" gorm:"type:json"`
 	DraftProperties JSON        `json:"draft_properties,omitempty" gorm:"type:json"`
 	Conflicts       JSON        `json:"conflicts,omitempty" gorm:"type:json"`
+	QualityFlags    StringArray `json:"quality_flags,omitempty" gorm:"type:json"`
 	SourceRefs      StringArray `json:"source_refs" gorm:"type:json"`
 	ChunkRefs       StringArray `json:"chunk_refs" gorm:"type:json"`
 	Confidence      float64     `json:"confidence" gorm:"type:numeric(5,4);not null;default:0"`

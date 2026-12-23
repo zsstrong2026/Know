@@ -69,5 +69,16 @@ func IsValidCompileAttributeType(t string) bool {
 	}
 }
 
+// NormalizeEvidenceText 仅保留字母、数字与 CJK 字符，用于证据表面匹配。
+func NormalizeEvidenceText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // isBlankRune 用于清理不可见字符（保留给后续扩展）。
 func isBlankRune(r rune) bool { return unicode.IsSpace(r) }

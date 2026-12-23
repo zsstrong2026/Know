@@ -53,7 +53,7 @@ func (r *compileRepository) UpsertEntities(ctx context.Context, tenantID uint64,
 		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "asset_id"}, {Name: "stable_key"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"entity_type", "name", "label", "aliases", "properties", "draft_properties",
-			"conflicts", "source_refs", "chunk_refs", "confidence", "review_status",
+			"conflicts", "quality_flags", "source_refs", "chunk_refs", "confidence", "review_status",
 			"review_note", "updated_at",
 		}),
 	}).CreateInBatches(entities, 200).Error
@@ -176,7 +176,7 @@ func (r *compileRepository) UpsertRelations(ctx context.Context, tenantID uint64
 		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "asset_id"}, {Name: "stable_key"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"relation_type", "name", "label", "source_entity_id", "target_entity_id",
-			"properties", "draft_properties", "conflicts", "source_refs", "chunk_refs",
+			"properties", "draft_properties", "conflicts", "quality_flags", "source_refs", "chunk_refs",
 			"confidence", "review_status", "review_note", "updated_at",
 		}),
 	}).CreateInBatches(relations, 200).Error
