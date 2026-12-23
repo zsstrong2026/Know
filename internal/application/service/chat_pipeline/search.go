@@ -181,20 +181,22 @@ func getSearchResultFromHistory(chatManage *types.ChatManage) []*types.SearchRes
 }
 
 func removeDuplicateResults(results []*types.SearchResult) []*types.SearchResult {
-	seen := make(map[string]bool)
+	seen := make(map[string]*types.SearchResult)
 	contentSig := make(map[string]*types.SearchResult) // sig -> first chunk
 	var uniqueResults []*types.SearchResult
 	for _, r := range results {
 		// Only deduplicate by exact chunk ID — do NOT treat shared ParentChunkID
 		// as duplicates, because different child chunks of the same parent carry
 		// different content segments that may all be relevant.
-		if seen[r.ID] {
+		if first, ok := seen[r.ID]; ok {
+			inheritCompileGraphSource(first, r)
 			logger.Debugf(context.Background(), "Dedup: chunk %s removed due to duplicate ID", r.ID)
 			continue
 		}
 		sig := buildContentSignature(r.Content)
 		if sig != "" {
 			if firstChunk, exists := contentSig[sig]; exists {
+				inheritCompileGraphSource(firstChunk, r)
 				logger.Debugf(context.Background(),
 					"Dedup: chunk %s removed due to content signature (dup of %s, sig prefix: %.50s...)",
 					r.ID, firstChunk.ID, sig)
@@ -203,7 +205,7 @@ func removeDuplicateResults(results []*types.SearchResult) []*types.SearchResult
 			}
 			contentSig[sig] = r
 		}
-		seen[r.ID] = true
+		seen[r.ID] = r
 		uniqueResults = append(uniqueResults, r)
 	}
 	return uniqueResults

@@ -76,7 +76,8 @@ func compileGraphNodeCypher(labels []string) string {
 	return `
 		UNWIND $nodes AS row
 		MERGE (n:` + strings.Join(quoted, ":") + ` {name: row.name, kg: row.knowledge_id, entity_type: row.entity_type})
-		SET n.chunks = row.chunks, n.attributes = row.attributes, n.asset_id = $asset_id
+		SET n.chunks = row.chunks, n.attributes = row.attributes, n.asset_id = $asset_id,
+		    n.source_kind = $source_kind, n.compile_asset_id = $asset_id
 		RETURN count(n) AS created
 	`
 }
@@ -90,6 +91,7 @@ func compileGraphRelationCypher(nodeLabel, relType string) string {
 		MATCH (t:` + escaped + ` {name: row.target_name, kg: row.target_knowledge_id, entity_type: row.target_entity_type})
 		WHERE elementId(s) <> elementId(t)
 		MERGE (s)-[r:` + quoteNeo4jLabel(relType) + `]->(t)
+		SET r.source_kind = $source_kind, r.compile_asset_id = $asset_id
 		RETURN count(r) AS created
 	`
 }
@@ -155,7 +157,10 @@ func (n *Neo4jRepository) SyncCompileGraph(
 		}
 		if len(nodeRows) > 0 {
 			result, err = tx.Run(ctx, compileGraphNodeCypher(labels),
-				map[string]any{"nodes": nodeRows, "asset_id": assetID})
+				map[string]any{
+					"nodes": nodeRows, "asset_id": assetID,
+					"source_kind": types.CompileGraphSourceKind,
+				})
 			if err != nil {
 				return nil, fmt.Errorf("write compile graph nodes: %w", err)
 			}
@@ -165,7 +170,10 @@ func (n *Neo4jRepository) SyncCompileGraph(
 		}
 		for _, relType := range relTypes {
 			result, err = tx.Run(ctx, compileGraphRelationCypher(label, relType),
-				map[string]any{"relations": relationRowsByType[relType]})
+				map[string]any{
+					"relations": relationRowsByType[relType], "asset_id": assetID,
+					"source_kind": types.CompileGraphSourceKind,
+				})
 			if err != nil {
 				return nil, fmt.Errorf("write compile graph relations: %w", err)
 			}

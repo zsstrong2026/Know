@@ -14,6 +14,7 @@ func TestCompileGraphEntitySearchBaseline(t *testing.T) {
 		Node: []*types.GraphNode{{
 			Name: "产品A", Chunks: []string{"compile-chunk"},
 			Attributes: []string{"price: 100元/月"},
+			SourceKind: types.CompileGraphSourceKind, CompileAssetID: "asset-1",
 		}},
 		Relation: []*types.GraphRelation{{Node1: "产品A", Node2: "基础版", Type: "has_package"}},
 	}
@@ -51,6 +52,11 @@ func TestCompileGraphEntitySearchBaseline(t *testing.T) {
 	}
 	if cm.SearchResult[0].KnowledgeTitle != "产品定价说明" {
 		t.Fatalf("knowledge title = %q", cm.SearchResult[0].KnowledgeTitle)
+	}
+	if cm.SearchResult[0].GraphSourceKind != types.CompileGraphSourceKind ||
+		cm.SearchResult[0].CompileAssetID != "asset-1" {
+		t.Fatalf("compile graph marker = %q / %q",
+			cm.SearchResult[0].GraphSourceKind, cm.SearchResult[0].CompileAssetID)
 	}
 	if cm.GraphResult == nil || len(cm.GraphResult.Node) != 1 || len(cm.GraphResult.Relation) != 1 {
 		t.Fatalf("graph result = %+v", cm.GraphResult)

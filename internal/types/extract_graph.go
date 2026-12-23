@@ -22,6 +22,9 @@ type GraphNode struct {
 	// Retrieval identities are local to the graph query, not extraction configuration.
 	ID          string `json:"-" yaml:"-"`
 	KnowledgeID string `json:"-" yaml:"-"`
+	// SourceKind / CompileAssetID 标记节点来自知识编译图谱（P4-B），用于检索加权。
+	SourceKind     string `json:"-" yaml:"-"`
+	CompileAssetID string `json:"-" yaml:"-"`
 }
 
 // GraphRelation represents the relation of the graph
@@ -33,6 +36,9 @@ type GraphRelation struct {
 	ID       string `json:"-" yaml:"-"`
 	SourceID string `json:"-" yaml:"-"`
 	TargetID string `json:"-" yaml:"-"`
+	// 来源标记（P4-B）：编译同步写入的关系同样携带 source_kind / compile_asset_id。
+	SourceKind     string `json:"-" yaml:"-"`
+	CompileAssetID string `json:"-" yaml:"-"`
 }
 
 type GraphData struct {

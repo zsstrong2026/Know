@@ -156,6 +156,7 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 		knowledgeMap[knowledge.ID] = knowledge
 	}
 	var entityResults []*types.SearchResult
+	compileChunks := compileGraphChunkAssetIDs(chatManage.GraphResult)
 	for _, chunk := range chunks {
 		// A chunk can outlive its soft-deleted document, and a disabled
 		// chunk must not come back through the graph either.
@@ -163,7 +164,9 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 		if knowledge == nil || !chunk.IsEnabled {
 			continue
 		}
-		entityResults = append(entityResults, chunk2SearchResult(chunk, knowledge))
+		result := chunk2SearchResult(chunk, knowledge)
+		markCompileGraphSource(result, compileChunks)
+		entityResults = append(entityResults, result)
 	}
 	searchutil.EnrichSearchResultsImageInfoOnly(ctx, p.chunkRepo, entityResults)
 	chatManage.SearchResult = append(chatManage.SearchResult, entityResults...)

@@ -373,10 +373,17 @@ func decodeGraphSearchResult(ctx context.Context, result neo4j.Result) (*types.G
 		}
 		if !relationSeen[r.ElementId] {
 			relationSeen[r.ElementId] = true
-			graph.Relation = append(graph.Relation, &types.GraphRelation{
+			relation := &types.GraphRelation{
 				Node1: nodeSeen[source.ElementId].Name, Node2: nodeSeen[target.ElementId].Name, Type: r.Type,
 				ID: r.ElementId, SourceID: source.ElementId, TargetID: target.ElementId,
-			})
+			}
+			if kind, _ := r.Props["source_kind"].(string); kind != "" {
+				relation.SourceKind = kind
+			}
+			if assetID, _ := r.Props["compile_asset_id"].(string); assetID != "" {
+				relation.CompileAssetID = assetID
+			}
+			graph.Relation = append(graph.Relation, relation)
 		}
 	}
 	if err := result.Err(); err != nil {
@@ -399,9 +406,12 @@ func decodeGraphNode(node neo4j.Node) (*types.GraphNode, error) {
 		return nil, fmt.Errorf("graph node %q has invalid attributes", node.ElementId)
 	}
 	knowledgeID, _ := node.Props["kg"].(string)
+	sourceKind, _ := node.Props["source_kind"].(string)
+	compileAssetID, _ := node.Props["compile_asset_id"].(string)
 	return &types.GraphNode{
 		Name: name, Chunks: listI2listS(chunks), Attributes: listI2listS(attributes),
 		ID: node.ElementId, KnowledgeID: knowledgeID,
+		SourceKind: sourceKind, CompileAssetID: compileAssetID,
 	}, nil
 }
 

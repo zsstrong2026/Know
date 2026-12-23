@@ -61,14 +61,14 @@
 
 **目标：** 让 GraphRAG 在命中编译图谱时获得可控的检索加权，同时不影响普通抽取图谱结果。
 
-- [ ] **B1 编译来源标记**
+- [x] **B1 编译来源标记**
   - 编译同步写入 Neo4j 时为节点/关系补充来源标记（如节点属性 `source_kind = compile`、`compile_asset_id`），并保留反查资产信息，同步清理时一并删除。
   - 更新 `neo4j/compile_graph_test.go` 校验写入语句与标记。
-- [ ] **B2 GraphRAG 加权实现**
+- [x] **B2 GraphRAG 加权实现**
   - 在 `chat_pipeline` 实体搜索链路识别来自编译图谱的节点/切片，缺失重排时给予可配置加权；存在重排模型时通过一致的融合策略生效，避免重复加权。
   - 加权系数通过系统配置/环境变量控制（默认关闭或中性值），记录日志便于排查。
   - 补充 `PluginSearchEntity`、图谱检索与评分相关单测，确保无编译节点时行为不变。
-- [ ] **B3 验收**
+- [x] **B3 验收**
   1. 同等问题下，开启加权后命中编译图谱的切片排序或得分可观察提升；
   2. 关闭加权或图谱中无编译节点时，结果与现网一致；
   3. 编译资产下线/删除后清理 Neo4j 编译节点，后续检索不再命中。
@@ -133,7 +133,7 @@
 
 - [x] P4-0：标准模式与 Lite 编译全链路冒烟通过；浏览器回归可运行。
 - [x] P4-A：Wiki 全量向量索引生效，大库语义召回达标，索引生命周期一致，回退可用。
-- [ ] P4-B：编译图谱检索加权可配置生效，关闭/无标记时行为不变。
+- [x] P4-B：编译图谱检索加权可配置生效，关闭/无标记时行为不变。
 - [ ] P4-C：消费效果指标可采集、可聚合、可展示，租户隔离。
 - [ ] P4-D：真实模型、真实文件样本、完整 GraphRAG 对话链路与标准模式回归通过。
 
@@ -185,3 +185,26 @@
 - `go test ./internal/router/ -run Wiki`、`go test ./internal/handler/ -run Wiki`、`go test ./internal/application/repository/ -run "TestWiki|TestDeleteByKnowledgeBaseID"`：**通过**。
 - `scripts/compile_e2e/run_standard.ps1`：**通过**（标准模式 PG 完整迁移至 215 并跑通编译全链路）。
 - 说明：重建接口当前为请求内执行的任务（可随请求取消、逐页重试并返回失败明细）；异步后台调度可复用 `RebuildWikiEmbeddingIndex`，本次未引入新队列类型。
+
+---
+
+## 七、P4-B 实施与验证记录（2026-12-23）
+
+### 交付内容
+
+- **B1 编译来源标记**：`neo4j/compile_graph.go` 写入节点与关系时同步设置 `source_kind = 'compile'` 与 `compile_asset_id = $asset_id`；`decodeGraphNode` / 关系解码保留来源标记到 `GraphNode` / `GraphRelation`，同步清理仍按 `COMPILEGRAPH_<assetID>` 标签 `DETACH DELETE`（一并清理关系）。
+- **B2 GraphRAG 加权**：
+  - `PluginSearchEntity` 从编译图谱节点汇总切片标记到 `SearchResult`（`GraphSourceKind` / `CompileAssetID`）；`removeDuplicateResults` 在去重时继承编译标记，避免与普通切片重复时丢失加权资格。
+  - 新增 `PluginCompileGraphBoost`（注册于 `CHUNK_RERANK`）：环境变量 `COMPILE_GRAPH_BOOST` 控制，默认 `1.0` 中性/关闭，>1 生效（上限 5.0）。无重排时对编译图谱切片按 `0.5 × 系数` 建立基准分（上限 1）；存在重排结果时对已融合的 `RerankResult` 分数乘系数，且只走一条分支避免重复加权；记录 `compile_graph_boosted` 等元数据与日志。
+- **配置说明**：`.env.example` 增加 `COMPILE_GRAPH_BOOST` 注释说明。
+
+### 验证结果
+
+- `go test ./internal/application/repository/retriever/neo4j/ -run "TestCompileGraph|TestDecodeCompileGraph"`：**通过**（写入 Cypher 含节点/关系来源标记与资产反查属性，解码识别编译来源）。
+- `go test ./internal/application/service/chat_pipeline/ -count=1`：**通过**，新增用例覆盖：
+  - 系数解析默认/非法/中性回退与上限；
+  - 无重排时编译图谱切片基准加权并排序提升（`0 → 0.75`，普通命中 `0.4` 不变）；
+  - 有重排时对 `RerankResult` 融合分数单次加权（`0.6 → 0.9` 并升至首位），`SearchResult` 不重复加权；
+  - 关闭加权或无编译节点时结果保持不变；
+  - 重复去重时编译标记继承。
+- 既有编译 P2-C 用例 `TestSyncAssetToNeo4j`（含下线清理 `DeleteCompileGraph` 调用断言）在 `go test ./internal/application/service/compile/...` 中继续通过；`scripts/compile_e2e/run_standard.ps1`：**通过**。

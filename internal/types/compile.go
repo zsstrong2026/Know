@@ -739,6 +739,9 @@ type CompileCatalogInstallResult struct {
 
 // ---- Neo4j 图谱同步（P2-C） ----
 
+// CompileGraphSourceKind 是编译同步写入 Neo4j 时的来源标记值（P4-B）。
+const CompileGraphSourceKind = "compile"
+
 // CompileGraphSyncNode 是同步到 Neo4j 的编译实体节点。
 type CompileGraphSyncNode struct {
 	Name        string   `json:"name"`
