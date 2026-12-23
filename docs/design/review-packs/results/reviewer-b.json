@@ -1,0 +1,590 @@
+{
+  "reviewer": "B",
+  "exported_at": "2026-12-23T15:49:44+08:00",
+  "items": [
+    {
+      "reviewer": "B",
+      "code": "S01",
+      "kind": "entity",
+      "type": "BomItem",
+      "name": "中心集中判图应用端",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "名称、单位、型号、用量口径均有据（BOM表＋成本核算表）；单价、取价日期、供应商源表为空，未编造，符合“只填能签字的数字”。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S02",
+      "kind": "entity",
+      "type": "BomItem",
+      "name": "双视角智能安检终端",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "BOM表序号5逐字一致（型号JYD-ISA0204D、台、1／安检点），用量量化为1，无越界属性。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S03",
+      "kind": "entity",
+      "type": "BomItem",
+      "name": "集中判图管理端",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "型号与单价15万元（成本价格列）可溯源；用量取“1／线路”，与备注“一个集中判图室一套”口径不同，且未标含税口径。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S04",
+      "kind": "entity",
+      "type": "Competitor",
+      "name": "上海英迈吉东影",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "竞品名与型号／版本取自附件3原行；其余三档为“未取得”，未填占位值。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S05",
+      "kind": "entity",
+      "type": "Competitor",
+      "name": "大华股份",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "附件3该竞品行四档全为“未取得”，仅名称与组态有据，未编造价格或份额。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S06",
+      "kind": "entity",
+      "type": "Competitor",
+      "name": "神飞",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "仅在附件4合肥“主力竞品”枚举中出现，名称有据；无型号、份额、优劣势，属低信息量节点。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S07",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "上海英迈吉东影-集中判图-终端成交价",
+      "verdict": "不通过",
+      "error_types": [
+        "业务逻辑错误",
+        "类型/属性不符合 Schema"
+      ],
+      "note": "采集人为“待补（未登记采集人）”，按Schema该条只能作线索，却标“已取得”；且621.2万是整套安检系统中标价（含硬件施工），与本产品终端成交价非同口径，不宜进入对标矩阵。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S08",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "海康合肥7号线一期中标价",
+      "verdict": "不通过",
+      "error_types": [
+        "属性无依据",
+        "其他"
+      ],
+      "note": "采集人“未注明”为占位值；该条即会前复核清单R15（无来源编号、倒查链断链）；中标价未注明是否整套、含税与含安装。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S09",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "电科-集中判图管理端市场调研价",
+      "verdict": "不通过",
+      "error_types": [
+        "类型/属性不符合 Schema"
+      ],
+      "note": "缺 collector、collected_at 两项必填；金额为“／”（未取得），仅为占位记录，建议按“占位值不计有效属性”的口径省略或标低置信。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S10",
+      "kind": "entity",
+      "type": "CostItem",
+      "name": "周界报警系统-交付实施",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "产品、成本项、分摊规则与附件2逐字一致；填报值源表为空，未杜撰。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S11",
+      "kind": "entity",
+      "type": "CostItem",
+      "name": "智能安防集成平台 V1.01-硬件制造",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "附件2确有该行（集成平台含配套硬件，另有5类硬件无型号）；填报值为空，未杜撰。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S12",
+      "kind": "entity",
+      "type": "CostItem",
+      "name": "集中判图系统 V1.0-软件人力",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "成本项与分摊规则有据；产品名写作“集中判图系统 V1.0”，与附件5“集中判图 V1.0”不一致，属命名变体。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S13",
+      "kind": "entity",
+      "type": "CustomerSegment",
+      "name": "主变电所／OCC外围",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "客群名在巡更、周界两份资料包客群表中均出现，归为行业客户合理；组合方案由“采购形态＋核心关注”合并，语义未失真。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S14",
+      "kind": "entity",
+      "type": "CustomerSegment",
+      "name": "民用客户",
+      "verdict": "不确定",
+      "error_types": [
+        "名称无依据"
+      ],
+      "note": "证据只出现“不参与民用套装比价”“民用部件挂牌”，未见把“民用客户”列为该产品客群，名称疑由Schema枚举反推，无法核实。建议补门禁客群表或A6组合方案。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S15",
+      "kind": "entity",
+      "type": "CustomerSegment",
+      "name": "集成商",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "客群名、采购形态、核心关注均见于巡更客群表，归为集成商客户一致。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S16",
+      "kind": "entity",
+      "type": "MaterialItem",
+      "name": "A1 立项核心文件",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "编号、名称、交付形式、返回时点、齐套状态均可溯源；main_gap取自门禁资料包，材料项实体无产品维度，易被读成全局缺口，建议挂到“产品×材料项”。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S17",
+      "kind": "entity",
+      "type": "MaterialItem",
+      "name": "C2 四类核心价格建议表",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "C2编号、附件5交付形式、待补状态、返回时点（会前3工作日出初稿、当日定稿）均可溯源。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S18",
+      "kind": "entity",
+      "type": "MaterialItem",
+      "name": "销售清单",
+      "verdict": "不通过",
+      "error_types": [
+        "类型/属性不符合 Schema"
+      ],
+      "note": "缺 item_code、completeness 两项必填，且该样本应为A5标准化销售清单却未落编号；required_form 把原文“软箸齐全”改成“软硬齐全”，属静默修订。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S19",
+      "kind": "entity",
+      "type": "PriceItem",
+      "name": "BU内部结算价",
+      "verdict": "不通过",
+      "error_types": [
+        "类型/属性不符合 Schema",
+        "业务逻辑错误"
+      ],
+      "note": "缺 status 必填；该实例是“价格档位定义”而非某产品／形态的价格记录（无产品维度、无金额），basis是流程描述而非测算依据，会与四类价格实例混淆。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S20",
+      "kind": "entity",
+      "type": "PriceItem",
+      "name": "集中判图V1.0-纯软（既有线改造）-BU内部结算价",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "产品、形态、档位均对应附件5原行；“待成本确认”是原文规定填法，未给建议值，符合填报纪律。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S21",
+      "kind": "entity",
+      "type": "PriceItem",
+      "name": "集成平台V1.01-软硬一体（线路级20站）-销售控制价",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "附件5原行可逐字对应，status与basis均为“待成本确认”，未越权给建议值。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S22",
+      "kind": "entity",
+      "type": "Product",
+      "name": "信息平台",
+      "verdict": "不通过",
+      "error_types": [
+        "类型/属性不符合 Schema"
+      ],
+      "note": "缺 product_code 必填；pricing_status“待补”与“7条仅有市场价”存在口径差（也可争为部分已填）；名称用简称“信息平台”，原文为“智慧安检信息平台”。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S23",
+      "kind": "entity",
+      "type": "Product",
+      "name": "电子巡更系统",
+      "verdict": "不通过",
+      "error_types": [
+        "类型/属性不符合 Schema"
+      ],
+      "note": "除缺 product_code 必填外，定位、待补、成本列全空、不建议评审四项均可逐字溯源，属本批质量较高条目。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S24",
+      "kind": "entity",
+      "type": "Product",
+      "name": "集成平台 V1.01",
+      "verdict": "不通过",
+      "error_types": [
+        "类型/属性不符合 Schema"
+      ],
+      "note": "缺 product_code、pricing_status 两项必填；名称“集成平台”为简称，原文“智能安防集成平台 V1.01”，建议name用全称、label承载简称。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S25",
+      "kind": "entity",
+      "type": "ProductForm",
+      "name": "一体机",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "类型、规格（一体机无硬件配置）、纯软与一体机价差无解释均可溯源；名称“一体机”过泛，与源表“信息化一体机”不一致。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S26",
+      "kind": "entity",
+      "type": "ProductForm",
+      "name": "纯软（客户自备手机）",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "形态名、类型、规格（客户自备手机）与附件5原行一致。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S27",
+      "kind": "entity",
+      "type": "ProductForm",
+      "name": "软硬一体机",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "名称、类型、85.8万可溯源；但与S25“一体机”疑为同一形态（信息平台信息化一体机），“软硬一体机／一体机／信息化一体机”三名并存，存在重复建点风险。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S28",
+      "kind": "entity",
+      "type": "Region",
+      "name": "上海／南京",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "区域名取自附件4原行；但一个节点含上海、南京两城，未按Schema“落到城市”拆分，分区销售限价无法落到单城。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S29",
+      "kind": "entity",
+      "type": "Region",
+      "name": "武汉",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "城市级区域，名称与竞品格局描述（三家同台、极差约9.9%）一致。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S30",
+      "kind": "entity",
+      "type": "Region",
+      "name": "青岛",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "名称来自R18（青岛8号线南段），note如实标注“金额待核、仅线索、不作比价依据”，未把线索当结论。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S31",
+      "kind": "entity",
+      "type": "RegionalPricing",
+      "name": "智慧安检集中判图系统-济南7号线量价测算",
+      "verdict": "不通过",
+      "error_types": [
+        "名称无依据",
+        "业务逻辑错误"
+      ],
+      "note": "附件4中集中判图在济南无量价测算行（济南仅集成平台一行），本实例由成本核算表“济南7号线-竞品”市场调研列拼成，“量价测算”无对应行；主力竞品还混入竞品报价（应归主流组态与定价），且无目标定价与销量。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S32",
+      "kind": "entity",
+      "type": "RegionalPricing",
+      "name": "集中判图 V1.0-杭州",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "产品-区域行、主力竞品、主流组态与定价、销售模式逐字对应；目标定价与销量按原文“待区域销售填报”，未代填。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S33",
+      "kind": "entity",
+      "type": "RegionalPricing",
+      "name": "集成平台 V1.01-济南",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "与S32同理，附件4集成平台济南行逐字对应，未代填目标定价与销量。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S34",
+      "kind": "entity",
+      "type": "Role",
+      "name": "BG 商务总监",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "角色名、类型、职责（据此完成价格体系、毛利与利润测算）均有据；role_name“BG 商务总监”带空格、role_type“BG商务总监”不带，写法宜统一。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S35",
+      "kind": "entity",
+      "type": "Role",
+      "name": "研发项目管理部",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "角色类型在枚举内，“填报物料成本确认表（BOM口径）”可溯源；建议补“书面签字确认”，A2的实质是部门书面确认成本。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S36",
+      "kind": "relation",
+      "type": "competitor_has_price",
+      "name": "competitor_has_price",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "两端实体存在、类型与from/to一致、证据为同一行；目标价格条目的整套口径问题见S07，随其一并修正。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S37",
+      "kind": "relation",
+      "type": "competitor_has_price",
+      "name": "competitor_has_price",
+      "verdict": "不通过",
+      "error_types": [
+        "关系端点错误"
+      ],
+      "note": "证据切片只有一行数据，未出现“电科”（仅来自表头列名，且该列为“／”），源端无可核实依据；若图中无该竞品节点则关系悬空。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S38",
+      "kind": "relation",
+      "type": "form_has_price_item",
+      "name": "form_has_price_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "一体机形态确有“仅市场价”记录（A5缺口），端点类型一致；但证据未给出该市场价金额。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S39",
+      "kind": "relation",
+      "type": "form_has_price_item",
+      "name": "form_has_price_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "软硬一体机85.8万在00文档可查，关系成立；目标条目与S25／S27存在同名重复风险，且金额未注明口径。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S40",
+      "kind": "relation",
+      "type": "product_applies_to_customer_segment",
+      "name": "product_applies_to_customer_segment",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "产品与客群两端名称均在集成平台客群表中原样出现（既有线平台升级为其中一行），many_to_many合理。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S41",
+      "kind": "relation",
+      "type": "product_benchmarks_competitor",
+      "name": "product_benchmarks_competitor",
+      "verdict": "不确定",
+      "error_types": [
+        "业务逻辑错误"
+      ],
+      "note": "证据取自附件4“主力竞品”列（区域竞争格局），非附件3功能／价格对标矩阵，无法确认构成“竞品深度对标”关系。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S42",
+      "kind": "relation",
+      "type": "product_has_bom_item",
+      "name": "product_has_bom_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "目标物料在附件1序号10可查；源端“智慧安检集中判图系统”与产品实体“集中判图系统 V1.0”“集中判图 V1.0”三种写法并存，命名需归一。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S43",
+      "kind": "relation",
+      "type": "product_has_cost_item",
+      "name": "product_has_cost_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "成本项行与附件2一致（3年计提、第4年起按签约价15%）；产品名小写v与实体“V1.01”写法不一。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S44",
+      "kind": "relation",
+      "type": "product_has_form",
+      "name": "product_has_form",
+      "verdict": "不通过",
+      "error_types": [
+        "关系端点错误"
+      ],
+      "note": "源端“电子巡更”与产品实体“电子巡更系统”不同名；目标端用半角括号“纯软(客户自备手机)”，与形态实体“纯软（客户自备手机）”不一致，端点无法唯一对应，易生成重复或悬空节点。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S45",
+      "kind": "relation",
+      "type": "product_has_price_item",
+      "name": "product_has_price_item",
+      "verdict": "不确定",
+      "error_types": [
+        "业务逻辑错误"
+      ],
+      "note": "目标价格条目无金额，00文档口径为“0条价格”；该关系挂的是空记录，需确认是否保留。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S46",
+      "kind": "relation",
+      "type": "product_has_regional_pricing",
+      "name": "product_has_regional_pricing",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "产品-区域行与附件4杭州一致，两端实体均在样本中出现，类型匹配。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S47",
+      "kind": "relation",
+      "type": "product_requires_material_item",
+      "name": "product_requires_material_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "集成平台B1“部分齐备”可溯源；目标材料项写作小写“b1”，与A1／C2大写编号约定不一致，建议统一。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S48",
+      "kind": "relation",
+      "type": "region_has_regional_pricing",
+      "name": "region_has_regional_pricing",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "武汉区域行与附件4一致，关系与端点类型匹配（目标节点未入本批样本）。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S49",
+      "kind": "relation",
+      "type": "role_fills_price_item",
+      "name": "role_fills_price_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "附件5明确“销售控制价／内部核算价／BU内部结算价由BG商务总监出建议值”，关系成立；两端均为小写slug写法，需确认能解析到实体。",
+      "elapsed_ms": 0
+    },
+    {
+      "reviewer": "B",
+      "code": "S50",
+      "kind": "relation",
+      "type": "role_responsible_for_material_item",
+      "name": "role_responsible_for_material_item",
+      "verdict": "不通过",
+      "error_types": [
+        "关系端点错误"
+      ],
+      "note": "目标端“提交全套资料、发起会议并汇报定位与初始报价”是流程动作，不是八组材料项（A1—C2），Role→MaterialItem 端点类型错误。",
+      "elapsed_ms": 0
+    }
+  ]
+}

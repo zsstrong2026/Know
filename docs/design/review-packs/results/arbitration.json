@@ -1,0 +1,143 @@
+{
+  "arbitrated_at": "2026-12-23",
+  "arbiter": "第三人仲裁（AI 辅助，按统一评审口径复核证据、Schema 与业务语义）",
+  "rules": [
+    "名称/关系端点必须在证据中可核实",
+    "必填字段缺失或仅占位值（待补、／、未注明）不视为有效实例",
+    "业务口径必须与实例类型一致（如价格档位定义不能作为具体价格记录）",
+    "关系两端必须语义成立且证据支持；端点重复/别名问题归入实体归并修复，不单独否定关系语义"
+  ],
+  "items": [
+    {
+      "code": "S07",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "上海英迈吉东影-集中判图-终端成交价",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "采集人为占位“待补”，status 标“已取得”与证据矛盾；621.2 万为整套安检系统中标价，与“终端成交价”非同口径，仅可作线索。"
+    },
+    {
+      "code": "S09",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "电科-集中判图管理端市场调研价",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "证据中电科列为“/”，价格未取得；缺 collector、collected_at 必填，仅为占位记录。"
+    },
+    {
+      "code": "S14",
+      "kind": "entity",
+      "type": "CustomerSegment",
+      "name": "民用客户",
+      "reviewer_a": "不通过",
+      "reviewer_b": "不确定",
+      "arbiter_verdict": "不通过",
+      "rationale": "证据仅出现“民用套装/民用部件”，无“民用客户”客群依据，名称疑由 Schema 枚举反推。"
+    },
+    {
+      "code": "S19",
+      "kind": "entity",
+      "type": "PriceItem",
+      "name": "BU内部结算价",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "证据是四类价格定义与评审流程，非具体产品价格记录；缺 status 必填且无金额、产品维度。"
+    },
+    {
+      "code": "S22",
+      "kind": "entity",
+      "type": "Product",
+      "name": "信息平台",
+      "reviewer_a": "不确定",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "缺 product_code 必填；名称为简称，pricing_status 口径存疑。"
+    },
+    {
+      "code": "S23",
+      "kind": "entity",
+      "type": "Product",
+      "name": "电子巡更系统",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "缺 product_code 必填，其余属性可逐字溯源。"
+    },
+    {
+      "code": "S24",
+      "kind": "entity",
+      "type": "Product",
+      "name": "集成平台 V1.01",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "缺 product_code、pricing_status 必填；名称使用简称“集成平台”而非全称。"
+    },
+    {
+      "code": "S31",
+      "kind": "entity",
+      "type": "RegionalPricing",
+      "name": "智慧安检集中判图系统-济南7号线量价测算",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "证据是济南 7 号线市场调研价格列，无量价测算行与目标定价/销量，名称为跨表拼接，业务口径不成立。"
+    },
+    {
+      "code": "S37",
+      "kind": "relation",
+      "type": "competitor_has_price",
+      "name": "competitor_has_price",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "不通过",
+      "rationale": "源端“电科”仅来自表头列名且该列为“/”，目标价格记录为未取得占位，关系无实际价格支撑。"
+    },
+    {
+      "code": "S41",
+      "kind": "relation",
+      "type": "product_benchmarks_competitor",
+      "name": "product_benchmarks_competitor",
+      "reviewer_a": "通过",
+      "reviewer_b": "不确定",
+      "arbiter_verdict": "不通过",
+      "rationale": "证据来自区域“主力竞品”列，不是竞品深度对标矩阵，关系语义不成立。"
+    },
+    {
+      "code": "S44",
+      "kind": "relation",
+      "type": "product_has_form",
+      "name": "product_has_form",
+      "reviewer_a": "通过",
+      "reviewer_b": "不通过",
+      "arbiter_verdict": "通过",
+      "rationale": "证据明确“电子巡更 | 纯软（客户自备手机）”，关系语义成立；端点重复/命名不一致问题归入实体别名归并修复，不否定关系本身。"
+    },
+    {
+      "code": "S45",
+      "kind": "relation",
+      "type": "product_has_price_item",
+      "name": "product_has_price_item",
+      "reviewer_a": "通过",
+      "reviewer_b": "不确定",
+      "arbiter_verdict": "通过",
+      "rationale": "证据明确电子巡更四条价格待补，价格条目为占位记录且关系结构正确；建议 UI 标记待补，不否定关系。"
+    }
+  ],
+  "consensus": {
+    "total": 50,
+    "passed": 37,
+    "accuracy": 0.74,
+    "entity_total": 35,
+    "entity_passed": 25,
+    "entity_accuracy": 0.7143,
+    "relation_total": 15,
+    "relation_passed": 12,
+    "relation_accuracy": 0.8
+  }
+}

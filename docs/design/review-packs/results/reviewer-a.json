@@ -1,0 +1,562 @@
+{
+  "reviewer": "A",
+  "exported_at": "2026-12-23T07:53:37.547Z",
+  "items": [
+    {
+      "reviewer": "A",
+      "code": "S01",
+      "kind": "entity",
+      "type": "BomItem",
+      "name": "中心集中判图应用端",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 10289
+    },
+    {
+      "reviewer": "A",
+      "code": "S02",
+      "kind": "entity",
+      "type": "BomItem",
+      "name": "双视角智能安检终端",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 842
+    },
+    {
+      "reviewer": "A",
+      "code": "S03",
+      "kind": "entity",
+      "type": "BomItem",
+      "name": "集中判图管理端",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1706
+    },
+    {
+      "reviewer": "A",
+      "code": "S04",
+      "kind": "entity",
+      "type": "Competitor",
+      "name": "上海英迈吉东影",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 792
+    },
+    {
+      "reviewer": "A",
+      "code": "S05",
+      "kind": "entity",
+      "type": "Competitor",
+      "name": "大华股份",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 937
+    },
+    {
+      "reviewer": "A",
+      "code": "S06",
+      "kind": "entity",
+      "type": "Competitor",
+      "name": "神飞",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 753
+    },
+    {
+      "reviewer": "A",
+      "code": "S07",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "上海英迈吉东影-集中判图-终端成交价",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1214
+    },
+    {
+      "reviewer": "A",
+      "code": "S08",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "海康合肥7号线一期中标价",
+      "verdict": "不通过",
+      "error_types": [],
+      "note": "金额/时点/来源有据（R15），但price_type“终端成交价”无直接证据（为中标签名价），且该条被标记断链需补登；必填采集人仅“未注明”",
+      "elapsed_ms": 8403
+    },
+    {
+      "reviewer": "A",
+      "code": "S09",
+      "kind": "entity",
+      "type": "CompetitorPrice",
+      "name": "电科-集中判图管理端市场调研价",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 854
+    },
+    {
+      "reviewer": "A",
+      "code": "S10",
+      "kind": "entity",
+      "type": "CostItem",
+      "name": "周界报警系统-交付实施",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1042
+    },
+    {
+      "reviewer": "A",
+      "code": "S11",
+      "kind": "entity",
+      "type": "CostItem",
+      "name": "智能安防集成平台 V1.01-硬件制造",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 806
+    },
+    {
+      "reviewer": "A",
+      "code": "S12",
+      "kind": "entity",
+      "type": "CostItem",
+      "name": "集中判图系统 V1.0-软件人力",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 754
+    },
+    {
+      "reviewer": "A",
+      "code": "S13",
+      "kind": "entity",
+      "type": "CustomerSegment",
+      "name": "主变电所／OCC外围",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 874
+    },
+    {
+      "reviewer": "A",
+      "code": "S14",
+      "kind": "entity",
+      "type": "CustomerSegment",
+      "name": "民用客户",
+      "verdict": "不通过",
+      "error_types": [
+        "属性无依据"
+      ],
+      "note": "证据仅在填表纪律提及“民用套装”，无客群清单支持“民用客户”独立实体",
+      "elapsed_ms": 15317
+    },
+    {
+      "reviewer": "A",
+      "code": "S15",
+      "kind": "entity",
+      "type": "CustomerSegment",
+      "name": "集成商",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 861
+    },
+    {
+      "reviewer": "A",
+      "code": "S16",
+      "kind": "entity",
+      "type": "MaterialItem",
+      "name": "A1 立项核心文件",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1935
+    },
+    {
+      "reviewer": "A",
+      "code": "S17",
+      "kind": "entity",
+      "type": "MaterialItem",
+      "name": "C2 四类核心价格建议表",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1306
+    },
+    {
+      "reviewer": "A",
+      "code": "S18",
+      "kind": "entity",
+      "type": "MaterialItem",
+      "name": "销售清单",
+      "verdict": "不通过",
+      "error_types": [
+        "类型/属性不符合 Schema"
+      ],
+      "note": "MaterialItem必填item_code缺失；证据源为流程V2第4条而非A1—A6/B1—B4/C1—C2编号体系（对应A5标准化销售清单未标注）；\"软箸齐全\"被改写为\"软硬齐全\"属推断",
+      "elapsed_ms": 13611
+    },
+    {
+      "reviewer": "A",
+      "code": "S19",
+      "kind": "entity",
+      "type": "PriceItem",
+      "name": "BU内部结算价",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 3043
+    },
+    {
+      "reviewer": "A",
+      "code": "S20",
+      "kind": "entity",
+      "type": "PriceItem",
+      "name": "集中判图V1.0-纯软（既有线改造）-BU内部结算价",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 749
+    },
+    {
+      "reviewer": "A",
+      "code": "S21",
+      "kind": "entity",
+      "type": "PriceItem",
+      "name": "集成平台V1.01-软硬一体（线路级20站）-销售控制价",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 3036
+    },
+    {
+      "reviewer": "A",
+      "code": "S22",
+      "kind": "entity",
+      "type": "Product",
+      "name": "信息平台",
+      "verdict": "不确定",
+      "error_types": [],
+      "note": "product_name/成本列全空有据；pricing_status“待补”与\"7条仅有市场价\"存在张力（更宜\"部分已填\"）",
+      "elapsed_ms": 5194
+    },
+    {
+      "reviewer": "A",
+      "code": "S23",
+      "kind": "entity",
+      "type": "Product",
+      "name": "电子巡更系统",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 769
+    },
+    {
+      "reviewer": "A",
+      "code": "S24",
+      "kind": "entity",
+      "type": "Product",
+      "name": "集成平台 V1.01",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 672
+    },
+    {
+      "reviewer": "A",
+      "code": "S25",
+      "kind": "entity",
+      "type": "ProductForm",
+      "name": "一体机",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 972
+    },
+    {
+      "reviewer": "A",
+      "code": "S26",
+      "kind": "entity",
+      "type": "ProductForm",
+      "name": "纯软（客户自备手机）",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 892
+    },
+    {
+      "reviewer": "A",
+      "code": "S27",
+      "kind": "entity",
+      "type": "ProductForm",
+      "name": "软硬一体机",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 637
+    },
+    {
+      "reviewer": "A",
+      "code": "S28",
+      "kind": "entity",
+      "type": "Region",
+      "name": "上海／南京",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 714
+    },
+    {
+      "reviewer": "A",
+      "code": "S29",
+      "kind": "entity",
+      "type": "Region",
+      "name": "武汉",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 795
+    },
+    {
+      "reviewer": "A",
+      "code": "S30",
+      "kind": "entity",
+      "type": "Region",
+      "name": "青岛",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1682
+    },
+    {
+      "reviewer": "A",
+      "code": "S31",
+      "kind": "entity",
+      "type": "RegionalPricing",
+      "name": "智慧安检集中判图系统-济南7号线量价测算",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 647
+    },
+    {
+      "reviewer": "A",
+      "code": "S32",
+      "kind": "entity",
+      "type": "RegionalPricing",
+      "name": "集中判图 V1.0-杭州",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 822
+    },
+    {
+      "reviewer": "A",
+      "code": "S33",
+      "kind": "entity",
+      "type": "RegionalPricing",
+      "name": "集成平台 V1.01-济南",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1314
+    },
+    {
+      "reviewer": "A",
+      "code": "S34",
+      "kind": "entity",
+      "type": "Role",
+      "name": "BG 商务总监",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 943
+    },
+    {
+      "reviewer": "A",
+      "code": "S35",
+      "kind": "entity",
+      "type": "Role",
+      "name": "研发项目管理部",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 893
+    },
+    {
+      "reviewer": "A",
+      "code": "S36",
+      "kind": "relation",
+      "type": "competitor_has_price",
+      "name": "competitor_has_price",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 938
+    },
+    {
+      "reviewer": "A",
+      "code": "S37",
+      "kind": "relation",
+      "type": "competitor_has_price",
+      "name": "competitor_has_price",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 865
+    },
+    {
+      "reviewer": "A",
+      "code": "S38",
+      "kind": "relation",
+      "type": "form_has_price_item",
+      "name": "form_has_price_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 861
+    },
+    {
+      "reviewer": "A",
+      "code": "S39",
+      "kind": "relation",
+      "type": "form_has_price_item",
+      "name": "form_has_price_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 659
+    },
+    {
+      "reviewer": "A",
+      "code": "S40",
+      "kind": "relation",
+      "type": "product_applies_to_customer_segment",
+      "name": "product_applies_to_customer_segment",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 871
+    },
+    {
+      "reviewer": "A",
+      "code": "S41",
+      "kind": "relation",
+      "type": "product_benchmarks_competitor",
+      "name": "product_benchmarks_competitor",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1360
+    },
+    {
+      "reviewer": "A",
+      "code": "S42",
+      "kind": "relation",
+      "type": "product_has_bom_item",
+      "name": "product_has_bom_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 866
+    },
+    {
+      "reviewer": "A",
+      "code": "S43",
+      "kind": "relation",
+      "type": "product_has_cost_item",
+      "name": "product_has_cost_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 811
+    },
+    {
+      "reviewer": "A",
+      "code": "S44",
+      "kind": "relation",
+      "type": "product_has_form",
+      "name": "product_has_form",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 850
+    },
+    {
+      "reviewer": "A",
+      "code": "S45",
+      "kind": "relation",
+      "type": "product_has_price_item",
+      "name": "product_has_price_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1170
+    },
+    {
+      "reviewer": "A",
+      "code": "S46",
+      "kind": "relation",
+      "type": "product_has_regional_pricing",
+      "name": "product_has_regional_pricing",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 832
+    },
+    {
+      "reviewer": "A",
+      "code": "S47",
+      "kind": "relation",
+      "type": "product_requires_material_item",
+      "name": "product_requires_material_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 665
+    },
+    {
+      "reviewer": "A",
+      "code": "S48",
+      "kind": "relation",
+      "type": "region_has_regional_pricing",
+      "name": "region_has_regional_pricing",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 1134
+    },
+    {
+      "reviewer": "A",
+      "code": "S49",
+      "kind": "relation",
+      "type": "role_fills_price_item",
+      "name": "role_fills_price_item",
+      "verdict": "通过",
+      "error_types": [],
+      "note": "",
+      "elapsed_ms": 805
+    },
+    {
+      "reviewer": "A",
+      "code": "S50",
+      "kind": "relation",
+      "type": "role_responsible_for_material_item",
+      "name": "role_responsible_for_material_item",
+      "verdict": "不通过",
+      "error_types": [
+        "关系端点错误"
+      ],
+      "note": "终端“提交全套资料、发起会议并汇报…”是流程交付动作描述，不是MaterialItem实体（应为A1/A2等编号材料项），端点类型不符",
+      "elapsed_ms": 35942
+    }
+  ]
+}
