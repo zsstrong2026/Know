@@ -8,6 +8,8 @@ import {
   RUN_STATUS_LABELS,
   deriveExecState,
   applyNodeOps,
+  edgeIdOf,
+  normalizeEdgeIds,
   gateCheckSummary,
   intervalSummary,
   validateProjectCode,
@@ -460,4 +462,37 @@ test('上一轮在途判定与后端活跃四态一致', () => {
     );
   }
   assert.equal(hasRunInFlight(null), false);
+});
+
+// 同一对节点间可并存多条条件边（route 分支 + default），连线 id 必须归一成唯一值，
+// 否则画布会按同 id 合并边，选中/编辑/删除都会串到别的边上。
+test('normalizeEdgeIds 修复并行条件边的重复 id', () => {
+  const def: any = {
+    nodes: [{ id: 'a' }, { id: 'b' }],
+    edges: [
+      { id: 'a->b', source: 'a', target: 'b', when: 'route:infeasible' },
+      { id: 'a->b', source: 'a', target: 'b', when: 'default' },
+      { source: 'a', target: 'b', when: 'success' },
+    ],
+  };
+  const out = normalizeEdgeIds(def);
+  assert.deepEqual(out.edges.map((e: any) => e.id), ['a->b', 'a->b#2', 'a->b#3']);
+  // 不修改入参
+  assert.equal(def.edges[1].id, 'a->b');
+  // 幂等
+  assert.deepEqual(normalizeEdgeIds(out).edges.map((e: any) => e.id), ['a->b', 'a->b#2', 'a->b#3']);
+  assert.equal(edgeIdOf({ source: 'x', target: 'y' } as any), 'x->y');
+});
+
+test('applyNodeOps 允许同节点对并存不同条件边，只拦同条件重复', () => {
+  const def: any = {
+    nodes: [{ id: 'a', task_refs: [], reject_to: '' }, { id: 'b', task_refs: [], reject_to: '' }],
+    edges: [],
+  };
+  const out = applyNodeOps(def, [
+    { op: 'add_edge', edge: { from: 'a', to: 'b', when: 'route:ok' } },
+    { op: 'add_edge', edge: { from: 'a', to: 'b', when: 'default' } },
+    { op: 'add_edge', edge: { from: 'a', to: 'b', when: 'route:ok' } },
+  ] as any);
+  assert.equal(out.edges.length, 2);
 });

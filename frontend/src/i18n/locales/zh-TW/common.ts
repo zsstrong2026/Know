@@ -231,6 +231,21 @@ export default {
     settings: '設定',
     close: '關閉設定'
   },
+  branding: {
+    systemIcon: '系統圖示',
+    systemIconDescription: '顯示在左側導覽頂部的系統圖示，建議使用正方形圖片（支援 PNG、JPG、WebP、GIF、SVG，不超過 512KB）',
+    changeIcon: '更換圖示',
+    resetIcon: '恢復預設',
+    iconSaved: '系統圖示已更新',
+    iconReset: '系統圖示已恢復預設',
+    iconInvalidType: '請選擇圖片檔案',
+    iconTooLarge: '圖片大小不能超過 512KB',
+    iconReadFailed: '讀取圖片失敗，請重試',
+    systemName: '系統名稱',
+    systemNameDescription: '顯示在左側導覽頂部圖示旁的系統名稱，留空或使用預設名稱「天祿」時保持預設',
+    systemNamePlaceholder: '請輸入系統名稱',
+    resetName: '恢復預設'
+  },
   language: {
     zhCN: '簡體中文',
     zhTW: '繁體中文',
@@ -602,7 +617,7 @@ export default {
     steps: {
       assistant: {
         title: '認識天祿助手',
-        desc: '可以詢問 WeKnora 的版本、功能與設定，也可以結合目前頁面，以你的身分建立智慧代理、設定定時任務或整理知識。'
+        desc: '可以詢問 {name} 的版本、功能與設定，也可以結合目前頁面，以你的身分建立智慧代理、設定定時任務或整理知識。'
       },
       done: {
         title: '一切就緒',
@@ -626,10 +641,10 @@ export default {
       },
       knowledge: {
         title: '建立你的知識庫',
-        desc: '知識庫是一切的起點：上傳文件、網頁或 FAQ，WeKnora 會自動解析並建立索引。點擊這裡進入知識庫。'
+        desc: '知識庫是一切的起點：上傳文件、網頁或 FAQ，{name} 會自動解析並建立索引。點擊這裡進入知識庫。'
       },
       welcome: {
-        title: '歡迎使用 WeKnora',
+        title: '歡迎使用 {name}',
         desc: '只需幾步，帶你快速了解知識庫、對話與智慧代理的核心用法。點擊「下一步」開始。'
       }
     }

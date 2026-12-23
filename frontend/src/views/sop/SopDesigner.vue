@@ -126,6 +126,10 @@
           <template #edge-sop-reject="edgeProps">
             <SopRejectEdge v-bind="edgeProps" />
           </template>
+          <!-- 条件边：并行分支按车道错开，避免多条边与标签重叠 -->
+          <template #edge-sop-condition="edgeProps">
+            <SopConditionEdge v-bind="edgeProps" />
+          </template>
         </VueFlow>
 
         <SopCanvasToolbar
@@ -210,6 +214,9 @@
           <t-input :model-value="edgeRouteLabel" :disabled="readonly" placeholder="如 over_threshold"
             @update:model-value="setEdgeRouteLabel" />
         </label>
+        <p v-if="edgeConditionKind === 'route' && !edgeRouteLabel" class="sop-edge-panel-error">
+          还没填分支标签：这条连线不会被任何 route 匹配到，发布校验也会拦截。
+        </p>
         <p class="sop-edge-panel-hint">
           route：上游节点返回的标签等于此值时走这条线；default：上游没有任何 route 条件匹配时走这条线；success：无条件顺序边。
         </p>
@@ -309,7 +316,7 @@ import {
   type SopNode,
   type SopTemplate,
 } from '@/api/sop';
-import { installedSkillOptions, applyNodeOps } from '@/api/sop/helpers';
+import { installedSkillOptions, applyNodeOps, edgeIdOf, normalizeEdgeIds } from '@/api/sop/helpers';
 import { listAgents, type CustomAgent } from '@/api/agent';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import { useSopStore } from '@/stores/sop';
@@ -318,6 +325,7 @@ import '@vue-flow/core/dist/theme-default.css';
 import SopNodeCard from './components/SopNodeCard.vue';
 import SopPublishDialog from './components/SopPublishDialog.vue';
 import SopRejectEdge from './components/SopRejectEdge.vue';
+import SopConditionEdge from './components/SopConditionEdge.vue';
 import SopCanvasToolbar from './components/SopCanvasToolbar.vue';
 import StarBorderButton from './components/StarBorderButton.vue';
 import SopInspector from './components/SopInspector.vue';
@@ -498,7 +506,7 @@ const selectedNode = computed(
 const selectedEdge = computed(() => {
   const id = selectedEdgeId.value;
   if (!id || id.startsWith('reject:')) return null;
-  return (definition.value.edges || []).find((e) => (e.id || `${e.source}->${e.target}`) === id) || null;
+  return (definition.value.edges || []).find((e) => edgeIdOf(e) === id) || null;
 });
 const edgeConditionOptions = [
   { value: 'success', label: '始终（上游成功后执行）' },
@@ -518,24 +526,25 @@ const edgeRouteLabel = computed(() => {
 function commitEdgeWhen(when: string) {
   const edge = selectedEdge.value;
   if (!edge || readonly.value) return;
-  const id = edge.id || `${edge.source}->${edge.target}`;
+  const id = edgeIdOf(edge);
   commit({
     ...definition.value,
     edges: (definition.value.edges || []).map((e) =>
-      (e.id || `${e.source}->${e.target}`) === id ? { ...e, when } : e,
+      edgeIdOf(e) === id ? { ...e, when } : e,
     ),
   });
 }
 function setEdgeConditionKind(kind: string) {
   if (kind === 'route') {
-    commitEdgeWhen(`route:${edgeRouteLabel.value || 'label'}`);
+    // 不写占位标签：空标签留空由面板提示 + 发布校验拦截，避免写出永远不会命中的 route:label
+    commitEdgeWhen(`route:${edgeRouteLabel.value}`);
     return;
   }
   commitEdgeWhen(kind || 'success');
 }
 function setEdgeRouteLabel(value: unknown) {
   const label = String(value || '').trim();
-  commitEdgeWhen(`route:${label || 'label'}`);
+  commitEdgeWhen(`route:${label}`);
 }
 
 const paletteKinds = computed(() => [
@@ -575,8 +584,20 @@ type FlowEdge = Edge & {
 
 const flowEdges = computed<Edge[]>(() => {
   const edges: FlowEdge[] = [];
-  for (const edge of definition.value.edges || []) {
-    const id = edge.id || `${edge.source}->${edge.target}`;
+  const list = definition.value.edges || [];
+  // 同一对节点的并行边（如 route:feasible 与 default 指向同一目标）按车道上下错开
+  const pairGroups = new Map<string, string[]>();
+  for (const edge of list) {
+    const key = `${edge.source}->${edge.target}`;
+    if (!pairGroups.has(key)) pairGroups.set(key, []);
+    pairGroups.get(key)!.push(edgeIdOf(edge));
+  }
+  for (const edge of list) {
+    const id = edgeIdOf(edge);
+    const group = pairGroups.get(`${edge.source}->${edge.target}`) || [id];
+    const laneOffset = group.length > 1
+      ? (group.indexOf(id) - (group.length - 1) / 2) * 28
+      : 0;
     edges.push({
       id,
       source: edge.source,
@@ -584,15 +605,13 @@ const flowEdges = computed<Edge[]>(() => {
       sourceHandle: 'success',
       targetHandle: 'in',
       // 正交折线比贝塞尔更贴合「右出左入」，也更容易读出不交叉的走向
-      type: 'smoothstep',
-      pathOptions: { borderRadius: 10, offset: 24 },
+      type: 'sop-condition',
+      data: { laneOffset },
       // 选中时用流动虚线标出方向：从源节点流向目标节点
       animated: id === selectedEdgeId.value,
       selectable: !readonly.value,
       selected: id === selectedEdgeId.value,
-      label: edge.when && edge.when !== 'success'
-        ? (edge.when === 'default' ? '默认' : edge.when)
-        : undefined,
+      label: edgeLabel(edge.when),
     });
   }
   // 打回关系不是 edges 表里的行（后端写 node.reject_to），单独画红色虚线
@@ -724,9 +743,21 @@ function onMinimapPointerDown(event: PointerEvent) {
   el.addEventListener('pointercancel', onUp);
 }
 
+/** 画布连线标签：默认边显示「默认」，空标签的 route 边明确提示未配置。 */
+function edgeLabel(when?: string): string | undefined {
+  const w = String(when || '').trim();
+  if (!w || w === 'success') return undefined;
+  if (w === 'default') return '默认';
+  if (w === 'route:') return 'route（未填标签）';
+  return w;
+}
+
 function commit(next: SopDefinition) {
-  definition.value = next;
-  history.push(next);
+  // 每次提交都归一化连线 id：同一对节点间可并存多条条件边，id 必须唯一，
+  // 否则画布会把多条边合并、选中/编辑/删除会串线
+  const normalized = normalizeEdgeIds(next);
+  definition.value = normalized;
+  history.push(normalized);
 }
 
 function nodeName(id: string): string {
@@ -783,16 +814,21 @@ function onExitClick(nodeId: string, kind: 'success' | 'reject') {
   );
 }
 
-/** 成功边：落在 edges 表里，重复连线忽略。 */
+/** 成功边：落在 edges 表里；仅无条件边重复时忽略（条件边可并行指向同一目标）。 */
 function linkSuccess(source: string, target: string) {
   if (source === target) return;
   const exists = (definition.value.edges || []).some(
-    (edge) => edge.source === source && edge.target === target,
+    (edge) => edge.source === source && edge.target === target
+      && (!edge.when || edge.when === 'success'),
   );
   if (exists) return;
+  const baseId = `${source}->${target}`;
+  const used = new Set((definition.value.edges || []).map(edgeIdOf));
+  let id = baseId;
+  for (let n = 2; used.has(id); n += 1) id = `${baseId}#${n}`;
   commit({
     ...definition.value,
-    edges: [...definition.value.edges, { id: `${source}->${target}`, source, target, when: 'success' }],
+    edges: [...definition.value.edges, { id, source, target, when: 'success' }],
   });
 }
 
@@ -913,7 +949,7 @@ function deleteEdge(edgeId: string) {
     });
   } else {
     const before = definition.value.edges || [];
-    const edges = before.filter((edge) => (edge.id || `${edge.source}->${edge.target}`) !== edgeId);
+    const edges = before.filter((edge) => edgeIdOf(edge) !== edgeId);
     if (edges.length === before.length) return;
     commit({ ...definition.value, edges });
   }
@@ -1033,7 +1069,8 @@ async function load() {
   try {
     const tpl = await getTemplate(id);
     template.value = tpl;
-    const loaded = JSON.parse(JSON.stringify(tpl.definition)) as SopDefinition;
+    // 归一化连线 id：历史草稿里同一对节点间的多条条件边可能撞 id，加载时先修好
+    const loaded = normalizeEdgeIds(JSON.parse(JSON.stringify(tpl.definition)) as SopDefinition);
     // 内置模板与过紧/叠在一起的布局在打开时自动重排（仅视图层，不改服务端定义）：
     // 避免用户看到卡片贴靠或重叠的不可读画布
     const needsLayout = tpl.is_builtin || isCollapsedLayout(loaded) || isTightLayout(loaded);

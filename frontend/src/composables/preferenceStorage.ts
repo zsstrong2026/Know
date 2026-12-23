@@ -20,6 +20,8 @@ const PREFERENCE_SUFFIXES = [
   'font_mono',
   'font_size',
   'last_chat_model',
+  'system_icon',
+  'system_name',
 ] as const
 
 export function readUserId(): string {

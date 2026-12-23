@@ -143,6 +143,38 @@ function edgeTarget(edge: AnyEdge): string | undefined {
   return edge?.target ?? edge?.to;
 }
 
+/** 连线的展示/选中 id：缺省按 source->target 生成（与后端 SopEdge.UnmarshalJSON 口径一致）。 */
+export function edgeIdOf(edge: Pick<SopEdge, 'id' | 'source' | 'target'>): string {
+  return String(edge?.id || `${edge?.source}->${edge?.target}`);
+}
+
+/**
+ * 归一化连线 id，保证定义内唯一。
+ *
+ * 同一对上下游允许并存多条不同条件的连线（如 route:feasible 与 default 指向同一节点），
+ * 只按 source->target 命名会撞 id：Vue Flow 会把同 id 的多条边合并成一条（画布标签错乱），
+ * 按 id 选中/编辑/删除也会串到别的边上。重复的按 base#2、base#3 递增。
+ */
+export function normalizeEdgeIds(def: SopDefinition): SopDefinition {
+  const used = new Set<string>();
+  const edges = (def?.edges || []).map((edge, index) => {
+    const base = edgeIdOf(edge) || `edge-${index + 1}`;
+    let id = base;
+    for (let n = 2; used.has(id); n += 1) id = `${base}#${n}`;
+    used.add(id);
+    return edge.id === id ? edge : { ...edge, id };
+  });
+  return { ...def, edges };
+}
+
+/** 连线条件归一：空串按 success 处理，default 不区分大小写，route 标签保持原样。 */
+function edgeWhenKey(when?: string): string {
+  const w = String(when || '').trim();
+  if (!w || w.toLowerCase() === 'success') return 'success';
+  if (w.toLowerCase() === 'default') return 'default';
+  return w;
+}
+
 /**
  * 把服务端校验过的节点操作确定性应用到定义副本上（T25 ops 的客户端等价实现）。
  *
@@ -185,7 +217,9 @@ export function applyNodeOps(def: SopDefinition, ops: SopNodeOp[]): SopDefinitio
         const target = edgeTarget(op.edge);
         if (!source || !target || source === target) break;
         if (!out.nodes.some((n) => n.id === source) || !out.nodes.some((n) => n.id === target)) break;
-        if (out.edges.some((e) => edgeSource(e) === source && edgeTarget(e) === target)) break;
+        // 同一对节点间允许并存不同条件边（如 route:feasible 与 default），只拦完全相同的重复边
+        const when = edgeWhenKey(op.edge.when);
+        if (out.edges.some((e) => edgeSource(e) === source && edgeTarget(e) === target && edgeWhenKey(e.when) === when)) break;
         out.edges.push(clone(op.edge) as unknown as SopEdge);
         break;
       }

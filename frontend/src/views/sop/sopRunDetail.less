@@ -716,6 +716,15 @@
     }
   }
 
+  // 运行级失败行：浅朱红底 + 红色正文，和节点事件里的报错行同一视觉口径
+  :deep(.sop-line.is-error) {
+    background: linear-gradient(90deg, var(--sop-red-bg), transparent 72%);
+
+    .sop-line-body {
+      color: var(--sop-red);
+    }
+  }
+
   :deep(.sop-line-time) {
     flex: 0 0 48px;
     color: var(--sop-line-2);

@@ -218,6 +218,28 @@ func TestSopEdgeAcceptsFromTo(t *testing.T) {
 	}
 }
 
+// 同一对上下游并存多条条件边时，撞车的连线 id 必须被归一成唯一值（前端画布按 id 选中/编辑）。
+func TestNormalizeSopDefinitionUniqueEdgeIDs(t *testing.T) {
+	def := SopDefinition{
+		Nodes: []SopNode{{ID: "a"}, {ID: "b"}},
+		Edges: []SopEdge{
+			{ID: "a->b", Source: "a", Target: "b", When: "route:infeasible"},
+			{ID: "a->b", Source: "a", Target: "b", When: "default"},
+			{Source: "a", Target: "b", When: "success"},
+		},
+	}
+	NormalizeSopDefinition(&def)
+	got := []string{def.Edges[0].ID, def.Edges[1].ID, def.Edges[2].ID}
+	if got[0] != "a->b" || got[1] != "a->b#2" || got[2] != "a->b#3" {
+		t.Fatalf("连线 id 归一结果 = %v", got)
+	}
+	// 幂等：再次归一不应改动已唯一的 id
+	NormalizeSopDefinition(&def)
+	if def.Edges[1].ID != "a->b#2" || def.Edges[2].ID != "a->b#3" {
+		t.Fatalf("重复归一改动了 id: %+v", def.Edges)
+	}
+}
+
 // definition 的 JSON 字段名是 engine/executor/handler/前端的共享契约，改名必须失败。
 func TestSopDefinitionJSONContract(t *testing.T) {
 	def := SopDefinition{

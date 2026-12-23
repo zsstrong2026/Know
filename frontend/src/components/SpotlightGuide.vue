@@ -52,6 +52,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useBranding } from '@/composables/useBranding'
 import type { SpotlightGuideStep } from '@/types/spotlightGuide'
 
 const CARD_WIDTH = 340
@@ -86,6 +87,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+// 引导文案中的 {name} 统一使用当前系统名称（支持品牌自定义）
+const { systemName } = useBranding()
 
 const index = ref(0)
 const vw = ref(window.innerWidth)
@@ -151,8 +154,8 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null
 
 const step = computed(() => props.steps[index.value] ?? props.steps[0])
 const isLast = computed(() => index.value === props.steps.length - 1)
-const stepTitle = computed(() => t(`${props.stepI18nPrefix}.${step.value.key}.title`))
-const stepDesc = computed(() => t(`${props.stepI18nPrefix}.${step.value.key}.desc`))
+const stepTitle = computed(() => t(`${props.stepI18nPrefix}.${step.value.key}.title`, { name: systemName.value }))
+const stepDesc = computed(() => t(`${props.stepI18nPrefix}.${step.value.key}.desc`, { name: systemName.value }))
 
 const hole = computed(() => {
   const el = targetEl.value

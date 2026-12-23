@@ -391,6 +391,45 @@ func TestApplyNodeOpsRejectsCycleEdge(t *testing.T) {
 	require.Len(t, res.Definition.Edges, 1, "原连线不受影响")
 }
 
+// 同一对节点间允许并存不同条件边（如 route 分支 + default），同条件重复才拦截；
+// 删边按 edge_id 精确删，不误删同节点对的其他分支边。
+func TestApplyNodeOpsParallelConditionalEdges(t *testing.T) {
+	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})
+	ops := `{"ops":[
+		{"op":"add_edge","from_id":"n0","to_id":"n1","when":"route:ok"},
+		{"op":"add_edge","from_id":"n0","to_id":"n1","when":"default"},
+		{"op":"add_edge","from_id":"n0","to_id":"n1","when":"route:ng"},
+		{"op":"add_edge","from_id":"n0","to_id":"n1","when":"route:ok"}
+	]}`
+	res, err := svc.ApplyNodeOps(context.Background(), validDef(), ops, Inventory{})
+	require.NoError(t, err)
+	require.Len(t, res.Applied, 3, "三种不同条件各加一条")
+	require.Len(t, res.Skipped, 1, "同条件重复被拒")
+	require.Contains(t, res.Skipped[0].Reason, "已经存在")
+	edges := res.Definition.Edges
+	require.Len(t, edges, 4, "原 e1 + 新增 3 条")
+	ids := map[string]bool{}
+	for _, e := range edges {
+		require.False(t, ids[e.ID], "连线 id 必须唯一: %s", e.ID)
+		ids[e.ID] = true
+	}
+	// 按 edge_id 只删一条，其余并行边保留
+	var defaultEdge types.SopEdge
+	for _, e := range edges {
+		if e.When == "default" {
+			defaultEdge = e
+		}
+	}
+	require.NotEmpty(t, defaultEdge.ID)
+	del := `{"ops":[{"op":"remove_edge","edge_id":"` + defaultEdge.ID + `"}]}`
+	after, err := svc.ApplyNodeOps(context.Background(), res.Definition, del, Inventory{})
+	require.NoError(t, err)
+	require.Len(t, after.Definition.Edges, 3, "只删 default 那一条")
+	for _, e := range after.Definition.Edges {
+		require.NotEqual(t, "default", e.When)
+	}
+}
+
 // 连线写成 from/to（模型常见写法）按 source/target 归一，否则画布上会缺连线。
 func TestParseFlowDraftAcceptsFromToEdges(t *testing.T) {
 	svc := NewAIService(&stubRunner{}, stubItemAPI{}, &stubClarifications{})

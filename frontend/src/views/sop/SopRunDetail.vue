@@ -476,6 +476,7 @@ import {
   reworkNode,
   terminateNode,
   type SopArtifact,
+  type SopDefinition,
   type SopRunDetail,
   type SopNode,
   type SopNodeRun,
@@ -484,7 +485,9 @@ import {
 import {
   NODE_STATUS_LABELS,
   RUN_STATUS_LABELS,
+  edgeIdOf,
   formatBytes,
+  normalizeEdgeIds,
   progressText,
   shortSha,
   triggerSourceLabel,
@@ -654,7 +657,22 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let attempts = 0;
 
 /** 合并后的展示流（连续正文合一），组件直接渲染它。 */
-const streamLines = computed(() => mergeLines(rawLines.value));
+const streamLines = computed(() => {
+  const merged = mergeLines(rawLines.value);
+  const run = runDetail.value?.run;
+  // 运行级失败（如租约过期回收）不会落在节点事件日志里，这里补一条错误行，
+  // 让实时输出能看到失败及原因，刷新页面后依然可见。
+  if (run?.status === 'failed' && run.error) {
+    merged.push({
+      id: (merged[merged.length - 1]?.id || 0) + 1,
+      nodeId: failedFallbackNodeId.value || '',
+      kind: 'error',
+      text: t('sop.runDetailPage.runFailedLine', { reason: run.error }),
+      at: run.finished_at || undefined,
+    });
+  }
+  return merged;
+});
 
 const nodeNames = computed<Record<string, string>>(() => {
   const map: Record<string, string> = {};
@@ -772,6 +790,30 @@ const gateNode = computed(
     ) || null,
 );
 
+/**
+ * 运行失败但没有任何 failed 节点时（历史租约回收把节点统一收口为 cancelled），
+ * 按快照顺序取第一个未完成节点作为失败现场，让流程进度能看到红色失败边框。
+ */
+const failedFallbackNodeId = computed(() => {
+  const run = runDetail.value?.run;
+  if (!run || run.status !== 'failed') return '';
+  const nrs = runDetail.value?.node_runs || [];
+  if (nrs.some((nr) => nr.status === 'failed')) return '';
+  const byNode = new Map(nrs.map((nr) => [nr.node_id, nr]));
+  for (const node of run.workflow_snapshot?.nodes || []) {
+    const nr = byNode.get(node.id);
+    if (!nr) continue;
+    if (nr.status !== 'succeeded' && nr.status !== 'skipped') return node.id;
+  }
+  return '';
+});
+
+/** 节点展示状态：失败兜底节点统一按 failed 展示，边框与面板口径一致。 */
+function displayNodeStatus(nodeId: string, nr?: SopNodeRun): string {
+  if (nodeId && nodeId === failedFallbackNodeId.value) return 'failed';
+  return nr?.status || 'pending';
+}
+
 /** 节点状态 → 轨道节点配色类（只做视觉映射，不改变状态语义）。 */
 function nodeStateClass(status: string): string {
   const map: Record<string, string> = {
@@ -814,7 +856,7 @@ const flowNodes = computed<Node[]>(() => {
       position: node.position || { x: 0, y: 0 },
       data: {
         node,
-        state: nr?.status || 'pending',
+        state: displayNodeStatus(node.id, nr),
         // 与设计器同口径：取不到智能体名时回退 agent_id
         agentName: node.executor?.agent_id
           ? agentNames.value.get(node.executor.agent_id) || node.executor.agent_id
@@ -835,8 +877,13 @@ const flowEdges = computed<Edge[]>(() => {
   const snapshot = runDetail.value?.run.workflow_snapshot;
   if (!snapshot) return [];
   const nodes = snapshot.nodes || [];
-  const edges: FlowEdge[] = (snapshot.edges || []).map((edge) => ({
-    id: edge.id || `${edge.source}->${edge.target}`,
+  // 历史快照里同一对节点间的多条条件边可能撞 id，展示前归一化，避免画布把多条边合并
+  const snapshotEdges = normalizeEdgeIds({
+    nodes,
+    edges: snapshot.edges || [],
+  } as SopDefinition).edges || [];
+  const edges: FlowEdge[] = snapshotEdges.map((edge) => ({
+    id: edgeIdOf(edge),
     source: edge.source,
     target: edge.target,
     sourceHandle: 'success',
@@ -868,7 +915,18 @@ const selected = computed(() => {
   if (!snapshot) return null;
   const node = (snapshot.nodes || []).find((item) => item.id === selectedNodeId.value);
   if (!node) return null;
-  return { node, nr: findNodeRun(node.id) };
+  const nr = findNodeRun(node.id);
+  const status = displayNodeStatus(node.id, nr);
+  if (!nr || status === nr.status) return { node, nr };
+  // 兜底失败节点：面板状态与失败原因一并按运行级错误补齐
+  return {
+    node,
+    nr: {
+      ...nr,
+      status,
+      error: nr.error || (status === 'failed' ? runDetail.value?.run.error || '' : ''),
+    },
+  };
 });
 
 /** 人工关口在模板里配置的「需要确认什么」，决策时展示。 */

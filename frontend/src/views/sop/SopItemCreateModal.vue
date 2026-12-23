@@ -51,7 +51,7 @@
               <span class="sop-field-label">
                 <b>{{ $t('sop.items.colPriority') }}</b>
               </span>
-              <t-radio-group class="sop-choice sop-pips" v-model="form.priority" variant="default-filled">
+              <t-radio-group class="sop-choice sop-pips" v-model="form.priority" variant="outline">
                 <t-radio-button value="P0">P0</t-radio-button>
                 <t-radio-button value="P1">P1</t-radio-button>
                 <t-radio-button value="P2">P2</t-radio-button>
@@ -1128,8 +1128,11 @@ async function submit(status: ItemStatus) {
     }
   }
 
-  // 内容区交给两栏网格自己管高度：弹窗是 flex 列，这里只负责撑满
+  // 内容区交给两栏网格自己管高度：弹窗是 flex 列，这里用 flex 列把剩余高度显式传给 .sop-create，
+  // 避免子级 height:100% 在「仅 max-height 封顶」的弹窗里解析为 auto 而撑高网格
   .t-dialog__body {
+    display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
     padding: 0;

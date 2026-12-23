@@ -130,22 +130,24 @@ onMounted(() => {
   consumeCreateQuery();
 });
 
-// 从 SOP 事项「发起会议」跳转：查询串带标题/描述/来源，进入后直接打开创建弹窗并预填。
-// 用完立即清 query，避免刷新或返回时重复弹出。
+// 从 SOP 事项「发起会议」跳转：查询串带标题/来源，长描述走路由 state，进入后直接打开创建弹窗并预填。
+// 用完立即清 query 与 state，避免刷新或返回时重复弹出。
 function consumeCreateQuery() {
   const q = route.query;
   const pick = (k: string) => (typeof q[k] === 'string' ? (q[k] as string) : '');
   const title = pick('title');
   const sourceId = pick('source_id');
   if (!title && !sourceId) return;
+  const descState = router.options.history.state.meetingPrefillDescription;
   createPrefill.value = {
     title,
-    description: pick('description'),
+    description: typeof descState === 'string' ? descState : '',
     sourceKind: pick('source_kind'),
     sourceId,
   };
   showCreate.value = true;
-  void router.replace({ path: route.path, query: {} });
+  // replace 会合并旧 history.state，需显式置空描述字段，否则刷新后仍会带出
+  void router.replace({ path: route.path, query: {}, state: { meetingPrefillDescription: undefined } });
 }
 
 // 弹窗关闭后清空预填，避免下一次手动新建沿用上次来源

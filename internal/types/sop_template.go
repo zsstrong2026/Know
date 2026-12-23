@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -751,5 +752,24 @@ func NormalizeSopDefinition(def *SopDefinition) {
 		if isFreshNode {
 			n.CarryOver = true
 		}
+	}
+	// 连线 id 必须唯一：同一对上下游允许并存多条条件边（如 route:feasible 与 default），
+	// 只按 source->target 命名会撞 id，前端画布会合并同 id 边，选中/编辑/删除也会串线。
+	usedEdgeIDs := make(map[string]bool, len(def.Edges))
+	for i := range def.Edges {
+		e := &def.Edges[i]
+		base := strings.TrimSpace(e.ID)
+		if base == "" && e.Source != "" && e.Target != "" {
+			base = e.Source + "->" + e.Target
+		}
+		if base == "" {
+			base = fmt.Sprintf("edge-%d", i+1)
+		}
+		id := base
+		for n := 2; usedEdgeIDs[id]; n++ {
+			id = fmt.Sprintf("%s#%d", base, n)
+		}
+		usedEdgeIDs[id] = true
+		e.ID = id
 	}
 }

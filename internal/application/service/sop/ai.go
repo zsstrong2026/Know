@@ -943,29 +943,46 @@ func applyNodeOp(def *types.SopDefinition, op NodeOp, inv Inventory) string {
 		if op.FromID == op.ToID {
 			return "连线不能指向节点自己"
 		}
+		when := strings.TrimSpace(op.When)
+		if when == "" {
+			when = types.SopEdgeWhenSuccess
+		}
+		// 同一对上下游允许并存多条不同条件的连线（如 route:feasible 与 default 指向同一节点），
+		// 只拦截条件完全相同的重复连线。
 		for _, e := range def.Edges {
-			if e.Source == op.FromID && e.Target == op.ToID {
+			if e.Source == op.FromID && e.Target == op.ToID && sameSopEdgeWhen(e.When, when) {
 				return "这条连线已经存在"
 			}
 		}
 		if reachesNode(def, op.ToID, op.FromID) {
 			return "这条连线会形成环依赖，已跳过"
 		}
-		id := op.EdgeID
-		if id == "" {
-			id = op.FromID + "-" + op.ToID
+		baseID := strings.TrimSpace(op.EdgeID)
+		if baseID == "" {
+			baseID = op.FromID + "->" + op.ToID
 		}
-		when := strings.TrimSpace(op.When)
-		if when == "" {
-			when = types.SopEdgeWhenSuccess
+		used := make(map[string]bool, len(def.Edges))
+		for _, e := range def.Edges {
+			used[e.ID] = true
+		}
+		id := baseID
+		for n := 2; used[id]; n++ {
+			id = fmt.Sprintf("%s#%d", baseID, n)
 		}
 		def.Edges = append(def.Edges, types.SopEdge{ID: id, Source: op.FromID, Target: op.ToID, When: when})
 		return ""
 	case "remove_edge":
+		edgeID := strings.TrimSpace(op.EdgeID)
 		edges := def.Edges[:0]
 		found := false
 		for _, e := range def.Edges {
-			if e.ID == op.EdgeID || (op.FromID != "" && e.Source == op.FromID && e.Target == op.ToID) {
+			match := false
+			if edgeID != "" {
+				match = e.ID == edgeID
+			} else if op.FromID != "" && op.ToID != "" {
+				match = e.Source == op.FromID && e.Target == op.ToID
+			}
+			if match {
 				found = true
 				continue
 			}
@@ -979,6 +996,23 @@ func applyNodeOp(def *types.SopDefinition, op NodeOp, inv Inventory) string {
 	default:
 		return "不认识的指令：" + op.Op
 	}
+}
+
+// sameSopEdgeWhen 判断两条连线的条件是否等价（空串与 success 都表示无条件顺序边；
+// route 标签区分大小写，与引擎匹配口径一致）。
+func sameSopEdgeWhen(a, b string) bool {
+	na, nb := strings.TrimSpace(a), strings.TrimSpace(b)
+	isSuccess := func(s string) bool {
+		return s == "" || strings.EqualFold(s, types.SopEdgeWhenSuccess)
+	}
+	if isSuccess(na) && isSuccess(nb) {
+		return true
+	}
+	if strings.EqualFold(na, types.SopEdgeWhenDefault) && strings.EqualFold(nb, types.SopEdgeWhenDefault) {
+		return true
+	}
+	return strings.HasPrefix(na, types.SopEdgeRoutePrefix) &&
+		strings.HasPrefix(nb, types.SopEdgeRoutePrefix) && na == nb
 }
 
 // reachesNode 判断从 from 沿现有流转边能否到达 target（用于阻止新增连线成环）。

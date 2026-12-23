@@ -30,7 +30,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 496px;
   grid-template-rows: minmax(0, 1fr) auto;
-  height: 100%;
+  // 弹窗高度只由 max-height 封顶、并非确定高度，height:100% 会退化成 auto 撑高网格，
+  // 导致右栏消息区无法收缩出滚动条；改为在 flex 列布局的 body 内 flex:1 撑满剩余高度
+  flex: 1;
   min-height: 0;
   background: var(--sop-card);
 }
@@ -202,18 +204,16 @@
     color: var(--sop-ink-2);
   }
 
-  // 选中块：白卡片 + 1px 发丝线内阴影，不动布局
-  :deep(.t-radio-group__bg-block) {
-    border-radius: var(--app-radius-sm);
-    background-color: var(--sop-card);
+  // 选中块：直接用选中按钮自身画白卡片 + 1px 发丝线内阴影。
+  // 不使用 default-filled 的滑动背景块：它依赖 JS 在弹窗挂载时测量 offsetWidth/offsetLeft，
+  // 弹窗入场过渡或字体未就绪时测量不准，会出现选中块错位/宽度异常的偶发问题。
+  :deep(.t-radio-button.t-is-checked),
+  :deep(.t-radio-button.t-is-checked:hover:not(.t-is-disabled)) {
+    background: var(--sop-card);
+    border: 0;
     box-shadow:
       0 1px 2px color-mix(in srgb, var(--sop-ink) 8%, transparent),
       inset 0 0 0 1px var(--sop-line);
-  }
-
-  :deep(.t-radio-button.t-is-checked),
-  :deep(.t-radio-button.t-is-checked:hover:not(.t-is-disabled)) {
-    background: transparent;
     color: var(--sop-moss);
     font-weight: 600;
   }
@@ -834,7 +834,7 @@
   .sop-create {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto;
-    height: auto;
+    flex: none;
   }
 
   .sop-create-form {

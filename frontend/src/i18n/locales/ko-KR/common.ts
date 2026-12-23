@@ -231,6 +231,21 @@ export default {
     settings: '설정',
     close: '설정 닫기'
   },
+  branding: {
+    systemIcon: '시스템 아이콘',
+    systemIconDescription: '왼쪽 사이드바 상단에 표시되는 시스템 아이콘입니다. 정사각형 이미지를 권장합니다(PNG, JPG, WebP, GIF, SVG, 512KB 이하)',
+    changeIcon: '아이콘 변경',
+    resetIcon: '기본값으로 복원',
+    iconSaved: '시스템 아이콘이 업데이트되었습니다',
+    iconReset: '시스템 아이콘이 기본값으로 복원되었습니다',
+    iconInvalidType: '이미지 파일을 선택해 주세요',
+    iconTooLarge: '이미지 크기는 512KB를 초과할 수 없습니다',
+    iconReadFailed: '이미지를 읽지 못했습니다. 다시 시도해 주세요',
+    systemName: '시스템 이름',
+    systemNameDescription: '왼쪽 사이드바 상단 아이콘 옆에 표시되는 시스템 이름입니다. 비워 두거나 기본 이름 "天禄"을 사용하면 기본값이 유지됩니다',
+    systemNamePlaceholder: '시스템 이름을 입력하세요',
+    resetName: '기본값으로 복원'
+  },
   language: {
     zhCN: '简体中文',
     zhTW: '번체 중국어',
@@ -602,7 +617,7 @@ export default {
     steps: {
       assistant: {
         title: '천록 어시스턴트를 만나보세요',
-        desc: 'WeKnora의 버전, 기능, 설정에 대해 질문할 수 있습니다. 현재 페이지를 바탕으로 사용자의 권한 내에서 에이전트를 만들고, 작업을 예약하고, 지식을 정리할 수도 있습니다.'
+        desc: '{name}의 버전, 기능, 설정에 대해 질문할 수 있습니다. 현재 페이지를 바탕으로 사용자의 권한 내에서 에이전트를 만들고, 작업을 예약하고, 지식을 정리할 수도 있습니다.'
       },
       done: {
         title: '준비 완료',
@@ -626,10 +641,10 @@ export default {
       },
       knowledge: {
         title: '지식 베이스 만들기',
-        desc: '모든 것의 시작점입니다. 문서, 웹페이지, FAQ를 업로드하면 WeKnora가 자동으로 분석하고 색인합니다. 여기를 클릭해 지식 베이스로 이동하세요.'
+        desc: '모든 것의 시작점입니다. 문서, 웹페이지, FAQ를 업로드하면 {name}에서 자동으로 분석하고 색인합니다. 여기를 클릭해 지식 베이스로 이동하세요.'
       },
       welcome: {
-        title: 'WeKnora에 오신 것을 환영합니다',
+        title: '{name}에 오신 것을 환영합니다',
         desc: '몇 단계만으로 지식 베이스, 대화, 에이전트의 핵심 사용법을 안내합니다. \'다음\'을 눌러 시작하세요.'
       }
     }

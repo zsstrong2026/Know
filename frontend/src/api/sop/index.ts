@@ -490,7 +490,7 @@ export interface SopNodeOp {
   node_id?: string;
   node?: Partial<SopNode> & { id: string };
   fields?: Record<string, unknown>;
-  edge?: { source?: string; target?: string; from?: string; to?: string; id?: string };
+  edge?: { source?: string; target?: string; from?: string; to?: string; id?: string; when?: string };
 }
 
 export interface SopTemplate {

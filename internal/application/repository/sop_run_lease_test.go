@@ -10,8 +10,9 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-// 租约过期的运行回收为 failed 时，它的非终态节点必须一并置 cancelled：
+// 租约过期的运行回收为 failed 时，它的非终态节点必须一并收口：
 // 否则运行详情页会一直显示某一步「仍在执行」，而运行本身早已失败。
+// 已开始/等待人工的节点是失败现场（failed + 原因），没轮到的 pending 节点置 cancelled。
 func TestExpireLeasesClosesActiveNodes(t *testing.T) {
 	db := newSopRunTestDB(t)
 	repo := NewSopRunRepo(db)
@@ -44,10 +45,13 @@ func TestExpireLeasesClosesActiveNodes(t *testing.T) {
 	for _, nr := range nodes {
 		byID[nr.NodeID] = nr
 	}
-	for _, id := range []string{"running", "pending", "waiting", "input"} {
-		require.Equal(t, types.SopNodeCancelled, byID[id].Status, "节点 %s 必须收口", id)
+	for _, id := range []string{"running", "waiting", "input"} {
+		require.Equal(t, types.SopNodeFailed, byID[id].Status, "节点 %s 必须收口为失败现场", id)
+		require.Contains(t, byID[id].Error, "租约", "失败节点要带失败原因")
 		require.NotNil(t, byID[id].FinishedAt, "收口的节点要补完成时间")
 	}
+	require.Equal(t, types.SopNodeCancelled, byID["pending"].Status, "未开始的节点不算失败")
+	require.NotNil(t, byID["pending"].FinishedAt, "收口的节点要补完成时间")
 	require.Equal(t, types.SopNodeSucceeded, byID["done"].Status, "已成功的节点保持原结论")
 }
 

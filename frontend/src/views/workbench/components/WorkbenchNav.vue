@@ -2,11 +2,10 @@
   <!-- 工作台二级导航：与原型 tplNav 对齐；顺序固定，不随数据变化 -->
   <aside class="wb-nav" :aria-label="$t('workbench.nav.title')">
     <div class="wb-nav-head">
-      <!-- 品牌区：纸卡上的「墨」字圆环 + 墨匣 + BETA，与设计稿的 .brand 一致 -->
+      <!-- 品牌区：纸卡上的「墨」字圆环 + 墨匣，与设计稿的 .brand 一致 -->
       <div class="wb-brand">
         <span class="wb-brand-mark" aria-hidden="true">墨</span>
         <span class="wb-brand-word">{{ $t('workbench.nav.title') }}</span>
-        <span class="wb-brand-beta">{{ $t('workbench.nav.beta') }}</span>
       </div>
       <!-- 齿轮：工作台设置（二级菜单，不是全局设置，也不是左侧导航项） -->
       <t-dropdown
@@ -436,18 +435,6 @@ function openWorkKb() {
   font-size: var(--app-text-lg);
   letter-spacing: 0.05em;
   color: var(--sop-ink);
-}
-
-.wb-brand-beta {
-  padding: 1px 5px;
-  border: 1px solid color-mix(in srgb, var(--sop-moss) 24%, transparent);
-  border-radius: var(--app-radius-pill);
-  background: var(--sop-moss-tint);
-  color: var(--sop-moss);
-  font-family: var(--sop-mono);
-  font-size: var(--app-text-2xs);
-  letter-spacing: 0.14em;
-  transform: translateY(-1px);
 }
 
 .wb-nav-gear {

@@ -1332,6 +1332,10 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			QA:          sessions,
 			Suspensions: sop.NewSuspensionBridge(broker),
 			Agents:      agents,
+			// 必须显式注入结果槽与登记表：二者为 nil 时执行器判定「未装配提交通道」，
+			// 会跳过读取 submit_node_result，模型提交的门禁结论与 route 分支标签被整体忽略。
+			Results: sopexecutor.DefaultResultSlots(),
+			Submits: sopexecutor.DefaultSubmitBindings(),
 			// 平台智能体跑在沙箱里，任务书里的宿主机工作区路径要靠这层桥映射，
 			// 否则模型写不出产物（沙箱里没有 /sop-workspaces）。
 			Sandbox: service.NewSOPSandboxBridge(

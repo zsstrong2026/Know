@@ -21,7 +21,9 @@
         <div class="chips">
           <span class="chip"><i />{{ t('workbench.todo.group.today') }} {{ stats.today }}</span>
           <span class="chip"><i class="is-over" />{{ t('workbench.todo.overdue') }} {{ stats.overdue }}</span>
-          <span class="chip"><i class="is-week" />P1 {{ p1Count }}</span>
+          <span v-for="item in priorityStats" :key="item.priority" class="chip">
+            <i :class="item.tone" />{{ item.priority }} {{ item.count }}
+          </span>
           <span class="chip"><i class="is-done" />{{ t('workbench.todo.group.done') }} {{ stats.done }}</span>
         </div>
       </div>
@@ -196,7 +198,7 @@
       </div>
     </div>
 
-    <!-- 日历：月视图，按截止日铺事项，P1/P2 用底色区分 -->
+    <!-- 日历：月视图，按截止日铺事项，P0/P1/P2 用底色区分 -->
     <div v-else-if="view === 'calendar'" class="tcal">
       <div class="tcal-head">
         <span class="tcal-month">{{ calendarMonthLabel }}</span>
@@ -205,9 +207,9 @@
           <button type="button" :aria-label="t('workbench.journals.nextMonth')" @click="shiftCalendarMonth(1)">›</button>
         </div>
         <div class="tcal-legend">
+          <em><i class="is-p0" />P0</em>
           <em><i class="is-p1" />P1</em>
           <em><i class="is-p2" />P2</em>
-          <em><i />P3</em>
         </div>
       </div>
       <div class="tcal-week">
@@ -543,10 +545,19 @@ const visibleRows = computed(() => {
   })
 })
 
-/** 未完成的高优事项数：简报里的 P1 胶囊 */
-const p1Count = computed(
-  () => props.rows.filter((row) => !row.done && (row.priority === 'P0' || row.priority === 'P1')).length,
-)
+/** 未完成事项按优先级分档统计：P0 红 / P1 橙 / P2 灰，与优先级选项同口径 */
+const priorityStats = computed(() => {
+  const counts: Record<string, number> = { P0: 0, P1: 0, P2: 0 }
+  for (const row of props.rows) {
+    if (row.done || !(row.priority in counts)) continue
+    counts[row.priority] += 1
+  }
+  return [
+    { priority: 'P0', tone: 'is-p0', count: counts.P0 },
+    { priority: 'P1', tone: 'is-p1', count: counts.P1 },
+    { priority: 'P2', tone: 'is-p2', count: counts.P2 },
+  ]
+})
 
 // ---- 日历视图：月网格，按截止日铺事项 ----
 const calendarMonth = ref(todayISO().slice(0, 7))
@@ -572,9 +583,10 @@ const weekHeads = computed(() => {
 })
 
 function priorityRank(priority: string): number {
-  if (priority === 'P0' || priority === 'P1') return 0
-  if (priority === 'P2') return 1
-  return 2
+  if (priority === 'P0') return 0
+  if (priority === 'P1') return 1
+  if (priority === 'P2') return 2
+  return 3
 }
 
 /** 当月 42 格（6 周，周一开头），格内最多铺 3 条，其余收成 +N */
@@ -920,7 +932,8 @@ const weekDone = computed(() => {
 })
 
 function priorityClass(priority: string): string {
-  if (priority === 'P0' || priority === 'P1') return 'is-p1'
+  if (priority === 'P0') return 'is-p0'
+  if (priority === 'P1') return 'is-p1'
   if (priority === 'P2') return 'is-p2'
   return 'is-p3'
 }
@@ -1017,8 +1030,11 @@ function priorityClass(priority: string): string {
 }
 
 .chip i.is-over { background: var(--sop-amber); }
-.chip i.is-week { background: var(--sop-blue); }
 .chip i.is-done { background: var(--sop-red); }
+/* 优先级胶囊色点：P0 红 / P1 橙 / P2 灰，与事项卡片的优先级配色一致 */
+.chip i.is-p0 { background: var(--sop-red); }
+.chip i.is-p1 { background: var(--sop-amber); }
+.chip i.is-p2 { background: var(--sop-muted); }
 
 /* 统计马赛克：1px 描边拼贴，点一格即按该类筛选 */
 .stats {
@@ -1748,16 +1764,17 @@ function priorityClass(priority: string): string {
   background: currentColor;
 }
 
-.tpri.is-p1 {
+.tpri.is-p0 {
   color: var(--sop-red);
   background: var(--sop-red-bg);
 }
 
-.tpri.is-p2 {
+.tpri.is-p1 {
   color: var(--sop-amber);
   background: var(--sop-amber-bg);
 }
 
+.tpri.is-p2,
 .tpri.is-p3 {
   color: var(--sop-muted);
   background: var(--sop-surface-mute);
@@ -1926,8 +1943,8 @@ function priorityClass(priority: string): string {
     box-shadow: 0 3px 10px -6px rgba(22, 29, 24, 0.4);
   }
 
-  &.is-p1 { border-left-color: var(--sop-red); }
-  &.is-p2 { border-left-color: var(--sop-amber); }
+  &.is-p0 { border-left-color: var(--sop-red); }
+  &.is-p1 { border-left-color: var(--sop-amber); }
   &.is-over { border-left-color: var(--sop-red); }
 
   &.is-done {
@@ -2074,8 +2091,9 @@ function priorityClass(priority: string): string {
     border-radius: var(--app-radius-pill);
     background: var(--sop-line-2);
 
-    &.is-p1 { background: var(--sop-red); }
-    &.is-p2 { background: var(--sop-amber); }
+    &.is-p0 { background: var(--sop-red); }
+    &.is-p1 { background: var(--sop-amber); }
+    &.is-p2 { background: var(--sop-muted); }
   }
 }
 
@@ -2144,13 +2162,13 @@ function priorityClass(priority: string): string {
   white-space: nowrap;
   cursor: pointer;
 
-  &.is-p1 {
+  &.is-p0 {
     background: var(--sop-red-bg);
     border-left-color: var(--sop-red);
     color: var(--sop-red);
   }
 
-  &.is-p2 {
+  &.is-p1 {
     background: var(--sop-amber-bg);
     border-left-color: var(--sop-amber);
     color: var(--sop-amber);
@@ -2383,13 +2401,21 @@ function priorityClass(priority: string): string {
     box-shadow: 0 3px 10px -6px rgba(22, 29, 24, 0.5);
   }
 
-  &.is-p2 {
+  &.is-p0 {
+    border-color: color-mix(in srgb, var(--sop-red) 28%, transparent);
+    border-left-color: var(--sop-red);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
+  }
+
+  &.is-p1 {
     border-color: color-mix(in srgb, var(--sop-amber) 28%, transparent);
     border-left-color: var(--sop-amber);
     background: var(--sop-amber-bg);
     color: var(--sop-amber);
   }
 
+  &.is-p2,
   &.is-p3 {
     border-color: var(--sop-line);
     border-left-color: var(--sop-line-2);

@@ -382,6 +382,7 @@ export default {
       "tabActivity": "Activity",
       "tabAudit": "Audit log",
       "latestRun": "Latest run",
+      "failReason": "Failure reason",
       "noRun": "Not run yet — trigger it from the list",
       "runStatus": "Run status",
       "runProgress": "Progress",
@@ -1184,6 +1185,7 @@ export default {
       "back": "Back to runs",
       "notFound": "Run not found or deleted",
       "loadFailed": "Failed to load the run",
+      "runFailedLine": "Run failed: {reason}",
       "pause": "Pause",
       "paused": "Pause requested",
       "resume": "Resume",
@@ -1694,7 +1696,6 @@ export default {
   "workbench": {
     "nav": {
       "title": "Inkwell",
-      "beta": "BETA",
       "recent": "Recent",
       "insights": "Insights",
       "summaries": "Summaries",

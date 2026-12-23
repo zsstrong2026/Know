@@ -231,6 +231,21 @@ export default {
     settings: '设置',
     close: '关闭设置'
   },
+  branding: {
+    systemIcon: '系统图标',
+    systemIconDescription: '显示在左侧导航顶部的系统图标，建议使用正方形图片（支持 PNG、JPG、WebP、GIF、SVG，不超过 512KB）',
+    changeIcon: '更换图标',
+    resetIcon: '恢复默认',
+    iconSaved: '系统图标已更新',
+    iconReset: '系统图标已恢复默认',
+    iconInvalidType: '请选择图片文件',
+    iconTooLarge: '图片大小不能超过 512KB',
+    iconReadFailed: '读取图片失败，请重试',
+    systemName: '系统名称',
+    systemNameDescription: '显示在左侧导航顶部图标旁的系统名称，留空或使用默认名称「天禄」时保持默认',
+    systemNamePlaceholder: '请输入系统名称',
+    resetName: '恢复默认'
+  },
   language: {
     zhCN: '简体中文',
     zhTW: '繁體中文',
@@ -602,7 +617,7 @@ export default {
     steps: {
       assistant: {
         title: '认识天禄助手',
-        desc: '可以问 WeKnora 的版本、功能和配置，也可以结合当前页面，以你的身份创建智能体、设置定时任务或整理知识。'
+        desc: '可以问 {name} 的版本、功能和配置，也可以结合当前页面，以你的身份创建智能体、设置定时任务或整理知识。'
       },
       done: {
         title: '一切就绪',
@@ -626,10 +641,10 @@ export default {
       },
       knowledge: {
         title: '创建你的知识库',
-        desc: '知识库是一切的起点：上传文档、网页或 FAQ，WeKnora 会自动解析并建立索引。点击这里进入知识库。'
+        desc: '知识库是一切的起点：上传文档、网页或 FAQ，{name} 会自动解析并建立索引。点击这里进入知识库。'
       },
       welcome: {
-        title: '欢迎使用 WeKnora',
+        title: '欢迎使用 {name}',
         desc: '只需几步，带你快速了解知识库、对话与智能体的核心用法。点击「下一步」开始。'
       }
     }

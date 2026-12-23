@@ -96,6 +96,30 @@ func TestClassifyILinkBody(t *testing.T) {
 			wantErr:     true,
 			wantExpired: false,
 		},
+		{
+			// iLink 发送失败时可能只返回 ret:-1，errcode 为 0；不能当作发送成功。
+			name:        "ret -1 with errcode 0 surfaces as error",
+			body:        `{"ret":-1,"errcode":0}`,
+			wantErr:     true,
+			wantExpired: false,
+		},
+		{
+			name:        "ret -1 only surfaces as error",
+			body:        `{"ret":-1}`,
+			wantErr:     true,
+			wantExpired: false,
+		},
+		{
+			name:        "ret -14 means token expired",
+			body:        `{"ret":-14,"errmsg":"session timeout"}`,
+			wantErr:     true,
+			wantExpired: true,
+		},
+		{
+			name:    "ret 0 errcode 0 is success",
+			body:    `{"ret":0,"errcode":0,"errmsg":"ok"}`,
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {

@@ -510,6 +510,31 @@
   border-top: 1px dashed var(--sop-line-2);
 }
 
+// 失败原因：浅朱红底，与运行详情页报错行同一视觉口径
+.sop-run-error {
+  display: flex;
+  align-items: baseline;
+  gap: var(--app-space-2);
+  padding: 6px 10px;
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-red-bg);
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+
+  .k {
+    flex: 0 0 auto;
+    color: var(--sop-red);
+    font-family: var(--sop-mono);
+    font-size: var(--app-text-2xs);
+    letter-spacing: 0.04em;
+  }
+
+  .v {
+    color: var(--sop-ink-2);
+    word-break: break-word;
+  }
+}
+
 .sop-retry-foot {
   display: flex;
   justify-content: flex-end;

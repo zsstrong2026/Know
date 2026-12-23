@@ -305,6 +305,8 @@ type slotQA struct {
 	put   bool
 	// putOnCall 指定在第几次调用（1 起）提交结果；0 表示 put 为 true 时每次都提交。
 	putOnCall int
+	// route 是提交结果时附带的分支标签。
+	route string
 }
 
 func (s *slotQA) AgentQA(_ context.Context, req *types.QARequest, bus *event.EventBus) error {
@@ -318,14 +320,14 @@ func (s *slotQA) AgentQA(_ context.Context, req *types.QARequest, bus *event.Eve
 		if key == "" {
 			key = "r1/n1/1"
 		}
-		s.slots.Put(key, SubmitResult{GateResult: types.SopGateRework, GateReason: "缺少测试", Output: "改后正文"})
+		s.slots.Put(key, SubmitResult{GateResult: types.SopGateRework, GateReason: "缺少测试", Output: "改后正文", Route: s.route})
 	}
 	return nil
 }
 
 func TestAgentProviderPrefersSubmittedResult(t *testing.T) {
 	slots := NewResultSlots()
-	qa := &slotQA{slots: slots, put: true}
+	qa := &slotQA{slots: slots, put: true, route: "feasible"}
 	p := NewAgentProvider(AgentDeps{QA: qa, Sessions: &stubSessions{}, Messages: &stubMessages{}, Results: slots})
 	tb := TaskBook{RunID: "r1", NodeID: "n1", NodeName: "实现", Prompt: "p", Role: &types.CustomAgent{}, Attempt: 1}
 	res, err := p.Execute(context.Background(), tb, ExecOptions{})
@@ -333,6 +335,7 @@ func TestAgentProviderPrefersSubmittedResult(t *testing.T) {
 	require.Equal(t, types.SopGateRework, res.GateResult)
 	require.Equal(t, "缺少测试", res.GateReason)
 	require.Equal(t, "改后正文", res.Output)
+	require.Equal(t, "feasible", res.Route, "模型提交的分支标签必须透传给引擎")
 	require.Len(t, qa.calls, 1, "提交了结果就不该追问")
 }
 

@@ -6,6 +6,7 @@ import type { TenantInfo as TenantInfoFromAPI } from '@/api/tenant'
 import i18n from '@/i18n'
 import { reloadFontFromStorage } from '@/composables/useFont'
 import { reloadThemeFromStorage } from '@/composables/useTheme'
+import { reloadBrandingFromStorage } from '@/composables/useBranding'
 import { safeRemoveItem, userKey } from '@/composables/preferenceStorage'
 import { resetMigrationLatch } from '@/composables/preferenceStorage'
 import { BUILTIN_QUICK_ANSWER_ID } from '@/api/agent'
@@ -29,6 +30,7 @@ function reloadUserPreferences() {
   resetMigrationLatch()
   reloadFontFromStorage()
   reloadThemeFromStorage()
+  reloadBrandingFromStorage()
 }
 
 export const useAuthStore = defineStore('auth', () => {

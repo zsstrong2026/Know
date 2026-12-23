@@ -75,7 +75,7 @@
           </div>
         </div>
 
-        <!-- 优先级：默认 P2 重要，选中项按 P1/P2/P3 各自配色 -->
+        <!-- 优先级：与事项库一致，P0 紧急（红）/ P1 重要（橙）/ P2 常规（灰），默认 P1 -->
         <div class="nt-fld">
           <span class="nt-k">优先级</span>
           <div class="nt-opts">
@@ -140,16 +140,16 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const PRIORITIES = [
-  { value: 'P1', label: 'P1 紧急' },
-  { value: 'P2', label: 'P2 重要' },
-  { value: 'P3', label: 'P3 常规' },
+  { value: 'P0', label: 'P0 紧急' },
+  { value: 'P1', label: 'P1 重要' },
+  { value: 'P2', label: 'P2 常规' },
 ] as const
 
 const title = ref('')
 const note = ref('')
 const startIso = ref('')
 const dueIso = ref('')
-const priority = ref<'P1' | 'P2' | 'P3'>('P2')
+const priority = ref<'P0' | 'P1' | 'P2'>('P1')
 const continueNext = ref(false)
 const titleError = ref(false)
 const submitting = ref(false)
@@ -165,7 +165,7 @@ function resetAll() {
   resetKeepContext()
   startIso.value = ''
   dueIso.value = props.defaultDue ?? ''
-  priority.value = 'P2'
+  priority.value = 'P1'
   continueNext.value = false
 }
 
@@ -494,16 +494,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     font-weight: 500;
   }
 
-  &.is-p1.is-on {
+  &.is-p0.is-on {
     border-color: color-mix(in srgb, var(--sop-red) 35%, transparent);
     background: var(--sop-red-bg);
     color: var(--sop-red);
   }
 
-  &.is-p2.is-on {
+  &.is-p1.is-on {
     border-color: color-mix(in srgb, var(--sop-amber) 35%, transparent);
     background: var(--sop-amber-bg);
     color: var(--sop-amber);
+  }
+
+  &.is-p2.is-on {
+    border-color: color-mix(in srgb, var(--sop-muted) 35%, transparent);
+    background: var(--sop-surface-mute);
+    color: var(--sop-muted);
   }
 }
 

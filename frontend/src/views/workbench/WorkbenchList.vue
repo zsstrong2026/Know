@@ -640,20 +640,18 @@ const statCounts = computed(() => {
   return counts
 })
 
-/** 类型分布：文档 / 画布 / To-do，文档与画布按当前查看模式区分。 */
+/** 类型分布：文档 / 画布（To-do 不在简报里统计），按当前查看模式区分。 */
 const kindChips = computed(() => {
   let page = 0
   let canvas = 0
-  let table = 0
   for (const item of store.items) {
-    if (item.kind === 'database') table += 1
-    else if ((item.current_mode ?? 'edgeless') === 'page') page += 1
+    if (item.kind === 'database') continue
+    if ((item.current_mode ?? 'edgeless') === 'page') page += 1
     else canvas += 1
   }
   return [
     { key: 'page', label: t('workbench.item.document'), count: page },
     { key: 'canvas', label: t('workbench.item.canvas'), count: canvas },
-    { key: 'table', label: t('workbench.item.database'), count: table },
   ]
 })
 

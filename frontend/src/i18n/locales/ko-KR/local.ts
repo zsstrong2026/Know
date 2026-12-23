@@ -682,6 +682,7 @@ export default {
       "tabActivity": "활동",
       "tabAudit": "감사 로그",
       "latestRun": "최근 실행",
+      "failReason": "실패 원인",
       "noRun": "아직 실행되지 않았습니다. 목록에서 실행하세요",
       "runStatus": "실행 상태",
       "runProgress": "진행률",
@@ -1484,6 +1485,7 @@ export default {
       "back": "실행 기록으로",
       "notFound": "실행을 찾을 수 없습니다",
       "loadFailed": "실행을 불러오지 못했습니다",
+      "runFailedLine": "실행 실패: {reason}",
       "pause": "일시정지",
       "paused": "일시정지를 요청했습니다",
       "resume": "재개",
@@ -1994,7 +1996,6 @@ export default {
   "workbench": {
     "nav": {
       "title": "인크웰",
-      "beta": "BETA",
       "recent": "최근",
       "insights": "인사이트",
       "meetings": "에코",

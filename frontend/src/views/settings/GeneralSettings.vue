@@ -123,6 +123,44 @@
         </div>
       </div>
 
+      <!-- 系统图标 -->
+      <div class="setting-row">
+        <div class="setting-info">
+          <label>{{ $t('branding.systemIcon') }}</label>
+          <p class="desc">{{ $t('branding.systemIconDescription') }}</p>
+        </div>
+        <div class="setting-control">
+          <div class="brand-preview" :class="{ 'brand-preview--custom': customIcon }">
+            <img v-if="customIcon" :src="customIcon" :alt="$t('branding.systemIcon')">
+            <img v-else class="brand-preview__default" src="@/assets/img/weknora-animated.gif" alt="">
+          </div>
+          <input ref="iconInputRef" type="file" class="brand-file-input"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" @change="handleIconFileChange">
+          <t-button theme="default" variant="outline" size="small" @click="pickIconFile">
+            {{ $t('branding.changeIcon') }}
+          </t-button>
+          <t-button v-if="customIcon" theme="default" variant="text" size="small" @click="handleResetIcon">
+            {{ $t('branding.resetIcon') }}
+          </t-button>
+        </div>
+      </div>
+
+      <!-- 系统名称 -->
+      <div class="setting-row">
+        <div class="setting-info">
+          <label>{{ $t('branding.systemName') }}</label>
+          <p class="desc">{{ $t('branding.systemNameDescription') }}</p>
+        </div>
+        <div class="setting-control">
+          <t-input v-model="localSystemName" style="width: 280px;" :maxlength="SYSTEM_NAME_MAX_LENGTH"
+            :placeholder="$t('branding.systemNamePlaceholder')" @change="handleSystemNameChange"
+            @enter="handleSystemNameChange" />
+          <t-button v-if="customName" theme="default" variant="text" size="small" @click="handleResetName">
+            {{ $t('branding.resetName') }}
+          </t-button>
+        </div>
+      </div>
+
       <HostApprovalDefaultSetting v-if="authStore.isLiteMode" />
 
       <!-- 自动下载更新开关 (Lite edition only) -->
@@ -149,6 +187,7 @@ import { normalizeMainLocale, setI18nLanguage } from '@/i18n'
 import { useSettingsStore } from '@/stores/settings'
 import { useAuthStore } from '@/stores/auth'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
+import { useBranding, SYSTEM_NAME_MAX_LENGTH } from '@/composables/useBranding'
 import HostApprovalDefaultSetting from './components/HostApprovalDefaultSetting.vue'
 import {
   useFont,
@@ -166,6 +205,15 @@ const settingsStore = useSettingsStore()
 const authStore = useAuthStore()
 const { currentTheme, setTheme } = useTheme()
 const {
+  customIcon,
+  customName,
+  systemName,
+  setSystemIcon,
+  resetSystemIcon,
+  setSystemName,
+  resetSystemName,
+} = useBranding()
+const {
   currentSans,
   currentMono,
   currentSize,
@@ -180,6 +228,8 @@ const localTheme = ref<ThemeMode>(currentTheme.value)
 const localSansFont = ref<FontKey>(currentSans.value)
 const localMonoFont = ref<MonoFontKey>(currentMono.value)
 const localFontSize = ref<FontSizeKey>(currentSize.value)
+const localSystemName = ref(systemName.value)
+const iconInputRef = ref<HTMLInputElement | null>(null)
 
 // Keep the form in sync if preferences change externally (e.g. on user switch).
 watch(locale, (val) => { if (val) localLanguage.value = val })
@@ -187,6 +237,57 @@ watch(currentTheme, (val) => { localTheme.value = val })
 watch(currentSans, (val) => { localSansFont.value = val })
 watch(currentMono, (val) => { localMonoFont.value = val })
 watch(currentSize, (val) => { localFontSize.value = val })
+watch(systemName, (val) => { localSystemName.value = val })
+
+// 系统图标：仅接受常见图片格式，限制 512KB，转为 data URL 存入本地偏好
+const MAX_ICON_FILE_SIZE = 512 * 1024
+const ACCEPTED_ICON_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml']
+
+const pickIconFile = () => {
+  iconInputRef.value?.click()
+}
+
+const handleIconFileChange = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  // 清空 value，允许重复选择同一文件
+  input.value = ''
+  if (!file) return
+  if (!ACCEPTED_ICON_TYPES.includes(file.type)) {
+    MessagePlugin.error(t('branding.iconInvalidType'))
+    return
+  }
+  if (file.size > MAX_ICON_FILE_SIZE) {
+    MessagePlugin.error(t('branding.iconTooLarge'))
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    if (typeof reader.result === 'string' && setSystemIcon(reader.result)) {
+      MessagePlugin.success(t('branding.iconSaved'))
+    } else {
+      MessagePlugin.error(t('branding.iconReadFailed'))
+    }
+  }
+  reader.onerror = () => MessagePlugin.error(t('branding.iconReadFailed'))
+  reader.readAsDataURL(file)
+}
+
+const handleResetIcon = () => {
+  resetSystemIcon()
+  MessagePlugin.success(t('branding.iconReset'))
+}
+
+// 失焦/回车时提交；提交后回写归一化后的名称（空值或默认名称会回退为「天禄」）
+const handleSystemNameChange = () => {
+  setSystemName(localSystemName.value)
+  localSystemName.value = systemName.value
+}
+
+const handleResetName = () => {
+  resetSystemName()
+  localSystemName.value = systemName.value
+}
 
 const sansFontOptions = computed<{ value: FontKey; label: string; preview: string }[]>(() =>
   visibleSansKeys().map((key) => ({
@@ -325,6 +426,40 @@ const handleFontSizeChange = (val: FontSizeKey) => {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+}
+
+.brand-preview {
+  width: 108px;
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+
+  img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+
+  // 自定义图标：方形描边预览框
+  &--custom {
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: var(--app-radius-sm);
+    background: var(--td-bg-color-container);
+  }
+}
+
+// 深色模式下默认 Logo 需反色，自定义图标保持原色
+:global(html[theme-mode="dark"]) .brand-preview__default {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.brand-file-input {
+  display: none;
 }
 
 .font-preview {

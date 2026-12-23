@@ -109,6 +109,10 @@
             </t-button>
           </div>
           <div v-if="latestRun?.status === 'failed'" class="sop-retry">
+            <div v-if="latestRunError" class="sop-run-error">
+              <span class="k">{{ $t('sop.drawer.failReason') }}</span>
+              <span class="v">{{ latestRunError }}</span>
+            </div>
             <textarea
               v-model="retryContext"
               class="sop-textarea"
@@ -684,7 +688,7 @@ const store = useSopStore();
 
 const item = ref<(SopItem & Partial<SopItemWithDerived>) | null>(null);
 
-// 发起会议：跳回会议室并预填事项上下文；description 截断避免查询串过长。
+// 发起会议：跳回会议室并预填事项上下文；长描述走路由 state，避免塞进 URL 查询串被截断。
 function startMeeting() {
   const it = item.value;
   if (!it) return;
@@ -692,9 +696,11 @@ function startMeeting() {
     name: 'meetingList',
     query: {
       title: it.title,
-      description: (it.description || '').slice(0, 300),
       source_kind: 'sop_item',
       source_id: it.id,
+    },
+    state: {
+      meetingPrefillDescription: it.description || '',
     },
   });
 }
@@ -704,6 +710,7 @@ const runNodeNames = ref<Record<string, string>>({});
 const artifacts = ref<SopArtifact[]>([]);
 const latestRunId = ref('');
 const latestRunStatus = ref('');
+const latestRunError = ref('');
 const clarifications = ref<SopItemClarification[]>([]);
 const businessActivities = ref<SopItemActivity[]>([]);
 const auditActivities = ref<SopItemActivity[]>([]);
@@ -1032,6 +1039,7 @@ async function load() {
   outcomeForm.summary = String(detail.outcome?.summary || '');
   latestRunId.value = detail.last_run_id || '';
   latestRunStatus.value = '';
+  latestRunError.value = '';
   nodeRuns.value = [];
   artifacts.value = [];
   sessions.value = [];
@@ -1048,6 +1056,7 @@ async function load() {
       nodeRuns.value = run.node_runs || [];
       artifacts.value = run.artifacts || [];
       latestRunStatus.value = run.run.status;
+      latestRunError.value = run.run.error || '';
       // 快照里带节点名：执行进展用可读名展示，取不到才退回节点 id。
       const names: Record<string, string> = {};
       for (const node of run.run.workflow_snapshot?.nodes || []) {

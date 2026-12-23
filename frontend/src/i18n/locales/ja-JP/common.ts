@@ -90,15 +90,15 @@ export default {
     steps: {
       assistant: {
         title: '天禄アシスタントのご紹介',
-        desc: 'WeKnora のバージョン、機能、設定について質問できます。現在のページをもとに、あなたの権限でエージェントの作成、定期タスクの設定、ナレッジの整理も行えます。'
+        desc: '{name} のバージョン、機能、設定について質問できます。現在のページをもとに、あなたの権限でエージェントの作成、定期タスクの設定、ナレッジの整理も行えます。'
       },
       welcome: {
-        title: 'WeKnoraへようこそ',
+        title: '{name}へようこそ',
         desc: '数ステップでナレッジベース、チャット、エージェントの使い方をご紹介します。「次へ」をクリックして開始してください。'
       },
       knowledge: {
         title: 'ナレッジベースを作成',
-        desc: 'すべてはここから始まります。ドキュメント、Webページ、FAQをアップロードすると、WeKnoraが自動で解析してインデックスを作成します。ここをクリックしてナレッジベースを開いてください。'
+        desc: 'すべてはここから始まります。ドキュメント、Webページ、FAQをアップロードすると、{name}が自動で解析してインデックスを作成します。ここをクリックしてナレッジベースを開いてください。'
       },
       chat: {
         title: 'AIチャットを開始',
@@ -486,6 +486,21 @@ export default {
     description: '言語や外観などの基本オプションを設定します',
     settings: '設定',
     close: '設定を閉じる'
+  },
+  branding: {
+    systemIcon: 'システムアイコン',
+    systemIconDescription: '左サイドバー上部に表示されるシステムアイコンです。正方形の画像を推奨します（PNG、JPG、WebP、GIF、SVG、512KB 以内）',
+    changeIcon: 'アイコンを変更',
+    resetIcon: 'デフォルトに戻す',
+    iconSaved: 'システムアイコンを更新しました',
+    iconReset: 'システムアイコンをデフォルトに戻しました',
+    iconInvalidType: '画像ファイルを選択してください',
+    iconTooLarge: '画像サイズは 512KB 以内にしてください',
+    iconReadFailed: '画像の読み込みに失敗しました。もう一度お試しください',
+    systemName: 'システム名',
+    systemNameDescription: '左サイドバー上部のアイコン横に表示されるシステム名です。空欄またはデフォルト名「天禄」の場合はデフォルトのままです',
+    systemNamePlaceholder: 'システム名を入力',
+    resetName: 'デフォルトに戻す'
   },
   theme: {
     theme: 'テーマ',

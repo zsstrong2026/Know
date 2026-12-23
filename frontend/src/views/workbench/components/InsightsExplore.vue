@@ -506,9 +506,9 @@
               <label>
                 优先级
                 <select v-model="row.priority">
-                  <option value="P1">P1 紧急</option>
-                  <option value="P2">P2 重要</option>
-                  <option value="P3">P3 常规</option>
+                  <option value="P0">P0 紧急</option>
+                  <option value="P1">P1 重要</option>
+                  <option value="P2">P2 常规</option>
                 </select>
               </label>
             </div>
@@ -1101,7 +1101,7 @@ function openTodoModal() {
         title: item.name,
         note: `来自「个性探索 · ${dir.name}」 · ${tail}`,
         due: isGrowth ? todayIso() : '',
-        priority: 'P2',
+        priority: 'P1',
       })
     })
   })

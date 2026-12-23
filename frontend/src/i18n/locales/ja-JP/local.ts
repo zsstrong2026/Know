@@ -382,6 +382,7 @@ export default {
       "tabActivity": "アクティビティ",
       "tabAudit": "操作ログ",
       "latestRun": "最新の実行",
+      "failReason": "失敗原因",
       "noRun": "未実行です。一覧の操作から実行してください",
       "runStatus": "実行ステータス",
       "runProgress": "進捗",
@@ -1184,6 +1185,7 @@ export default {
       "back": "実行履歴へ",
       "notFound": "実行が見つかりません",
       "loadFailed": "実行の読み込みに失敗しました",
+      "runFailedLine": "実行失敗：{reason}",
       "pause": "一時停止",
       "paused": "一時停止を要求しました",
       "resume": "再開",
@@ -1694,7 +1696,6 @@ export default {
   "workbench": {
     "nav": {
       "title": "インクウェル",
-      "beta": "BETA",
       "recent": "最近",
       "insights": "インサイト",
       "meetings": "エコー",

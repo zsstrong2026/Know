@@ -90,15 +90,15 @@ export default {
     steps: {
       assistant: {
         title: 'Meet the Tianlu Assistant',
-        desc: 'Ask about WeKnora versions, features and setup. Using the current page as context, the assistant can create agents, schedule tasks and organize knowledge on your behalf, within your permissions.'
+        desc: 'Ask about {name} versions, features and setup. Using the current page as context, the assistant can create agents, schedule tasks and organize knowledge on your behalf, within your permissions.'
       },
       welcome: {
-        title: 'Welcome to WeKnora',
+        title: 'Welcome to {name}',
         desc: 'A few quick steps to get you familiar with knowledge bases, chat and agents. Click "Next" to begin.'
       },
       knowledge: {
         title: 'Create your knowledge base',
-        desc: 'Everything starts here: upload documents, web pages or FAQs and WeKnora parses and indexes them automatically. Click here to open knowledge bases.'
+        desc: 'Everything starts here: upload documents, web pages or FAQs and {name} parses and indexes them automatically. Click here to open knowledge bases.'
       },
       chat: {
         title: 'Start an AI chat',
@@ -486,6 +486,21 @@ export default {
     description: 'Configure language, appearance and other basic options',
     settings: 'Settings',
     close: 'Close Settings'
+  },
+  branding: {
+    systemIcon: 'System Icon',
+    systemIconDescription: 'The system icon shown at the top of the left sidebar. A square image is recommended (PNG, JPG, WebP, GIF or SVG, up to 512KB)',
+    changeIcon: 'Change Icon',
+    resetIcon: 'Reset to Default',
+    iconSaved: 'System icon updated',
+    iconReset: 'System icon reset to default',
+    iconInvalidType: 'Please choose an image file',
+    iconTooLarge: 'Image size cannot exceed 512KB',
+    iconReadFailed: 'Failed to read the image, please try again',
+    systemName: 'System Name',
+    systemNameDescription: 'The system name shown next to the icon at the top of the left sidebar. Leave empty or use the default name "天禄" to keep the default',
+    systemNamePlaceholder: 'Enter system name',
+    resetName: 'Reset to Default'
   },
   theme: {
     theme: 'Theme',

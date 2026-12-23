@@ -682,6 +682,7 @@ export default {
       "tabActivity": "Активность",
       "tabAudit": "Журнал операций",
       "latestRun": "Последний запуск",
+      "failReason": "Причина сбоя",
       "noRun": "Не запускалась — запустите из списка",
       "runStatus": "Статус запуска",
       "runProgress": "Прогресс",
@@ -1484,6 +1485,7 @@ export default {
       "back": "К списку запусков",
       "notFound": "Запуск не найден",
       "loadFailed": "Не удалось загрузить запуск",
+      "runFailedLine": "Запуск завершён с ошибкой: {reason}",
       "pause": "Пауза",
       "paused": "Запрошена пауза",
       "resume": "Продолжить",
@@ -1994,7 +1996,6 @@ export default {
   "workbench": {
     "nav": {
       "title": "Чернильница",
-      "beta": "BETA",
       "recent": "Недавние",
       "insights": "Инсайты",
       "meetings": "Эхо",

@@ -65,10 +65,10 @@ import ProjectCreateModal from './components/ProjectCreateModal.vue';
 
 const tabs = [
   { key: 'items', name: 'sopItems', labelKey: 'sop.shell.tabItems' },
-  { key: 'templates', name: 'sopTemplates', labelKey: 'sop.shell.tabTemplates' },
   { key: 'runs', name: 'sopRuns', labelKey: 'sop.shell.tabRuns' },
   { key: 'approvals', name: 'sopApprovals', labelKey: 'sop.shell.tabApprovals' },
   { key: 'tasks', name: 'sopTasks', labelKey: 'sop.shell.tabTasks' },
+  { key: 'templates', name: 'sopTemplates', labelKey: 'sop.shell.tabTemplates' },
 ] as const;
 
 const router = useRouter();

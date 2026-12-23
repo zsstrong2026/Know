@@ -3,7 +3,17 @@
         <!-- 展开时：Logo + 搜索/折叠按钮同行 -->
         <div class="logo_row" v-if="!uiStore.sidebarCollapsed">
             <div class="logo_box" @click="router.push('/platform/knowledge-bases')" style="cursor: pointer;">
-                <img class="logo" src="@/assets/img/weknora-animated.gif" alt="天禄">
+                <!-- 自定义系统品牌：自定义图标（未设置时裁切默认动图的图标部分）+ 系统名称 -->
+                <template v-if="hasCustomBranding">
+                    <span class="brand-custom">
+                        <img v-if="customIcon" class="brand-icon" :src="customIcon" :alt="systemName">
+                        <span v-else class="brand-icon-default">
+                            <img class="logo" src="@/assets/img/weknora-animated.gif" alt="">
+                        </span>
+                        <span class="brand-name" :title="systemName">{{ systemName }}</span>
+                    </span>
+                </template>
+                <img v-else class="logo" src="@/assets/img/weknora-animated.gif" :alt="systemName">
                 <sup v-if="isLiteEdition" class="lite-badge">Lite</sup>
             </div>
             <div class="logo_actions">
@@ -272,6 +282,7 @@ import {
     shouldShowSessionSourceFilter,
 } from './sessionSidebarSourceFilter';
 import { logout as logoutApi } from '@/api/auth';
+import { useBranding } from '@/composables/useBranding';
 import { useMenuStore } from '@/stores/menu';
 import { useSettingsStore } from '@/stores/settings';
 import { useSessionActivityStore } from '@/stores/sessionActivity';
@@ -396,6 +407,7 @@ type MenuItem = { title: string; icon: string; path: string; childrenPath?: stri
 const { menuArr, visibleMenuArr } = storeToRefs(usemenuStore);
 let activeSubmenu = ref<string>('');
 const isLiteEdition = ref(false);
+const { customIcon, systemName, hasCustomBranding } = useBranding();
 
 // 批量管理状态
 const batchMode = ref(false)
@@ -1453,6 +1465,50 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
         .logo {
             width: 108px;
             height: auto;
+        }
+
+        // 自定义系统品牌：图标 + 名称横向排布
+        .brand-custom {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .brand-icon {
+            width: 28px;
+            height: 28px;
+            flex: none;
+            object-fit: contain;
+            border-radius: var(--app-radius-sm);
+        }
+
+        // 未自定义图标但改了名称时，仅裁切展示默认动图左侧的图标部分
+        .brand-icon-default {
+            width: 36px;
+            height: 28px;
+            flex: none;
+            display: flex;
+            align-items: center;
+            overflow: hidden;
+
+            .logo {
+                width: auto;
+                height: 28px;
+                max-width: none;
+            }
+        }
+
+        .brand-name {
+            min-width: 0;
+            color: var(--td-text-color-primary);
+            font-size: 18px;
+            font-weight: 700;
+            line-height: 1.2;
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .lite-badge {

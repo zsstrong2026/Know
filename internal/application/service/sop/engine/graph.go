@@ -310,6 +310,21 @@ func ValidateDefinitionWithSelf(def *types.SopDefinition, selfTemplateID string,
 		errs = append(errs, fmt.Sprintf("流程里存在循环依赖（%s），请去掉一条连线", strings.Join(names, "→")))
 	}
 
+	// 连线 id 必须唯一：同一对节点间并存多条条件边时若撞 id，前端画布会合并成一条，
+	// 选中/编辑/删除都会串到别的边上。
+	edgeIDs := map[string]bool{}
+	for _, e := range def.Edges {
+		id := strings.TrimSpace(e.ID)
+		if id == "" {
+			continue
+		}
+		if edgeIDs[id] {
+			errs = append(errs, fmt.Sprintf("连线编号「%s」重复，请检查同一对步骤之间的多条分支连线", id))
+			break
+		}
+		edgeIDs[id] = true
+	}
+
 	// 条件路由边与汇合策略：when 只认空/success/route:<标签>/default；
 	// 同一上游的 default 最多一条、route 标签不得重复。
 	defaultBySource := map[string]string{}

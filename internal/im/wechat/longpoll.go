@@ -147,11 +147,12 @@ func (c *LongPollClient) poll(ctx context.Context) error {
 	}
 
 	// Token expired
-	if result.ErrCode == -14 {
+	if result.ErrCode == -14 || result.Ret == -14 {
 		return ErrTokenExpired
 	}
 
-	if result.Ret != 0 && result.ErrCode != 0 {
+	// ret 与 errcode 任一非 0 都算失败：iLink 可能只返回 ret:-1，忽略会静默吞掉轮询错误。
+	if result.Ret != 0 || result.ErrCode != 0 {
 		return fmt.Errorf("getupdates error: ret=%d errcode=%d msg=%s", result.Ret, result.ErrCode, result.ErrMsg)
 	}
 

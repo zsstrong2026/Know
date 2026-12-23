@@ -151,3 +151,23 @@ func TestValidateRoutingConfig(t *testing.T) {
 	require.Contains(t, joined, "多条默认分支连线")
 	require.Contains(t, joined, "不认识")
 }
+
+// 同一对节点间的多条条件边必须各有唯一 id，撞 id 会让前端画布合并边、编辑串线。
+func TestValidateDuplicateEdgeIDs(t *testing.T) {
+	def := types.SopDefinition{
+		Nodes: []types.SopNode{
+			{ID: "a", Type: types.SopNodeTypeScript, Script: "echo a"},
+			{ID: "b", Type: types.SopNodeTypeScript, Script: "echo b"},
+		},
+		Edges: []types.SopEdge{
+			{ID: "a->b", Source: "a", Target: "b", When: "route:x"},
+			{ID: "a->b", Source: "a", Target: "b", When: "default"},
+		},
+	}
+	errs := ValidateDefinition(&def, true)
+	joined := ""
+	for _, e := range errs {
+		joined += e + "\n"
+	}
+	require.Contains(t, joined, "连线编号「a->b」重复")
+}

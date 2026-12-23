@@ -380,8 +380,9 @@
               >
                 {{ $t('sop.create.tpl.bindTemplate') }}
               </t-button>
+              <!-- 需要介入分两种：运行失败才叫「处理失败」；等待审批/补充输入只是待人工确认，按原型显示「查看运行」 -->
               <t-button
-                v-else-if="row.item.exec_state === 'intervene'"
+                v-else-if="row.item.exec_state === 'intervene' && row.item.last_run_status === 'failed'"
                 size="small"
                 variant="outline"
                 class="sop-act sop-act--danger"
@@ -390,7 +391,7 @@
                 {{ $t('sop.items.actionHandleFailure') }}
               </t-button>
               <t-button
-                v-else-if="row.item.exec_state === 'running' || row.item.exec_state === 'pr'"
+                v-else-if="row.item.exec_state === 'intervene' || row.item.exec_state === 'running' || row.item.exec_state === 'pr'"
                 size="small"
                 variant="outline"
                 class="sop-act"

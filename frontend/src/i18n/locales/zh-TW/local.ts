@@ -682,6 +682,7 @@ export default {
       "tabActivity": "活動",
       "tabAudit": "操作日誌",
       "latestRun": "最近一次執行",
+      "failReason": "失敗原因",
       "noRun": "尚未執行 · 到列表操作欄觸發",
       "runStatus": "執行狀態",
       "runProgress": "進度",
@@ -1484,6 +1485,7 @@ export default {
       "back": "返回執行紀錄",
       "notFound": "執行不存在或已被刪除",
       "loadFailed": "載入執行失敗，請稍後再試",
+      "runFailedLine": "執行失敗：{reason}",
       "pause": "暫停",
       "paused": "已請求暫停",
       "resume": "恢復",
@@ -1994,7 +1996,6 @@ export default {
   "workbench": {
     "nav": {
       "title": "墨匣",
-      "beta": "BETA",
       "recent": "最近",
       "insights": "洞察",
       "meetings": "回聲",

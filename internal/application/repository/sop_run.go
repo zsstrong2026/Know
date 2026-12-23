@@ -485,12 +485,25 @@ func (r *SopRunRepo) ExpireLeasesWithRuns(
 	}
 	// 1c. 未带取消标记的过期行也要先收口节点：运行马上被判 failed，非终态节点
 	// 若留在 running/pending，详情页会一直显示「仍在执行」。
+	// 已开始/等待人工的节点是失败现场，置 failed 并写入回收原因（详情页红框 + 失败原因）；
+	// 还没轮到的 pending 节点没跑过，不算失败，置 cancelled。
 	if err := db.Model(&types.SopNodeRun{}).
 		Where("run_id IN (?)", expired().Where("cancel_requested = ?", false).Select("id")).
 		Where("status IN ?", []string{
-			types.SopNodePending, types.SopNodeRunning,
-			types.SopNodeWaitingApproval, types.SopNodePendingInput,
+			types.SopNodeRunning, types.SopNodeWaitingApproval, types.SopNodePendingInput,
 		}).
+		Updates(map[string]any{
+			"status":      types.SopNodeFailed,
+			"error":       sopLeaseExpiredError,
+			"gate_reason": sopLeaseExpiredError,
+			"finished_at": now,
+			"updated_at":  now,
+		}).Error; err != nil {
+		return 0, nil, err
+	}
+	if err := db.Model(&types.SopNodeRun{}).
+		Where("run_id IN (?)", expired().Where("cancel_requested = ?", false).Select("id")).
+		Where("status = ?", types.SopNodePending).
 		Updates(map[string]any{
 			"status":      types.SopNodeCancelled,
 			"finished_at": now,
