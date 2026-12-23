@@ -510,8 +510,8 @@ onUnmounted(stopPolling)
           <div v-if="activeRun" class="panel">
             <CompileTaskCard :run="activeRun" @cancel="cancelRun" />
           </div>
-          <div class="panel hint">
-            <div class="hint-title">使用流程</div>
+          <details class="panel hint">
+            <summary class="hint-title">使用流程</summary>
             <ol>
               <li>在右侧添加文档型知识库引用（文档 / 文件夹 / 文档 ID）。</li>
               <li>输入业务目标，生成 Schema 提案。</li>
@@ -519,7 +519,7 @@ onUnmounted(stopPolling)
               <li>在实例审阅中编辑草稿、通过或驳回，再发布实例。</li>
               <li>发布后可导出 ZIP / JSON / YAML / TTL，或生成轻量 Skill 指令包。</li>
             </ol>
-          </div>
+          </details>
         </template>
         <div v-else class="panel hint">
           <div class="hint-title">组织共享空间（只读）</div>
@@ -602,37 +602,40 @@ onUnmounted(stopPolling)
       <section class="col right">
         <div class="panel">
           <div class="panel-title">引用知识</div>
-          <div v-if="!isSharedSpace" class="source-form">
-            <select v-model="sourceForm.kbId" class="input select full">
-              <option value="">选择文档型知识库</option>
-              <option v-for="kb in documentKbs" :key="kb.id" :value="kb.id">{{ kb.name }}</option>
-            </select>
-            <div class="source-row">
-              <select v-model="sourceForm.scopeType" class="input select">
-                <option value="kb">整个知识库</option>
-                <option value="folder">文件夹路径</option>
-                <option value="knowledge">文档 ID</option>
-                <option value="wiki">Wiki 页面/目录</option>
+          <details v-if="!isSharedSpace" class="source-add" :open="sources.length === 0">
+            <summary>添加引用知识</summary>
+            <div class="source-form">
+              <select v-model="sourceForm.kbId" class="input select full">
+                <option value="">选择文档型知识库</option>
+                <option v-for="kb in documentKbs" :key="kb.id" :value="kb.id">{{ kb.name }}</option>
               </select>
-              <select v-model="sourceForm.mode" class="input select">
-                <option value="once">一次性引用</option>
-                <option value="continuous">持续导入（自动增量）</option>
-              </select>
-              <input
-                v-if="sourceForm.scopeType !== 'kb'"
-                v-model="sourceForm.scopeIds"
-                class="input"
-                :placeholder="
-                  sourceForm.scopeType === 'folder'
-                    ? '如 docs/spec，逗号分隔'
-                    : sourceForm.scopeType === 'wiki'
-                      ? 'Wiki 页面 slug 或目录，如 entity/产品A、concept'
-                      : '文档 ID，逗号分隔'
-                "
-              />
+              <div class="source-row">
+                <select v-model="sourceForm.scopeType" class="input select">
+                  <option value="kb">整个知识库</option>
+                  <option value="folder">文件夹路径</option>
+                  <option value="knowledge">文档 ID</option>
+                  <option value="wiki">Wiki 页面/目录</option>
+                </select>
+                <select v-model="sourceForm.mode" class="input select">
+                  <option value="once">一次性引用</option>
+                  <option value="continuous">持续导入（自动增量）</option>
+                </select>
+                <input
+                  v-if="sourceForm.scopeType !== 'kb'"
+                  v-model="sourceForm.scopeIds"
+                  class="input"
+                  :placeholder="
+                    sourceForm.scopeType === 'folder'
+                      ? '如 docs/spec，逗号分隔'
+                      : sourceForm.scopeType === 'wiki'
+                        ? 'Wiki 页面 slug 或目录，如 entity/产品A、concept'
+                        : '文档 ID，逗号分隔'
+                  "
+                />
+              </div>
+              <button class="btn primary" @click="addSource">添加引用</button>
             </div>
-            <button class="btn primary" @click="addSource">添加引用</button>
-          </div>
+          </details>
           <div v-if="sources.length === 0" class="empty-inline">暂无引用知识</div>
           <div v-for="src in sources" :key="src.id" class="source-item">
             <div class="source-info">
@@ -840,7 +843,23 @@ onUnmounted(stopPolling)
 .hint-title {
   font-weight: 600;
   font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.hint-title::-webkit-details-marker {
+  display: none;
+}
+.hint-title::after {
+  content: '展开';
+  float: right;
+  font-weight: 400;
+  color: #9ca3af;
+}
+.hint[open] .hint-title {
   margin-bottom: 6px;
+}
+.hint[open] .hint-title::after {
+  content: '收起';
 }
 .hint ol {
   margin: 0;
@@ -848,6 +867,15 @@ onUnmounted(stopPolling)
   color: #6b7280;
   font-size: 12px;
   line-height: 1.7;
+}
+.source-add {
+  margin-bottom: 10px;
+}
+.source-add summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #2563eb;
+  margin-bottom: 6px;
 }
 .empty-panel {
   padding: 48px;

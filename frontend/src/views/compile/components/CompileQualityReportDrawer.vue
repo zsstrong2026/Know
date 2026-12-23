@@ -211,7 +211,7 @@ const close = () => emit('close')
   justify-content: center;
   align-items: flex-start;
   padding: 48px 24px;
-  z-index: 1200;
+  z-index: 1250;
   overflow-y: auto;
 }
 .drawer-panel {

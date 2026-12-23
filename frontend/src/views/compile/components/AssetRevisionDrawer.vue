@@ -76,7 +76,7 @@ const revert = async (version: number) => {
   background: rgba(0, 0, 0, 0.25);
   display: flex;
   justify-content: flex-end;
-  z-index: 50;
+  z-index: 1250;
 }
 .drawer {
   width: 420px;

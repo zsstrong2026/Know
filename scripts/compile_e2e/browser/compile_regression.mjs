@@ -74,8 +74,10 @@ async function runScenario(browser, webURL, seed, backend) {
     assert(templateCount > 0, '未渲染行业模板卡片')
 
     const newName = 'UI新建空间A'
-    await browser.fill('.create-card input[placeholder="空间名称（必填）"]', newName)
-    await browser.clickByText('.create-card button', '新建空间')
+    await browser.clickByText('.header-actions button', '新建空间')
+    await browser.waitFor(`document.querySelector('.create-panel')`, { message: '新建空间弹窗未打开' })
+    await browser.fill('.create-panel input[placeholder="空间名称（必填）"]', newName)
+    await browser.clickByText('.create-panel button', '创建空间')
     await browser.waitFor(`Array.from(document.querySelectorAll('.space-name')).some(el => el.textContent.trim() === ${JSON.stringify(newName)})`, {
       message: '新建空间未出现在列表',
     })

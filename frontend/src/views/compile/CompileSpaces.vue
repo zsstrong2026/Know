@@ -17,6 +17,7 @@ const spaces = ref<CompileSpace[]>([])
 const templates = ref<CompileTemplateInfo[]>([])
 const loading = ref(false)
 const creating = ref(false)
+const creatingVisible = ref(false)
 const creatingTemplateId = ref('')
 const form = ref({ name: '', description: '', visibility: 'workspace' as 'workspace' | 'private' })
 const keyword = ref('')
@@ -96,6 +97,7 @@ const submitCreate = async () => {
     })
     spaces.value.unshift(space)
     form.value = { name: '', description: '', visibility: 'workspace' }
+    creatingVisible.value = false
     MessagePlugin.success('编译空间已创建')
   } catch (e: any) {
     MessagePlugin.error(e?.message || '创建失败')
@@ -164,47 +166,15 @@ onMounted(() => {
         <h2>知识编译</h2>
         <p class="subtitle">按业务域将文档编译为本体 Schema 与结构化实例，经人工审阅后发布与导出。</p>
       </div>
+      <div class="header-actions">
+        <button class="btn primary" @click="creatingVisible = true">新建空间</button>
+      </div>
     </div>
 
-    <div class="create-card">
-      <div class="create-title">新建编译空间</div>
-      <div class="create-row">
-        <input v-model="form.name" class="input" placeholder="空间名称（必填）" maxlength="80" />
-        <select v-model="form.visibility" class="input select">
-          <option value="workspace">工作空间可见</option>
-          <option value="private">私有（仅创建者）</option>
-        </select>
-        <button class="btn primary" :disabled="creating" @click="submitCreate">
-          {{ creating ? '创建中…' : '新建空间' }}
-        </button>
-      </div>
-      <input v-model="form.description" class="input full" placeholder="描述（可选）" maxlength="200" />
-    </div>
-
-    <div v-if="templates.length" class="template-section">
-      <div class="template-section-title">行业模板 · 一键创建空间</div>
-      <div class="template-section-sub">
-        选择模板将自动创建编译空间，并生成可继续编辑的初始 Schema 草稿。
-      </div>
-      <div class="template-grid">
-        <div v-for="tpl in templates" :key="tpl.id" class="template-card">
-          <div class="template-head">
-            <div class="template-name">{{ tpl.name }}</div>
-            <span class="badge">
-              {{ tpl.schema?.objects?.length || 0 }} 对象 / {{ tpl.schema?.relations?.length || 0 }} 关系
-            </span>
-          </div>
-          <div class="template-desc">{{ tpl.description }}</div>
-          <div class="template-scenario">{{ tpl.scenario }}</div>
-          <div class="template-goal">推荐目标：{{ tpl.goal }}</div>
-          <button
-            class="btn primary small"
-            :disabled="creatingTemplateId === tpl.id"
-            @click="applyTemplate(tpl)"
-          >
-            {{ creatingTemplateId === tpl.id ? '创建中…' : '用此模板创建空间' }}
-          </button>
-        </div>
+    <div class="section-head">
+      <div>
+        <div class="section-title">我的编译空间</div>
+        <div class="section-sub">共 {{ spaces.length }} 个空间，已筛选 {{ filteredSpaces.length }} 个</div>
       </div>
     </div>
 
@@ -245,6 +215,53 @@ onMounted(() => {
       </div>
     </div>
 
+    <div v-if="templates.length" class="template-section">
+      <div class="section-head">
+        <div>
+          <div class="section-title">行业模板 · 一键创建空间</div>
+          <div class="section-sub">选择模板将自动创建编译空间，并生成可继续编辑的初始 Schema 草稿。</div>
+        </div>
+      </div>
+      <div class="template-grid">
+        <div v-for="tpl in templates" :key="tpl.id" class="template-card">
+          <div class="template-head">
+            <div class="template-name">{{ tpl.name }}</div>
+            <span class="badge">
+              {{ tpl.schema?.objects?.length || 0 }} 对象 / {{ tpl.schema?.relations?.length || 0 }} 关系
+            </span>
+          </div>
+          <div class="template-desc">{{ tpl.description }}</div>
+          <div class="template-scenario">{{ tpl.scenario }}</div>
+          <div class="template-goal">推荐目标：{{ tpl.goal }}</div>
+          <button
+            class="btn primary small"
+            :disabled="creatingTemplateId === tpl.id"
+            @click="applyTemplate(tpl)"
+          >
+            {{ creatingTemplateId === tpl.id ? '创建中…' : '用此模板创建空间' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="creatingVisible" class="edit-mask" @click.self="creatingVisible = false">
+      <div class="edit-panel create-panel">
+        <div class="create-title">新建编译空间</div>
+        <input v-model="form.name" class="input full" placeholder="空间名称（必填）" maxlength="80" />
+        <select v-model="form.visibility" class="input full">
+          <option value="workspace">工作空间可见</option>
+          <option value="private">私有（仅创建者）</option>
+        </select>
+        <input v-model="form.description" class="input full" placeholder="描述（可选）" maxlength="200" />
+        <div class="space-actions">
+          <button class="btn primary small" :disabled="creating" @click="submitCreate">
+            {{ creating ? '创建中…' : '创建空间' }}
+          </button>
+          <button class="btn small" @click="creatingVisible = false">取消</button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="editingId" class="edit-mask" @click.self="editingId = ''">
       <div class="edit-panel">
         <div class="create-title">编辑编译空间</div>
@@ -280,14 +297,38 @@ onMounted(() => {
   overflow-y: auto;
   box-sizing: border-box;
 }
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .page-header h2 {
   margin: 0 0 6px;
   font-size: 22px;
+}
+.header-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 .subtitle {
   margin: 0;
   color: #6b7280;
   font-size: 13px;
+}
+.section-head {
+  margin-top: 20px;
+}
+.section-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.section-sub {
+  margin-top: 4px;
+  color: #6b7280;
+  font-size: 12px;
 }
 .filter-row {
   margin-top: 16px;
@@ -306,7 +347,10 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 1200;
+  z-index: 1250;
+}
+.create-panel {
+  width: 440px;
 }
 .edit-panel {
   width: 420px;
@@ -397,16 +441,9 @@ onMounted(() => {
   border-radius: 10px;
 }
 .template-section {
-  margin-top: 20px;
-}
-.template-section-title {
-  font-weight: 600;
-  font-size: 14px;
-}
-.template-section-sub {
-  margin-top: 4px;
-  color: #6b7280;
-  font-size: 12px;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid #f3f4f6;
 }
 .template-grid {
   margin-top: 10px;

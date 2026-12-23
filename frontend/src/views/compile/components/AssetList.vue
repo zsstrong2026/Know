@@ -50,7 +50,7 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
         <span v-if="updatedCount(asset)" class="badge stale">已过期 {{ updatedCount(asset) }}</span>
       </div>
       <div class="asset-actions">
-        <button class="btn small" @click="emit('open', asset)">打开</button>
+        <button class="btn small primary" @click="emit('open', asset)">打开</button>
         <button
           v-if="!props.readonly && asset.status !== 'published'"
           class="btn small primary"
@@ -65,33 +65,38 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
         >
           下线
         </button>
-        <button
-          v-if="isInstanceKind(asset.kind) && asset.status === 'published'"
-          class="btn small success"
-          @click="emit('export', asset, 'zip')"
-        >
-          导出 ZIP
-        </button>
-        <button
-          v-if="isInstanceKind(asset.kind) && asset.status === 'published'"
-          class="btn small"
-          @click="emit('export', asset, 'ttl')"
-        >
-          导出 TTL
-        </button>
-        <button
-          v-if="!props.readonly && isInstanceKind(asset.kind) && asset.status === 'published'"
-          class="btn small"
-          @click="emit('sync-neo4j', asset)"
-        >
-          同步 Neo4j
-        </button>
-        <button v-if="asset.kind === 'ontology_schema'" class="btn small" @click="emit('export', asset, 'json')">
-          导出 JSON
-        </button>
-        <button class="btn small" @click="emit('revisions', asset)">版本</button>
         <button class="btn small" @click="emit('quality', asset)">质量报告</button>
-        <button v-if="!props.readonly" class="btn small danger" @click="emit('remove', asset)">删除</button>
+        <details class="more-actions">
+          <summary class="btn small">更多</summary>
+          <div class="more-menu">
+            <button
+              v-if="isInstanceKind(asset.kind) && asset.status === 'published'"
+              class="btn small success"
+              @click="emit('export', asset, 'zip')"
+            >
+              导出 ZIP
+            </button>
+            <button
+              v-if="isInstanceKind(asset.kind) && asset.status === 'published'"
+              class="btn small"
+              @click="emit('export', asset, 'ttl')"
+            >
+              导出 TTL
+            </button>
+            <button v-if="asset.kind === 'ontology_schema'" class="btn small" @click="emit('export', asset, 'json')">
+              导出 JSON
+            </button>
+            <button
+              v-if="!props.readonly && isInstanceKind(asset.kind) && asset.status === 'published'"
+              class="btn small"
+              @click="emit('sync-neo4j', asset)"
+            >
+              同步 Neo4j
+            </button>
+            <button class="btn small" @click="emit('revisions', asset)">版本</button>
+            <button v-if="!props.readonly" class="btn small danger" @click="emit('remove', asset)">删除</button>
+          </div>
+        </details>
       </div>
     </div>
   </div>
@@ -168,6 +173,47 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+  align-items: center;
+}
+.more-actions {
+  position: relative;
+}
+.more-actions summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+}
+.more-actions summary::-webkit-details-marker {
+  display: none;
+}
+.more-actions summary::after {
+  content: '▾';
+  margin-left: 3px;
+  font-size: 9px;
+}
+.more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 110px;
+  padding: 4px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.more-menu .btn {
+  width: 100%;
+  justify-content: flex-start;
+  border-color: transparent;
+  text-align: left;
+}
+.more-menu .btn:hover {
+  background: #f3f4f6;
 }
 .btn {
   height: 26px;
