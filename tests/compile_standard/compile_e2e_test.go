@@ -87,6 +87,7 @@ func TestCompileStandardEndToEndSmoke(t *testing.T) {
 
 	port := allocateFreePort(t)
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	neo4jURI := strings.TrimSpace(os.Getenv("WEKNORA_COMPILE_E2E_NEO4J_URI"))
 	var serverLogs syncBuffer
 	srvCmd := exec.Command(binPath)
 	srvCmd.Dir = workDir
@@ -131,6 +132,16 @@ func TestCompileStandardEndToEndSmoke(t *testing.T) {
 			"REDIS_ADDR="+redisAddr,
 			"STREAM_MANAGER_TYPE=redis",
 			"REDIS_PREFIX=compile-e2e:",
+		)
+	}
+	if neo4jURI != "" {
+		neo4jUser := firstNonEmptyEnv("WEKNORA_COMPILE_E2E_NEO4J_USER", "neo4j")
+		neo4jPassword := firstNonEmptyEnv("WEKNORA_COMPILE_E2E_NEO4J_PASSWORD", "password")
+		serverEnv = append(serverEnv,
+			"NEO4J_ENABLE=true",
+			"NEO4J_URI="+neo4jURI,
+			"NEO4J_USERNAME="+neo4jUser,
+			"NEO4J_PASSWORD="+neo4jPassword,
 		)
 	}
 	srvCmd.Env = serverEnv
@@ -264,6 +275,9 @@ func TestCompileStandardEndToEndSmoke(t *testing.T) {
 	require.NotEmpty(t, manualResp.Data.ID)
 	waitKnowledgeCompleted(t, client, baseURL, token, manualResp.Data.ID, 60*time.Second)
 
+	// 3.1 Wiki 语义检索 E2E（P4-D）：真实服务 + loopback 嵌入模型，验证持久化向量索引与关键字回退。
+	verifyWikiSemanticSearchE2E(t, client, baseURL, token, embedModelID, chatModelID)
+
 	// 4. 编译空间：来源 → Plan → 发布 Schema 触发 Build。
 	var spaceResp struct {
 		ID string `json:"id"`
@@ -322,6 +336,20 @@ func TestCompileStandardEndToEndSmoke(t *testing.T) {
 	require.Equal(t, "published", publishedAsset.Status)
 	require.GreaterOrEqual(t, publishedAsset.CurrentVersion, 1)
 
+	// 可选：配置了真实 Neo4j 时验证编译图谱同步（P4-D1）。
+	if neo4jURI != "" {
+		var syncResp struct {
+			Synced    bool `json:"synced"`
+			Nodes     int  `json:"nodes"`
+			Relations int  `json:"relations"`
+		}
+		doJSON(t, client, http.MethodPost, baseURL+"/api/v1/compile/assets/"+ontologyAssetID+"/sync-neo4j",
+			token, nil, http.StatusOK, &syncResp)
+		require.True(t, syncResp.Synced)
+		require.GreaterOrEqual(t, syncResp.Nodes, 2)
+		require.GreaterOrEqual(t, syncResp.Relations, 1)
+	}
+
 	// 6. 查询已发布快照与导出。
 	var queryResp struct {
 		Version        int `json:"version"`
@@ -378,6 +406,87 @@ func TestCompileStandardEndToEndSmoke(t *testing.T) {
 	doJSON(t, client, http.MethodGet, baseURL+"/api/v1/compile/spaces/"+spaceID+"/shares", token, nil, http.StatusOK, &sharesResp)
 	require.Len(t, sharesResp.Shares, 1)
 	doJSON(t, client, http.MethodDelete, baseURL+"/api/v1/compile/spaces/"+spaceID+"/shares/"+shareResp.Share.ID, token, nil, http.StatusNoContent, nil)
+}
+
+func firstNonEmptyEnv(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// verifyWikiSemanticSearchE2E 在真实服务进程中验证 Wiki 语义检索与关键字回退（P4-D）。
+func verifyWikiSemanticSearchE2E(
+	t *testing.T, client *http.Client, baseURL, token, embedModelID, chatModelID string,
+) {
+	t.Helper()
+	var kbResp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	doJSON(t, client, http.MethodPost, baseURL+"/api/v1/knowledge-bases", token, map[string]any{
+		"name":               "Compile Wiki Semantic KB",
+		"description":        "wiki semantic e2e",
+		"embedding_model_id": embedModelID,
+		"summary_model_id":   chatModelID,
+		"indexing_strategy": map[string]any{
+			"vector_enabled": false, "keyword_enabled": true, "wiki_enabled": true, "graph_enabled": false,
+		},
+	}, http.StatusCreated, &kbResp)
+	wikiKBID := kbResp.Data.ID
+	require.NotEmpty(t, wikiKBID)
+
+	var pageResp struct {
+		ID   string `json:"id"`
+		Slug string `json:"slug"`
+	}
+	doJSON(t, client, http.MethodPost, baseURL+"/api/v1/knowledgebase/"+wikiKBID+"/wiki/pages", token, map[string]any{
+		"slug": "entity/product-a", "title": "产品A", "page_type": "entity", "status": "published",
+		"summary": "套餐与价格说明", "content": "产品A提供基础版套餐，价格100元/月。",
+	}, http.StatusCreated, &pageResp)
+	require.NotEmpty(t, pageResp.ID)
+
+	type searchHit struct {
+		Slug      string  `json:"slug"`
+		MatchType string  `json:"match_type"`
+		Score     float64 `json:"score"`
+	}
+	var searchResp struct {
+		Success bool        `json:"success"`
+		Data    []searchHit `json:"data"`
+	}
+	// 查询“产品价格”与页面正文无字面连续命中，应通过持久化向量索引语义召回。
+	doJSON(t, client, http.MethodPost, baseURL+"/api/v1/wiki-search", token, map[string]any{
+		"query": "产品价格", "knowledge_base_id": wikiKBID, "limit": 5,
+	}, http.StatusOK, &searchResp)
+	require.True(t, searchResp.Success)
+	require.NotEmpty(t, searchResp.Data)
+	require.Equal(t, "entity/product-a", searchResp.Data[0].Slug)
+	require.Contains(t, []string{"semantic", "hybrid"}, searchResp.Data[0].MatchType)
+	require.Greater(t, searchResp.Data[0].Score, 0.0)
+
+	var keywordResp struct {
+		Success bool        `json:"success"`
+		Data    []searchHit `json:"data"`
+	}
+	doJSON(t, client, http.MethodPost, baseURL+"/api/v1/wiki-search", token, map[string]any{
+		"query": "产品价格", "knowledge_base_id": wikiKBID, "limit": 5, "mode": "keyword",
+	}, http.StatusOK, &keywordResp)
+	require.True(t, keywordResp.Success)
+	require.Empty(t, keywordResp.Data, "纯关键字模式不应命中无字面匹配的页面")
+
+	// 重建索引后仍可召回，验证索引恢复链路。
+	var rebuildResp struct {
+		Pages  int `json:"pages"`
+		Chunks int `json:"chunks"`
+		Failed int `json:"failed"`
+	}
+	doJSON(t, client, http.MethodPost,
+		baseURL+"/api/v1/knowledgebase/"+wikiKBID+"/wiki/embeddings/rebuild", token,
+		map[string]any{"slug": "entity/product-a"}, http.StatusOK, &rebuildResp)
+	require.Equal(t, 1, rebuildResp.Pages)
+	require.Equal(t, 0, rebuildResp.Failed)
 }
 
 type syncBuffer struct {

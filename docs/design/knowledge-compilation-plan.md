@@ -647,6 +647,18 @@ frontend/src/api/compile/       # API 客户端与类型
 | 稳定性 | 任务可取消、失败可重试 | P0 | 单文档失败不影响整批；重试跳过已完成 |
 | 安全 | 租户与权限隔离 | P0 | 跨租户 404；资产校验全部源知识库读权限；私有空间隔离 |
 
+### P4 验证基线与结果（2026-12-23）
+
+| 项目 | 基线 / 验证结果 |
+| --- | --- |
+| 标准模式 / Lite 编译全链路 | `scripts/compile_e2e/run_standard.ps1`、`run_lite.ps1` 通过（含 Wiki 语义检索与重建索引步骤） |
+| 浏览器级回归 | `scripts/compile_e2e/run_browser.ps1` 7 组核心场景通过（空间列表、Schema 导入、上传、证据/冲突/合并拆分、图谱、共享、Skill、引用跳转） |
+| Wiki 全量向量索引 | 321 页大库中最早语义相关页面可召回；固定评测集 `keyword=3/4 → hybrid=4/4`；更新/归档/删除无幽灵结果，重建可恢复 |
+| 编译图谱检索加权 | `COMPILE_GRAPH_BOOST=1.5` 时无重排编译切片 `0 → 0.75`、有重排 `0.6 → 0.9` 并提升排序；关闭或无编译节点行为不变 |
+| 消费效果指标 | 查询/工具埋点实时聚合；Agent 引用率口径可复算（单测命中引用 1/2 轮 = 0.5）；租户隔离与来源筛选通过 |
+| 真实文件解析 | DOCX 提取 `Fixture Document` / `Plain paragraph`，PDF 提取 `Compile material: Product A price 100 CNY`；HTTP multipart 上传 E2E 通过（链接 anydoc 构建） |
+| 模型桩与评测 | 标准 / Lite / 浏览器回归共用 loopback OpenAI 兼容嵌入与对话桩；GraphRAG 实体抽取、编译图谱召回与加权回归用例通过 |
+
 ---
 
 ## 六、风险与应对

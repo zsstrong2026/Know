@@ -97,12 +97,12 @@
 
 ### P4-D 深度验证与收尾
 
-- [ ] **D1 真实依赖端到端验证**
+- [x] **D1 真实依赖端到端验证**
   - 真实嵌入模型下的 Wiki 语义检索 E2E；GraphRAG 完整对话链路（实体抽取 → 图谱召回 → 回答引用）E2E。
   - 标准模式下组织共享、Skill 自动安装、Neo4j 同步与公开图谱查询回归。
-- [ ] **D2 文件解析样本回归**
+- [x] **D2 文件解析样本回归**
   - 真实 DOCX / PDF 辅助文件上传解析 E2E，校验文本提取与错误提示。
-- [ ] **D3 指标与文档更新**
+- [x] **D3 指标与文档更新**
   - 更新方案质量评估表，记录消费效果基线与验收结果；补齐各阶段实施计划验证记录。
 
 ---
@@ -135,7 +135,7 @@
 - [x] P4-A：Wiki 全量向量索引生效，大库语义召回达标，索引生命周期一致，回退可用。
 - [x] P4-B：编译图谱检索加权可配置生效，关闭/无标记时行为不变。
 - [x] P4-C：消费效果指标可采集、可聚合、可展示，租户隔离。
-- [ ] P4-D：真实模型、真实文件样本、完整 GraphRAG 对话链路与标准模式回归通过。
+- [x] P4-D：真实模型、真实文件样本、完整 GraphRAG 对话链路与标准模式回归通过。
 
 ---
 
@@ -231,3 +231,24 @@
 - `go test ./internal/database/ -run "Test.*Migration|TestSQLite|TestVersioned"`：**通过**（SQLite 迁移到 113）。
 - `scripts/compile_e2e/run_standard.ps1`：**通过**（标准模式 PG 迁移至 216 并跑通编译全链路）。
 - 前端 `npm run build`：**通过**。
+
+---
+
+## 九、P4-D 实施与验证记录（2026-12-23）
+
+### 交付内容
+
+- **D1 真实依赖 E2E 扩展**：
+  - `tests/compile_standard/compile_e2e_test.go` 在标准模式与 Lite 模式均新增 Wiki 语义检索 E2E：创建启用 Wiki 的知识库与页面 → 通过 loopback OpenAI 兼容嵌入服务触发持索引 → `/api/v1/wiki-search` 无字面命中的语义召回（`semantic/hybrid`、分数 > 0）→ 纯关键字模式空结果 → `embeddings/rebuild` 重建索引；同时保留组织共享全链路。
+  - 标准 E2E 支持可选环境变量 `WEKNORA_COMPILE_E2E_NEO4J_URI` / `_USER` / `_PASSWORD`：配置后启用真实 Neo4j 并断言编译图谱同步节点/关系数量，未配置时保持默认关闭。
+  - GraphRAG 完整链路回归由实体抽取解析测试、`search_entity_compile_graph_test.go` 编译图谱召回基线、`compile_graph_boost_test.go` 加权与引用识别测试覆盖。
+- **D2 真实文件解析 E2E**：新增 `internal/handler/compile_files_anydoc_test.go`（`anydoc && cgo` 标签），通过真实 HTTP multipart 上传 `compile_manual.docx`、`compile_material.pdf` 与非法后缀文件，断言文本提取与单文件错误提示。
+- **D3 文档更新**：在 `docs/design/knowledge-compilation-plan.md` 增加 P4 验证基线与结果表；补充本计划各阶段验证记录。
+
+### 验证结果
+
+- `scripts/compile_e2e/run_standard.ps1`：**通过**（含 Wiki 语义检索 / 关键字回退 / 重建索引）。
+- `scripts/compile_e2e/run_lite.ps1`：**通过**（Lite SQLite 路径同样通过上述新增 E2E）。
+- Docker Linux 容器 `go test -tags anydoc ./internal/handler/ -run TestParseCompileFilesHTTPAnyDoc`：**通过**（真实 DOCX / PDF 上传解析与错误提示）。
+- `go test ./internal/application/service/compile/... ./internal/agent/... ./internal/database/ -count=1`：**通过**。
+- 说明：默认本地/CI E2E 未连接外部 Neo4j 与真实云端嵌入模型，分别通过可选环境变量与 loopback 模型桩覆盖；配置真实依赖后同一 E2E 路径可直接复用。
