@@ -14,31 +14,39 @@ import (
 )
 
 func (s *Service) ListAssets(ctx context.Context, spaceID string) ([]*types.CompileAsset, error) {
-	if _, err := s.requireSpace(ctx, spaceID); err != nil {
+	space, shared, err := s.resolveSpaceRead(ctx, spaceID)
+	if err != nil {
 		return nil, err
 	}
-	assets, err := s.repo.ListAssets(ctx, compileTenantID(ctx), spaceID)
+	assets, err := s.repo.ListAssets(ctx, space.TenantID, space.ID)
 	if err != nil {
 		return nil, err
 	}
 	visible := make([]*types.CompileAsset, 0, len(assets))
 	for _, asset := range assets {
-		// 资产列表同样继承源知识库读权限，避免通过列表泄露私有知识库资产元数据。
-		if err := s.checkAssetSourceAccess(ctx, asset); err != nil {
+		if shared && (asset == nil || asset.Status != types.CompileAssetStatusPublished) {
 			continue
 		}
-		_ = s.refreshSourceState(ctx, asset)
+		// 资产列表同样继承源知识库读权限，避免通过列表泄露私有知识库资产元数据。
+		if err := s.checkAssetSourceAccess(ctx, asset, space.TenantID, shared); err != nil {
+			continue
+		}
+		if !shared {
+			_ = s.refreshSourceState(ctx, asset)
+		}
 		visible = append(visible, asset)
 	}
 	return visible, nil
 }
 
 func (s *Service) GetAsset(ctx context.Context, assetID string) (*types.CompileAssetDetailResponse, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, shared, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}
-	_ = s.refreshSourceState(ctx, asset)
+	if !shared {
+		_ = s.refreshSourceState(ctx, asset)
+	}
 	revisions, err := s.repo.ListAssetRevisions(ctx, asset.TenantID, asset.ID)
 	if err != nil {
 		return nil, err
@@ -355,7 +363,7 @@ func (s *Service) OfflineAsset(ctx context.Context, assetID string) (*types.Comp
 }
 
 func (s *Service) ListRevisions(ctx context.Context, assetID string) ([]*types.CompileAssetRevision, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, _, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +478,7 @@ func (s *Service) RevertAsset(
 func (s *Service) ListEntities(
 	ctx context.Context, assetID string, filter types.CompileInstanceFilter,
 ) (*types.CompileInstanceListResponse, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, _, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +493,7 @@ func (s *Service) ListEntities(
 func (s *Service) ListRelations(
 	ctx context.Context, assetID string, filter types.CompileInstanceFilter,
 ) (*types.CompileInstanceListResponse, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, _, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}

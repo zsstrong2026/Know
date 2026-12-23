@@ -15,8 +15,11 @@ import type {
   CompileSource,
   CompileSourceSyncResult,
   CompileSpace,
+  CompileSpaceShareListResponse,
+  CompileSkillInstallResponse,
   CompileTemplateListResponse,
   CreateCompileSpaceFromTemplateResult,
+  ShareCompileSpaceResult,
   MergeCompileEntitiesResult,
   SplitCompileEntityResult,
 } from './types'
@@ -316,6 +319,36 @@ export function getCompileQualityReport(
   return get<CompileQualityReport>(
     `/api/v1/compile/assets/${encodeURIComponent(assetId)}/quality-report`,
     { params: query },
+  )
+}
+
+/** 列出编译空间的组织共享配置（P2-B） */
+export function listCompileSpaceShares(spaceId: string) {
+  return get<CompileSpaceShareListResponse>(
+    `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/shares`,
+  )
+}
+
+/** 把编译空间共享到组织（只读已发布资产） */
+export function shareCompileSpace(spaceId: string, organizationId: string) {
+  return post<ShareCompileSpaceResult>(
+    `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/shares`,
+    { organization_id: organizationId, permission: 'viewer' },
+  )
+}
+
+/** 取消编译空间到组织的共享 */
+export function removeCompileSpaceShare(spaceId: string, shareId: string) {
+  return del<void>(
+    `/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/shares/${encodeURIComponent(shareId)}`,
+  )
+}
+
+/** 把编译轻量 Skill 安装到沙箱配置（P2-B，复用现有技能安装链路） */
+export function installCompileSkill(skillId: string, sandboxConfigIds: string[]) {
+  return post<CompileSkillInstallResponse>(
+    `/api/v1/compile/skills/${encodeURIComponent(skillId)}/install`,
+    { sandbox_config_ids: sandboxConfigIds },
   )
 }
 

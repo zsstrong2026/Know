@@ -18,6 +18,11 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compile.PATCH("/spaces/:id", g.Owner(), h.UpdateSpace)
 		compile.DELETE("/spaces/:id", g.Owner(), h.DeleteSpace)
 
+		// 组织共享（P2-B）：共享配置仅空间所属工作区 Owner 可管理
+		compileRead.GET("/spaces/:id/shares", g.Viewer(), h.ListSpaceShares)
+		compile.POST("/spaces/:id/shares", g.Owner(), h.ShareSpace)
+		compile.DELETE("/spaces/:id/shares/:share_id", g.Owner(), h.RemoveSpaceShare)
+
 		// 行业模板（P2-A）
 		compileRead.GET("/templates", g.Viewer(), h.ListTemplates)
 		compile.POST("/templates/:template_id/spaces", g.Contributor(), h.CreateSpaceFromTemplate)
@@ -50,6 +55,7 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compileRead.GET("/spaces/:id/skills", g.Viewer(), h.ListSkills)
 		compile.POST("/spaces/:id/skills", g.Contributor(), h.GenerateSkill)
 		compileRead.GET("/skills/:skill_id/download", g.Viewer(), h.DownloadSkill)
+		compile.POST("/skills/:skill_id/install", g.Admin(), h.InstallSkill)
 
 		// 实例
 		compileRead.GET("/assets/:id/entities", g.Viewer(), h.ListEntities)

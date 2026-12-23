@@ -16,12 +16,11 @@ const (
 // ListPublishedAssets 列出当前调用者可见空间中的已发布资产，并逐个校验源知识库读权限。
 // Agent / MCP / REST 只消费已发布快照，草稿与已下线资产不对外暴露。
 func (s *Service) ListPublishedAssets(ctx context.Context, kind string) ([]*types.CompileAsset, error) {
-	tenantID := compileTenantID(ctx)
-	if tenantID == 0 {
+	if compileTenantID(ctx) == 0 {
 		return nil, compileForbidden("missing tenant context")
 	}
-	caller := compileCaller(ctx)
-	spaces, err := s.repo.ListSpaces(ctx, tenantID, caller.UserID)
+	// ListSpaces 已包含组织共享可读空间，这里统一按各自所属工作区取资产。
+	spaces, err := s.ListSpaces(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +30,7 @@ func (s *Service) ListPublishedAssets(ctx context.Context, kind string) ([]*type
 		if space == nil {
 			continue
 		}
-		assets, err := s.repo.ListAssets(ctx, tenantID, space.ID)
+		assets, err := s.repo.ListAssets(ctx, space.TenantID, space.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -43,7 +42,7 @@ func (s *Service) ListPublishedAssets(ctx context.Context, kind string) ([]*type
 				continue
 			}
 			// 与单资产读取一致：对任一源知识库无读权限的资产整体不可见。
-			if err := s.checkAssetSourceAccess(ctx, asset); err != nil {
+			if err := s.checkAssetSourceAccess(ctx, asset, space.TenantID, space.Shared); err != nil {
 				continue
 			}
 			out = append(out, asset)
@@ -56,7 +55,7 @@ func (s *Service) ListPublishedAssets(ctx context.Context, kind string) ([]*type
 func (s *Service) QueryAsset(
 	ctx context.Context, assetID string, req *types.CompileQueryRequest,
 ) (*types.CompileQueryResponse, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, _, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}

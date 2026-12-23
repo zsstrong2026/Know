@@ -492,3 +492,54 @@ func (h *CompileHandler) CreateSpaceFromTemplate(c *gin.Context) {
 	}
 	c.JSON(http.StatusCreated, resp)
 }
+
+// ---- 组织共享与 Skill 自动安装（P2-B） ----
+
+// ListSpaceShares 列出编译空间的组织共享配置。
+func (h *CompileHandler) ListSpaceShares(c *gin.Context) {
+	shares, err := h.svc.ListSpaceShares(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, types.CompileSpaceShareListResponse{Shares: shares})
+}
+
+// ShareSpace 把编译空间共享到组织（只读查看已发布资产）。
+func (h *CompileHandler) ShareSpace(c *gin.Context) {
+	var req types.ShareCompileSpaceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	share, err := h.svc.ShareSpace(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, types.CompileSpaceShareResponse{Share: share})
+}
+
+// RemoveSpaceShare 取消编译空间到组织的共享。
+func (h *CompileHandler) RemoveSpaceShare(c *gin.Context) {
+	if err := h.svc.RemoveSpaceShare(c.Request.Context(), c.Param("id"), c.Param("share_id")); err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// InstallSkill 把编译轻量 Skill 安装到沙箱配置，复用现有技能镜像安装链路。
+func (h *CompileHandler) InstallSkill(c *gin.Context) {
+	var req types.InstallCompileSkillRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+	resp, err := h.svc.InstallSkill(c.Request.Context(), c.Param("skill_id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, resp)
+}

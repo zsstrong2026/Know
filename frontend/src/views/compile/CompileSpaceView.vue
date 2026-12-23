@@ -38,6 +38,7 @@ import AssetRevisionDrawer from './components/AssetRevisionDrawer.vue'
 import CompileSkillPanel from './components/CompileSkillPanel.vue'
 import CompileGraphView from './components/CompileGraphView.vue'
 import CompileQualityReportDrawer from './components/CompileQualityReportDrawer.vue'
+import CompileShareDrawer from './components/CompileShareDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -60,6 +61,12 @@ const revisionsAssetId = ref('')
 const qualityVisible = ref(false)
 const qualityAssetId = ref('')
 const qualityAssetName = ref('')
+// 组织共享抽屉（P2-B）；共享接收方空间为只读
+const shareVisible = ref(false)
+const isSharedSpace = computed(() => Boolean(space.value?.shared))
+const canShareSpace = computed(
+  () => !isSharedSpace.value && Boolean(space.value?.id) && space.value?.visibility !== 'private',
+)
 let pollTimer: number | null = null
 
 const sourceForm = ref({
@@ -77,7 +84,9 @@ const selectedSchema = computed<CompileSchema | null>(() => {
   if (!selectedDetail.value?.schema) return null
   return selectedDetail.value.schema
 })
-const schemaReadonly = computed(() => selectedAsset.value?.status === 'published')
+const schemaReadonly = computed(
+  () => selectedAsset.value?.status === 'published' || isSharedSpace.value,
+)
 
 const loadSpace = async () => {
   space.value = await getCompileSpace(spaceId.value)
@@ -429,46 +438,62 @@ onUnmounted(stopPolling)
         </div>
       </div>
       <div class="top-right">
-        <label class="auto-approve">
+        <template v-if="!isSharedSpace">
+          <label class="auto-approve">
+            <input
+              type="checkbox"
+              :checked="space?.auto_approve_enabled"
+              :disabled="savingAutoApprove"
+              @change="onAutoApproveChange"
+            />
+            高置信度自动通过
+          </label>
           <input
-            type="checkbox"
-            :checked="space?.auto_approve_enabled"
-            :disabled="savingAutoApprove"
-            @change="onAutoApproveChange"
+            v-if="space?.auto_approve_enabled"
+            class="threshold-input"
+            type="number"
+            min="0.01"
+            max="1"
+            step="0.01"
+            :value="space?.auto_approve_threshold"
+            title="自动通过置信度阈值 (0, 1]"
+            @change="onThresholdChange"
           />
-          高置信度自动通过
-        </label>
-        <input
-          v-if="space?.auto_approve_enabled"
-          class="threshold-input"
-          type="number"
-          min="0.01"
-          max="1"
-          step="0.01"
-          :value="space?.auto_approve_threshold"
-          title="自动通过置信度阈值 (0, 1]"
-          @change="onThresholdChange"
-        />
-        <span class="badge">{{ space?.visibility === 'private' ? '私有空间' : '工作空间' }}</span>
+        </template>
+        <button v-if="canShareSpace" class="btn" @click="shareVisible = true">组织共享</button>
+        <span v-if="isSharedSpace" class="badge shared">
+          组织共享 · {{ space?.organization_name || '只读' }} · 只读
+        </span>
+        <span v-else class="badge">{{ space?.visibility === 'private' ? '私有空间' : '工作空间' }}</span>
       </div>
     </div>
 
     <div class="columns">
       <section class="col left">
-        <div class="panel">
-          <CompileComposer :disabled="activeRun?.status === 'running' || activeRun?.status === 'queued'" @submit="submitPlan" />
-        </div>
-        <div v-if="activeRun" class="panel">
-          <CompileTaskCard :run="activeRun" @cancel="cancelRun" />
-        </div>
-        <div class="panel hint">
-          <div class="hint-title">使用流程</div>
+        <template v-if="!isSharedSpace">
+          <div class="panel">
+            <CompileComposer :disabled="activeRun?.status === 'running' || activeRun?.status === 'queued'" @submit="submitPlan" />
+          </div>
+          <div v-if="activeRun" class="panel">
+            <CompileTaskCard :run="activeRun" @cancel="cancelRun" />
+          </div>
+          <div class="panel hint">
+            <div class="hint-title">使用流程</div>
+            <ol>
+              <li>在右侧添加文档型知识库引用（文档 / 文件夹 / 文档 ID）。</li>
+              <li>输入业务目标，生成 Schema 提案。</li>
+              <li>打开 Schema 资产编辑并发布，自动触发实例构建。</li>
+              <li>在实例审阅中编辑草稿、通过或驳回，再发布实例。</li>
+              <li>发布后可导出 ZIP / JSON / YAML / TTL，或生成轻量 Skill 指令包。</li>
+            </ol>
+          </div>
+        </template>
+        <div v-else class="panel hint">
+          <div class="hint-title">组织共享空间（只读）</div>
           <ol>
-            <li>在右侧添加文档型知识库引用（文档 / 文件夹 / 文档 ID）。</li>
-            <li>输入业务目标，生成 Schema 提案。</li>
-            <li>打开 Schema 资产编辑并发布，自动触发实例构建。</li>
-            <li>在实例审阅中编辑草稿、通过或驳回，再发布实例。</li>
-            <li>发布后可导出 ZIP / JSON / YAML / TTL，或生成轻量 Skill 指令包。</li>
+            <li>本空间由其他工作区共享至组织「{{ space?.organization_name || '-' }}」。</li>
+            <li>仅展示已发布的编译资产，可查看实例、图谱、质量报告与导出。</li>
+            <li>草稿与未发布内容不可见，且不可新增、编辑或发布。</li>
           </ol>
         </div>
       </section>
@@ -481,7 +506,11 @@ onUnmounted(stopPolling)
               <div class="panel-sub">状态：{{ selectedAsset.status }} · 版本 v{{ selectedAsset.current_version }}</div>
             </div>
             <div class="panel-actions">
-              <button v-if="selectedAsset.status === 'published'" class="btn" @click="offlineAsset(selectedAsset)">
+              <button
+                v-if="!isSharedSpace && selectedAsset.status === 'published'"
+                class="btn"
+                @click="offlineAsset(selectedAsset)"
+              >
                 下线后编辑
               </button>
             </div>
@@ -525,6 +554,7 @@ onUnmounted(stopPolling)
           <InstanceReviewTable
             v-if="middleMode === 'review'"
             :asset-id="reviewAssetId"
+            :readonly="isSharedSpace"
             :locate="reviewLocate"
             @publish="publishInstances"
           />
@@ -538,7 +568,7 @@ onUnmounted(stopPolling)
       <section class="col right">
         <div class="panel">
           <div class="panel-title">引用知识</div>
-          <div class="source-form">
+          <div v-if="!isSharedSpace" class="source-form">
             <select v-model="sourceForm.kbId" class="input select full">
               <option value="">选择文档型知识库</option>
               <option v-for="kb in documentKbs" :key="kb.id" :value="kb.id">{{ kb.name }}</option>
@@ -574,7 +604,7 @@ onUnmounted(stopPolling)
                 </template>
               </div>
             </div>
-            <div class="source-actions">
+            <div v-if="!isSharedSpace" class="source-actions">
               <button class="btn small" :disabled="syncingSourceId === src.id" @click="syncSource(src)">
                 同步
               </button>
@@ -591,6 +621,7 @@ onUnmounted(stopPolling)
           <AssetList
             :assets="assets"
             :active-asset-id="selectedAsset?.id"
+            :readonly="isSharedSpace"
             @open="openAsset"
             @publish="publishAsset"
             @offline="offlineAsset"
@@ -601,7 +632,7 @@ onUnmounted(stopPolling)
           />
         </div>
 
-        <div class="panel">
+        <div v-if="!isSharedSpace" class="panel">
           <CompileSkillPanel :space-id="spaceId" :assets="assets" />
         </div>
       </section>
@@ -619,6 +650,13 @@ onUnmounted(stopPolling)
       :asset-id="qualityAssetId"
       :asset-name="qualityAssetName"
       @close="qualityVisible = false"
+    />
+
+    <CompileShareDrawer
+      :visible="shareVisible"
+      :space-id="spaceId"
+      :space-name="space?.name"
+      @close="shareVisible = false"
     />
   </div>
 </template>
@@ -679,6 +717,10 @@ onUnmounted(stopPolling)
   font-size: 11px;
   background: #eff6ff;
   color: #2563eb;
+}
+.badge.shared {
+  background: #ecfdf5;
+  color: #047857;
 }
 .columns {
   display: grid;

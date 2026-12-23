@@ -98,7 +98,7 @@ func (s *Service) ensureGraphAsset(
 func (s *Service) GetAssetGraph(
 	ctx context.Context, assetID string, filter types.CompileGraphQuery,
 ) (*types.CompileGraphResponse, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, _, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}

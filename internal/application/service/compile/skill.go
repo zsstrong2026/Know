@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +19,13 @@ import (
 type SkillRegistrar interface {
 	RegisterCatalogFromArchive(ctx context.Context, tenantID uint64, archive []byte) (catalogID string, err error)
 	DeleteCatalog(ctx context.Context, tenantID uint64, catalogID string) error
+}
+
+// SkillInstaller 是把目录 Skill 安装到沙箱配置的窄接口，由容器复用现有安装链路注入。
+type SkillInstaller interface {
+	InstallCatalogToConfigs(
+		ctx context.Context, tenantID uint64, catalogID string, configIDs []string,
+	) (*types.CompileCatalogInstallResult, error)
 }
 
 // ListSkills 列出空间已生成的轻量 Skill 指令包（不含二进制内容）。
@@ -104,6 +112,92 @@ func (s *Service) GenerateSkill(
 	s.logAudit(ctx, types.AuditActionCompileSkillGenerated, spaceID, skill.ID,
 		map[string]interface{}{"asset_id": asset.ID, "catalog_id": catalogID, "name": name})
 	return skill, nil
+}
+
+// InstallSkill 把编译轻量 Skill 安装到指定沙箱配置（复用现有快照安装链路）。
+// 安装是异步的：installs 中的配置已启动安装，errors 中的配置未启动；
+// 未启动配置保持原有镜像快照，不会切换到未完成安装的版本。
+func (s *Service) InstallSkill(
+	ctx context.Context, skillID string, req *types.InstallCompileSkillRequest,
+) (*types.CompileSkillInstallResponse, error) {
+	tenantID := compileTenantID(ctx)
+	if tenantID == 0 {
+		return nil, compileForbidden("missing tenant context")
+	}
+	skill, err := s.repo.GetSkill(ctx, tenantID, strings.TrimSpace(skillID))
+	if err != nil {
+		if errors.Is(err, repository.ErrCompileNotFound) {
+			return nil, compileNotFound("compile skill not found")
+		}
+		return nil, err
+	}
+	space, err := s.requireSpace(ctx, skill.SpaceID)
+	if err != nil {
+		return nil, err
+	}
+	if skill.AssetID != "" {
+		if _, err := s.requireAsset(ctx, skill.AssetID); err != nil {
+			return nil, err
+		}
+	}
+	if req == nil {
+		return nil, compileBadRequest("sandbox_config_ids is required")
+	}
+	configIDs := cleanCompileScopeIDs(req.SandboxConfigIDs)
+	if len(configIDs) == 0 {
+		return nil, compileBadRequest("at least one sandbox config is required")
+	}
+	if strings.TrimSpace(skill.CatalogID) == "" {
+		return nil, compileBadRequest("compile skill has not been registered to the skill catalog")
+	}
+	if s.skillInstaller == nil {
+		return nil, compileBadRequest("skill installer is not configured")
+	}
+	result, installErr := s.skillInstaller.InstallCatalogToConfigs(ctx, tenantID, skill.CatalogID, configIDs)
+	if result == nil {
+		if installErr != nil {
+			return nil, installErr
+		}
+		result = &types.CompileCatalogInstallResult{}
+	}
+	resp := &types.CompileSkillInstallResponse{
+		SkillID:   skill.ID,
+		CatalogID: skill.CatalogID,
+		Installs:  map[string]string{},
+		Errors:    map[string]string{},
+		Started:   []string{},
+	}
+	for cfgID, installedID := range result.Installs {
+		if cfgID != "" {
+			resp.Installs[cfgID] = installedID
+			resp.Started = append(resp.Started, cfgID)
+		}
+	}
+	sort.Strings(resp.Started)
+	failedIDs := make([]string, 0, len(result.Errors))
+	for cfgID, msg := range result.Errors {
+		if cfgID == "" {
+			continue
+		}
+		resp.Errors[cfgID] = msg
+		failedIDs = append(failedIDs, cfgID)
+	}
+	sort.Strings(failedIDs)
+	for _, cfgID := range failedIDs {
+		resp.Failed = append(resp.Failed, cfgID+": "+resp.Errors[cfgID])
+	}
+	if len(resp.Errors) == 0 {
+		resp.Errors = nil
+	}
+	resp.Success = len(resp.Failed) == 0
+	if !resp.Success {
+		resp.RollbackNote = "未启动的沙箱保持原有镜像快照，不会切换到未完成安装的版本，可修复后重试。"
+	} else if installErr != nil {
+		return nil, installErr
+	}
+	s.logAudit(ctx, types.AuditActionCompileSkillInstalled, space.ID, skill.ID,
+		map[string]interface{}{"catalog_id": skill.CatalogID, "installs": len(resp.Installs), "errors": len(resp.Failed)})
+	return resp, nil
 }
 
 // DownloadSkill 下载已生成的轻量 Skill ZIP 指令包。

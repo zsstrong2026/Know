@@ -1718,10 +1718,17 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			})
 		}
 	}))
-	// 编译轻量 Skill 注册器：在容器装配完成后注入，避免与技能服务的构造期循环依赖。
-	must(container.Invoke(func(compileSvc interfaces.CompileService, skillSvc *service.TenantSkillService) {
+	// 编译轻量 Skill 注册器与安装器、组织目录：在容器装配完成后注入，避免构造期循环依赖。
+	must(container.Invoke(func(
+		compileSvc interfaces.CompileService,
+		skillSvc *service.TenantSkillService,
+		orgSvc interfaces.OrganizationService,
+	) {
 		if svc, ok := compileSvc.(*compilesvc.Service); ok {
-			svc.SetSkillRegistrar(compileSkillRegistrar{svc: skillSvc})
+			adapter := compileSkillRegistrar{svc: skillSvc}
+			svc.SetSkillRegistrar(adapter)
+			svc.SetSkillInstaller(adapter)
+			svc.SetOrgDirectory(orgSvc)
 		}
 	}))
 	// MCP compile 工具组：给 MCP 服务端注入知识编译服务（工具本身在 NewServer 已注册）。

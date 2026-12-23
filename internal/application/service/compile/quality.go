@@ -21,11 +21,13 @@ const (
 func (s *Service) GetQualityReport(
 	ctx context.Context, assetID string, query types.CompileQualityReportQuery,
 ) (*types.CompileQualityReport, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, shared, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}
-	_ = s.refreshSourceState(ctx, asset)
+	if !shared {
+		_ = s.refreshSourceState(ctx, asset)
+	}
 
 	threshold := query.LowConfidenceThreshold
 	if threshold == 0 {

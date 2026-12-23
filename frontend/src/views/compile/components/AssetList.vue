@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CompileAsset } from '@/api/compile/types'
 
-const props = defineProps<{ assets: CompileAsset[]; activeAssetId?: string }>()
+const props = defineProps<{ assets: CompileAsset[]; activeAssetId?: string; readonly?: boolean }>()
 const emit = defineEmits<{
   (e: 'open', asset: CompileAsset): void
   (e: 'publish', asset: CompileAsset): void
@@ -51,14 +51,14 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
       <div class="asset-actions">
         <button class="btn small" @click="emit('open', asset)">打开</button>
         <button
-          v-if="asset.status !== 'published'"
+          v-if="!props.readonly && asset.status !== 'published'"
           class="btn small primary"
           @click="emit('publish', asset)"
         >
           发布
         </button>
         <button
-          v-if="asset.status === 'published'"
+          v-if="!props.readonly && asset.status === 'published'"
           class="btn small"
           @click="emit('offline', asset)"
         >
@@ -83,7 +83,7 @@ const updatedCount = (asset: CompileAsset) => asset.source_state?.updated_docs?.
         </button>
         <button class="btn small" @click="emit('revisions', asset)">版本</button>
         <button class="btn small" @click="emit('quality', asset)">质量报告</button>
-        <button class="btn small danger" @click="emit('remove', asset)">删除</button>
+        <button v-if="!props.readonly" class="btn small danger" @click="emit('remove', asset)">删除</button>
       </div>
     </div>
   </div>

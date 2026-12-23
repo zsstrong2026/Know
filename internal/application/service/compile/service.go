@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -34,6 +35,8 @@ type Service struct {
 	taskEnqueuer     interfaces.TaskEnqueuer
 	audit            interfaces.AuditLogService
 	skillRegistrar   SkillRegistrar
+	skillInstaller   SkillInstaller
+	orgDirectory     OrgDirectory
 }
 
 // NewService 创建知识编译服务。
@@ -60,6 +63,16 @@ func NewService(
 // SetSkillRegistrar 在容器装配阶段注入技能目录注册器，避免编译服务与技能服务构造期循环依赖。
 func (s *Service) SetSkillRegistrar(registrar SkillRegistrar) {
 	s.skillRegistrar = registrar
+}
+
+// SetSkillInstaller 在容器装配阶段注入 Skill 自动安装器（复用现有技能安装链路）。
+func (s *Service) SetSkillInstaller(installer SkillInstaller) {
+	s.skillInstaller = installer
+}
+
+// SetOrgDirectory 在容器装配阶段注入组织目录（用于编译空间组织共享）。
+func (s *Service) SetOrgDirectory(directory OrgDirectory) {
+	s.orgDirectory = directory
 }
 
 // ---- 通用辅助 ----
@@ -142,21 +155,31 @@ func (s *Service) requireAsset(ctx context.Context, assetID string) (*types.Comp
 	if _, err := s.requireSpace(ctx, asset.SpaceID); err != nil {
 		return nil, err
 	}
-	if err := s.checkAssetSourceAccess(ctx, asset); err != nil {
+	if err := s.checkAssetSourceAccess(ctx, asset, asset.TenantID, false); err != nil {
 		return nil, err
 	}
 	return asset, nil
 }
 
 // checkAssetSourceAccess 校验调用者对资产全部源知识库的读权限。
-func (s *Service) checkAssetSourceAccess(ctx context.Context, asset *types.CompileAsset) error {
+// ownerTenantID 是资产所属工作区（共享访问时为用户所在空间来源租户）；
+// shared 为 true 时额外要求资产已发布，避免共享空间泄露草稿。
+func (s *Service) checkAssetSourceAccess(
+	ctx context.Context, asset *types.CompileAsset, ownerTenantID uint64, shared bool,
+) error {
+	if ownerTenantID == 0 {
+		ownerTenantID = compileTenantID(ctx)
+	}
+	if shared && asset.Status != types.CompileAssetStatusPublished {
+		return compileNotFound("compile asset not found")
+	}
 	kbIDs := compileAssetKBIDs(asset.SourceRefs)
 	for _, kbID := range kbIDs {
 		kb, err := s.kbService.GetKnowledgeBaseByID(ctx, kbID)
 		if err != nil || kb == nil {
 			return compileNotFound("compile asset not found")
 		}
-		if kb.TenantID != compileTenantID(ctx) {
+		if kb.TenantID != ownerTenantID {
 			return compileNotFound("compile asset not found")
 		}
 		if !access.CanSeeKB(ctx, kb) {
@@ -351,10 +374,55 @@ func (s *Service) assetSourceRefs(ctx context.Context, spaceID string) (types.St
 
 func (s *Service) ListSpaces(ctx context.Context) ([]*types.CompileSpace, error) {
 	caller := compileCaller(ctx)
-	if compileTenantID(ctx) == 0 {
+	tenantID := compileTenantID(ctx)
+	if tenantID == 0 {
 		return nil, compileForbidden("missing tenant context")
 	}
-	return s.repo.ListSpaces(ctx, compileTenantID(ctx), caller.UserID)
+	own, err := s.repo.ListSpaces(ctx, tenantID, caller.UserID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*types.CompileSpace, 0, len(own))
+	seen := map[string]struct{}{}
+	for _, space := range own {
+		if space == nil {
+			continue
+		}
+		seen[space.ID] = struct{}{}
+		result = append(result, space)
+	}
+	// 追加通过组织共享可读的空间（只读，带来源工作区与组织信息）。
+	rows, err := s.repo.ListSharedSpaceAccess(ctx, tenantID, "")
+	if err != nil {
+		return nil, err
+	}
+	picked := map[string]*types.CompileSpaceShareAccess{}
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		if _, ok := seen[row.SpaceID]; ok {
+			continue
+		}
+		if _, ok := picked[row.SpaceID]; ok {
+			continue
+		}
+		if access := pickSharedSpaceAccess([]*types.CompileSpaceShareAccess{row}); access != nil {
+			picked[row.SpaceID] = access
+		}
+	}
+	for _, access := range picked {
+		space, spaceErr := s.repo.GetSpace(ctx, access.TenantID, access.SpaceID)
+		if spaceErr != nil || space == nil {
+			continue
+		}
+		applySharedSpaceMeta(space, access)
+		result = append(result, space)
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		return result[i].UpdatedAt.After(result[j].UpdatedAt)
+	})
+	return result, nil
 }
 
 func (s *Service) CreateSpace(ctx context.Context, req *types.CreateCompileSpaceRequest) (*types.CompileSpace, error) {
@@ -398,7 +466,8 @@ func (s *Service) CreateSpace(ctx context.Context, req *types.CreateCompileSpace
 }
 
 func (s *Service) GetSpace(ctx context.Context, id string) (*types.CompileSpace, error) {
-	return s.requireSpace(ctx, id)
+	space, _, err := s.resolveSpaceRead(ctx, id)
+	return space, err
 }
 
 func (s *Service) UpdateSpace(ctx context.Context, id string, req *types.UpdateCompileSpaceRequest) (*types.CompileSpace, error) {
@@ -477,10 +546,11 @@ func (s *Service) DeleteSpace(ctx context.Context, id string) error {
 // ---- 引用知识 ----
 
 func (s *Service) ListSources(ctx context.Context, spaceID string) ([]*types.CompileSource, error) {
-	if _, err := s.requireSpace(ctx, spaceID); err != nil {
+	space, _, err := s.resolveSpaceRead(ctx, spaceID)
+	if err != nil {
 		return nil, err
 	}
-	return s.repo.ListSources(ctx, compileTenantID(ctx), spaceID)
+	return s.repo.ListSources(ctx, space.TenantID, space.ID)
 }
 
 func (s *Service) AddSource(ctx context.Context, spaceID string, req *types.AddCompileSourceRequest) (*types.CompileSource, error) {

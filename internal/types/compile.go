@@ -65,9 +65,52 @@ type CompileSpace struct {
 	CreatedAt            time.Time      `json:"created_at"`
 	UpdatedAt            time.Time      `json:"updated_at"`
 	DeletedAt            gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+
+	// 以下字段仅用于返回组织共享空间的只读元信息，不落库。
+	Shared           bool   `json:"shared,omitempty" gorm:"-"`
+	SourceTenantID   uint64 `json:"source_tenant_id,omitempty" gorm:"-"`
+	Permission       string `json:"permission,omitempty" gorm:"-"`
+	OrganizationID   string `json:"organization_id,omitempty" gorm:"-"`
+	OrganizationName string `json:"organization_name,omitempty" gorm:"-"`
 }
 
 func (CompileSpace) TableName() string { return "compile_spaces" }
+
+// CompileSpaceShare 记录编译空间共享到协作组织的配置（只读查看已发布资产）。
+type CompileSpaceShare struct {
+	ID             string         `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID       uint64         `json:"tenant_id" gorm:"index"`
+	SpaceID        string         `json:"space_id" gorm:"type:varchar(36);not null;index"`
+	OrganizationID string         `json:"organization_id" gorm:"type:varchar(36);not null;index"`
+	SharedByUserID string         `json:"shared_by_user_id" gorm:"type:varchar(64);not null;default:''"`
+	Permission     OrgMemberRole  `json:"permission" gorm:"type:varchar(32);not null;default:'viewer'"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+}
+
+func (CompileSpaceShare) TableName() string { return "compile_space_shares" }
+
+// CompileSpaceShareInfo 是共享配置的展示信息（含空间名与组织名）。
+type CompileSpaceShareInfo struct {
+	*CompileSpaceShare
+	SpaceName        string `json:"space_name,omitempty"`
+	OrganizationName string `json:"organization_name,omitempty"`
+}
+
+// CompileSpaceShareAccess 是仓储层解析出的「调用者租户经组织获得的共享访问」中间行。
+type CompileSpaceShareAccess struct {
+	ShareID          string        `json:"share_id" gorm:"column:share_id"`
+	TenantID         uint64        `json:"tenant_id"`
+	SpaceID          string        `json:"space_id"`
+	OrganizationID   string        `json:"organization_id"`
+	SharedByUserID   string        `json:"shared_by_user_id"`
+	Permission       OrgMemberRole `json:"permission"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+	OrganizationName string        `json:"organization_name"`
+	MemberRole       OrgMemberRole `json:"member_role"`
+}
 
 // CompileSource 是编译空间引用的知识范围。
 type CompileSource struct {
@@ -649,4 +692,43 @@ type CreateCompileSpaceFromTemplateResponse struct {
 	Space    *CompileSpace        `json:"space"`
 	Asset    *CompileAsset        `json:"asset"`
 	Template *CompileTemplateInfo `json:"template"`
+}
+
+// ---- 组织共享与 Skill 自动安装（P2-B） ----
+
+// ShareCompileSpaceRequest 是把编译空间共享到组织的请求。
+type ShareCompileSpaceRequest struct {
+	OrganizationID string        `json:"organization_id" binding:"required"`
+	Permission     OrgMemberRole `json:"permission"`
+}
+
+type CompileSpaceShareListResponse struct {
+	Shares []*CompileSpaceShareInfo `json:"shares"`
+}
+
+type CompileSpaceShareResponse struct {
+	Share *CompileSpaceShareInfo `json:"share"`
+}
+
+// InstallCompileSkillRequest 是把编译轻量 Skill 安装到沙箱配置的请求。
+type InstallCompileSkillRequest struct {
+	SandboxConfigIDs []string `json:"sandbox_config_ids" binding:"required"`
+}
+
+// CompileSkillInstallResponse 是 Skill 安装结果：installs 与 errors 按沙箱配置 ID 映射。
+type CompileSkillInstallResponse struct {
+	SkillID      string            `json:"skill_id"`
+	CatalogID    string            `json:"catalog_id"`
+	Success      bool              `json:"success"`
+	Installs     map[string]string `json:"installs"`
+	Errors       map[string]string `json:"errors,omitempty"`
+	Started      []string          `json:"started"`
+	Failed       []string          `json:"failed,omitempty"`
+	RollbackNote string            `json:"rollback_note,omitempty"`
+}
+
+// CompileCatalogInstallResult 是技能目录适配器返回的逐沙箱安装结果。
+type CompileCatalogInstallResult struct {
+	Installs map[string]string
+	Errors   map[string]string
 }

@@ -157,7 +157,10 @@ onMounted(() => {
       <div v-for="space in spaces" :key="space.id" class="space-card">
         <div class="space-card-head">
           <div class="space-name">{{ space.name }}</div>
-          <span class="badge" :class="space.visibility">
+          <span v-if="space.shared" class="badge shared">
+            组织共享 · {{ space.organization_name || '只读' }}
+          </span>
+          <span v-else class="badge" :class="space.visibility">
             {{ space.visibility === 'private' ? '私有' : '工作空间' }}
           </span>
         </div>
@@ -352,6 +355,10 @@ onMounted(() => {
 .badge.private {
   background: #fef3c7;
   color: #b45309;
+}
+.badge.shared {
+  background: #ecfdf5;
+  color: #047857;
 }
 .space-desc {
   color: #4b5563;

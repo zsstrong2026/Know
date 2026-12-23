@@ -70,6 +70,14 @@ type CompileService interface {
 	// 行业模板与一键创建空间（P2-A）
 	ListTemplates(ctx context.Context) ([]*types.CompileTemplateInfo, error)
 	CreateSpaceFromTemplate(ctx context.Context, req *types.CreateCompileSpaceFromTemplateRequest) (*types.CreateCompileSpaceFromTemplateResponse, error)
+
+	// 组织共享（P2-B）
+	ListSpaceShares(ctx context.Context, spaceID string) ([]*types.CompileSpaceShareInfo, error)
+	ShareSpace(ctx context.Context, spaceID string, req *types.ShareCompileSpaceRequest) (*types.CompileSpaceShareInfo, error)
+	RemoveSpaceShare(ctx context.Context, spaceID, shareID string) error
+
+	// Skill 自动安装到沙箱配置（P2-B）
+	InstallSkill(ctx context.Context, skillID string, req *types.InstallCompileSkillRequest) (*types.CompileSkillInstallResponse, error)
 }
 
 // CompileRepository 是知识编译的数据访问层。
@@ -158,4 +166,16 @@ type CompileRepository interface {
 	UpdateSkill(ctx context.Context, skill *types.CompileSkill) error
 	DeleteSkill(ctx context.Context, tenantID uint64, id string) error
 	DeleteSkillsBySpace(ctx context.Context, tenantID uint64, spaceID string) error
+
+	// 组织共享（P2-B）
+	CreateSpaceShare(ctx context.Context, share *types.CompileSpaceShare) error
+	GetSpaceShare(ctx context.Context, tenantID uint64, id string) (*types.CompileSpaceShare, error)
+	GetSpaceShareBySpaceOrg(ctx context.Context, tenantID uint64, spaceID, orgID string) (*types.CompileSpaceShare, error)
+	ListSpaceSharesBySpace(ctx context.Context, tenantID uint64, spaceID string) ([]*types.CompileSpaceShare, error)
+	UpdateSpaceShare(ctx context.Context, share *types.CompileSpaceShare) error
+	DeleteSpaceShare(ctx context.Context, tenantID uint64, id string) error
+	// ListSharedSpaceAccess 列出调用者租户经组织成员关系可读的共享空间访问；spaceID 为空表示全部。
+	ListSharedSpaceAccess(ctx context.Context, callerTenantID uint64, spaceID string) ([]*types.CompileSpaceShareAccess, error)
+	// ListSharedSpaceAccessByAsset 按资产 ID 列出调用者租户可读的共享空间访问。
+	ListSharedSpaceAccessByAsset(ctx context.Context, callerTenantID uint64, assetID string) ([]*types.CompileSpaceShareAccess, error)
 }

@@ -104,6 +104,8 @@ var versionedSQLiteTables = []string{
 	"compile_relation_revisions",
 	// 000110（对应 PG 000213）知识编译 P1-A。
 	"compile_skills",
+	// 000111（对应 PG 000214）知识编译 P2-B：组织共享。
+	"compile_space_shares",
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -175,8 +177,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 000087（IM 待办候选 / 提醒镜像 / 待应用变更三表，对应 PG 000188）推到 87；
 // 后续本地/上游迁移继续追加，000106（SOP 事项模板方式）、000107（墨匣显式双链）、
 // 000108（知识编译 P0，对应 PG 000211）与 000109（编译质量标记，对应 PG 000212）后为 109；
-// 000110（知识编译 P1-A：自动通过开关 + 轻量 Skill，对应 PG 000213）后为 110。
-const expectedSQLiteMigrationVersion = 110
+// 000110（知识编译 P1-A：自动通过开关 + 轻量 Skill，对应 PG 000213）后为 110；
+// 000111（知识编译 P2-B：编译空间组织共享，对应 PG 000214）后为 111。
+const expectedSQLiteMigrationVersion = 111
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

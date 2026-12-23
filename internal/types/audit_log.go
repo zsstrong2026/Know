@@ -226,6 +226,10 @@ const (
 	AuditActionCompileEntitySplit  AuditAction = "compile.entity_split"
 	// 知识编译 P2-A：按行业模板一键创建空间并生成初始 Schema。
 	AuditActionCompileTemplateApplied AuditAction = "compile.template_applied"
+	// 知识编译 P2-B：组织共享与 Skill 自动安装。
+	AuditActionCompileSpaceShared    AuditAction = "compile.space_shared"
+	AuditActionCompileSpaceUnshare   AuditAction = "compile.space_unshared"
+	AuditActionCompileSkillInstalled AuditAction = "compile.skill_installed"
 )
 
 // AuditOutcome separates asynchronous acceptance from terminal business

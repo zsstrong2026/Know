@@ -12,6 +12,44 @@ export interface CompileSpace {
   created_by: string
   created_at: string
   updated_at: string
+  /** 组织共享只读空间元信息（仅共享接收方返回） */
+  shared?: boolean
+  source_tenant_id?: number
+  permission?: string
+  organization_id?: string
+  organization_name?: string
+}
+
+export interface CompileSpaceShare {
+  id: string
+  tenant_id: number
+  space_id: string
+  organization_id: string
+  shared_by_user_id: string
+  permission: 'viewer' | string
+  created_at: string
+  updated_at: string
+  space_name?: string
+  organization_name?: string
+}
+
+export interface CompileSpaceShareListResponse {
+  shares: CompileSpaceShare[]
+}
+
+export interface ShareCompileSpaceResult {
+  share: CompileSpaceShare
+}
+
+export interface CompileSkillInstallResponse {
+  skill_id: string
+  catalog_id: string
+  success: boolean
+  installs: Record<string, string>
+  errors?: Record<string, string>
+  started: string[]
+  failed?: string[]
+  rollback_note?: string
 }
 
 export interface CompileSource {

@@ -15,11 +15,13 @@ import (
 )
 
 func (s *Service) ExportAsset(ctx context.Context, assetID, format string) (*types.CompileExportResult, error) {
-	asset, err := s.requireAsset(ctx, assetID)
+	asset, shared, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}
-	_ = s.refreshSourceState(ctx, asset)
+	if !shared {
+		_ = s.refreshSourceState(ctx, asset)
+	}
 	format = strings.ToLower(strings.TrimSpace(format))
 	if format == "" {
 		format = "zip"

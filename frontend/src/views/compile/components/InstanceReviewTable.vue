@@ -14,6 +14,8 @@ import type { CompileEntity, CompileRelation } from '@/api/compile/types'
 
 const props = defineProps<{
   assetId: string
+  /** 组织共享等只读场景：隐藏审阅、编辑与发布操作 */
+  readonly?: boolean
   /** 图谱视图联动：定位到指定类型 / 名称的实例 */
   locate?: { entityType?: string; query?: string; token?: number } | null
 }>()
@@ -232,15 +234,15 @@ onMounted(load)
         <input v-model="queryFilter" class="input" placeholder="名称/关键词" />
         <button class="btn" @click="load">刷新</button>
         <button
-          v-if="tab === 'entity'"
+          v-if="tab === 'entity' && !props.readonly"
           class="btn"
           :disabled="selectedEntityIds.length !== 2"
           @click="mergeSelectedEntities"
         >
           合并所选（{{ selectedEntityIds.length }}）
         </button>
-        <button class="btn primary" @click="approveAllPending">一键通过待审阅</button>
-        <button class="btn success" @click="emit('publish')">发布实例</button>
+        <button v-if="!props.readonly" class="btn primary" @click="approveAllPending">一键通过待审阅</button>
+        <button v-if="!props.readonly" class="btn success" @click="emit('publish')">发布实例</button>
       </div>
     </div>
 
@@ -250,7 +252,7 @@ onMounted(load)
       <table class="table">
         <thead>
           <tr>
-            <th v-if="tab === 'entity'" style="width: 32px">选</th>
+            <th v-if="tab === 'entity' && !props.readonly" style="width: 32px">选</th>
             <th>名称 / 类型</th>
             <th>属性</th>
             <th>证据</th>
@@ -261,7 +263,7 @@ onMounted(load)
         </thead>
         <tbody v-if="tab === 'entity'">
           <tr v-for="item in entities" :key="item.id">
-            <td>
+            <td v-if="!props.readonly">
               <input
                 type="checkbox"
                 :checked="selectedEntityIds.includes(item.id)"
@@ -295,7 +297,8 @@ onMounted(load)
               <span class="badge" :class="item.review_status">{{ item.review_status }}</span>
             </td>
             <td>
-              <div class="row-actions">
+              <div v-if="props.readonly" class="meta">只读</div>
+              <div v-else class="row-actions">
                 <template v-if="editingId === item.id">
                   <button class="btn small primary" @click="saveDraft(item)">保存草稿</button>
                   <button class="btn small" @click="cancelEdit">取消</button>
@@ -339,7 +342,8 @@ onMounted(load)
               <span class="badge" :class="item.review_status">{{ item.review_status }}</span>
             </td>
             <td>
-              <div class="row-actions">
+              <div v-if="props.readonly" class="meta">只读</div>
+              <div v-else class="row-actions">
                 <template v-if="editingId === item.id">
                   <button class="btn small primary" @click="saveDraft(item)">保存草稿</button>
                   <button class="btn small" @click="cancelEdit">取消</button>

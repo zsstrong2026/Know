@@ -1,14 +1,100 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { downloadCompileSkill, generateCompileSkill, listCompileSkills } from '@/api/compile'
-import type { CompileAsset, CompileSkill } from '@/api/compile/types'
+import {
+  downloadCompileSkill,
+  generateCompileSkill,
+  installCompileSkill,
+  listCompileSkills,
+} from '@/api/compile'
+import type { CompileAsset, CompileSkill, CompileSkillInstallResponse } from '@/api/compile/types'
+import { isNamedSandboxBackend, listSandboxConfigs } from '@/api/system'
+import type { SandboxConfigRecord } from '@/api/system'
+import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
+import { hostSkillTargetRecord, hostSkillsOnly } from '@/utils/skillTarget'
 
 const props = defineProps<{ spaceId: string; assets: CompileAsset[] }>()
 
 const skills = ref<CompileSkill[]>([])
 const selectedAssetId = ref('')
 const busy = ref(false)
+
+// Skill 自动安装到沙箱配置（P2-B）
+const deploymentCapabilities = useDeploymentCapabilitiesStore()
+const hostOnly = computed(() =>
+  hostSkillsOnly(
+    deploymentCapabilities.isSupported('settings.sandbox.remote'),
+    deploymentCapabilities.isSupported('settings.sandbox.host'),
+  ),
+)
+const installSkillId = ref('')
+const installTargets = ref<SandboxConfigRecord[]>([])
+const installSelectedIds = ref<string[]>([])
+const installLoading = ref(false)
+const installSubmitting = ref(false)
+const installResults = ref<Record<string, CompileSkillInstallResponse>>({})
+
+const openInstall = async (skill: CompileSkill) => {
+  if (installSkillId.value === skill.id) {
+    installSkillId.value = ''
+    return
+  }
+  installSkillId.value = skill.id
+  installSelectedIds.value = []
+  installLoading.value = true
+  try {
+    await deploymentCapabilities.ensureLoaded()
+    if (hostOnly.value) {
+      installTargets.value = [hostSkillTargetRecord('本机')]
+    } else {
+      const res: any = await listSandboxConfigs()
+      const list: SandboxConfigRecord[] = res?.data || []
+      installTargets.value = list.filter((cfg) => isNamedSandboxBackend(cfg.sandbox_type))
+    }
+    if (installTargets.value.length === 0) {
+      MessagePlugin.warning('请先在系统设置中配置沙箱')
+    }
+  } catch {
+    installTargets.value = []
+  } finally {
+    installLoading.value = false
+  }
+}
+
+const toggleInstallTarget = (configId: string, checked: boolean) => {
+  if (checked) {
+    if (!installSelectedIds.value.includes(configId)) installSelectedIds.value.push(configId)
+  } else {
+    installSelectedIds.value = installSelectedIds.value.filter((id) => id !== configId)
+  }
+}
+
+const confirmInstall = async (skill: CompileSkill) => {
+  if (installSelectedIds.value.length === 0) {
+    MessagePlugin.warning('请选择至少一个沙箱配置')
+    return
+  }
+  installSubmitting.value = true
+  try {
+    const resp = await installCompileSkill(skill.id, [...installSelectedIds.value])
+    installResults.value = { ...installResults.value, [skill.id]: resp }
+    if (resp.success) {
+      MessagePlugin.success('已开始安装，成功后 Agent 可在沙箱内使用该 Skill')
+    } else {
+      MessagePlugin.warning(`有 ${resp.failed?.length || 0} 个沙箱未启动安装，注意查看失败原因`)
+    }
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '安装失败')
+  } finally {
+    installSubmitting.value = false
+  }
+}
+
+const targetName = (configId: string) => {
+  if (configId === 'host') return '本机'
+  const cfg = installTargets.value.find((item) => item.id === configId)
+  return cfg?.name || configId
+}
 
 // 只有已发布的实例资产（本体实例 / 知识图谱）才能生成轻量指令包
 const publishedOntologyAssets = computed(() =>
@@ -71,15 +157,61 @@ defineExpose({ loadSkills })
       <button class="btn primary" :disabled="busy" @click="generateSkill">生成指令包</button>
     </div>
     <div v-if="skills.length === 0" class="empty-inline">暂无 Skill 指令包</div>
-    <div v-for="skill in skills" :key="skill.id" class="skill-item">
-      <div class="skill-info">
-        <div class="skill-name">{{ skill.name }}</div>
-        <div class="skill-meta">
-          更新于 {{ new Date(skill.updated_at).toLocaleString() }}
-          <span v-if="skill.catalog_id">· 已注册技能目录</span>
+    <div v-for="skill in skills" :key="skill.id" class="skill-item-wrap">
+      <div class="skill-item">
+        <div class="skill-info">
+          <div class="skill-name">{{ skill.name }}</div>
+          <div class="skill-meta">
+            更新于 {{ new Date(skill.updated_at).toLocaleString() }}
+            <span v-if="skill.catalog_id">· 已注册技能目录</span>
+          </div>
+        </div>
+        <div class="skill-actions">
+          <button class="btn small" @click="downloadSkill(skill)">下载</button>
+          <button class="btn small primary" @click="openInstall(skill)">
+            {{ installSkillId === skill.id ? '收起安装' : '安装到沙箱' }}
+          </button>
         </div>
       </div>
-      <button class="btn small" @click="downloadSkill(skill)">下载</button>
+
+      <div v-if="installSkillId === skill.id" class="install-box">
+        <div v-if="installLoading" class="install-hint">加载沙箱配置中…</div>
+        <template v-else-if="installTargets.length > 0">
+          <div class="install-label">选择安装目标（安装成功后 Agent 可在对应沙箱内使用）</div>
+          <label v-for="target in installTargets" :key="target.id" class="install-target">
+            <input
+              type="checkbox"
+              :checked="installSelectedIds.includes(target.id)"
+              @change="toggleInstallTarget(target.id, ($event.target as HTMLInputElement).checked)"
+            />
+            <span>{{ target.name }}</span>
+            <span class="install-target-type">{{ target.sandbox_type }}</span>
+          </label>
+          <button
+            class="btn primary"
+            :disabled="installSubmitting || installSelectedIds.length === 0"
+            @click="confirmInstall(skill)"
+          >
+            {{ installSubmitting ? '安装中…' : '开始安装' }}
+          </button>
+        </template>
+        <div v-else class="install-hint">暂无可用的沙箱配置</div>
+
+        <div v-if="installResults[skill.id]" class="install-result">
+          <div v-if="installResults[skill.id].success" class="result-line success">
+            已启动安装：{{ installResults[skill.id].started.map(targetName).join('、') }}
+          </div>
+          <div v-else class="result-line error">
+            <div>未启动安装的沙箱：</div>
+            <div v-for="item in installResults[skill.id].failed || []" :key="item" class="failed-item">
+              {{ item }}
+            </div>
+          </div>
+          <div v-if="installResults[skill.id].rollback_note" class="rollback-note">
+            {{ installResults[skill.id].rollback_note }}
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -141,14 +273,74 @@ defineExpose({ loadSkills })
   opacity: 0.6;
   cursor: not-allowed;
 }
+.skill-item-wrap {
+  border: 1px solid #f3f4f6;
+  border-radius: 8px;
+  padding: 8px;
+}
 .skill-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+}
+.skill-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.install-box {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.install-label {
+  font-size: 11px;
+  color: #6b7280;
+}
+.install-hint {
+  font-size: 11px;
+  color: #9ca3af;
+}
+.install-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #374151;
+  cursor: pointer;
+}
+.install-target-type {
+  font-size: 10px;
+  color: #9ca3af;
+}
+.install-box .btn {
+  align-self: flex-start;
+}
+.install-result {
+  margin-top: 4px;
   padding: 8px;
-  border: 1px solid #f3f4f6;
-  border-radius: 8px;
+  border-radius: 6px;
+  background: #f9fafb;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.result-line.success {
+  color: #047857;
+}
+.result-line.error {
+  color: #b91c1c;
+}
+.failed-item {
+  margin-top: 2px;
+  word-break: break-all;
+}
+.rollback-note {
+  margin-top: 4px;
+  color: #92400e;
 }
 .skill-info {
   min-width: 0;
