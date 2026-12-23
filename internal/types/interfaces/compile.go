@@ -81,6 +81,12 @@ type CompileService interface {
 
 	// 编译图谱同步到 Neo4j（P2-C）
 	SyncAssetToNeo4j(ctx context.Context, assetID string) (*types.SyncCompileGraphResponse, error)
+
+	// P3 收尾：发布资产引用列表、文件解析、实例证据、Skill 安装状态
+	ListPublishedAssetInfos(ctx context.Context, kind string) ([]*types.CompilePublishedAssetInfo, error)
+	ParseCompileFiles(ctx context.Context, files []*types.CompileUploadFile) (*types.CompileFileParseResponse, error)
+	GetInstanceEvidence(ctx context.Context, assetID, kind, instanceID string) (*types.CompileInstanceEvidenceResponse, error)
+	GetSkillStatus(ctx context.Context, skillID string) (*types.CompileSkillStatusResponse, error)
 }
 
 // CompileGraphSyncRepository 是编译图谱写入 Neo4j 的适配器接口。

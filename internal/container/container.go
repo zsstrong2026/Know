@@ -1735,6 +1735,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			svc.SetOrgDirectory(orgSvc)
 			svc.SetGraphSyncer(graphSync)
 			svc.SetWikiSourceRepository(wikiSvc)
+			svc.SetSkillStatusProvider(adapter)
 		}
 	}))
 	// Wiki 混合语义检索：注入模型服务（可为空，为空时自动回退关键字检索）。

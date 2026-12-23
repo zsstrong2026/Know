@@ -11,6 +11,7 @@ import {
   updateCompileRelationDraft,
 } from '@/api/compile'
 import type { CompileEntity, CompileRelation } from '@/api/compile/types'
+import CompileInstanceEvidenceDrawer from './CompileInstanceEvidenceDrawer.vue'
 
 const props = defineProps<{
   assetId: string
@@ -35,6 +36,14 @@ const editingId = ref('')
 const editText = ref('')
 // 实体合并：勾选两条同类型实体，第一条作为保留目标，第二条并入目标
 const selectedEntityIds = ref<string[]>([])
+// 证据与冲突对比抽屉
+const evidenceVisible = ref(false)
+const evidenceTarget = ref<{ kind: 'entity' | 'relation'; id: string; name: string } | null>(null)
+
+const openEvidence = (kind: 'entity' | 'relation', item: CompileEntity | CompileRelation) => {
+  evidenceTarget.value = { kind, id: item.id, name: item.name }
+  evidenceVisible.value = true
+}
 
 const load = async () => {
   if (!props.assetId) return
@@ -297,9 +306,10 @@ onMounted(load)
               <span class="badge" :class="item.review_status">{{ item.review_status }}</span>
             </td>
             <td>
-              <div v-if="props.readonly" class="meta">只读</div>
-              <div v-else class="row-actions">
-                <template v-if="editingId === item.id">
+              <div class="row-actions">
+                <button class="btn small" @click="openEvidence('entity', item)">查看证据</button>
+                <span v-if="props.readonly" class="meta">只读</span>
+                <template v-else-if="editingId === item.id">
                   <button class="btn small primary" @click="saveDraft(item)">保存草稿</button>
                   <button class="btn small" @click="cancelEdit">取消</button>
                 </template>
@@ -342,9 +352,10 @@ onMounted(load)
               <span class="badge" :class="item.review_status">{{ item.review_status }}</span>
             </td>
             <td>
-              <div v-if="props.readonly" class="meta">只读</div>
-              <div v-else class="row-actions">
-                <template v-if="editingId === item.id">
+              <div class="row-actions">
+                <button class="btn small" @click="openEvidence('relation', item)">查看证据</button>
+                <span v-if="props.readonly" class="meta">只读</span>
+                <template v-else-if="editingId === item.id">
                   <button class="btn small primary" @click="saveDraft(item)">保存草稿</button>
                   <button class="btn small" @click="cancelEdit">取消</button>
                 </template>
@@ -365,6 +376,15 @@ onMounted(load)
         <button class="btn small" :disabled="(page) * pageSize >= total" @click="changePage(1)">下一页</button>
       </div>
     </div>
+
+    <CompileInstanceEvidenceDrawer
+      :visible="evidenceVisible"
+      :asset-id="props.assetId"
+      :kind="evidenceTarget?.kind || 'entity'"
+      :instance-id="evidenceTarget?.id || ''"
+      :instance-name="evidenceTarget?.name"
+      @close="evidenceVisible = false"
+    />
   </div>
 </template>
 

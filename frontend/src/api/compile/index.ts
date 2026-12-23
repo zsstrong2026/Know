@@ -1,4 +1,4 @@
-import { get, post, patch, del } from '@/utils/request'
+import { get, post, patch, del, postUpload } from '@/utils/request'
 import type {
   CompileAsset,
   CompileAssetDetail,
@@ -14,9 +14,13 @@ import type {
   CompileSkill,
   CompileSource,
   CompileSourceSyncResult,
+  CompileInstanceEvidence,
+  CompileParsedFile,
+  CompilePublishedAssetInfo,
   CompileSpace,
   CompileSpaceShareListResponse,
   CompileSkillInstallResponse,
+  CompileSkillStatus,
   CompileTemplateListResponse,
   CreateCompileSpaceFromTemplateResult,
   ShareCompileSpaceResult,
@@ -306,6 +310,35 @@ export function createCompileSpaceFromTemplate(
   return post<CreateCompileSpaceFromTemplateResult>(
     `/api/v1/compile/templates/${encodeURIComponent(templateId)}/spaces`,
     data,
+  )
+}
+
+/** 全局可见的已发布编译资产（带空间名），供 SOP / 会议 / 工作台引用入口（P3） */
+export function listCompilePublishedAssets(kind?: string) {
+  return get<{ assets: CompilePublishedAssetInfo[] }>('/api/v1/compile/published-assets', {
+    params: kind ? { kind } : {},
+  })
+}
+
+/** 解析上传的提示词 / Schema 辅助文件（最多 5 个，单个 ≤ 20MB，P3） */
+export async function parseCompileFiles(files: File[]) {
+  const form = new FormData()
+  files.forEach((file) => form.append('files', file))
+  const resp: any = await postUpload('/api/v1/compile/files/parse', form)
+  return (resp?.data ?? resp) as { files: CompileParsedFile[] }
+}
+
+/** 实例证据与冲突候选（P3） */
+export function getCompileInstanceEvidence(assetId: string, kind: 'entity' | 'relation', instanceId: string) {
+  return get<CompileInstanceEvidence>(
+    `/api/v1/compile/assets/${encodeURIComponent(assetId)}/instances/${kind}/${encodeURIComponent(instanceId)}/evidence`,
+  )
+}
+
+/** 编译 Skill 在各沙箱的安装状态（P3） */
+export function getCompileSkillStatus(skillId: string) {
+  return get<CompileSkillStatus>(
+    `/api/v1/compile/skills/${encodeURIComponent(skillId)}/status`,
   )
 }
 

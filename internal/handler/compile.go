@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -547,6 +548,85 @@ func (h *CompileHandler) InstallSkill(c *gin.Context) {
 // SyncAssetNeo4j 把已发布的编译图谱实例同步到 Neo4j，供 GraphRAG 检索（P2-C）。
 func (h *CompileHandler) SyncAssetNeo4j(c *gin.Context) {
 	resp, err := h.svc.SyncAssetToNeo4j(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// ---- P3 收尾：引用入口、文件解析、证据查看与 Skill 状态 ----
+
+// ListPublishedAssets 返回全局可见的已发布编译资产（带空间名），供引用抽屉使用。
+func (h *CompileHandler) ListPublishedAssets(c *gin.Context) {
+	assets, err := h.svc.ListPublishedAssetInfos(c.Request.Context(), strings.TrimSpace(c.Query("kind")))
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, types.CompilePublishedAssetListResponse{Assets: assets})
+}
+
+// ParseFiles 解析上传的提示词 / Schema 辅助文件（最多 5 个，单个 ≤ 20MB）。
+func (h *CompileHandler) ParseFiles(c *gin.Context) {
+	const maxBody = 5*20<<20 + 1<<20
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
+	if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid multipart form: " + err.Error()})
+		return
+	}
+	form := c.Request.MultipartForm
+	if form == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "files is required"})
+		return
+	}
+	headers := append([]*multipart.FileHeader{}, form.File["files"]...)
+	headers = append(headers, form.File["file"]...)
+	if len(headers) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "files is required"})
+		return
+	}
+	files := make([]*types.CompileUploadFile, 0, len(headers))
+	for _, header := range headers {
+		if header == nil {
+			continue
+		}
+		file, err := header.Open()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "failed to read uploaded file"})
+			return
+		}
+		data, readErr := io.ReadAll(io.LimitReader(file, 20<<20+1))
+		_ = file.Close()
+		if readErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "failed to read uploaded file"})
+			return
+		}
+		files = append(files, &types.CompileUploadFile{Name: header.Filename, Content: data})
+	}
+	resp, err := h.svc.ParseCompileFiles(c.Request.Context(), files)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// GetInstanceEvidence 返回实例的来源证据与冲突候选。
+func (h *CompileHandler) GetInstanceEvidence(c *gin.Context) {
+	resp, err := h.svc.GetInstanceEvidence(
+		c.Request.Context(), c.Param("id"), c.Param("kind"), c.Param("instance_id"),
+	)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// GetSkillStatus 返回编译 Skill 在各沙箱配置的安装状态。
+func (h *CompileHandler) GetSkillStatus(c *gin.Context) {
+	resp, err := h.svc.GetSkillStatus(c.Request.Context(), c.Param("skill_id"))
 	if err != nil {
 		writeCompileError(c, err)
 		return

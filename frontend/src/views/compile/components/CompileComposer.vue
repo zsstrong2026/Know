@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
+import { load as yamlLoad } from 'js-yaml'
+import { parseCompileFiles } from '@/api/compile'
 
 const props = defineProps<{ disabled?: boolean }>()
 const emit = defineEmits<{
@@ -10,20 +12,72 @@ const emit = defineEmits<{
 const template = ref<'ontology' | 'graph'>('ontology')
 const prompt = ref('')
 const schemaText = ref('')
-const schemaFileName = ref('')
+const parsingFiles = ref(false)
+const uploadedFiles = ref<{ name: string; kind: string; error?: string }[]>([])
+
+const MAX_FILES = 5
+const MAX_FILE_SIZE = 20 * 1024 * 1024
+
+// 将 JSON / YAML 文本规范化为 JSON 字符串；不是对象时返回 null
+const normalizeSchemaText = (text: string, name: string): string | null => {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  try {
+    const parsed =
+      name.toLowerCase().endsWith('.json') || trimmed.startsWith('{')
+        ? JSON.parse(trimmed)
+        : yamlLoad(trimmed)
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as any).objects)) {
+      return JSON.stringify(parsed)
+    }
+    return JSON.stringify(parsed)
+  } catch {
+    return null
+  }
+}
 
 const onFileChange = async (event: Event) => {
   const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  const text = await file.text()
-  schemaFileName.value = file.name
-  if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{')) {
-    schemaText.value = text
-  } else {
-    prompt.value = `${prompt.value}\n\n补充材料（${file.name}）：\n${text}`.trim()
-  }
+  const list = Array.from(input.files || [])
   input.value = ''
+  if (!list.length) return
+  if (list.length > MAX_FILES) {
+    MessagePlugin.warning(`最多上传 ${MAX_FILES} 个文件`)
+    return
+  }
+  const oversized = list.find((file) => file.size > MAX_FILE_SIZE)
+  if (oversized) {
+    MessagePlugin.warning(`文件「${oversized.name}」超过 20MB 上限`)
+    return
+  }
+  parsingFiles.value = true
+  try {
+    const resp = await parseCompileFiles(list)
+    const results = resp.files || []
+    uploadedFiles.value = results.map((item) => ({
+      name: item.name,
+      kind: item.kind,
+      error: item.error,
+    }))
+    let schemaApplied = false
+    for (const item of results) {
+      if (item.error || !item.text) continue
+      const normalized = item.kind === 'schema' ? normalizeSchemaText(item.text, item.name) : null
+      if (normalized && !schemaApplied) {
+        schemaText.value = normalized
+        schemaApplied = true
+        continue
+      }
+      prompt.value = `${prompt.value}\n\n补充材料（${item.name}）：\n${item.text}`.trim()
+    }
+    if (!schemaApplied && results.some((item) => item.kind === 'schema' && !item.error)) {
+      MessagePlugin.warning('Schema 文件不是合法 JSON / YAML，已作为补充材料加入目标描述')
+    }
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '文件解析失败')
+  } finally {
+    parsingFiles.value = false
+  }
 }
 
 const submit = () => {
@@ -51,7 +105,7 @@ const submit = () => {
 const clear = () => {
   prompt.value = ''
   schemaText.value = ''
-  schemaFileName.value = ''
+  uploadedFiles.value = []
 }
 </script>
 
@@ -96,20 +150,32 @@ const clear = () => {
     />
     <div v-if="template === 'ontology'" class="schema-box">
       <div class="schema-head">
-        <span>可选：Schema 约束（JSON）</span>
+        <span>可选：Schema 约束（JSON / YAML）· 支持上传提示词或 Schema 文件（最多 5 个，单个 ≤ 20MB）</span>
         <label class="file-btn">
-          上传文件
-          <input type="file" accept=".json,.yaml,.yml,.md,.txt,.pdf,.docx" @change="onFileChange" />
+          {{ parsingFiles ? '解析中…' : '上传文件' }}
+          <input
+            type="file"
+            multiple
+            accept=".json,.yaml,.yml,.md,.markdown,.txt,.ttl,.pdf,.docx,.doc"
+            :disabled="props.disabled || parsingFiles"
+            @change="onFileChange"
+          />
         </label>
       </div>
       <textarea
         v-model="schemaText"
         class="textarea small"
         rows="3"
-        placeholder="粘贴已有 Schema JSON，或上传文件自动填入"
+        placeholder="粘贴已有 Schema JSON / YAML，或上传文件自动填入"
         :disabled="props.disabled"
       />
-      <div v-if="schemaFileName" class="file-name">已选择：{{ schemaFileName }}</div>
+      <div v-if="uploadedFiles.length" class="uploaded-list">
+        <div v-for="file in uploadedFiles" :key="file.name" class="uploaded-item">
+          <span class="file-name">{{ file.name }}</span>
+          <span v-if="file.error" class="file-error">{{ file.error }}</span>
+          <span v-else class="file-ok">{{ file.kind === 'schema' ? 'Schema' : '补充材料' }}</span>
+        </div>
+      </div>
     </div>
     <div class="composer-actions">
       <button class="btn primary" :disabled="props.disabled" @click="submit">
@@ -201,6 +267,23 @@ const clear = () => {
   margin-top: 4px;
   font-size: 11px;
   color: #6b7280;
+}
+.uploaded-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.uploaded-item {
+  display: flex;
+  gap: 6px;
+  font-size: 11px;
+}
+.file-error {
+  color: #dc2626;
+}
+.file-ok {
+  color: #059669;
 }
 .composer-actions {
   display: flex;

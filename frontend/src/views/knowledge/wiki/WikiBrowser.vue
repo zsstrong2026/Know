@@ -222,6 +222,11 @@
             @enter="doSearch" @clear="searchResults = null">
             <template #prefixIcon><t-icon name="search" /></template>
           </t-input>
+          <div class="wiki-compile-entry">
+            <t-button size="small" variant="outline" block @click="router.push('/platform/compile')">
+              去编译空间
+            </t-button>
+          </div>
         </div>
 
         <div class="wiki-page-list" ref="pageListRef">

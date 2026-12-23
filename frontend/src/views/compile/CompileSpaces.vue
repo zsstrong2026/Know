@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
@@ -8,6 +8,7 @@ import {
   deleteCompileSpace,
   listCompileSpaces,
   listCompileTemplates,
+  updateCompileSpace,
 } from '@/api/compile'
 import type { CompileSpace, CompileTemplateInfo } from '@/api/compile/types'
 
@@ -18,6 +19,30 @@ const loading = ref(false)
 const creating = ref(false)
 const creatingTemplateId = ref('')
 const form = ref({ name: '', description: '', visibility: 'workspace' as 'workspace' | 'private' })
+const keyword = ref('')
+const visibilityFilter = ref('')
+const editingId = ref('')
+const editForm = ref({ name: '', description: '', visibility: 'workspace' as 'workspace' | 'private' })
+const savingEdit = ref(false)
+
+const filteredSpaces = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return spaces.value.filter((space) => {
+    if (visibilityFilter.value === 'shared' && !space.shared) return false
+    if (
+      visibilityFilter.value &&
+      visibilityFilter.value !== 'shared' &&
+      (space.visibility !== visibilityFilter.value || space.shared)
+    ) {
+      return false
+    }
+    if (!kw) return true
+    return (
+      space.name.toLowerCase().includes(kw) ||
+      (space.description || '').toLowerCase().includes(kw)
+    )
+  })
+})
 
 const load = async () => {
   loading.value = true
@@ -81,6 +106,38 @@ const submitCreate = async () => {
 
 const enter = (space: CompileSpace) => {
   router.push(`/platform/compile/${space.id}`)
+}
+
+const openEdit = (space: CompileSpace) => {
+  editingId.value = space.id
+  editForm.value = {
+    name: space.name,
+    description: space.description || '',
+    visibility: space.visibility === 'private' ? 'private' : 'workspace',
+  }
+}
+
+const saveEdit = async () => {
+  if (!editingId.value) return
+  if (!editForm.value.name.trim()) {
+    MessagePlugin.warning('请输入空间名称')
+    return
+  }
+  savingEdit.value = true
+  try {
+    const updated = await updateCompileSpace(editingId.value, {
+      name: editForm.value.name.trim(),
+      description: editForm.value.description,
+      visibility: editForm.value.visibility,
+    })
+    spaces.value = spaces.value.map((s) => (s.id === updated.id ? { ...s, ...updated, source_count: s.source_count, asset_count: s.asset_count, shared: s.shared } : s))
+    editingId.value = ''
+    MessagePlugin.success('编译空间已更新')
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '更新失败')
+  } finally {
+    savingEdit.value = false
+  }
 }
 
 const remove = async (space: CompileSpace) => {
@@ -151,10 +208,21 @@ onMounted(() => {
       </div>
     </div>
 
+    <div class="filter-row">
+      <input v-model="keyword" class="input" placeholder="搜索空间名称 / 描述" />
+      <select v-model="visibilityFilter" class="input select">
+        <option value="">全部可见性</option>
+        <option value="workspace">工作空间</option>
+        <option value="private">私有</option>
+        <option value="shared">组织共享</option>
+      </select>
+    </div>
+
     <div v-if="loading" class="empty">加载中…</div>
     <div v-else-if="spaces.length === 0" class="empty">暂无编译空间，先新建一个业务域空间。</div>
+    <div v-else-if="filteredSpaces.length === 0" class="empty">没有符合筛选条件的编译空间。</div>
     <div v-else class="space-grid">
-      <div v-for="space in spaces" :key="space.id" class="space-card">
+      <div v-for="space in filteredSpaces" :key="space.id" class="space-card">
         <div class="space-card-head">
           <div class="space-name">{{ space.name }}</div>
           <span v-if="space.shared" class="badge shared">
@@ -165,10 +233,38 @@ onMounted(() => {
           </span>
         </div>
         <div class="space-desc">{{ space.description || '暂无描述' }}</div>
-        <div class="space-meta">更新于 {{ new Date(space.updated_at).toLocaleString() }}</div>
+        <div class="space-meta">
+          引用知识 {{ space.source_count ?? 0 }} · 资产 {{ space.asset_count ?? 0 }} · 更新于
+          {{ new Date(space.updated_at).toLocaleString() }}
+        </div>
         <div class="space-actions">
           <button class="btn primary small" @click="enter(space)">进入</button>
-          <button class="btn danger small" @click="remove(space)">删除</button>
+          <button v-if="!space.shared" class="btn small" @click="openEdit(space)">编辑</button>
+          <button v-if="!space.shared" class="btn danger small" @click="remove(space)">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="editingId" class="edit-mask" @click.self="editingId = ''">
+      <div class="edit-panel">
+        <div class="create-title">编辑编译空间</div>
+        <div class="edit-row">
+          <input v-model="editForm.name" class="input full" placeholder="空间名称（必填）" maxlength="80" />
+        </div>
+        <div class="edit-row">
+          <select v-model="editForm.visibility" class="input full">
+            <option value="workspace">工作空间可见</option>
+            <option value="private">私有（仅创建者）</option>
+          </select>
+        </div>
+        <div class="edit-row">
+          <input v-model="editForm.description" class="input full" placeholder="描述（可选）" maxlength="200" />
+        </div>
+        <div class="space-actions">
+          <button class="btn primary small" :disabled="savingEdit" @click="saveEdit">
+            {{ savingEdit ? '保存中…' : '保存' }}
+          </button>
+          <button class="btn small" @click="editingId = ''">取消</button>
         </div>
       </div>
     </div>
@@ -188,6 +284,36 @@ onMounted(() => {
   margin: 0;
   color: #6b7280;
   font-size: 13px;
+}
+.filter-row {
+  margin-top: 16px;
+  display: flex;
+  gap: 10px;
+}
+.filter-row .input {
+  flex: 1;
+}
+.edit-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.35);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1200;
+}
+.edit-panel {
+  width: 420px;
+  max-width: 92vw;
+  background: #fff;
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.edit-row {
+  display: flex;
 }
 .create-card {
   margin-top: 20px;

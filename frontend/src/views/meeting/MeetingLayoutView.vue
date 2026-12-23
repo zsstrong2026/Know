@@ -14,6 +14,9 @@
             {{ $t('meeting.createShort') }}
           </t-button>
         </div>
+        <div class="sb-ref-entry">
+          <t-button size="small" variant="outline" block @click="refVisible = true">引用编译知识</t-button>
+        </div>
         <!-- 搜索仅在本地过滤已加载的会议，避免每次输入都打接口 -->
         <t-input v-model="keyword" class="sb-search" clearable
           :placeholder="$t('meeting.searchPlaceholder')">
@@ -72,6 +75,7 @@
 
     <!-- 引用侧边栏：与「新对话」一致，点击引用 chip 从右侧调出原文定位 -->
     <ChatReferencesDrawer />
+    <CompileReferenceDrawer :visible="refVisible" @close="refVisible = false" />
   </div>
 </template>
 
@@ -85,6 +89,7 @@ import { archiveMeeting, deleteMeeting, type MeetingRoom } from '@/api/meeting';
 import MeetingCreateDialog from './components/MeetingCreateDialog.vue';
 import MeetingDetailDialog from './components/MeetingDetailDialog.vue';
 import ChatReferencesDrawer from '@/components/ChatReferencesDrawer.vue';
+import CompileReferenceDrawer from '@/components/CompileReferenceDrawer.vue';
 import { provideChatReferencesDrawer } from '@/composables/useChatReferencesDrawer';
 
 const store = useMeetingStore();
@@ -100,6 +105,7 @@ const keyword = ref('');
 const filter = ref(''); // ''=全部 / active / archived
 const showCreate = ref(false);
 const showDetail = ref(false);
+const refVisible = ref(false);
 const detailRoom = ref<MeetingRoom | null>(null);
 // 从 SOP 事项跳转过来的预填上下文（打开创建弹窗后即用即清）
 const createPrefill = ref<{ title?: string; description?: string; sourceKind?: string; sourceId?: string } | null>(null);

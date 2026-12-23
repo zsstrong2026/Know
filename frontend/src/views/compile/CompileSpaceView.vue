@@ -81,6 +81,23 @@ const documentKbs = computed(() =>
   knowledgeBases.value.filter((kb) => (kb.type || 'document') === 'document'),
 )
 
+// 取空间引用知识中首个启用 Wiki 的知识库，用于「打开 Wiki」跳转入口
+const wikiEntryKB = computed(() => {
+  for (const src of sources.value) {
+    const kb = knowledgeBases.value.find((k) => k.id === src.kb_id)
+    if (kb?.indexing_strategy?.wiki_enabled) return kb
+  }
+  return null
+})
+
+const openWiki = () => {
+  if (!wikiEntryKB.value) return
+  router.push({
+    path: `/platform/knowledge-bases/${wikiEntryKB.value.id}`,
+    query: { tab: 'wiki' },
+  })
+}
+
 const selectedSchema = computed<CompileSchema | null>(() => {
   if (!selectedDetail.value?.schema) return null
   return selectedDetail.value.schema
@@ -471,6 +488,7 @@ onUnmounted(stopPolling)
             @change="onThresholdChange"
           />
         </template>
+        <button v-if="!isSharedSpace && wikiEntryKB" class="btn" @click="openWiki">打开 Wiki</button>
         <button v-if="canShareSpace" class="btn" @click="shareVisible = true">组织共享</button>
         <span v-if="isSharedSpace" class="badge shared">
           组织共享 · {{ space?.organization_name || '只读' }} · 只读
@@ -531,6 +549,7 @@ onUnmounted(stopPolling)
             :readonly="schemaReadonly"
             @save="saveSchemaDraft"
             @publish="publishSchema"
+            @export-yaml="selectedAsset && exportAsset(selectedAsset, 'yaml')"
           />
         </div>
         <div v-else-if="reviewAssetId" class="panel">

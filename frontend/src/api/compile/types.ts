@@ -18,6 +18,8 @@ export interface CompileSpace {
   permission?: string
   organization_id?: string
   organization_name?: string
+  source_count?: number
+  asset_count?: number
 }
 
 export interface CompileSpaceShare {
@@ -60,6 +62,68 @@ export interface SyncCompileGraphResponse {
   relations: number
   knowledge_bases: string[]
   synced_at: string
+}
+
+/** 全局已发布资产引用项（P3） */
+export interface CompilePublishedAssetInfo {
+  asset: CompileAsset
+  space_name: string
+}
+
+/** 上传文件解析结果（P3） */
+export interface CompileParsedFile {
+  name: string
+  kind: 'schema' | 'text' | string
+  text?: string
+  error?: string
+}
+
+/** 实例证据与冲突候选（P3） */
+export interface CompileEvidenceChunk {
+  chunk_id: string
+  knowledge_id?: string
+  knowledge_title?: string
+  content: string
+  start_at?: number
+  end_at?: number
+  source: 'chunk' | 'wiki' | string
+  wiki_slug?: string
+  wiki_version?: number
+}
+
+export interface CompileInstanceEvidence {
+  asset_id: string
+  kind: 'entity' | 'relation' | string
+  instance_id: string
+  name: string
+  type: string
+  confidence: number
+  review_status: string
+  source_refs: string[]
+  chunk_refs: string[]
+  conflicts?: CompileConflict[]
+  chunks: CompileEvidenceChunk[]
+  missing_chunks?: string[]
+}
+
+/** 编译 Skill 安装状态（P3） */
+export interface CompileSkillInstallation {
+  skill_id: string
+  sandbox_config_id: string
+  sandbox_config_name?: string
+  sandbox_type?: string
+  status: string
+  enabled: boolean
+  error?: string
+  version?: string
+  served_version?: string
+  updated_at: string
+}
+
+export interface CompileSkillStatus {
+  skill_id: string
+  catalog_id: string
+  installations: CompileSkillInstallation[]
 }
 
 export interface CompileSource {

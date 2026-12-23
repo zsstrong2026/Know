@@ -40,3 +40,38 @@ func (r compileSkillRegistrar) InstallCatalogToConfigs(
 		Errors:   result.Errors,
 	}, err
 }
+
+// ListSkillInstallations 复用技能目录列表视图，返回某目录 Skill 在各沙箱的安装状态。
+func (r compileSkillRegistrar) ListSkillInstallations(
+	ctx context.Context, tenantID uint64, catalogID string,
+) ([]*types.CompileSkillInstallation, error) {
+	views, err := r.svc.ListCatalog(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*types.CompileSkillInstallation, 0)
+	for _, view := range views {
+		if view.ID != catalogID {
+			continue
+		}
+		for _, inst := range view.Installations {
+			item := &types.CompileSkillInstallation{
+				SkillID:           inst.SkillID,
+				SandboxConfigID:   inst.SandboxConfigID,
+				SandboxConfigName: inst.SandboxConfigName,
+				SandboxType:       inst.SandboxType,
+				Status:            inst.Status,
+				Enabled:           inst.Enabled,
+				Error:             inst.Error,
+				Version:           inst.Version,
+				UpdatedAt:         inst.UpdatedAt,
+			}
+			if inst.Served != nil {
+				item.ServedVersion = inst.Served.Version
+			}
+			out = append(out, item)
+		}
+		break
+	}
+	return out, nil
+}

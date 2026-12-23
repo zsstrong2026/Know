@@ -68,12 +68,14 @@ type CompileSpace struct {
 	UpdatedAt            time.Time      `json:"updated_at"`
 	DeletedAt            gorm.DeletedAt `json:"deleted_at" gorm:"index"`
 
-	// 以下字段仅用于返回组织共享空间的只读元信息，不落库。
+	// 以下字段仅用于返回组织共享空间的只读元信息与列表统计，不落库。
 	Shared           bool   `json:"shared,omitempty" gorm:"-"`
 	SourceTenantID   uint64 `json:"source_tenant_id,omitempty" gorm:"-"`
 	Permission       string `json:"permission,omitempty" gorm:"-"`
 	OrganizationID   string `json:"organization_id,omitempty" gorm:"-"`
 	OrganizationName string `json:"organization_name,omitempty" gorm:"-"`
+	SourceCount      int    `json:"source_count,omitempty" gorm:"-"`
+	AssetCount       int    `json:"asset_count,omitempty" gorm:"-"`
 }
 
 func (CompileSpace) TableName() string { return "compile_spaces" }
@@ -765,4 +767,84 @@ type SyncCompileGraphResponse struct {
 	Relations      int       `json:"relations"`
 	KnowledgeBases []string  `json:"knowledge_bases"`
 	SyncedAt       time.Time `json:"synced_at"`
+}
+
+// ---- P3 收尾：引用入口、文件解析、证据查看与 Skill 状态 ----
+
+// CompilePublishedAssetInfo 是全局已发布资产引用列表的一项（带空间名）。
+type CompilePublishedAssetInfo struct {
+	Asset     *CompileAsset `json:"asset"`
+	SpaceName string        `json:"space_name"`
+}
+
+type CompilePublishedAssetListResponse struct {
+	Assets []*CompilePublishedAssetInfo `json:"assets"`
+}
+
+// CompileUploadFile 是待解析的上传文件（提示词 / Schema 辅助材料）。
+type CompileUploadFile struct {
+	Name    string
+	Content []byte
+}
+
+// CompileParsedFile 是单个上传文件的解析结果；Kind 为 schema / text。
+type CompileParsedFile struct {
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Text  string `json:"text,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+type CompileFileParseResponse struct {
+	Files []*CompileParsedFile `json:"files"`
+}
+
+// CompileEvidenceChunk 是实例证据切片的展示内容（真实切片或 Wiki 虚拟切片）。
+type CompileEvidenceChunk struct {
+	ChunkID        string `json:"chunk_id"`
+	KnowledgeID    string `json:"knowledge_id,omitempty"`
+	KnowledgeTitle string `json:"knowledge_title,omitempty"`
+	Content        string `json:"content"`
+	StartAt        int    `json:"start_at,omitempty"`
+	EndAt          int    `json:"end_at,omitempty"`
+	Source         string `json:"source"` // chunk / wiki
+	WikiSlug       string `json:"wiki_slug,omitempty"`
+	WikiVersion    int    `json:"wiki_version,omitempty"`
+}
+
+// CompileInstanceEvidenceResponse 是实例来源证据与冲突候选。
+type CompileInstanceEvidenceResponse struct {
+	AssetID       string                  `json:"asset_id"`
+	Kind          string                  `json:"kind"` // entity / relation
+	InstanceID    string                  `json:"instance_id"`
+	Name          string                  `json:"name"`
+	Type          string                  `json:"type"`
+	Confidence    float64                 `json:"confidence"`
+	ReviewStatus  string                  `json:"review_status"`
+	SourceRefs    StringArray             `json:"source_refs"`
+	ChunkRefs     StringArray             `json:"chunk_refs"`
+	Conflicts     []CompileConflict       `json:"conflicts,omitempty"`
+	Chunks        []*CompileEvidenceChunk `json:"chunks"`
+	MissingChunks StringArray             `json:"missing_chunks,omitempty"`
+}
+
+// CompileSkillInstallation 是编译 Skill 在单个沙箱的安装状态。
+type CompileSkillInstallation struct {
+	SkillID           string    `json:"skill_id"`
+	SandboxConfigID   string    `json:"sandbox_config_id"`
+	SandboxConfigName string    `json:"sandbox_config_name,omitempty"`
+	SandboxType       string    `json:"sandbox_type,omitempty"`
+	Status            string    `json:"status"`
+	Enabled           bool      `json:"enabled"`
+	Error             string    `json:"error,omitempty"`
+	Version           string    `json:"version,omitempty"`
+	ServedVersion     string    `json:"served_version,omitempty"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// CompileSkillStatusResponse 是编译 Skill 的安装状态响应。
+type CompileSkillStatusResponse struct {
+	SkillID       string                      `json:"skill_id"`
+	CatalogID     string                      `json:"catalog_id"`
+	Installations []*CompileSkillInstallation `json:"installations"`
 }

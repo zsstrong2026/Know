@@ -27,6 +27,7 @@
         <t-icon name="add" size="15px" />
         <span>{{ $t('workbench.new.label') }}</span>
       </button>
+      <button class="wb-ref-entry" type="button" @click="refVisible = true">引用编译知识</button>
     </div>
 
     <div class="wb-nav-scroll">
@@ -101,6 +102,7 @@
       :folder-name="addDocsFolder?.name ?? ''"
       @added="onDocsAdded"
     />
+    <CompileReferenceDrawer :visible="refVisible" @close="refVisible = false" />
   </aside>
 </template>
 
@@ -118,6 +120,7 @@ import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { useWorkbenchStore } from '@/stores/workbench'
 import FolderTree from './FolderTree.vue'
 import AddDocsToFolderDialog from './AddDocsToFolderDialog.vue'
+import CompileReferenceDrawer from '@/components/CompileReferenceDrawer.vue'
 import { todayISO } from '@/workbench/journals/date-only'
 import { preloadEditorRuntime } from '@/workbench/editor/preload'
 
@@ -135,6 +138,7 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const store = useWorkbenchStore()
+const refVisible = ref(false)
 
 // 列表页「新建文件夹」只派发事件，由导航统一触发文件夹树的行内输入。
 onMounted(() => {
@@ -452,6 +456,21 @@ function openWorkKb() {
   }
 }
 
+.wb-ref-entry {
+  margin-top: 6px;
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--td-border-level-2-color, #d1d5db);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--td-text-color-secondary, #4b5563);
+  font-size: 12px;
+  cursor: pointer;
+}
+.wb-ref-entry:hover {
+  color: #2563eb;
+  border-color: #93c5fd;
+}
 .wb-new-wrap {
   margin: 0 2px 12px;
 }

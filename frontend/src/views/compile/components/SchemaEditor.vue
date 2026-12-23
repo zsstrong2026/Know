@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
+import { load as yamlLoad } from 'js-yaml'
 import type {
   CompileAttributeSchema,
   CompileObjectSchema,
@@ -15,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'save', schema: CompileSchema): void
   (e: 'publish', schema: CompileSchema): void
+  (e: 'export-yaml'): void
 }>()
 
 const clone = (value: CompileSchema): CompileSchema => JSON.parse(JSON.stringify(value || { objects: [], relations: [] }))
@@ -77,6 +79,34 @@ const validate = () => {
   return true
 }
 const payload = (): CompileSchema => JSON.parse(JSON.stringify(model))
+
+// 从 JSON / YAML 文件导入 Schema 到当前编辑态（需人工确认后保存）
+const onImportSchema = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || props.readonly) return
+  try {
+    const text = await file.text()
+    const parsed: any = file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{')
+      ? JSON.parse(text)
+      : yamlLoad(text)
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.objects)) {
+      MessagePlugin.warning('Schema 文件需包含 objects 数组')
+      return
+    }
+    const next = clone({
+      objects: Array.isArray(parsed.objects) ? parsed.objects : [],
+      relations: Array.isArray(parsed.relations) ? parsed.relations : [],
+    })
+    model.objects = next.objects
+    model.relations = next.relations
+    MessagePlugin.success(`已导入 Schema（${model.objects.length} 个对象 / ${model.relations.length} 条关系），请检查后保存草稿`)
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || 'Schema 文件解析失败')
+  }
+}
+
 const save = () => {
   if (props.readonly) return
   if (!validate()) return
@@ -94,6 +124,11 @@ const publish = () => {
     <div class="toolbar">
       <div class="toolbar-title">本体 Schema 审阅</div>
       <div class="toolbar-actions">
+        <label v-if="!props.readonly" class="btn file-import-btn">
+          导入 Schema 文件
+          <input type="file" accept=".json,.yaml,.yml" @change="onImportSchema" />
+        </label>
+        <button class="btn" @click="emit('export-yaml')">导出 YAML</button>
         <button class="btn" :disabled="props.readonly" @click="addObject">新增对象</button>
         <button class="btn" :disabled="props.readonly" @click="addRelation">新增关系</button>
         <button class="btn" :disabled="props.readonly" @click="save">保存草稿</button>
@@ -172,6 +207,14 @@ const publish = () => {
 .toolbar-actions {
   display: flex;
   gap: 6px;
+}
+.file-import-btn {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.file-import-btn input {
+  display: none;
 }
 .readonly-hint {
   padding: 6px 10px;

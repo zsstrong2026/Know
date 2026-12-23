@@ -27,6 +27,10 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compileRead.GET("/templates", g.Viewer(), h.ListTemplates)
 		compile.POST("/templates/:template_id/spaces", g.Contributor(), h.CreateSpaceFromTemplate)
 
+		// 全局已发布资产引用与辅助文件解析（P3）
+		compileRead.GET("/published-assets", g.Viewer(), h.ListPublishedAssets)
+		compile.POST("/files/parse", g.Contributor(), h.ParseFiles)
+
 		// 引用知识
 		compileRead.GET("/spaces/:id/sources", g.Viewer(), h.ListSources)
 		compile.POST("/spaces/:id/sources", g.Contributor(), h.AddSource)
@@ -56,12 +60,14 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		compileRead.GET("/spaces/:id/skills", g.Viewer(), h.ListSkills)
 		compile.POST("/spaces/:id/skills", g.Contributor(), h.GenerateSkill)
 		compileRead.GET("/skills/:skill_id/download", g.Viewer(), h.DownloadSkill)
+		compileRead.GET("/skills/:skill_id/status", g.Viewer(), h.GetSkillStatus)
 		compile.POST("/skills/:skill_id/install", g.Admin(), h.InstallSkill)
 
 		// 实例
 		compileRead.GET("/assets/:id/entities", g.Viewer(), h.ListEntities)
 		compileRead.GET("/assets/:id/relations", g.Viewer(), h.ListRelations)
 		compileRead.GET("/assets/:id/graph", g.Viewer(), h.GetAssetGraph)
+		compileRead.GET("/assets/:id/instances/:kind/:instance_id/evidence", g.Viewer(), h.GetInstanceEvidence)
 		compile.PATCH("/entities/:id", g.Contributor(), h.UpdateEntityDraft)
 		compile.PATCH("/relations/:id", g.Contributor(), h.UpdateRelationDraft)
 		compile.POST("/assets/:id/review", g.Contributor(), h.ReviewInstances)

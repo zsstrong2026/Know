@@ -4,10 +4,16 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import {
   downloadCompileSkill,
   generateCompileSkill,
+  getCompileSkillStatus,
   installCompileSkill,
   listCompileSkills,
 } from '@/api/compile'
-import type { CompileAsset, CompileSkill, CompileSkillInstallResponse } from '@/api/compile/types'
+import type {
+  CompileAsset,
+  CompileSkill,
+  CompileSkillInstallResponse,
+  CompileSkillStatus,
+} from '@/api/compile/types'
 import { isNamedSandboxBackend, listSandboxConfigs } from '@/api/system'
 import type { SandboxConfigRecord } from '@/api/system'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
@@ -33,6 +39,31 @@ const installSelectedIds = ref<string[]>([])
 const installLoading = ref(false)
 const installSubmitting = ref(false)
 const installResults = ref<Record<string, CompileSkillInstallResponse>>({})
+const skillStatuses = ref<Record<string, CompileSkillStatus>>({})
+const statusLoadingId = ref('')
+
+const loadSkillStatus = async (skillId: string) => {
+  statusLoadingId.value = skillId
+  try {
+    const resp = await getCompileSkillStatus(skillId)
+    skillStatuses.value = { ...skillStatuses.value, [skillId]: resp }
+  } catch {
+    // 状态查询失败不阻塞面板使用
+  } finally {
+    statusLoadingId.value = ''
+  }
+}
+
+const loadAllStatuses = async () => {
+  for (const skill of skills.value) {
+    try {
+      const resp = await getCompileSkillStatus(skill.id)
+      skillStatuses.value = { ...skillStatuses.value, [skill.id]: resp }
+    } catch {
+      // 忽略单个 Skill 状态失败
+    }
+  }
+}
 
 const openInstall = async (skill: CompileSkill) => {
   if (installSkillId.value === skill.id) {
@@ -78,6 +109,7 @@ const confirmInstall = async (skill: CompileSkill) => {
   try {
     const resp = await installCompileSkill(skill.id, [...installSelectedIds.value])
     installResults.value = { ...installResults.value, [skill.id]: resp }
+    void loadSkillStatus(skill.id)
     if (resp.success) {
       MessagePlugin.success('已开始安装，成功后 Agent 可在沙箱内使用该 Skill')
     } else {
@@ -108,6 +140,7 @@ const loadSkills = async () => {
   try {
     const resp = await listCompileSkills(props.spaceId)
     skills.value = resp.skills || []
+    await loadAllStatuses()
   } catch (e: any) {
     MessagePlugin.error(e?.message || '加载 Skill 列表失败')
   }
@@ -168,9 +201,25 @@ defineExpose({ loadSkills })
         </div>
         <div class="skill-actions">
           <button class="btn small" @click="downloadSkill(skill)">下载</button>
+          <button class="btn small" :disabled="statusLoadingId === skill.id" @click="loadSkillStatus(skill.id)">
+            刷新状态
+          </button>
           <button class="btn small primary" @click="openInstall(skill)">
             {{ installSkillId === skill.id ? '收起安装' : '安装到沙箱' }}
           </button>
+        </div>
+      </div>
+
+      <div v-if="skillStatuses[skill.id]?.installations?.length" class="status-list">
+        <div v-for="inst in skillStatuses[skill.id].installations" :key="inst.skill_id" class="status-row">
+          <span class="status-target">
+            {{ inst.sandbox_config_name || inst.sandbox_config_id }}
+            <span v-if="inst.sandbox_type" class="status-type">{{ inst.sandbox_type }}</span>
+          </span>
+          <span class="status-badge" :class="inst.status">{{ inst.status }}</span>
+          <span v-if="inst.version" class="status-version">v{{ inst.version }}</span>
+          <span v-if="inst.served_version" class="status-served">当前服务 v{{ inst.served_version }}</span>
+          <span v-if="inst.error" class="status-error" :title="inst.error">{{ inst.error }}</span>
         </div>
       </div>
 
@@ -288,6 +337,54 @@ defineExpose({ loadSkills })
   display: flex;
   gap: 4px;
   flex-shrink: 0;
+}
+.status-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #4b5563;
+  background: #f9fafb;
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+.status-type {
+  margin-left: 4px;
+  color: #9ca3af;
+}
+.status-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  color: #374151;
+}
+.status-badge.ready {
+  background: #ecfdf5;
+  color: #047857;
+}
+.status-badge.failed {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.status-version {
+  color: #6b7280;
+}
+.status-served {
+  color: #92400e;
+}
+.status-error {
+  color: #b91c1c;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .install-box {
   margin-top: 8px;

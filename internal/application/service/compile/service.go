@@ -39,6 +39,7 @@ type Service struct {
 	orgDirectory     OrgDirectory
 	graphSyncer      interfaces.CompileGraphSyncRepository
 	wikiRepo         WikiSourceProvider
+	skillStatus      SkillStatusProvider
 }
 
 // WikiSourceProvider 是 Wiki 编译输入依赖的窄接口，由容器注入 Wiki 页面服务。
@@ -91,6 +92,11 @@ func (s *Service) SetGraphSyncer(syncer interfaces.CompileGraphSyncRepository) {
 // SetWikiSourceRepository 在容器装配阶段注入 Wiki 页面来源（用于 Wiki 编译输入）。
 func (s *Service) SetWikiSourceRepository(provider WikiSourceProvider) {
 	s.wikiRepo = provider
+}
+
+// SetSkillStatusProvider 在容器装配阶段注入 Skill 安装状态查询器。
+func (s *Service) SetSkillStatusProvider(provider SkillStatusProvider) {
+	s.skillStatus = provider
 }
 
 // ---- 通用辅助 ----
@@ -459,6 +465,15 @@ func (s *Service) ListSpaces(ctx context.Context) ([]*types.CompileSpace, error)
 	sort.SliceStable(result, func(i, j int) bool {
 		return result[i].UpdatedAt.After(result[j].UpdatedAt)
 	})
+	// 填充引用知识数 / 资产数，供空间列表展示（统计失败不影响列表返回）。
+	for _, space := range result {
+		if sources, listErr := s.repo.ListSources(ctx, space.TenantID, space.ID); listErr == nil {
+			space.SourceCount = len(sources)
+		}
+		if assets, listErr := s.repo.ListAssets(ctx, space.TenantID, space.ID); listErr == nil {
+			space.AssetCount = len(assets)
+		}
+	}
 	return result, nil
 }
 
