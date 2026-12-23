@@ -313,6 +313,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewSyncLogRepository))
 	must(container.Provide(repository.NewWikiPageRepository))
 	must(container.Provide(repository.NewWikiPageEmbeddingRepository))
+	must(container.Provide(repository.NewCompileMetricsRepository))
 	must(container.Provide(repository.NewCompileRepository))
 	must(container.Provide(repository.NewMemoryRepository))
 	// 工作台条目仓储（P0-4b spike：仅条目内容读写）
@@ -1729,6 +1730,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		orgSvc interfaces.OrganizationService,
 		graphSync interfaces.CompileGraphSyncRepository,
 		wikiSvc interfaces.WikiPageService,
+		metricsRepo interfaces.CompileMetricsRepository,
 	) {
 		if svc, ok := compileSvc.(*compilesvc.Service); ok {
 			adapter := compileSkillRegistrar{svc: skillSvc}
@@ -1738,6 +1740,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			svc.SetGraphSyncer(graphSync)
 			svc.SetWikiSourceRepository(wikiSvc)
 			svc.SetSkillStatusProvider(adapter)
+			svc.SetMetricsRepository(metricsRepo)
 		}
 	}))
 	// Wiki 混合语义检索：注入模型服务与持久化向量索引仓储（为空时自动回退关键字检索）。

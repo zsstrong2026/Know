@@ -77,6 +77,9 @@ func (s *Server) handleCompileListAssets(ctx context.Context, req mcp.CallToolRe
 		return mcp.NewToolResultError("knowledge compilation is not available on this server"), nil
 	}
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, ep.TenantID)
+	ctx = types.WithCompileUsageMeta(ctx, types.CompileUsageMeta{
+		Source: types.CompileUsageSourceMCP, ToolName: "compile_list_assets",
+	})
 	assets, err := s.compileDeps.Service.ListPublishedAssets(ctx, strings.TrimSpace(req.GetString("kind", "")))
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("list compile assets: %v", err)), nil
@@ -111,6 +114,9 @@ func (s *Server) handleCompileQueryAsset(ctx context.Context, req mcp.CallToolRe
 		return mcp.NewToolResultError("asset_id is required"), nil
 	}
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, ep.TenantID)
+	ctx = types.WithCompileUsageMeta(ctx, types.CompileUsageMeta{
+		Source: types.CompileUsageSourceMCP, ToolName: "compile_query_asset",
+	})
 	resp, err := s.compileDeps.Service.QueryAsset(ctx, assetID, &types.CompileQueryRequest{
 		EntityType:    strings.TrimSpace(req.GetString("entity_type", "")),
 		RelationType:  strings.TrimSpace(req.GetString("relation_type", "")),

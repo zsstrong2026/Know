@@ -420,6 +420,15 @@ func (s *agentService) CreateAgentEngine(
 		systemPromptTemplate,
 	)
 	engine.SetAppConfig(s.cfg)
+	if s.compileService != nil {
+		if reporter, ok := s.compileService.(interface {
+			RecordAgentCompileTurn(ctx context.Context, sessionID string, hitCompile, hasCitation bool) error
+		}); ok {
+			engine.SetCompileMetricReporter(func(ctx context.Context, sessionID string, hitCompile, hasCitation bool) {
+				_ = reporter.RecordAgentCompileTurn(ctx, sessionID, hitCompile, hasCitation)
+			})
+		}
+	}
 	pinnedMCP := s.resolvePinnedMCPServiceInfos(ctx, config)
 	s.attachPinnedMCPToolNames(toolRegistry, pinnedMCP)
 	engine.SetPinnedMentions(

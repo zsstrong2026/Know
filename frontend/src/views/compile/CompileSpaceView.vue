@@ -40,6 +40,7 @@ import CompileSkillPanel from './components/CompileSkillPanel.vue'
 import CompileGraphView from './components/CompileGraphView.vue'
 import CompileQualityReportDrawer from './components/CompileQualityReportDrawer.vue'
 import CompileShareDrawer from './components/CompileShareDrawer.vue'
+import CompileMetricsDrawer from './components/CompileMetricsDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -64,6 +65,8 @@ const qualityAssetId = ref('')
 const qualityAssetName = ref('')
 // 组织共享抽屉（P2-B）；共享接收方空间为只读
 const shareVisible = ref(false)
+// 编译效果指标抽屉（P4-C）
+const metricsVisible = ref(false)
 const isSharedSpace = computed(() => Boolean(space.value?.shared))
 const canShareSpace = computed(
   () => !isSharedSpace.value && Boolean(space.value?.id) && space.value?.visibility !== 'private',
@@ -489,6 +492,7 @@ onUnmounted(stopPolling)
           />
         </template>
         <button v-if="!isSharedSpace && wikiEntryKB" class="btn" @click="openWiki">打开 Wiki</button>
+        <button class="btn" @click="metricsVisible = true">编译效果</button>
         <button v-if="canShareSpace" class="btn" @click="shareVisible = true">组织共享</button>
         <span v-if="isSharedSpace" class="badge shared">
           组织共享 · {{ space?.organization_name || '只读' }} · 只读
@@ -696,6 +700,13 @@ onUnmounted(stopPolling)
       :space-id="spaceId"
       :space-name="space?.name"
       @close="shareVisible = false"
+    />
+
+    <CompileMetricsDrawer
+      :visible="metricsVisible"
+      :space-id="spaceId"
+      :space-name="space?.name"
+      @close="metricsVisible = false"
     />
   </div>
 </template>

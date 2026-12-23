@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -15,7 +16,13 @@ const (
 
 // ListPublishedAssets 列出当前调用者可见空间中的已发布资产，并逐个校验源知识库读权限。
 // Agent / MCP / REST 只消费已发布快照，草稿与已下线资产不对外暴露。
-func (s *Service) ListPublishedAssets(ctx context.Context, kind string) ([]*types.CompileAsset, error) {
+func (s *Service) ListPublishedAssets(ctx context.Context, kind string) (assetsOut []*types.CompileAsset, err error) {
+	started := time.Now()
+	kind = strings.TrimSpace(kind)
+	defer func() {
+		resultCount := len(assetsOut)
+		s.recordQueryEventByContext(ctx, "compile_list_assets", "", "", kind, started, err == nil, resultCount)
+	}()
 	if compileTenantID(ctx) == 0 {
 		return nil, compileForbidden("missing tenant context")
 	}
@@ -24,15 +31,14 @@ func (s *Service) ListPublishedAssets(ctx context.Context, kind string) ([]*type
 	if err != nil {
 		return nil, err
 	}
-	kind = strings.TrimSpace(kind)
 	out := make([]*types.CompileAsset, 0)
 	for _, space := range spaces {
 		if space == nil {
 			continue
 		}
-		assets, err := s.repo.ListAssets(ctx, space.TenantID, space.ID)
-		if err != nil {
-			return nil, err
+		assets, listErr := s.repo.ListAssets(ctx, space.TenantID, space.ID)
+		if listErr != nil {
+			return nil, listErr
 		}
 		for _, asset := range assets {
 			if asset == nil || asset.Status != types.CompileAssetStatusPublished {
@@ -54,11 +60,28 @@ func (s *Service) ListPublishedAssets(ctx context.Context, kind string) ([]*type
 // QueryAsset 查询已发布资产的当前版本快照，供 Agent / MCP / REST 共用。
 func (s *Service) QueryAsset(
 	ctx context.Context, assetID string, req *types.CompileQueryRequest,
-) (*types.CompileQueryResponse, error) {
+) (resp *types.CompileQueryResponse, err error) {
+	started := time.Now()
+	var assetForMetrics *types.CompileAsset
+	defer func() {
+		spaceID, kind, id := "", "", strings.TrimSpace(assetID)
+		if assetForMetrics != nil {
+			spaceID, kind, id = assetForMetrics.SpaceID, assetForMetrics.Kind, assetForMetrics.ID
+		}
+		resultCount := 0
+		if resp != nil {
+			resultCount = len(resp.Entities) + len(resp.Relations)
+			if resultCount == 0 && resp.Schema != nil {
+				resultCount = 1
+			}
+		}
+		s.recordQueryEventByContext(ctx, "query_asset", spaceID, id, kind, started, err == nil, resultCount)
+	}()
 	asset, _, err := s.requireAssetRead(ctx, assetID)
 	if err != nil {
 		return nil, err
 	}
+	assetForMetrics = asset
 	revision, entities, relations, err := s.loadPublishedSnapshots(ctx, asset)
 	if err != nil {
 		return nil, err
@@ -119,7 +142,7 @@ func (s *Service) QueryAsset(
 		filteredRelations = append(filteredRelations, rel)
 	}
 
-	resp := &types.CompileQueryResponse{
+	resp = &types.CompileQueryResponse{
 		AssetID:        asset.ID,
 		AssetName:      asset.Name,
 		Version:        revision.Version,
@@ -129,9 +152,9 @@ func (s *Service) QueryAsset(
 		TotalRelations: len(filteredRelations),
 	}
 	if req.IncludeSchema {
-		schema, err := s.loadAssetSchemaOptional(ctx, asset)
-		if err != nil {
-			return nil, err
+		schema, schemaErr := s.loadAssetSchemaOptional(ctx, asset)
+		if schemaErr != nil {
+			return nil, schemaErr
 		}
 		resp.Schema = schema
 	}

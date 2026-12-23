@@ -27,6 +27,7 @@ import type {
   SyncCompileGraphResponse,
   MergeCompileEntitiesResult,
   SplitCompileEntityResult,
+  CompileMetricsResponse,
 } from './types'
 
 export function listCompileSpaces() {
@@ -406,4 +407,20 @@ export async function downloadCompileSkill(skillId: string, name: string) {
   link.click()
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
+}
+
+/** 获取编译消费效果指标（P4-C） */
+export function getCompileMetrics(params: {
+  space_id?: string
+  asset_kind?: string
+  source?: string
+  days?: number
+}) {
+  const qs = new URLSearchParams()
+  if (params.space_id) qs.set('space_id', params.space_id)
+  if (params.asset_kind) qs.set('asset_kind', params.asset_kind)
+  if (params.source) qs.set('source', params.source)
+  if (params.days) qs.set('days', String(params.days))
+  const suffix = qs.toString()
+  return get<CompileMetricsResponse>(`/api/v1/compile/metrics${suffix ? `?${suffix}` : ''}`)
 }

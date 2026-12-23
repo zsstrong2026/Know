@@ -43,6 +43,13 @@ func compileToolFailure(msg string) *types.ToolResult {
 
 func compileToolServiceReady(svc interfaces.CompileService) bool { return svc != nil }
 
+func withAgentCompileUsage(ctx context.Context, toolName string) context.Context {
+	sessionID, _ := types.SessionIDFromContext(ctx)
+	return types.WithCompileUsageMeta(ctx, types.CompileUsageMeta{
+		Source: types.CompileUsageSourceAgent, ToolName: toolName, SessionID: sessionID,
+	})
+}
+
 // ---- compile_list_assets ----
 
 type CompileListAssetsInput struct {
@@ -90,7 +97,8 @@ func (t *CompileListAssetsTool) Execute(ctx context.Context, args json.RawMessag
 			return compileToolFailure(fmt.Sprintf("Invalid arguments: %v", err)), nil
 		}
 	}
-	assets, err := t.svc.ListPublishedAssets(ctx, strings.TrimSpace(input.Kind))
+	assets, err := t.svc.ListPublishedAssets(
+		withAgentCompileUsage(ctx, ToolCompileListAssets), strings.TrimSpace(input.Kind))
 	if err != nil {
 		return compileToolFailure(fmt.Sprintf("Failed to list compile assets: %v", err)), nil
 	}
@@ -161,7 +169,7 @@ func (t *CompileGetSchemaTool) Execute(ctx context.Context, args json.RawMessage
 	if input.AssetID == "" {
 		return compileToolFailure("asset_id is required"), nil
 	}
-	resp, err := t.svc.QueryAsset(ctx, input.AssetID, &types.CompileQueryRequest{
+	resp, err := t.svc.QueryAsset(withAgentCompileUsage(ctx, ToolCompileGetSchema), input.AssetID, &types.CompileQueryRequest{
 		IncludeSchema: true,
 		Limit:         1,
 	})
@@ -248,7 +256,7 @@ func (t *CompileQueryEntitiesTool) Execute(ctx context.Context, args json.RawMes
 	if input.AssetID == "" {
 		return compileToolFailure("asset_id is required"), nil
 	}
-	resp, err := t.svc.QueryAsset(ctx, input.AssetID, &types.CompileQueryRequest{
+	resp, err := t.svc.QueryAsset(withAgentCompileUsage(ctx, ToolCompileQueryEntities), input.AssetID, &types.CompileQueryRequest{
 		EntityType: input.EntityType,
 		Query:      input.Query,
 		EntityKeys: input.EntityKeys,
@@ -337,7 +345,7 @@ func (t *CompileQueryRelationsTool) Execute(ctx context.Context, args json.RawMe
 	if input.AssetID == "" {
 		return compileToolFailure("asset_id is required"), nil
 	}
-	resp, err := t.svc.QueryAsset(ctx, input.AssetID, &types.CompileQueryRequest{
+	resp, err := t.svc.QueryAsset(withAgentCompileUsage(ctx, ToolCompileQueryRelations), input.AssetID, &types.CompileQueryRequest{
 		RelationType: input.RelationType,
 		Query:        input.Query,
 		EntityKeys:   input.EntityKeys,

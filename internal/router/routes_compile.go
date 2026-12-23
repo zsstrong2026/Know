@@ -30,6 +30,8 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		// 全局已发布资产引用与辅助文件解析（P3）
 		compileRead.GET("/published-assets", g.Viewer(), h.ListPublishedAssets)
 		compile.POST("/files/parse", g.Contributor(), h.ParseFiles)
+		// 编译消费效果指标（P4-C）
+		compileRead.GET("/metrics", g.Viewer(), h.GetCompileMetrics)
 
 		// 引用知识
 		compileRead.GET("/spaces/:id/sources", g.Viewer(), h.ListSources)

@@ -469,3 +469,74 @@ export interface CreateCompileSpaceFromTemplateResult {
   asset: CompileAsset
   template: CompileTemplateInfo
 }
+
+/** 编译消费效果指标（P4-C） */
+export interface CompileSourceMetrics {
+  source: string
+  query_count: number
+  success_rate: number
+  no_result_rate: number
+  avg_latency_ms: number
+}
+
+export interface CompileToolMetrics {
+  tool_name: string
+  calls: number
+  success_count: number
+  success_rate: number
+  hit_count: number
+  avg_latency_ms: number
+}
+
+export interface CompileMetricsTrendPoint {
+  date: string
+  queries: number
+  no_result: number
+  avg_latency_ms: number
+  agent_turns: number
+  cited_turns: number
+}
+
+export interface CompileAssetMetrics {
+  asset_id: string
+  asset_name: string
+  asset_kind: string
+  space_id: string
+  query_count: number
+  success_rate: number
+  no_result_rate: number
+  avg_latency_ms: number
+}
+
+export interface CompileQualitySummary {
+  asset_count: number
+  total_instances: number
+  low_quality_instances: number
+  low_quality_rate: number
+  conflict_count: number
+  evidence_covered: number
+  evidence_coverage: number
+  average_confidence: number
+  flagged_count: number
+}
+
+export interface CompileMetricsResponse {
+  generated_at: string
+  window_days: number
+  window_start: string
+  window_end: string
+  query_count: number
+  success_rate: number
+  no_result_rate: number
+  avg_latency_ms: number
+  by_source: CompileSourceMetrics[]
+  by_tool: CompileToolMetrics[]
+  trend: CompileMetricsTrendPoint[]
+  top_assets: CompileAssetMetrics[]
+  agent_turns: number
+  agent_hit_turns: number
+  agent_cited_turns: number
+  agent_no_citation_turns: number
+  agent_citation_rate: number
+  quality?: CompileQualitySummary
+}

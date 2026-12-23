@@ -77,20 +77,20 @@
 
 **目标：** 可度量「编译 → 执行 → 反馈 → 再编译」效果，支撑运营与质量评估。
 
-- [ ] **C1 指标口径定义**
+- [x] **C1 指标口径定义**
   - 指标至少包括：
     - 编译资产查询次数 / 查询来源（REST / MCP / Agent）；
     - Agent 工具调用次数与成功率（`compile_list_assets` / `compile_get_schema` / `compile_query_entities` / `compile_query_relations`）；
     - Agent 引用率：命中编译资产且回答带来源引用的会话轮次 ÷ 使用编译工具的会话轮次（无引用回答单独标记）；
     - 查询无结果率、平均响应耗时、资产活跃度（按资产 / 空间）；
     - 质量报告关联指标（低质量实例占比、冲突数、证据覆盖率趋势）。
-- [ ] **C2 事件采集与存储**
+- [x] **C2 事件采集与存储**
   - 事件埋点接入查询链路（REST 查询接口、MCP `compile` 工具、Agent 编译工具与 MCP 端点），携带租户、资产、空间、来源、结果数、耗时、成功/失败等字段。
   - 设计轻量事件存储或复用审计日志聚合，明确保留周期与脱敏边界（不记录用户原文与敏感属性值）。
-- [ ] **C3 聚合接口与前端看板**
+- [x] **C3 聚合接口与前端看板**
   - 提供空间级 / 租户级指标聚合接口（按时间窗口、资产类型、来源筛选）。
   - 前端增加「编译效果」看板或空间质量报告扩展区块，展示核心指标趋势、Top 资产与低质量提示分布。
-- [ ] **C4 验收**
+- [x] **C4 验收**
   1. 端到端操作后指标可实时或准实时更新；
   2. Agent 引用率口径可复算，查询接口返回结果与埋点一致；
   3. 不同租户数据隔离，看板不可见他人数据。
@@ -134,7 +134,7 @@
 - [x] P4-0：标准模式与 Lite 编译全链路冒烟通过；浏览器回归可运行。
 - [x] P4-A：Wiki 全量向量索引生效，大库语义召回达标，索引生命周期一致，回退可用。
 - [x] P4-B：编译图谱检索加权可配置生效，关闭/无标记时行为不变。
-- [ ] P4-C：消费效果指标可采集、可聚合、可展示，租户隔离。
+- [x] P4-C：消费效果指标可采集、可聚合、可展示，租户隔离。
 - [ ] P4-D：真实模型、真实文件样本、完整 GraphRAG 对话链路与标准模式回归通过。
 
 ---
@@ -208,3 +208,26 @@
   - 关闭加权或无编译节点时结果保持不变；
   - 重复去重时编译标记继承。
 - 既有编译 P2-C 用例 `TestSyncAssetToNeo4j`（含下线清理 `DeleteCompileGraph` 调用断言）在 `go test ./internal/application/service/compile/...` 中继续通过；`scripts/compile_e2e/run_standard.ps1`：**通过**。
+
+---
+
+## 八、P4-C 实施与验证记录（2026-12-23）
+
+### 交付内容
+
+- **C1 指标口径**：`types.CompileUsageEvent` 与 `CompileMetricsResponse` 固化查询次数、来源分布、工具调用与成功率、无结果率、平均耗时、资产活跃 Top、Agent 引用率（命中且引用轮次 / 使用编译工具轮次，并单列无引用轮次）以及质量快照（低质量占比、冲突数、证据覆盖率、平均置信度）。
+- **C2 事件采集与存储**：
+  - 新增迁移 PostgreSQL `000216_compile_usage_events`、SQLite `000113_compile_usage_events`（仅存租户、空间、资产、来源、工具、会话、成功、命中、引用、结果数、耗时等元数据，不记录用户原文与属性值）。
+  - `Service.QueryAsset` / `ListPublishedAssets` 通过上下文 `CompileUsageMeta` 自动埋点，覆盖 REST 查询接口、MCP `compile` 工具（`compile_list_assets` / `compile_query_asset`）与 Agent 四个编译工具；Agent 引擎在轮次结束时通过回调上报命中与引用情况。
+- **C3 聚合接口与前端看板**：
+  - 新增 `GET /api/v1/compile/metrics`（`space_id` / `asset_kind` / `source` / `days` 参数，支持空间级与租户级）。
+  - 前端新增 [CompileMetricsDrawer.vue](../../../frontend/src/views/compile/components/CompileMetricsDrawer.vue)，空间详情页右上角新增「编译效果」入口，展示核心指标、按天趋势、按来源/工具表格、活跃资产 Top 与质量快照。
+
+### 验证结果
+
+- `go test ./internal/application/service/compile/ -run TestCompileMetrics`：**通过**（REST/Agent 查询与列表埋点、无结果率、按来源/工具聚合、Top 资产、Agent 引用率 0.5、质量快照、租户隔离、来源筛选）。
+- `go test ./internal/agent/ -run TestAgentCompile`：**通过**（编译工具使用/命中判定与 `<kb>` / `<ref>` 引用识别）。
+- `go test ./internal/application/service/compile/... ./internal/agent/tools/ ./internal/mcpserver/ ./internal/router/ -run "TestCompile|TestWiki|TestRouter"`：**通过**。
+- `go test ./internal/database/ -run "Test.*Migration|TestSQLite|TestVersioned"`：**通过**（SQLite 迁移到 113）。
+- `scripts/compile_e2e/run_standard.ps1`：**通过**（标准模式 PG 迁移至 216 并跑通编译全链路）。
+- 前端 `npm run build`：**通过**。

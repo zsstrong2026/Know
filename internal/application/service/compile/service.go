@@ -40,6 +40,7 @@ type Service struct {
 	graphSyncer      interfaces.CompileGraphSyncRepository
 	wikiRepo         WikiSourceProvider
 	skillStatus      SkillStatusProvider
+	metricsRepo      interfaces.CompileMetricsRepository
 }
 
 // WikiSourceProvider 是 Wiki 编译输入依赖的窄接口，由容器注入 Wiki 页面服务。

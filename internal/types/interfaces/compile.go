@@ -87,6 +87,10 @@ type CompileService interface {
 	ParseCompileFiles(ctx context.Context, files []*types.CompileUploadFile) (*types.CompileFileParseResponse, error)
 	GetInstanceEvidence(ctx context.Context, assetID, kind, instanceID string) (*types.CompileInstanceEvidenceResponse, error)
 	GetSkillStatus(ctx context.Context, skillID string) (*types.CompileSkillStatusResponse, error)
+
+	// P4-C 消费效果指标与 Agent 引用率
+	GetCompileMetrics(ctx context.Context, query types.CompileMetricsQuery) (*types.CompileMetricsResponse, error)
+	RecordAgentCompileTurn(ctx context.Context, sessionID string, hitCompile, hasCitation bool) error
 }
 
 // CompileGraphSyncRepository 是编译图谱写入 Neo4j 的适配器接口。

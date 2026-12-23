@@ -304,7 +304,26 @@ func (h *CompileHandler) QueryAsset(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
 		return
 	}
-	resp, err := h.svc.QueryAsset(c.Request.Context(), c.Param("id"), &req)
+	ctx := types.WithCompileUsageMeta(c.Request.Context(), types.CompileUsageMeta{
+		Source: types.CompileUsageSourceREST, ToolName: "query_asset",
+	})
+	resp, err := h.svc.QueryAsset(ctx, c.Param("id"), &req)
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// GetCompileMetrics 返回空间级 / 租户级编译消费效果指标（P4-C）。
+func (h *CompileHandler) GetCompileMetrics(c *gin.Context) {
+	days, _ := strconv.Atoi(c.DefaultQuery("days", "7"))
+	resp, err := h.svc.GetCompileMetrics(c.Request.Context(), types.CompileMetricsQuery{
+		SpaceID:   strings.TrimSpace(c.Query("space_id")),
+		AssetKind: strings.TrimSpace(c.Query("asset_kind")),
+		Source:    strings.TrimSpace(c.Query("source")),
+		Days:      days,
+	})
 	if err != nil {
 		writeCompileError(c, err)
 		return

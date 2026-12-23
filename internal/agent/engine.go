@@ -104,6 +104,15 @@ type AgentEngine struct {
 	progress turnProgress
 	// Hold speculative parent prose until delegated work has been reviewed.
 	holdCollaborationAnswer bool
+	// compileMetricReporter 在使用了编译工具的轮次结束时回传命中与引用情况（P4-C）。
+	compileMetricReporter func(ctx context.Context, sessionID string, hitCompile, hasCitation bool)
+}
+
+// SetCompileMetricReporter 注入编译消费效果轮次上报回调。
+func (e *AgentEngine) SetCompileMetricReporter(
+	reporter func(ctx context.Context, sessionID string, hitCompile, hasCitation bool),
+) {
+	e.compileMetricReporter = reporter
 }
 
 // maxSteerOverruns caps loop-end injects past MaxIterations. One extra round
@@ -441,6 +450,13 @@ func (e *AgentEngine) Execute(
 		// newest turn always carries the latest known scale and the loader
 		// never has to look past its first page for one.
 		TurnUsage: types.TokenUsage{ContextTokenScale: e.config.ContextTokenScale},
+	}
+	if e.compileMetricReporter != nil {
+		defer func() {
+			if used, hit := agentCompileToolUsage(state); used {
+				e.compileMetricReporter(ctx, sessionID, hit, agentAnswerHasCitation(state.FinalAnswer))
+			}
+		}()
 	}
 
 	// Build system prompt using progressive RAG prompt
