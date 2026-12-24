@@ -1179,7 +1179,9 @@ export default {
       "ingestNoRun": "この資料には実行が紐付いていないため取り込めません",
       "ingestNoKb": "先にプロジェクト設定でナレッジベースを紐付けてください",
       "ingested": "取り込み済み",
-      "ingestedDone": "取り込み済み ✓"
+      "ingestedDone": "取り込み済み ✓",
+      "openInBrowser": "ブラウザーで開く",
+      "openInBrowserBlocked": "ブラウザーが新しいタブをブロックしました。ポップアップを許可して再試行してください"
     },
     "runDetailPage": {
       "back": "実行履歴へ",

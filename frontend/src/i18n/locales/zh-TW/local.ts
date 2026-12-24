@@ -1479,7 +1479,9 @@ export default {
       "ingestNoRun": "該資料沒有關聯執行，無法入庫",
       "ingestNoKb": "請先在專案設定裡綁定知識庫",
       "ingested": "已入知識庫",
-      "ingestedDone": "已入庫 ✓"
+      "ingestedDone": "已入庫 ✓",
+      "openInBrowser": "在瀏覽器開啟",
+      "openInBrowserBlocked": "瀏覽器阻擋了新分頁，請允許彈出視窗後重試"
     },
     "runDetailPage": {
       "back": "返回執行紀錄",

@@ -1479,7 +1479,9 @@ export default {
       "ingestNoRun": "이 자료에는 실행이 없어 수집할 수 없습니다",
       "ingestNoKb": "먼저 프로젝트 설정에서 지식 베이스를 연결하세요",
       "ingested": "수집됨",
-      "ingestedDone": "수집됨 ✓"
+      "ingestedDone": "수집됨 ✓",
+      "openInBrowser": "브라우저에서 열기",
+      "openInBrowserBlocked": "브라우저가 새 탭을 차단했습니다. 팝업을 허용한 후 다시 시도하세요"
     },
     "runDetailPage": {
       "back": "실행 기록으로",

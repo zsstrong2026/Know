@@ -75,13 +75,14 @@
 .cp-scope .view{display:none;flex:1;min-height:0}
 .cp-scope .view.is-active{display:flex}
 .cp-scope .scroll-y{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
-.cp-scope .rise{opacity:0;transform:translateY(9px);animation:rise .58s cubic-bezier(.2,.7,.2,1) forwards}
+.cp-scope .rise{opacity:0;animation:rise .58s cubic-bezier(.2,.7,.2,1) forwards}
 .cp-scope .rise:nth-of-type(1){animation-delay:.04s}
 .cp-scope .rise:nth-of-type(2){animation-delay:.1s}
 .cp-scope .rise:nth-of-type(3){animation-delay:.16s}
 .cp-scope .rise:nth-of-type(4){animation-delay:.22s}
 .cp-scope .rise:nth-of-type(5){animation-delay:.28s}
-@keyframes rise{to{opacity:1;transform:none}}
+/* 仅淡入不做位移动画：祖先带 transform 动画会建立包含块，导致内部 position:fixed 弹窗与遮罩错位 */
+@keyframes rise{to{opacity:1}}
 @media (prefers-reduced-motion:reduce){
   .cp-scope .rise{animation:none;opacity:1;transform:none}
   .cp-scope *{transition:none!important;animation:none!important}
@@ -779,6 +780,9 @@
 .cp-scope .rt-meta{font-family:var(--mono);font-size:9.5px;line-height:1.6;color:var(--muted)}
 .cp-scope .rt-props{font-family:var(--mono);font-size:9.5px;line-height:1.6;color:var(--ink-2);background:var(--surface-soft);border:1px solid var(--line);border-radius:7px;padding:5px 7px;max-height:48px;overflow:hidden}
 
+/* 审阅弹窗传送到 body 后的外壳：只提供 .cp-scope 的设计令牌与作用域，不参与布局 */
+.cp-scope.cp-portal{position:fixed;inset:0;z-index:1500;height:auto;min-height:0;display:block;overflow:visible;background:transparent;pointer-events:none}
+.cp-scope.cp-portal .rm-mask{pointer-events:auto}
 .cp-scope .rm-mask{position:fixed;inset:0;background:rgba(12,16,13,.46);z-index:880;display:none;align-items:center;justify-content:center;padding:22px}
 :root[theme-mode="dark"] .rm-mask{background:rgba(0,0,0,.62)}
 .cp-scope .rm-mask.is-on{display:flex}

@@ -393,7 +393,6 @@ const stepQueue = async (delta: number) => {
   const base = queueIndex.value < 0 ? (delta > 0 ? -1 : len) : queueIndex.value
   const next = (base + delta + len) % len
   const entry = queue.value[next]
-  MessagePlugin.info(`已切换至：${entry.instance.name}`)
   await switchToInstance(entry.instance)
 }
 
@@ -513,11 +512,15 @@ const setVerdict = async (state: 'passed' | 'rejected') => {
   }
   busy.value = true
   try {
-    await reviewCompileInstances(props.assetId, {
+    const resp = await reviewCompileInstances(props.assetId, {
       kind: inst.kind,
       decision: state === 'passed' ? 'approved' : 'rejected',
       ids: [inst.id],
     })
+    if (!resp || resp.reviewed === 0) {
+      MessagePlugin.warning('实例状态未变更，请刷新列表后重试')
+      return
+    }
     inst.state = state
     current.value = { ...inst }
     if (editing.value) {
@@ -545,6 +548,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
+  <!-- 传送到 body：避开页面内 overflow / 位移动画祖先，保证遮罩铺满整个视口 -->
+  <Teleport to="body">
+    <div class="cp-scope cp-portal">
   <div
     id="reviewModal"
     class="rm-mask"
@@ -872,6 +878,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </div>
     </div>
   </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>

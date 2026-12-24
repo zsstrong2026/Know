@@ -378,8 +378,8 @@ defineExpose({ openInstanceById, reload: load })
 watch(
   () => props.asset.id,
   () => {
-    const isGraph = props.asset.kind === 'knowledge_graph'
-    pane.value = isGraph ? 'graph' : 'review'
+    // 审阅并发布实例步骤统一默认展示实例审阅视图（知识图谱资产可手动切到图谱视图）
+    pane.value = 'review'
     tab.value = 'entity'
     statusFilter.value = 'all'
     typeFilter.value = ''

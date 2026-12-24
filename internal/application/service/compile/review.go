@@ -682,7 +682,8 @@ func (s *Service) collectEntitiesForReview(
 				}
 				return nil, err
 			}
-			if entity.AssetID != asset.ID || entity.ReviewStatus != types.CompileReviewStatusPending {
+			// 显式指定实例 ID 时允许改判已审阅实例的状态（通过 ↔ 驳回）；仅校验归属资产。
+			if entity.AssetID != asset.ID {
 				continue
 			}
 			out = append(out, entity)
@@ -707,7 +708,8 @@ func (s *Service) collectRelationsForReview(
 				}
 				return nil, err
 			}
-			if rel.AssetID != asset.ID || rel.ReviewStatus != types.CompileReviewStatusPending {
+			// 显式指定实例 ID 时允许改判已审阅实例的状态（通过 ↔ 驳回）；仅校验归属资产。
+			if rel.AssetID != asset.ID {
 				continue
 			}
 			out = append(out, rel)

@@ -1179,7 +1179,9 @@ export default {
       "ingestNoRun": "This material has no run and cannot be ingested",
       "ingestNoKb": "Bind a knowledge base in project settings first",
       "ingested": "Ingested",
-      "ingestedDone": "Ingested ✓"
+      "ingestedDone": "Ingested ✓",
+      "openInBrowser": "Open in browser",
+      "openInBrowserBlocked": "The browser blocked the new tab. Allow pop-ups and try again."
     },
     "runDetailPage": {
       "back": "Back to runs",

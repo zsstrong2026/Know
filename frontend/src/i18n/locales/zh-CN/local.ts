@@ -1479,7 +1479,9 @@ export default {
       "ingestNoRun": "该资料没有关联运行，无法入库",
       "ingestNoKb": "请先在项目配置里绑定知识库",
       "ingested": "已入知识库",
-      "ingestedDone": "已入库 ✓"
+      "ingestedDone": "已入库 ✓",
+      "openInBrowser": "在浏览器打开",
+      "openInBrowserBlocked": "浏览器拦截了新标签页，请允许弹窗后重试"
     },
     "runDetailPage": {
       "back": "返回运行记录",

@@ -34,6 +34,16 @@
           <t-button size="small" variant="outline" :loading="loading" @click="download">
             {{ $t('common.download') }}
           </t-button>
+          <!-- HTML 产物在弹窗内受高度与沙箱限制，新标签页打开原始页面可完整交互 -->
+          <t-button
+            v-if="kind === 'html'"
+            size="small"
+            variant="outline"
+            :disabled="loading || !htmlSource"
+            @click="openInBrowser"
+          >
+            {{ $t('sop.doc.openInBrowser') }}
+          </t-button>
           <t-tooltip :content="ingestTooltip" :disabled="!ingestTooltip">
             <t-button
               size="small"
@@ -138,6 +148,8 @@ const error = ref('');
 const sourceText = ref('');
 const copiedFallback = ref(false);
 const htmlBlobUrl = ref('');
+/** 原始 HTML 文本：弹窗内预览会注入去横滚样式，浏览器打开则用原始内容 */
+const htmlSource = ref('');
 const bodyEl = ref<HTMLElement | null>(null);
 const frameEl = ref<HTMLIFrameElement | null>(null);
 
@@ -210,6 +222,7 @@ async function loadFile() {
   error.value = '';
   sourceText.value = '';
   copiedFallback.value = false;
+  htmlSource.value = '';
   if (htmlBlobUrl.value) {
     URL.revokeObjectURL(htmlBlobUrl.value);
     htmlBlobUrl.value = '';
@@ -226,6 +239,7 @@ async function loadFile() {
     const blob = await resp.blob();
     if (kind.value === 'html') {
       const html = await blob.text();
+      htmlSource.value = html;
       htmlBlobUrl.value = URL.createObjectURL(new Blob([withNoHScroll(html)], { type: 'text/html' }));
       return;
     }
@@ -280,6 +294,21 @@ async function download() {
   } catch (err: any) {
     MessagePlugin.error(err?.message || t('sop.doc.downloadFailed'));
   }
+}
+
+/** 用 Blob URL 在新标签页打开原始 HTML：绕开弹窗高度与 iframe 沙箱限制，交互脚本可正常执行 */
+function openInBrowser() {
+  if (!htmlSource.value) return;
+  const url = URL.createObjectURL(new Blob([htmlSource.value], { type: 'text/html' }));
+  const win = window.open(url, '_blank');
+  if (!win) {
+    URL.revokeObjectURL(url);
+    MessagePlugin.warning(t('sop.doc.openInBrowserBlocked'));
+    return;
+  }
+  win.opener = null;
+  // 新标签页加载完成后才能释放，延迟回收避免空白页
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** 入库对象永远是 .md 源文档：成功后按钮置灰并回写 knowledge_id。 */
