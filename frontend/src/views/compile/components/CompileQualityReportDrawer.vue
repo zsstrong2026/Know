@@ -1,31 +1,43 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { getCompileQualityReport } from '@/api/compile'
-import type { CompileQualityReport } from '@/api/compile/types'
+import type { CompileQualityIssue, CompileQualityReport } from '@/api/compile/types'
 
 const props = defineProps<{
   visible: boolean
   assetId: string
   assetName?: string
 }>()
-const emit = defineEmits<{ (e: 'close'): void }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'locate', issue: CompileQualityIssue): void
+}>()
 
 const loading = ref(false)
 const error = ref('')
 const report = ref<CompileQualityReport | null>(null)
 
-const isSchemaAsset = computed(() => report.value?.asset_kind === 'ontology_schema')
+const pct = (value: number) => `${(Number(value || 0) * 100).toFixed(1)}`
 const totalInstances = computed(() =>
   report.value ? report.value.entity_total + report.value.relation_total : 0,
 )
-const pendingTotal = computed(() =>
-  report.value ? report.value.entity_pending + report.value.relation_pending : 0,
+const reviewedTotal = computed(() =>
+  report.value
+    ? report.value.entity_approved + report.value.entity_rejected + report.value.relation_approved + report.value.relation_rejected
+    : 0,
 )
-const pct = (value: number) => `${(value * 100).toFixed(1)}%`
-const flagEntries = computed(() =>
-  Object.entries(report.value?.quality_flag_counts || {}).sort((a, b) => b[1] - a[1]),
-)
-const kindLabel = (kind: string) => (kind === 'relation' ? '关系' : '对象')
+const flagEntries = computed(() => {
+  const src = report.value
+  if (!src) return [] as [string, number][]
+  const dist: Record<string, number> = { ...(src.quality_flag_counts || {}) }
+  if (src.conflict_count > 0) {
+    dist['属性冲突'] = (dist['属性冲突'] || 0) + src.conflict_count
+  }
+  return Object.entries(dist)
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1])
+})
+const maxFlagCount = computed(() => Math.max(1, ...flagEntries.value.map(([, count]) => count)))
 const statusLabel = (status: string) => {
   if (status === 'approved') return '已通过'
   if (status === 'rejected') return '已驳回'
@@ -46,7 +58,6 @@ const load = async () => {
   }
 }
 
-// 每次打开或切换资产时重新拉取报告
 watch(
   () => [props.visible, props.assetId],
   ([visible]) => {
@@ -55,336 +66,130 @@ watch(
 )
 
 const close = () => emit('close')
+const goReview = (issue: CompileQualityIssue) => emit('locate', issue)
 </script>
 
 <template>
-  <div v-if="props.visible" class="drawer-mask" @click.self="close">
-    <div class="drawer-panel">
-      <div class="drawer-head">
-        <div>
-          <div class="drawer-title">质量报告 · {{ report?.asset_name || props.assetName || '编译资产' }}</div>
-          <div class="drawer-sub">
-            按资产汇总实例质量指标，并列出低质量实例以便优先审阅
-            <template v-if="report">
-              · 低置信度阈值 {{ report.low_confidence_threshold }}
-            </template>
+  <div class="drawer-mask" :class="{ 'is-on': props.visible }" @click.self="close">
+    <aside class="drawer drawer--panel" role="dialog" aria-modal="true" aria-label="质量报告">
+      <div class="drawer__head">
+        <div class="drawer__head-row">
+          <div style="min-width: 0">
+            <div class="eyebrow"><i class="pulse"></i>Quality · 质量报告</div>
+            <h3>质量报告 · {{ report?.asset_name || props.assetName || '编译资产' }}</h3>
+            <p class="drawer__sub">基于已发布快照统计：Schema 与来源、实例审阅进度、证据覆盖率、冲突与质量提示。</p>
           </div>
-        </div>
-        <div class="drawer-actions">
-          <button class="btn small" :disabled="loading" @click="load">刷新</button>
-          <button class="btn small" @click="close">关闭</button>
+          <div class="drawer__acts">
+            <button class="btn btn--sm" type="button" :disabled="loading" @click="load">刷新</button>
+            <button class="drawer__close" type="button" aria-label="关闭" @click="close">✕</button>
+          </div>
         </div>
       </div>
-
-      <div v-if="loading" class="placeholder">加载中…</div>
-      <div v-else-if="error" class="placeholder error">{{ error }}</div>
-      <template v-else-if="report">
-        <div v-if="isSchemaAsset" class="schema-summary">
-          <div class="metric-card">
-            <div class="metric-label">Schema 对象</div>
-            <div class="metric-value">{{ report.schema_objects || 0 }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">Schema 关系</div>
-            <div class="metric-value">{{ report.schema_relations || 0 }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">引用文档数</div>
-            <div class="metric-value">{{ report.schema_total_docs }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">来源缺失 / 过期</div>
-            <div class="metric-value">{{ report.missing_docs }} / {{ report.updated_docs }}</div>
-          </div>
-          <div class="schema-hint">
-            当前为 Schema 资产；发布并构建实例后可查看审阅进度、证据覆盖率与低质量实例清单。
-          </div>
-        </div>
-
-        <template v-else>
-          <div class="metric-grid">
-            <div class="metric-card">
-              <div class="metric-label">实例总数</div>
-              <div class="metric-value">{{ totalInstances }}</div>
-              <div class="metric-sub">对象 {{ report.entity_total }} · 关系 {{ report.relation_total }}</div>
+      <div class="drawer__body">
+        <div v-if="loading" class="rp-muted" style="padding: 24px; text-align: center">加载中…</div>
+        <div v-else-if="error" class="rp-muted" style="padding: 24px; text-align: center; color: var(--red)">{{ error }}</div>
+        <template v-else-if="report">
+          <div class="dsec"><span class="dsec__k">Schema</span><b>Schema 与来源</b></div>
+          <div class="m-grid">
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-moss"></i>Schema 对象</span>
+              <span class="m-cell__v">{{ report.schema_objects ?? 0 }}<small>个</small></span>
+              <span class="m-cell__sub">本体 Schema 对象类型</span>
             </div>
-            <div class="metric-card">
-              <div class="metric-label">审阅进度</div>
-              <div class="metric-value">{{ pct(report.review_progress) }}</div>
-              <div class="metric-sub">待审阅 {{ pendingTotal }}</div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-bright"></i>Schema 关系</span>
+              <span class="m-cell__v">{{ report.schema_relations ?? 0 }}<small>条</small></span>
+              <span class="m-cell__sub">本体 Schema 关系类型</span>
             </div>
-            <div class="metric-card">
-              <div class="metric-label">证据覆盖率</div>
-              <div class="metric-value">{{ pct(report.evidence_coverage) }}</div>
-              <div class="metric-sub">{{ report.evidence_covered }} / {{ totalInstances }} 含来源与证据</div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-slate"></i>引用文档数</span>
+              <span class="m-cell__v">{{ report.schema_total_docs }}<small>份</small></span>
+              <span class="m-cell__sub">Schema 覆盖 {{ report.schema_covered_docs }} 份（{{ pct(report.schema_coverage) }}%）</span>
             </div>
-            <div class="metric-card">
-              <div class="metric-label">平均置信度</div>
-              <div class="metric-value">{{ report.average_confidence.toFixed(3) }}</div>
-              <div class="metric-sub">低置信度 {{ report.low_confidence_count }}</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">属性冲突</div>
-              <div class="metric-value">{{ report.conflict_count }}</div>
-              <div class="metric-sub">带冲突的实例数</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">质量提示</div>
-              <div class="metric-value">{{ report.flagged_count }}</div>
-              <div class="metric-sub">带质量提示的实例数</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">Schema 覆盖率</div>
-              <div class="metric-value">{{ pct(report.schema_coverage) }}</div>
-              <div class="metric-sub">{{ report.schema_covered_docs }} / {{ report.schema_total_docs }} 源文档被覆盖</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">来源缺失 / 过期</div>
-              <div class="metric-value">{{ report.missing_docs }} / {{ report.updated_docs }}</div>
-              <div class="metric-sub">当前版本 v{{ report.current_version }}</div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-amber"></i>来源缺失 / 过期</span>
+              <span class="m-cell__v">{{ report.missing_docs }}<small>份</small></span>
+              <span class="m-cell__sub">过期 {{ report.updated_docs }} 份 · 建议重新同步来源</span>
             </div>
           </div>
 
-          <div v-if="flagEntries.length" class="flag-block">
-            <div class="section-label">质量提示分布</div>
-            <div class="flag-list">
-              <span v-for="[flag, count] in flagEntries" :key="flag" class="flag-chip">
-                {{ flag }} × {{ count }}
-              </span>
+          <div class="dsec"><span class="dsec__k">Instances</span><b>实例质量</b><span class="dsec__meta">实时随审阅结果更新</span></div>
+          <div class="m-grid">
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-moss"></i>实例总数</span>
+              <span class="m-cell__v">{{ totalInstances }}<small>条</small></span>
+              <span class="m-cell__sub">对象 {{ report.entity_total }} / 关系 {{ report.relation_total }}</span>
+            </div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-bright"></i>审阅进度</span>
+              <span class="m-cell__v">{{ pct(report.review_progress) }}<small>%</small></span>
+              <span class="m-cell__sub">{{ reviewedTotal }} / {{ totalInstances }} 已审阅</span>
+            </div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-blue"></i>证据覆盖率</span>
+              <span class="m-cell__v">{{ pct(report.evidence_coverage) }}<small>%</small></span>
+              <span class="m-cell__sub">{{ report.evidence_covered }} 条含证据切片</span>
+            </div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-slate"></i>平均置信度</span>
+              <span class="m-cell__v">{{ report.average_confidence.toFixed(3) }}</span>
+              <span class="m-cell__sub">低置信度 {{ report.low_confidence_count }} 条（阈值 {{ report.low_confidence_threshold }}）</span>
+            </div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i class="k-amber"></i>属性冲突</span>
+              <span class="m-cell__v">{{ report.conflict_count }}<small>处</small></span>
+              <span class="m-cell__sub">需人工复核</span>
+            </div>
+            <div class="m-cell">
+              <span class="m-cell__k"><i></i>质量提示</span>
+              <span class="m-cell__v">{{ report.flagged_count }}<small>条</small></span>
+              <span class="m-cell__sub">低置信度 / 属性冲突</span>
             </div>
           </div>
 
-          <div class="issues-block">
-            <div class="section-label">
-              低质量实例清单
-              <span class="section-sub">
-                共 {{ report.issue_total }} 条，当前展示 {{ report.issues.length }} 条
-              </span>
+          <div class="dsec">
+            <span class="dsec__k">Flags</span><b>质量提示分布</b>
+            <span class="dsec__meta">{{ flagEntries.length ? `${flagEntries.length} 类` : '无' }}</span>
+          </div>
+          <div v-if="flagEntries.length" class="q-bars">
+            <div v-for="[flag, count] in flagEntries" :key="flag" class="q-bar-row">
+              <span class="q-bar-k" :title="flag">{{ flag }}</span>
+              <span class="q-bar-track"><i :style="{ width: `${Math.round((count / maxFlagCount) * 100)}%` }"></i></span>
+              <span class="q-bar-v">{{ count }} 条</span>
             </div>
-            <div v-if="report.issues.length === 0" class="placeholder">暂无低质量实例</div>
-            <table v-else class="issue-table">
-              <thead>
-                <tr>
-                  <th>类别</th>
-                  <th>类型</th>
-                  <th>名称</th>
-                  <th>置信度</th>
-                  <th>状态</th>
-                  <th>问题原因</th>
-                  <th>质量提示</th>
-                </tr>
-              </thead>
+          </div>
+          <div v-else class="rp-muted">当前无质量提示</div>
+
+          <div class="dsec">
+            <span class="dsec__k">Issues</span><b>低质量实例</b>
+            <span class="dsec__meta">{{ report.issue_total }} 条</span>
+          </div>
+          <div class="m-table-wrap">
+            <table class="m-table">
+              <thead><tr><th>实例</th><th>类型</th><th>问题</th><th style="width: 78px">操作</th></tr></thead>
               <tbody>
                 <tr v-for="issue in report.issues" :key="`${issue.kind}-${issue.id}`">
-                  <td>{{ kindLabel(issue.kind) }}</td>
-                  <td>{{ issue.type }}</td>
-                  <td class="name-cell">{{ issue.name }}</td>
-                  <td>{{ issue.confidence.toFixed(3) }}</td>
-                  <td>{{ statusLabel(issue.review_status) }}</td>
+                  <td class="m-name">{{ issue.name }}</td>
+                  <td>{{ issue.type }}<span v-if="issue.kind === 'relation'" class="m-muted"> · 关系</span></td>
                   <td>
-                    <span v-for="reason in issue.reasons" :key="reason" class="reason-chip">
-                      {{ reason }}
-                    </span>
-                  </td>
-                  <td>
-                    <div v-for="flag in issue.quality_flags || []" :key="flag" class="flag-cell">
-                      {{ flag }}
+                    <div style="display: flex; gap: 4px; flex-wrap: wrap">
+                      <span v-if="issue.conflicts > 0" class="pill pill--red"><i></i>冲突 {{ issue.conflicts }}</span>
+                      <span v-for="flag in issue.quality_flags || []" :key="flag" class="pill pill--amber"><i></i>{{ flag }}</span>
+                      <span v-if="issue.review_status !== 'approved'" class="pill pill--mute"><i></i>{{ statusLabel(issue.review_status) }}</span>
                     </div>
-                    <span v-if="issue.conflicts > 0" class="conflict-chip">冲突 × {{ issue.conflicts }}</span>
                   </td>
+                  <td>
+                    <button class="btn btn--sm btn--moss" type="button" @click="goReview(issue)">去审阅</button>
+                  </td>
+                </tr>
+                <tr v-if="report.issues.length === 0">
+                  <td colspan="4" class="m-muted" style="text-align: center">暂无低质量实例</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </template>
-      </template>
-    </div>
+      </div>
+    </aside>
   </div>
 </template>
-
-<style scoped>
-.drawer-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(17, 24, 39, 0.35);
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 48px 24px;
-  z-index: 1250;
-  overflow-y: auto;
-}
-.drawer-panel {
-  width: 860px;
-  max-width: 100%;
-  background: #fff;
-  border-radius: 12px;
-  padding: 18px 20px;
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18);
-  color: #1f2937;
-}
-.drawer-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.drawer-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-.drawer-sub {
-  margin-top: 3px;
-  font-size: 12px;
-  color: #6b7280;
-}
-.drawer-actions {
-  display: flex;
-  gap: 6px;
-}
-.placeholder {
-  padding: 24px;
-  text-align: center;
-  color: #9ca3af;
-  font-size: 13px;
-}
-.placeholder.error {
-  color: #dc2626;
-}
-.metric-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-.schema-summary {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-.schema-hint {
-  grid-column: 1 / -1;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #f8fafc;
-  color: #6b7280;
-  font-size: 12px;
-}
-.metric-card {
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: #fafafa;
-}
-.metric-label {
-  font-size: 11px;
-  color: #6b7280;
-}
-.metric-value {
-  margin-top: 4px;
-  font-size: 20px;
-  font-weight: 600;
-  color: #111827;
-}
-.metric-sub {
-  margin-top: 3px;
-  font-size: 11px;
-  color: #9ca3af;
-}
-.flag-block,
-.issues-block {
-  margin-top: 14px;
-}
-.section-label {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-.section-sub {
-  margin-left: 8px;
-  font-weight: 400;
-  font-size: 11px;
-  color: #9ca3af;
-}
-.flag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.flag-chip {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 11px;
-}
-.issue-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.issue-table th,
-.issue-table td {
-  padding: 7px 8px;
-  border-bottom: 1px solid #f3f4f6;
-  text-align: left;
-  vertical-align: top;
-}
-.issue-table th {
-  color: #6b7280;
-  font-weight: 500;
-  background: #fafafa;
-}
-.issues-block {
-  overflow-x: auto;
-}
-.issue-table {
-  min-width: 640px;
-}
-.name-cell {
-  max-width: 160px;
-  word-break: break-all;
-  font-weight: 500;
-}
-.reason-chip {
-  display: inline-block;
-  margin: 0 4px 4px 0;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #fee2e2;
-  color: #b91c1c;
-  font-size: 11px;
-}
-.conflict-chip {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #ede9fe;
-  color: #6d28d9;
-  font-size: 11px;
-}
-.flag-cell {
-  color: #92400e;
-  font-size: 11px;
-  line-height: 1.5;
-}
-.btn {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 12px;
-}
-.btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-@media (max-width: 900px) {
-  .metric-grid,
-  .schema-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-</style>

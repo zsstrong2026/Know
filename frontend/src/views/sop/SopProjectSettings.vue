@@ -197,6 +197,45 @@
               </div>
 
               <div class="sop-card">
+                <h4>引用编译知识</h4>
+                <p class="sop-card-sub">
+                  把已发布的编译资产（本体实例 / 知识图谱）绑定到本项目，项目内 Agent 节点执行时会作为事实依据注入任务书。
+                </p>
+                <div v-if="compileAssetIds.length" class="sop-compile-refs">
+                  <t-tag
+                    v-for="id in compileAssetIds"
+                    :key="id"
+                    size="small"
+                    variant="light"
+                    theme="success"
+                    closable
+                    :title="catalogLabelOf(id)"
+                    @close="removeCompileRef(id)"
+                  >
+                    {{ catalogLabelOf(id) }}
+                  </t-tag>
+                </div>
+                <div v-else class="sop-compile-empty">尚未引用编译资产</div>
+                <div class="sop-row">
+                  <t-button size="small" variant="outline" :loading="savingCompileRefs" @click="compilePickerVisible = true">
+                    选择编译资产
+                  </t-button>
+                </div>
+                <div class="sop-compile-guide">
+                  <div class="sop-compile-guide-title">节点接入说明</div>
+                  <ul>
+                    <li>方式一：项目绑定后，任务书自动注入上述资产快照，节点无需额外配置。</li>
+                    <li>
+                      方式二：Agent 节点在 MCP / Skills 中启用
+                      <code>compile_list_assets</code>、<code>compile_get_schema</code>、
+                      <code>compile_query_entities</code>、<code>compile_query_relations</code> 主动查询。
+                    </li>
+                    <li>方式三：在对应编译空间生成编译 Skill，并安装到节点使用的沙箱配置。</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div class="sop-card">
                 <h4>{{ $t('sop.brief.panelTitle') }}</h4>
                 <p class="sop-card-sub">{{ $t('sop.settings.briefSub', { name: project.name }) }}</p>
                 <div class="sop-kv">
@@ -354,6 +393,14 @@
       @changed="loadBriefStatus"
     />
 
+    <!-- 引用编译知识：项目级绑定，随任务书注入各 Agent 节点 -->
+    <CompileReferencePicker
+      :visible="compilePickerVisible"
+      :model-value="compileAssetIds"
+      @update:model-value="onCompileRefsConfirm"
+      @close="compilePickerVisible = false"
+    />
+
     <!-- 工作区根目录：服务端目录浏览器，选中的路径回填到输入框 -->
     <SopDirPicker
       v-model:visible="dirPickerVisible"
@@ -395,6 +442,8 @@ import { repoDisplayName, validateRepoURL, ITEM_STATUS_LABELS } from '@/api/sop/
 import { useSopStore } from '@/stores/sop';
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete';
 import SopDirPicker from './components/SopDirPicker.vue';
+import CompileReferencePicker from '@/components/CompileReferencePicker.vue';
+import { useCompileAssetCatalog } from '@/composables/useCompileAssetCatalog';
 
 type SettingsTab = 'basic' | 'kb' | 'repos' | 'danger';
 
@@ -425,6 +474,30 @@ const rebindingKb = ref(false);
 const renderingBrief = ref(false);
 const briefPanelVisible = ref(false);
 const brief = ref<SopBriefStatus | null>(null);
+const compilePickerVisible = ref(false);
+const savingCompileRefs = ref(false);
+const { labelOf: catalogLabelOf, ensureLoaded: ensureCompileCatalog } = useCompileAssetCatalog();
+// 项目绑定的已发布编译资产 ID（执行时注入节点任务书）
+const compileAssetIds = computed(() => project.value?.compile_asset_ids || []);
+
+/** 更新项目编译资产引用：后端校验已发布后落库，返回最新项目。 */
+async function onCompileRefsConfirm(ids: string[]) {
+  if (!project.value) return;
+  savingCompileRefs.value = true;
+  try {
+    const updated = await updateProject(project.value.id, { compile_asset_ids: ids });
+    project.value = updated;
+    MessagePlugin.success('已更新编译知识引用');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '更新编译知识引用失败');
+  } finally {
+    savingCompileRefs.value = false;
+  }
+}
+
+async function removeCompileRef(id: string) {
+  await onCompileRefsConfirm(compileAssetIds.value.filter((x) => x !== id));
+}
 const activeTab = ref<SettingsTab>(
   // 支持 ?tab=kb 直达「知识库与简报」：事项页提示「知识库已删除」时点一下就能到这里
   SETTINGS_TABS.find((key) => key === route.query.tab) || 'basic',
@@ -640,6 +713,8 @@ async function load() {
   await loadAgentOptions();
   await store.loadStats().catch(() => undefined);
   await loadBriefStatus();
+  // 编译资产目录用于 chip 名称展示，失败不阻塞配置页
+  void ensureCompileCatalog().catch(() => undefined);
 }
 
 /** 默认智能体下拉的数据源：失败不影响配置页其他部分。 */

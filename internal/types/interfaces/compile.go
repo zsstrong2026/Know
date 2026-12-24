@@ -70,6 +70,8 @@ type CompileService interface {
 	// 行业模板与一键创建空间（P2-A）
 	ListTemplates(ctx context.Context) ([]*types.CompileTemplateInfo, error)
 	CreateSpaceFromTemplate(ctx context.Context, req *types.CreateCompileSpaceFromTemplateRequest) (*types.CreateCompileSpaceFromTemplateResponse, error)
+	// 官方 Skill（编译模板 + 行业模板的 Skill 化呈现与调用）
+	ListOfficialSkills(ctx context.Context) ([]*types.CompileOfficialSkill, error)
 
 	// 组织共享（P2-B）
 	ListSpaceShares(ctx context.Context, spaceID string) ([]*types.CompileSpaceShareInfo, error)
@@ -81,6 +83,10 @@ type CompileService interface {
 
 	// 编译图谱同步到 Neo4j（P2-C）
 	SyncAssetToNeo4j(ctx context.Context, assetID string) (*types.SyncCompileGraphResponse, error)
+
+	// RenderReferenceContext 把引用的已发布编译资产按查询词渲染成可注入提示词的上下文文本。
+	// 单个资产查询失败只跳过，不影响其余资产；全部不可用时返回空串。
+	RenderReferenceContext(ctx context.Context, assetIDs []string, query string, limit int) (string, error)
 
 	// P3 收尾：发布资产引用列表、文件解析、实例证据、Skill 安装状态
 	ListPublishedAssetInfos(ctx context.Context, kind string) ([]*types.CompilePublishedAssetInfo, error)

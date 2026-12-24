@@ -10,6 +10,13 @@
             </h2>
             <div class="header-actions" :class="{ 'header-actions-lite': authStore.isLiteMode }" style="--wails-draggable: no-drag">
               <ResourceListToolbar v-if="authStore.isLiteMode" hide-scopes v-model="spaceSelection" v-model:query="keyword" />
+              <t-tooltip content="编译本体 Schema 与结构化实例" placement="bottom">
+                <t-button variant="text" theme="default" size="small" class="header-compile-btn"
+                  data-guide="kb-list-compile" style="--wails-draggable: no-drag" @click="goCompileSpaces">
+                  <template #icon><t-icon name="share" size="16px" /></template>
+                  知识编译
+                </t-button>
+              </t-tooltip>
               <ResourceSortControl v-model="selectedResourceSort" />
               <t-tooltip v-if="authStore.hasRole('contributor')" :content="$t('knowledgeList.create')" placement="bottom">
                  <t-button variant="text" theme="default" size="small" class="header-action-btn"
@@ -1513,6 +1520,11 @@ const goSettings = (id: string) => {
   uiStore.openKBSettings(id)
 }
 
+// 知识编译入口：统一从知识库列表进入编译空间
+const goCompileSpaces = () => {
+  router.push('/platform/compile')
+}
+
 // 创建知识库
 const handleCreateKnowledgeBase = () => {
   markContextualGuideDone('kbList')
@@ -1649,6 +1661,25 @@ watch(keyword, () => { collapsedKbSections.value = new Set() })
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.header-compile-btn {
+  height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-secondarycontainer);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--td-bg-color-container) 72%, transparent);
+
+  &:hover {
+    color: var(--td-text-color-primary);
+    border-color: var(--td-component-stroke);
+  }
 }
 
 .header-action-btn {

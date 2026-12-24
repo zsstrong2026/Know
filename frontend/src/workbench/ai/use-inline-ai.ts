@@ -147,6 +147,8 @@ export interface AskAIRequest {
   item_id?: string
   include_context?: boolean
   agent_id?: string
+  /** 本次问答引用的已发布编译资产 ID */
+  compile_asset_ids?: string[]
 }
 
 /** 问答命中来源；只带定位字段，不含正文。 */

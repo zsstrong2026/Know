@@ -105,7 +105,7 @@
                         <div class="menu_item-box">
                             <div class="menu_icon" :class="`menu_icon--${item.icon}`">
                                 <img class="icon"
-                                    :src="getImgSrc(item.icon == 'doc-assistant' ? docAssistantIcon : item.icon == 'zhishiku' ? knowledgeIcon : item.icon == 'compile' ? compileIcon : item.icon == 'workbench' ? workbenchIcon : item.icon == 'myra' ? myraIcon : item.icon == 'agent' ? agentIcon : item.icon == 'meeting' ? meetingIcon : item.icon == 'artifact' ? artifactIcon : item.icon == 'sop' ? sopIcon : item.icon == 'automation' ? automationIcon : item.icon == 'toolbox' ? toolboxIcon : item.icon == 'organization' ? organizationIcon : item.icon == 'logout' ? logoutIcon : item.icon == 'setting' ? settingIcon : prefixIcon)"
+                                    :src="getImgSrc(item.icon == 'doc-assistant' ? docAssistantIcon : item.icon == 'zhishiku' ? knowledgeIcon : item.icon == 'workbench' ? workbenchIcon : item.icon == 'myra' ? myraIcon : item.icon == 'agent' ? agentIcon : item.icon == 'meeting' ? meetingIcon : item.icon == 'artifact' ? artifactIcon : item.icon == 'sop' ? sopIcon : item.icon == 'automation' ? automationIcon : item.icon == 'toolbox' ? toolboxIcon : item.icon == 'organization' ? organizationIcon : item.icon == 'logout' ? logoutIcon : item.icon == 'setting' ? settingIcon : prefixIcon)"
                                     alt="">
                             </div>
                             <template v-if="!uiStore.sidebarCollapsed">
@@ -479,8 +479,6 @@ const isMenuItemActive = (itemPath: string): boolean => {
             return currentRoute === 'meetingList' || currentRoute === 'meetingRoom';
         case 'toolbox':
             return currentRoute === 'toolbox';
-        case 'compile':
-            return currentRoute === 'compileSpaces' || currentRoute === 'compileSpace';
         case 'artifacts':
             return currentRoute === 'artifactLibrary';
         case 'sop':
@@ -524,7 +522,7 @@ const getIconActiveState = (itemPath: string) => {
 
 // 分离上下两部分菜单（使用 visibleMenuArr 以便 lite 模式过滤 logout）
 // 注意：不在 TOP_MENU_PATHS 中的项不会被渲染，新增顶级入口时必须同步加入
-const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'compile', 'workbench', 'assistant', 'artifacts', 'agents', 'meetings', 'sop', 'automations', 'toolbox', 'organizations']);
+const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'workbench', 'assistant', 'artifacts', 'agents', 'meetings', 'sop', 'automations', 'toolbox', 'organizations']);
 
 const topMenuItems = computed<MenuItem[]>(() => {
     return (visibleMenuArr.value as unknown as MenuItem[]).filter((item: MenuItem) => TOP_MENU_PATHS.has(item.path));
@@ -1190,7 +1188,6 @@ let agentIcon = ref('agent.svg');
 let myraIcon = ref('myra.svg');
 let meetingIcon = ref('meeting.svg');
 let artifactIcon = ref('artifact.svg');
-let compileIcon = ref('artifact.svg');
 let toolboxIcon = ref('toolbox.svg');
 let automationIcon = ref('automation.svg');
 let organizationIcon = ref('organization.svg');
@@ -1229,10 +1226,6 @@ const getIcon = (path: string) => {
 
     // 产物图标：只在产物页面显示绿色
     artifactIcon.value = artifactsActiveState ? 'artifact-green.svg' : 'artifact.svg';
-
-    // 知识编译图标：复用产物图标资源，只在编译页面显示绿色
-    compileIcon.value = typeof route.name === 'string' && route.name.startsWith('compile')
-        ? 'artifact-green.svg' : 'artifact.svg';
 
     // SOP 图标：只在 SOP 工作台页面显示绿色
     sopIcon.value = typeof route.name === 'string' && route.name.startsWith('sop') ? 'pm-green.svg' : 'pm.svg';

@@ -257,6 +257,15 @@
 
     <footer class="input-bar">
       <div class="input-inner">
+        <!-- 会议引用的编译知识：随会议持久化，发言与产物生成均注入为参考资料 -->
+        <div v-if="store.compileAssetIds.length" class="meeting-files meeting-compile-refs">
+          <t-tag v-for="id in store.compileAssetIds" :key="id" size="small" variant="light" theme="success"
+            class="meeting-file-tag" :title="catalogLabelOf(id)">
+            <t-icon name="book" class="meeting-file-icon" />
+            <span class="meeting-file-name">{{ catalogLabelOf(id) }}</span>
+            <t-icon v-if="!isArchived" name="close" class="meeting-file-remove" @click="removeCompileRef(id)" />
+          </t-tag>
+        </div>
         <!-- 会议文件：上传后后台解析，ready 后自动进入智能体发言上下文 -->
         <div v-if="store.attachments.length || store.attachmentUploading" class="meeting-files">
           <t-tag v-for="file in store.attachments" :key="file.id" size="small" variant="light"
@@ -297,6 +306,12 @@
         <div class="input-actions">
           <input ref="attachmentInputRef" type="file" class="attachment-input" multiple
             :accept="attachmentAccept" @change="onAttachmentSelected" />
+          <t-tooltip content="引用编译知识" placement="top">
+            <t-button size="small" shape="circle" variant="outline" class="attachment-trigger"
+              :disabled="isArchived" aria-label="引用编译知识" @click="showCompilePicker = true">
+              <t-icon name="book" size="16px" />
+            </t-button>
+          </t-tooltip>
           <t-tooltip :content="$t('meeting.fileUpload')" placement="top">
             <t-button size="small" shape="circle" variant="outline" class="attachment-trigger"
               :loading="store.attachmentUploading" :disabled="isArchived" :aria-label="$t('meeting.fileUpload')"
@@ -314,6 +329,12 @@
 
     <!-- 引用 chip 的 chunk 原文浮层（组件内部已 Teleport 到 body） -->
     <ChatCitationFloat :float="citationFloat" :on-enter="cancelCitationClose" :on-leave="scheduleCitationClose" />
+    <CompileReferencePicker
+      :visible="showCompilePicker"
+      :model-value="store.compileAssetIds"
+      @update:model-value="onCompileRefsChange"
+      @close="showCompilePicker = false"
+    />
   </div>
 </template>
 
@@ -340,12 +361,16 @@ import ArtifactDrawer from './ArtifactDrawer.vue';
 import ItemDraftDialog from './components/ItemDraftDialog.vue';
 import MeetingTimelineDrawer from './MeetingTimelineDrawer.vue';
 import ArtifactGenerateDialog from './components/ArtifactGenerateDialog.vue';
+import CompileReferencePicker from '@/components/CompileReferencePicker.vue';
+import { useCompileAssetCatalog } from '@/composables/useCompileAssetCatalog';
 import { meetingPhaseLabelKey, meetingPhaseTheme } from '@/utils/meetingPhase';
 import { avatarToneClass } from '@/utils/avatarTone';
 
 const route = useRoute();
 const { t } = useI18n();
 const store = useMeetingStore();
+const { labelOf: catalogLabelOf, ensureLoaded: ensureCompileCatalog } = useCompileAssetCatalog();
+const showCompilePicker = ref(false);
 
 const draft = ref('');
 const draftRef = ref<{ focus?: () => void } | null>(null); // 「调整流程」时把光标送进输入框
@@ -603,6 +628,8 @@ const referencesDrawer = useChatReferencesDrawer();
 
 onMounted(() => {
   void openRoom(roomId.value);
+  // 编译资产目录用于引用 chip 名称展示，失败不阻塞会议
+  void ensureCompileCatalog().catch(() => undefined);
 });
 
 // 侧栏切换会议：重新拉取房间与消息并重建 SSE 连接
@@ -853,6 +880,19 @@ async function onAttachmentSelected(event: Event) {
       toastError(e);
     }
   }
+}
+
+// 更新本会议引用的编译资产（选择器确认 / 移除 chip 共用）
+async function onCompileRefsChange(ids: string[]) {
+  try {
+    await store.updateCompileRefs(ids);
+    MessagePlugin.success('已更新编译知识引用');
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '更新编译知识引用失败');
+  }
+}
+async function removeCompileRef(id: string) {
+  await onCompileRefsChange(store.compileAssetIds.filter((x) => x !== id));
 }
 
 async function removeFile(attachmentId: string) {

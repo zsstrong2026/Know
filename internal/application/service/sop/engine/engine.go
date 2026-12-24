@@ -113,12 +113,19 @@ type Deps struct {
 	CreateItems func(ctx context.Context, run *types.SopRun, specs []types.SopChildItemSpec) error
 	// BriefProvider 提供项目简报正文（可 nil；T64 接线）。失败只降级为空上下文。
 	BriefProvider BriefProvider
+	// CompileRefs 把项目引用的已发布编译资产渲染为上下文（可 nil）。
+	CompileRefs CompileReferenceProvider
 	// Notes 供「项目现状」块读取黑板决策（可 nil）。
 	Notes interfaces.SopProjectNoteRepository
 	// ContentJudge 交付物内容的 AI 校验（可 nil=不校验）。异常一律放行，只记说明。
 	ContentJudge ContentJudgeFunc
 	// Action 执行 action 节点（HTTP/通知/知识库写入）；nil 时遇到 action 节点报未就绪。
 	Action ActionExecutor
+}
+
+// CompileReferenceProvider 把引用的编译资产渲染成可注入任务书的文本。
+type CompileReferenceProvider interface {
+	RenderReferenceContext(ctx context.Context, assetIDs []string, query string, limit int) (string, error)
 }
 
 // MCPEndpointProvisioner 签发「运行 × 节点」的受限 MCP 端点。

@@ -47,6 +47,11 @@ type aiWorkKBProvider interface {
 	EnsureWorkKnowledgeBase(ctx context.Context, tenantID uint64, userID string) (*types.KnowledgeBase, error)
 }
 
+// aiCompileRefProvider 把引用的已发布编译资产渲染成提示词上下文（窄接口，便于测试）。
+type aiCompileRefProvider interface {
+	RenderReferenceContext(ctx context.Context, assetIDs []string, query string, limit int) (string, error)
+}
+
 // aiSkillProvider 取某个沙箱配置上「真正可执行」的技能行。
 //
 // 复用 @ 选择器与智能体编辑器读的同一份集合：改写只借用技能里的文风与
@@ -71,6 +76,8 @@ type AIService struct {
 	// skills 供「借技能当改写风格」用；未注入时请求里的 skill_names 一律忽略，
 	// 改写退化成只读智能体提示词，不影响原有行为。
 	skills aiSkillProvider
+	// compileRefs 供侧栏引用已发布编译资产；未注入时忽略请求里的 compile_asset_ids。
+	compileRefs aiCompileRefProvider
 	// todoRepo 供 IM 待办识别落候选；未注入时识别整体跳过（返回 nil, nil），
 	// 对话轮照常继续，不因为工作台没装配而失败。
 	todoRepo interfaces.WorkbenchTodoRepository
@@ -116,6 +123,27 @@ func (s *AIService) WithAskLane(retriever aiRetriever, workKB aiWorkKBProvider) 
 func (s *AIService) WithSkills(skills aiSkillProvider) *AIService {
 	s.skills = skills
 	return s
+}
+
+// WithCompileService 注入编译资产引用渲染能力；未注入时请求里的编译引用被忽略。
+func (s *AIService) WithCompileService(provider aiCompileRefProvider) *AIService {
+	s.compileRefs = provider
+	return s
+}
+
+// compileReferenceContext 渲染本次请求引用的编译资产上下文；失败静默降级为空串。
+func (s *AIService) compileReferenceContext(
+	ctx context.Context, ids []string, query string, limit int,
+) string {
+	if s.compileRefs == nil || len(ids) == 0 {
+		return ""
+	}
+	block, err := s.compileRefs.RenderReferenceContext(ctx, ids, query, limit)
+	if err != nil {
+		logger.Warnf(ctx, "workbench compile reference render failed: %v", err)
+		return ""
+	}
+	return strings.TrimSpace(block)
 }
 
 // WithTodoRepo 注入 IM 待办候选仓储，让识别结果可以落库等前端确认。
@@ -175,6 +203,21 @@ func (s *AIService) InlineStream(
 	chatModel, err := s.chatModelFor(ctx, agentConfig)
 	if err != nil {
 		return nil, err
+	}
+
+	// 侧栏引用的编译资产只注入自由指令（custom）车道；其余动作输出契约固定，不掺参考资料。
+	if req.Action == types.WorkbenchAIActionCustom && len(req.CompileAssetIDs) > 0 {
+		query := strings.TrimSpace(req.Instruction)
+		if query == "" {
+			query = req.Text
+		}
+		if block := s.compileReferenceContext(ctx, req.CompileAssetIDs, query, 6); block != "" {
+			if ctxText := strings.TrimSpace(req.ContextText); ctxText != "" {
+				req.ContextText = ctxText + "\n\n" + block
+			} else {
+				req.ContextText = block
+			}
+		}
 	}
 
 	promptMessages := buildInlineMessages(req, agentConfig)

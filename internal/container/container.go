@@ -1567,6 +1567,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		pushSvc *imPkg.PushService, bindings interfaces.IMBindingRepository,
 		// action 节点执行器（HTTP / 通知 / 知识库写入）。
 		actionExec *sop.ActionService,
+		compileSvc interfaces.CompileService,
 	) *sopengine.Engine {
 		return sopengine.NewEngine(sopengine.Deps{
 			Runs: runs, Templates: templates, Projects: projects, Items: items,
@@ -1631,6 +1632,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			},
 			// 每个节点执行前注入「项目现状」块并把简报物化到 inputs/project-brief.md。
 			BriefProvider: briefSvc,
+			CompileRefs:   compileSvc,
 			Notes:         notesRepo,
 			// 交付物内容的 AI 校验：异常一律在引擎侧放行，不会卡住运行。
 			ContentJudge: contentJudge.Judge,
@@ -1676,6 +1678,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		kbSvc interfaces.KnowledgeBaseService, modelSvc interfaces.ModelService,
 		agentSvc interfaces.CustomAgentService, inv *sop.RealInventory,
 		connCreds *sop.ConnectionCredentialService,
+		compileSvc interfaces.CompileService,
 	) *handler.SOPHandler {
 		return handler.NewSOPHandler(handler.SOPHandlerDeps{
 			Projects: projects, Runs: runs, Items: items, Templates: templates,
@@ -1684,7 +1687,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			Trigger: trigger, Schedule: itemSchedule, Ingest: ingest,
 			ConnCreds: connCreds,
 			Notes:     notes, Brief: brief, KBSvc: kbSvc, ModelSvc: modelSvc, Agents: agentSvc,
-			Inventory: inv,
+			CompileSvc: compileSvc,
+			Inventory:  inv,
 			CredDelete: func(ctx context.Context, tenantID uint64, id string) error {
 				return creds.Delete(ctx, tenantID, id)
 			},
@@ -3090,6 +3094,7 @@ func provideWorkbenchAIService(
 	kbService interfaces.KnowledgeBaseService,
 	skillSvc *service.TenantSkillService,
 	todoRepo interfaces.WorkbenchTodoRepository,
+	compileSvc interfaces.CompileService,
 ) *workbenchservice.AIService {
 	svc := workbenchservice.NewAIServiceWithDeps(repo, models, agents, cfg, sessions, kbService)
 	if skillSvc != nil {
@@ -3097,6 +3102,9 @@ func provideWorkbenchAIService(
 	}
 	if todoRepo != nil {
 		svc = svc.WithTodoRepo(todoRepo)
+	}
+	if compileSvc != nil {
+		svc = svc.WithCompileService(compileSvc)
 	}
 	return svc
 }

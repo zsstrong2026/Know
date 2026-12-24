@@ -71,8 +71,9 @@ func (s *AIService) AskStream(
 		return nil, apperrors.NewInternalServerError("workbench knowledge search failed")
 	}
 	references := toWorkbenchReferences(retrieval)
+	compileCtx := s.compileReferenceContext(ctx, req.CompileAssetIDs, req.Question, 8)
 
-	messages := buildAskMessages(req.Question, references)
+	messages := buildAskMessages(req.Question, references, compileCtx)
 	opts := chatOptionsFor(agentConfig)
 
 	logger.Infof(ctx, "workbench ask: kb=%s refs=%d agent=%s prompt=%s",
@@ -104,22 +105,37 @@ func (s *AIService) AskStream(
 }
 
 // buildAskMessages 组装问答提示词：命中片段放在上下文块，未命中时明确标注。
-func buildAskMessages(question string, references []types.WorkbenchAIReference) []chatMessage {
+// compileCtx 非空时把引用的编译资产快照一并作为事实依据注入（侧栏手动引用）。
+func buildAskMessages(
+	question string, references []types.WorkbenchAIReference, compileCtx ...string,
+) []chatMessage {
 	// 这里只用引用元数据（标题），不把正文拼回去：正文已由检索结果决定，
 	// 我们只需要在提示词里给出“有哪些依据”，避免把整段知识重复塞进 token。
-	if len(references) == 0 {
+	extra := ""
+	if len(compileCtx) > 0 {
+		extra = strings.TrimSpace(compileCtx[0])
+	}
+	if len(references) == 0 && extra == "" {
 		return []chatMessage{
 			{Role: "system", Content: workbenchAskSystemPrompt},
 			{Role: "user", Content: workbenchAskNoHitNotice + "\n\n问题：" + question},
 		}
 	}
-	titles := make([]string, 0, len(references))
-	for _, ref := range references {
-		if ref.KnowledgeTitle != "" {
-			titles = append(titles, "- "+ref.KnowledgeTitle)
+	context := ""
+	if len(references) > 0 {
+		titles := make([]string, 0, len(references))
+		for _, ref := range references {
+			if ref.KnowledgeTitle != "" {
+				titles = append(titles, "- "+ref.KnowledgeTitle)
+			}
 		}
+		context = "可引用的工作知识库条目：\n" + strings.Join(titles, "\n")
+	} else {
+		context = workbenchAskNoHitNotice
 	}
-	context := "可引用的工作知识库条目：\n" + strings.Join(titles, "\n")
+	if extra != "" {
+		context += "\n\n" + extra
+	}
 	return []chatMessage{
 		{Role: "system", Content: workbenchAskSystemPrompt},
 		{Role: "user", Content: context + "\n\n问题：" + question},

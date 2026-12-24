@@ -46,6 +46,8 @@ export interface InlineAIRequest {
    * 服务端按智能体自己沙箱配置上的可用技能解析说明，拼进系统提示当文风参考。
    */
   skill_names?: string[]
+  /** 本次自由指令引用的已发布编译资产 ID（仅 custom 生效） */
+  compile_asset_ids?: string[]
   stream?: boolean
   /**
    * 前端专用：本次动作的写入方式。**不发给服务端**（后端只认 action 与 target_lang），

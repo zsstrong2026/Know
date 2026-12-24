@@ -23,7 +23,6 @@
       </nav>
 
       <div class="sop-actions">
-        <t-button size="small" variant="outline" @click="refVisible = true">引用编译知识</t-button>
         <ProjectSwitcher @create="createVisible = true" />
         <t-dropdown
           :options="moreOptions"
@@ -51,7 +50,6 @@
     </section>
 
     <ProjectCreateModal v-model:visible="createVisible" @created="onProjectCreated" />
-    <CompileReferenceDrawer :visible="refVisible" @close="refVisible = false" />
   </div>
 </template>
 
@@ -64,7 +62,6 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { useSopStore } from '@/stores/sop';
 import ProjectSwitcher from './components/ProjectSwitcher.vue';
 import ProjectCreateModal from './components/ProjectCreateModal.vue';
-import CompileReferenceDrawer from '@/components/CompileReferenceDrawer.vue';
 
 const tabs = [
   { key: 'items', name: 'sopItems', labelKey: 'sop.shell.tabItems' },
@@ -81,7 +78,6 @@ const store = useSopStore();
 const { projects, loadingProjects, approvalCount } = storeToRefs(store);
 
 const createVisible = ref(false);
-const refVisible = ref(false);
 let addedWhileMounted = true;
 let stopApprovals: (() => void) | null = null;
 

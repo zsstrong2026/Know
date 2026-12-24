@@ -215,6 +215,19 @@
           <div class="pp-slash-foot">{{ t('workbench.pageAi.slash.foot') }}</div>
         </div>
 
+        <!-- 引用编译知识：随本次侧栏对话发给服务端，作为回答的事实依据 -->
+        <div class="pp-compile-refs">
+          <span class="pp-compile-label">引用编译知识</span>
+          <span v-for="id in compileAssetIds" :key="id" class="pp-compile-chip" :title="catalogLabelOf(id)">
+            {{ catalogLabelOf(id) }}
+            <button type="button" class="pp-compile-remove" aria-label="移除引用" @click="removeCompileRef(id)">
+              <t-icon name="close" size="10px" />
+            </button>
+          </span>
+          <button type="button" class="pp-compile-add" @click="compilePickerVisible = true">
+            {{ compileAssetIds.length ? '更换' : '选择资产' }}
+          </button>
+        </div>
         <textarea
           v-model="draft"
           class="pp-input"
@@ -236,6 +249,12 @@
       </div>
     </aside>
     </Teleport>
+    <CompileReferencePicker
+      :visible="compilePickerVisible"
+      :model-value="compileAssetIds"
+      @update:model-value="onCompileRefsChange"
+      @close="compilePickerVisible = false"
+    />
   </div>
 </template>
 
@@ -255,6 +274,8 @@ import PageAIMenu from './PageAIMenu.vue'
 import PageAIResult from './PageAIResult.vue'
 import RewriteSkillPicker from './RewriteSkillPicker.vue'
 import AiMarkdown from './AiMarkdown.vue'
+import CompileReferencePicker from '@/components/CompileReferencePicker.vue'
+import { useCompileAssetCatalog } from '@/composables/useCompileAssetCatalog'
 import { usePageAI, type PageAIEditorAdapter } from '@/workbench/ai/use-page-ai'
 import { toPlainDocumentText } from '@/workbench/ai/text-diff'
 import {
@@ -319,6 +340,18 @@ const menuEl = ref<InstanceType<typeof PageAIMenu> | null>(null)
 /** 侧栏默认展开：编辑页进入即可看到 AI 对话与改写入口 */
 const panelOpen = ref(props.initialOpen !== false)
 const draft = ref('')
+// 侧栏引用的已发布编译资产（仅本次会话有效，随问答 / 自由指令发给服务端）
+const { labelOf: catalogLabelOf } = useCompileAssetCatalog()
+const compileAssetIds = ref<string[]>([])
+const compilePickerVisible = ref(false)
+
+function onCompileRefsChange(ids: string[]) {
+  compileAssetIds.value = ids
+}
+
+function removeCompileRef(id: string) {
+  compileAssetIds.value = compileAssetIds.value.filter((x) => x !== id)
+}
 const slashOpen = ref(false)
 const slashIndex = ref(0)
 const targetLang = ref<TranslateLang>('en')
@@ -980,6 +1013,7 @@ async function runAsk(question: string) {
         question: question.slice(0, INLINE_AI_TEXT_LIMIT),
         item_id: props.itemId,
         agent_id: activeAgentId.value || props.agentId,
+        compile_asset_ids: compileAssetIds.value.length ? compileAssetIds.value : undefined,
       },
       {
         onDelta: (delta) => {
@@ -1106,6 +1140,7 @@ async function runChat(instruction: string, source: string) {
         instruction,
         item_id: props.itemId,
         agent_id: activeAgentId.value || props.agentId,
+        compile_asset_ids: compileAssetIds.value.length ? compileAssetIds.value : undefined,
         stream: true,
       },
       (delta) => {
@@ -1450,6 +1485,59 @@ defineExpose({
 
   &:focus {
     outline: none;
+    border-color: var(--td-brand-color);
+  }
+}
+
+.pp-compile-refs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-1);
+  margin-bottom: var(--app-space-1);
+}
+
+.pp-compile-label {
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+}
+
+.pp-compile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 160px;
+  padding: 1px var(--app-space-2);
+  border: 1px solid var(--td-brand-color);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-brand-color-1);
+  font-size: var(--app-text-2xs);
+  color: var(--td-brand-color);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pp-compile-remove {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pp-compile-add {
+  padding: 1px var(--app-space-2);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-pill);
+  background: transparent;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--td-brand-color);
     border-color: var(--td-brand-color);
   }
 }

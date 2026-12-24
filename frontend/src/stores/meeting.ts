@@ -7,6 +7,7 @@ import {
   listAgenda, advanceAgenda as apiAdvanceAgenda,
   appendAgenda as apiAppendAgenda, reopenAgenda as apiReopenAgenda,
   listMeetingAttachments, uploadMeetingAttachment, deleteMeetingAttachment,
+  updateMeetingCompileRefs,
   archiveMeeting, isOpeningAnalyzing, retryMeetingTurn,
   type MeetingRoom, type MeetingMessage, type MeetingArtifact, type MeetingAgendaItem,
   type MeetingAttachment, type ArtifactKindType,
@@ -31,6 +32,8 @@ export const useMeetingStore = defineStore('meetingStore', () => {
   const agenda = ref<MeetingAgendaItem[]>([]);  // 当前房间议程（结构性治理；未启用时为空）
   const attachments = ref<MeetingAttachment[]>([]); // 当前房间文件（解析状态轮询）
   const attachmentUploading = ref(false);        // 文件上传中
+  // 当前房间引用的已发布编译资产 ID（随房间持久化，注入发言与产物上下文）
+  const compileAssetIds = ref<string[]>([]);
   let attachmentPollTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 当前活跃议题（仅 status=active；用于提示条与"结束议题"按钮）
@@ -60,6 +63,7 @@ export const useMeetingStore = defineStore('meetingStore', () => {
     loadingRoom.value = true;
     try {
       currentRoom.value = await getMeeting(roomId);
+      compileAssetIds.value = [...(currentRoom.value?.compile_asset_ids ?? [])];
       const [page, items, files, arts] = await Promise.all([
         listMessages(roomId),
         listAgenda(roomId).catch(() => [] as MeetingAgendaItem[]), // 议程为可选能力，失败不阻断进房
@@ -260,6 +264,14 @@ export const useMeetingStore = defineStore('meetingStore', () => {
     attachments.value = attachments.value.filter((a) => a.id !== attachmentId);
   }
 
+  // 替换本会议引用的编译资产：服务端校验已发布后持久化，返回最新房间
+  async function updateCompileRefs(assetIds: string[]) {
+    if (!currentRoom.value) return;
+    const room = await updateMeetingCompileRefs(currentRoom.value.id, assetIds);
+    currentRoom.value = room;
+    compileAssetIds.value = [...(room.compile_asset_ids ?? assetIds)];
+  }
+
   // SSE 事件入口：由视图层订阅后调用
   function applyStreamEvent(event: string, data: unknown) {
     if (event === 'message.created' && data) {
@@ -365,12 +377,13 @@ export const useMeetingStore = defineStore('meetingStore', () => {
     agenda.value = [];
     attachments.value = [];
     attachmentUploading.value = false;
+    compileAssetIds.value = [];
   }
 
   return { rooms, currentRoom, messages, hasMore, discussing, loadingRoom, thinkingSpeaker, awaitingUser, guardNotice, consensusNotice, turnFailed, artifacts,
-    agenda, activeAgendaItem, agendaDoneCount, attachments, attachmentUploading,
+    agenda, activeAgendaItem, agendaDoneCount, attachments, attachmentUploading, compileAssetIds,
     needsClarification, openingAnalyzing,
     fetchRooms, enterRoom, loadEarlier, speak, confirm, archive, rollback, applyStreamEvent, clearGuardNotice, clearConsensusNotice, retryTurn, leaveRoom,
     fetchArtifacts, requestArtifact, regenerateArtifact, advanceAgenda, appendAgenda, reopenAgenda,
-    fetchAttachments, uploadAttachment, removeAttachment };
+    fetchAttachments, uploadAttachment, removeAttachment, updateCompileRefs };
 });

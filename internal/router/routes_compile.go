@@ -26,6 +26,8 @@ func RegisterCompileRoutes(r *gin.RouterGroup, h *handler.CompileHandler, g *rba
 		// 行业模板（P2-A）
 		compileRead.GET("/templates", g.Viewer(), h.ListTemplates)
 		compile.POST("/templates/:template_id/spaces", g.Contributor(), h.CreateSpaceFromTemplate)
+		// 官方 Skill（编译模板 + 行业模板）
+		compileRead.GET("/official-skills", g.Viewer(), h.ListOfficialSkills)
 
 		// 全局已发布资产引用与辅助文件解析（P3）
 		compileRead.GET("/published-assets", g.Viewer(), h.ListPublishedAssets)

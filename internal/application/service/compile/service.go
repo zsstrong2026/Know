@@ -817,6 +817,18 @@ func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.Crea
 	}
 	caller := compileCaller(ctx)
 	now := time.Now()
+	// 校验 @ 引用的来源与调用的 Skill，并把 Skill 指令固化为任务快照。
+	sourceIDs := cleanCompileScopeIDs(req.SourceIDs)
+	if len(sourceIDs) > 0 {
+		if _, err := s.resolveCompileSourcesForIDs(ctx, spaceID, sourceIDs); err != nil {
+			return nil, err
+		}
+	}
+	skillIDs := cleanCompileScopeIDs(req.SkillIDs)
+	skillSnapshots, err := s.resolveSkillSnapshots(ctx, skillIDs)
+	if err != nil {
+		return nil, err
+	}
 	run := &types.CompileRun{
 		ID:            uuid.NewString(),
 		TenantID:      compileTenantID(ctx),
@@ -825,6 +837,11 @@ func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.Crea
 		Template:      template,
 		Prompt:        req.Prompt,
 		InputSchema:   req.InputSchema,
+		SourceSnapshot: mustJSON(types.CompileRunScope{
+			SourceIDs: sourceIDs,
+			SkillIDs:  skillIDs,
+			Skills:    skillSnapshots,
+		}),
 		TargetAssetID: targetAssetID,
 		ModelID:       strings.TrimSpace(req.ModelID),
 		Status:        types.CompileRunStatusQueued,

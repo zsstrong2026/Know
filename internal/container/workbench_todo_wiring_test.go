@@ -29,6 +29,10 @@ type stubKnowledgeBaseService struct {
 	interfaces.KnowledgeBaseService
 }
 
+type stubCompileService struct {
+	interfaces.CompileService
+}
+
 // TestWorkbenchTodoWiringResolvesHandler pins the IM 待办 DI 切片：
 // 仓储 → *workbench.AIService（WithTodoRepo）→ *handler.WorkbenchTodoHandler。
 //
@@ -57,6 +61,7 @@ func TestWorkbenchTodoWiringResolvesHandler(t *testing.T) {
 	provide(func() interfaces.CustomAgentService { return &stubCustomAgentService{} })
 	provide(func() interfaces.SessionService { return &stubSessionService{} })
 	provide(func() interfaces.KnowledgeBaseService { return &stubKnowledgeBaseService{} })
+	provide(func() interfaces.CompileService { return &stubCompileService{} })
 	provide(func() *config.Config { return &config.Config{} })
 	// 技能服务在生产里是可选的（AIService 的 provider 判空才 WithSkills），
 	// 这里给一个零值实例即可，不需要可用的依赖。

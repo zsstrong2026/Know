@@ -28,6 +28,7 @@ import type {
   MergeCompileEntitiesResult,
   SplitCompileEntityResult,
   CompileMetricsResponse,
+  CompileOfficialSkillListResponse,
 } from './types'
 
 export function listCompileSpaces() {
@@ -140,6 +141,10 @@ export function createCompileRun(
     input_schema?: unknown
     target_asset_id?: string
     model_id?: string
+    /** @ 引用的来源 ID；为空表示使用空间全部引用知识 */
+    source_ids?: string[]
+    /** 会话中调用的 Skill（官方 Skill 或工作区技能目录 ID） */
+    skill_ids?: string[]
   },
 ) {
   return post<CompileRun>(`/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/runs`, data)
@@ -292,15 +297,25 @@ export function listCompileSkills(spaceId: string) {
   )
 }
 
-export function generateCompileSkill(spaceId: string, assetId: string) {
+export function generateCompileSkill(
+  spaceId: string,
+  assetId: string,
+  mode: 'embedded' | 'query_only' = 'embedded',
+) {
   return post<CompileSkill>(`/api/v1/compile/spaces/${encodeURIComponent(spaceId)}/skills`, {
     asset_id: assetId,
+    mode,
   })
 }
 
 /** 内置行业模板列表（P2-A） */
 export function listCompileTemplates() {
   return get<CompileTemplateListResponse>('/api/v1/compile/templates')
+}
+
+/** 内置官方 Skill 列表（编译模板 + 行业模板） */
+export function listCompileOfficialSkills() {
+  return get<CompileOfficialSkillListResponse>('/api/v1/compile/official-skills')
 }
 
 /** 按行业模板一键创建空间并生成初始 Schema 草稿（P2-A） */

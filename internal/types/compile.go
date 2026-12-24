@@ -146,6 +146,19 @@ type CompileRunScope struct {
 	Incremental bool        `json:"incremental,omitempty"`
 	SourceID    string      `json:"source_id,omitempty"`
 	DocIDs      StringArray `json:"doc_ids,omitempty"`
+	// SourceIDs 是本次任务通过 @ 引用的编译来源 ID；为空表示使用空间全部来源。
+	SourceIDs StringArray `json:"source_ids,omitempty"`
+	// SkillIDs 是本次任务在会话中调用的 Skill（官方 Skill 或工作区技能目录 ID）。
+	SkillIDs StringArray `json:"skill_ids,omitempty"`
+	// Skills 是创建任务时固化的 Skill 指令快照，避免执行期工作区技能被修改导致结果漂移。
+	Skills []CompileRunSkill `json:"skills,omitempty"`
+}
+
+// CompileRunSkill 是一次编译任务调用的 Skill 指令快照。
+type CompileRunSkill struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Instructions string `json:"instructions"`
 }
 
 // CompileProgress 描述一次编译任务的阶段进度。
@@ -490,6 +503,10 @@ type CreateCompileRunRequest struct {
 	InputSchema   JSON   `json:"input_schema,omitempty"`
 	TargetAssetID string `json:"target_asset_id,omitempty"`
 	ModelID       string `json:"model_id,omitempty"`
+	// SourceIDs 仅使用指定引用来源编译；为空表示使用空间内全部引用知识。
+	SourceIDs StringArray `json:"source_ids,omitempty"`
+	// SkillIDs 调用官方 Skill 或工作区技能目录 Skill，指令注入本次编译提示词。
+	SkillIDs StringArray `json:"skill_ids,omitempty"`
 }
 
 type PublishCompileAssetRequest struct {
@@ -593,9 +610,16 @@ type CompileQueryResponse struct {
 	TotalRelations int                        `json:"total_relations"`
 }
 
+// 编译 Skill 数据模式：embedded 为自包含数据包（SKILL.md + 实例快照），query_only 为仅指令包（在线查询）。
+const (
+	CompileSkillModeEmbedded  = "embedded"
+	CompileSkillModeQueryOnly = "query_only"
+)
+
 // GenerateCompileSkillRequest 是生成轻量 Skill 指令包的请求。
 type GenerateCompileSkillRequest struct {
 	AssetID string `json:"asset_id" binding:"required"`
+	Mode    string `json:"mode,omitempty"`
 }
 
 // CompileSkillListResponse 是空间 Skill 列表响应。
@@ -681,6 +705,23 @@ type CompileTemplateInfo struct {
 // CompileTemplateListResponse 是行业模板列表响应。
 type CompileTemplateListResponse struct {
 	Templates []*CompileTemplateInfo `json:"templates"`
+}
+
+// CompileOfficialSkill 是知识编译内置的官方 Skill：既可展示调用说明，也可在会话中选择调用。
+type CompileOfficialSkill struct {
+	ID                string         `json:"id"`
+	Name              string         `json:"name"`
+	Template          string         `json:"template"` // ontology / graph
+	Description       string         `json:"description"`
+	Usage             string         `json:"usage"`
+	RecommendedPrompt string         `json:"recommended_prompt,omitempty"`
+	Instructions      string         `json:"instructions,omitempty"`
+	Schema            *CompileSchema `json:"schema,omitempty"`
+}
+
+// CompileOfficialSkillListResponse 是官方 Skill 列表响应。
+type CompileOfficialSkillListResponse struct {
+	Skills []*CompileOfficialSkill `json:"skills"`
 }
 
 // CreateCompileSpaceFromTemplateRequest 是一键按行业模板创建空间的请求。

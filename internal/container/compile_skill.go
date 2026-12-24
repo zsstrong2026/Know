@@ -2,6 +2,9 @@ package container
 
 import (
 	"context"
+	"fmt"
+	"path"
+	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -25,6 +28,36 @@ func (r compileSkillRegistrar) RegisterCatalogFromArchive(
 
 func (r compileSkillRegistrar) DeleteCatalog(ctx context.Context, tenantID uint64, catalogID string) error {
 	return r.svc.DeleteCatalog(ctx, tenantID, catalogID)
+}
+
+// ReadCatalogSkillMD 读取技能目录条目的 SKILL.md 正文，供编译会话调用自定义 Skill。
+// 目录压缩包可能是顶层 SKILL.md，也可能包在单层目录下，这里按文件名后缀定位。
+func (r compileSkillRegistrar) ReadCatalogSkillMD(
+	ctx context.Context, tenantID uint64, catalogID string,
+) (string, string, error) {
+	files, err := r.svc.ListCatalogFiles(ctx, tenantID, catalogID)
+	if err != nil {
+		return "", "", err
+	}
+	skillPath := ""
+	for _, f := range files {
+		if path.Base(f.Path) == "SKILL.md" {
+			skillPath = f.Path
+			break
+		}
+	}
+	if skillPath == "" {
+		return "", "", fmt.Errorf("SKILL.md not found in catalog bundle")
+	}
+	content, err := r.svc.ReadCatalogFile(ctx, tenantID, catalogID, skillPath)
+	if err != nil {
+		return "", "", err
+	}
+	name := strings.TrimSpace(path.Base(path.Dir(skillPath)))
+	if name == "." || name == "/" {
+		name = ""
+	}
+	return name, content.Content, nil
 }
 
 // InstallCatalogToConfigs 复用现有技能镜像安装链路，把目录 Skill 安装到指定沙箱配置。

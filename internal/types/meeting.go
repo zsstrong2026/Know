@@ -198,6 +198,8 @@ type MeetingRoom struct {
 	// 裁判 + 共识检测：开启后每个子轮结束由独立裁判判定是否收敛，收敛即落共识消息并终止讨论
 	ConsensusDetectionEnabled bool       `gorm:"default:false" json:"consensus_detection_enabled"`
 	KnowledgeBaseIDs          StringList `gorm:"type:jsonb" json:"knowledge_base_ids"`
+	// CompileAssetIDs 本会议引用的已发布编译资产 ID；讨论与产物生成均注入为参考资料。
+	CompileAssetIDs StringList `gorm:"type:jsonb" json:"compile_asset_ids"`
 	// AgendaEnabled 结构性治理总闸：开启后主持人开场拆解子议题，讨论按议题组织上下文
 	// 并对每条发言做准入判定（否则退回"全量上下文 + 仅提示词约束"的旧行为）
 	AgendaEnabled bool `gorm:"default:false" json:"agenda_enabled"`

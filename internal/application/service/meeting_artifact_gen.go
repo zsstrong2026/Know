@@ -409,6 +409,9 @@ func (e *meetingEngine) buildArtifactQuery(ctx context.Context, room *types.Meet
 		query += "\n\n【知识库】已为你开放本次会议参会智能体关联的知识库。需要补充事实、数据或既有资料时，" +
 			"请先检索知识库再引用；知识库内容与会议讨论结论要区分表述，不得用知识库内容替换会议已达成的结论。"
 	}
+	if block := strings.TrimSpace(e.meetingCompileContext(ctx, room, a.Title+" "+a.Requirement)); block != "" {
+		query += "\n\n" + block
+	}
 	return query
 }
 
@@ -436,7 +439,11 @@ func (e *meetingEngine) meetingArtifactContext(ctx context.Context, room *types.
 // buildArtifactResearchQuery 组装第一段「联网核验」query：只出事实清单，不生成文件。
 func (e *meetingEngine) buildArtifactResearchQuery(ctx context.Context, room *types.MeetingRoom) string {
 	recent, adopted, labelOf := e.meetingArtifactContext(ctx, room)
-	return buildArtifactResearchPrompt(room, recent, adopted, labelOf)
+	query := buildArtifactResearchPrompt(room, recent, adopted, labelOf)
+	if block := strings.TrimSpace(e.meetingCompileContext(ctx, room, room.Title+" "+room.Description)); block != "" {
+		query += "\n\n" + block
+	}
+	return query
 }
 
 // meetingParticipantKnowledgeBaseIDs 参会智能体关联知识库 ∪ 会议级知识库，作为产物生成的知识来源。

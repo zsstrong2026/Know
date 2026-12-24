@@ -157,8 +157,8 @@ var versionedSQLiteColumns = map[string][]string{
 	"tenant_user_env_vars": {
 		"principal_type", "principal_id", "sandbox_config_id", "skill_id", "name", "value",
 	}, // 000028
-	"sop_projects": { // 000068 / 000084
-		"kb_owner", "brief_knowledge_id", "brief_rendered_seq", "default_agent_id",
+	"sop_projects": { // 000068 / 000084 / 000114（对应 PG 000217）
+		"kb_owner", "brief_knowledge_id", "brief_rendered_seq", "default_agent_id", "compile_asset_ids",
 	},
 	"sop_items":         {"parent_id", "split_source"},                      // 000069
 	"compile_entities":  {"quality_flags"},                                  // 000109（对应 PG 000212）
@@ -182,8 +182,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 后续本地/上游迁移继续追加，000106（SOP 事项模板方式）、000107（墨匣显式双链）、
 // 000108（知识编译 P0，对应 PG 000211）与 000109（编译质量标记，对应 PG 000212）后为 109；
 // 000110（知识编译 P1-A：自动通过开关 + 轻量 Skill，对应 PG 000213）后为 110；
-// 000113（P4-C：编译消费效果事件，对应 PG 000216）后为 113。
-const expectedSQLiteMigrationVersion = 113
+// 000113（P4-C：编译消费效果事件，对应 PG 000216）后为 113；
+// 000114（编译资产引用：sop_projects.compile_asset_ids，对应 PG 000217）后为 114。
+const expectedSQLiteMigrationVersion = 114
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

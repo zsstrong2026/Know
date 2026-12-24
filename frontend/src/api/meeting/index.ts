@@ -70,6 +70,8 @@ export interface MeetingRoom {
   // 显式讨论阶段（后端状态机写入）：空串表示旧数据未记录
   phase: MeetingPhase;
   knowledge_base_ids: string[];
+  /** 本会议引用的已发布编译资产 ID；讨论与产物生成均注入参考资料 */
+  compile_asset_ids: string[];
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -475,6 +477,15 @@ export async function replaceParticipants(roomId: string, agentIds: string[]) {
   return put<{ data: MeetingParticipant[] }>(
     `/api/v1/meetings/${roomId}/participants`,
     { agent_ids: agentIds },
+  ).then((r) => r.data);
+}
+
+// 全量替换本会议引用的编译资产；返回更新后的房间
+export async function updateMeetingCompileRefs(roomId: string, assetIds: string[]) {
+  const { put } = await loadRequest();
+  return put<{ data: MeetingRoom }>(
+    `/api/v1/meetings/${roomId}/compile-refs`,
+    { asset_ids: assetIds },
   ).then((r) => r.data);
 }
 

@@ -143,31 +143,51 @@ func firstLineOf(s string) string {
 //   - BriefProvider 未接线或报错 → 空（记日志）；
 //   - 物化失败 → 仍用「最近决策/进度」两段（只是少了指路链接）。
 func (e *Engine) projectContextFor(ctx context.Context, run *types.SopRun, ws *Workspace) string {
-	if run == nil || strings.TrimSpace(run.ProjectID) == "" || e.deps.BriefProvider == nil {
+	if run == nil || strings.TrimSpace(run.ProjectID) == "" {
 		return ""
 	}
-	md, err := e.deps.BriefProvider.ProjectBrief(ctx, run.TenantID, run.ProjectID)
-	if err != nil || strings.TrimSpace(md) == "" {
+	parts := make([]string, 0, 2)
+	if e.deps.BriefProvider != nil {
+		md, err := e.deps.BriefProvider.ProjectBrief(ctx, run.TenantID, run.ProjectID)
 		if err != nil {
 			log.Printf("[sop-engine] 运行 %s 读取项目简报失败：%v", run.ID, err)
+		} else if strings.TrimSpace(md) != "" {
+			briefPath := ""
+			if p, err := ws.MaterializeProjectBrief(md); err == nil {
+				briefPath = projectBriefPath
+				_ = p
+			} else {
+				log.Printf("[sop-engine] 运行 %s 物化项目简报失败：%v", run.ID, err)
+			}
+			items, notes := e.projectSnapshot(ctx, run)
+			contextText := BuildProjectContext(items, notes, briefPath)
+			// 沙箱快照重建后 inputs/project-brief.md 可能丢失，模型只拿到路径就会空转。
+			// 这里把简报正文直接内联进「项目现状」，保证输入文件失效时仍有素材。
+			contextText += "\n### 项目简报全文\n\n" + strings.TrimSpace(md) + "\n"
+			parts = append(parts, contextText)
 		}
+	}
+	if block := e.compileReferencesContext(ctx, run); block != "" {
+		parts = append(parts, block)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// compileReferencesContext 把项目绑定的已发布编译资产渲染为任务书上下文；失败只记日志。
+func (e *Engine) compileReferencesContext(ctx context.Context, run *types.SopRun) string {
+	if e.deps.CompileRefs == nil || e.deps.Projects == nil || run == nil {
 		return ""
 	}
-	briefPath := ""
-	if p, err := ws.MaterializeProjectBrief(md); err == nil {
-		briefPath = projectBriefPath
-		_ = p
-	} else {
-		log.Printf("[sop-engine] 运行 %s 物化项目简报失败：%v", run.ID, err)
+	proj, err := e.deps.Projects.GetByID(ctx, run.TenantID, run.ProjectID)
+	if err != nil || proj == nil || len(proj.CompileAssetIDs) == 0 {
+		return ""
 	}
-	items, notes := e.projectSnapshot(ctx, run)
-	contextText := BuildProjectContext(items, notes, briefPath)
-	// 沙箱快照重建后 inputs/project-brief.md 可能丢失，模型只拿到路径就会空转。
-	// 这里把简报正文直接内联进「项目现状」，保证输入文件失效时仍有素材。
-	if body := strings.TrimSpace(md); body != "" {
-		contextText += "\n### 项目简报全文\n\n" + body + "\n"
+	block, err := e.deps.CompileRefs.RenderReferenceContext(ctx, []string(proj.CompileAssetIDs), "", 6)
+	if err != nil {
+		log.Printf("[sop-engine] 运行 %s 渲染编译资产引用失败：%v", run.ID, err)
+		return ""
 	}
-	return contextText
+	return strings.TrimSpace(block)
 }
 
 // projectSnapshot 取「兄弟事项 + 黑板」用于项目现状（读取失败按空处理）。

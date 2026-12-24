@@ -138,12 +138,16 @@ func (s *Service) runBuild(ctx context.Context, run *types.CompileRun) error {
 			return fmt.Errorf("decode ontology schema: %w", err)
 		}
 	}
-	docs, err := s.resolveSourceDocs(ctx, run.SpaceID)
+	docs, err := s.resolveSourceDocsForRun(ctx, run)
 	if err != nil {
 		return err
 	}
 	if len(docs) == 0 {
 		return compileBadRequest("no document knowledge in the compile space")
+	}
+	// 会话中调用的 Skill 指令追加到抽取系统提示词，约束实例抽取口径。
+	if skillInstructions := formatRunSkillInstructions(run); skillInstructions != "" {
+		buildPrompt = buildPrompt + "\n\n" + skillInstructions
 	}
 	// 增量构建只处理来源变更的文档，未变更文档不重复编译。
 	scope := decodeRunScope(run.SourceSnapshot)

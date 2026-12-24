@@ -4,21 +4,47 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 )
 
+// compileSkillEmbeddedMaxBytes 自包含数据包大小上限，避免技能目录与数据库存储过大。
+const compileSkillEmbeddedMaxBytes = 16 << 20
+
+// normalizeCompileSkillMode 规范化 Skill 数据模式；缺省为自包含数据包。
+func normalizeCompileSkillMode(mode string) (string, error) {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		return types.CompileSkillModeEmbedded, nil
+	}
+	switch mode {
+	case types.CompileSkillModeEmbedded, types.CompileSkillModeQueryOnly:
+		return mode, nil
+	default:
+		return "", compileBadRequest("unsupported skill mode")
+	}
+}
+
 // SkillRegistrar 是轻量 Skill 注册到工作区技能目录的窄接口，由容器注入。
 type SkillRegistrar interface {
 	RegisterCatalogFromArchive(ctx context.Context, tenantID uint64, archive []byte) (catalogID string, err error)
 	DeleteCatalog(ctx context.Context, tenantID uint64, catalogID string) error
+}
+
+// CatalogSkillReader 读取工作区技能目录中 Skill 的 SKILL.md 正文，供编译会话调用自定义 Skill。
+// 作为可选能力由容器适配器实现，未实现时会话只能调用官方 Skill。
+type CatalogSkillReader interface {
+	ReadCatalogSkillMD(ctx context.Context, tenantID uint64, catalogID string) (name, content string, err error)
 }
 
 // SkillInstaller 是把目录 Skill 安装到沙箱配置的窄接口，由容器复用现有安装链路注入。
@@ -63,10 +89,25 @@ func (s *Service) GenerateSkill(
 	if err != nil {
 		return nil, err
 	}
+	mode, err := normalizeCompileSkillMode(req.Mode)
+	if err != nil {
+		return nil, err
+	}
 	name := "compile-" + strings.ToLower(strings.ReplaceAll(asset.ID[:8], "-", ""))
 	version := fmt.Sprintf("1.%d.0", revision.Version)
-	description := fmt.Sprintf("本体语义编译资产「%s」的轻量指令包：通过 MCP / REST 工具在线查询已发布资产。", asset.Name)
-	archive, err := buildLightSkillArchive(name, version, description, asset, spaceID, len(entities), len(relations))
+	var description string
+	var archive []byte
+	if mode == types.CompileSkillModeEmbedded {
+		schema, schemaErr := s.loadAssetSchemaOptional(ctx, asset)
+		if schemaErr != nil {
+			return nil, schemaErr
+		}
+		description = fmt.Sprintf("本体语义编译资产「%s」的自包含 Skill 数据包：内含 Schema 与已发布实例快照，可离线检索，也可通过 MCP / REST 在线查询。", asset.Name)
+		archive, err = buildEmbeddedSkillArchive(name, version, description, asset, revision, schema, entities, relations)
+	} else {
+		description = fmt.Sprintf("本体语义编译资产「%s」的轻量指令包：通过 MCP / REST 工具在线查询已发布资产。", asset.Name)
+		archive, err = buildLightSkillArchive(name, version, description, asset, spaceID, len(entities), len(relations))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +302,7 @@ func buildLightSkillMarkdown(
 	fmt.Fprintf(&b, "description: %s\n", strings.ReplaceAll(description, "\n", " "))
 	b.WriteString("---\n\n")
 	b.WriteString("# 本体语义编译资产（轻量指令包）\n\n")
-	b.WriteString("本指令包只包含 `SKILL.md`，不携带离线数据；需要离线数据时，请在编译空间导出 ZIP。\n\n")
+	b.WriteString("本指令包只包含 `SKILL.md`，不携带离线数据；需要离线/自包含数据时，请改为生成「自包含数据包」或在编译空间导出 ZIP。\n\n")
 	b.WriteString("## 资产信息\n\n")
 	fmt.Fprintf(&b, "- 资产名称：%s\n", asset.Name)
 	fmt.Fprintf(&b, "- 资产 ID：`%s`\n", asset.ID)
@@ -269,7 +310,7 @@ func buildLightSkillMarkdown(
 	fmt.Fprintf(&b, "- 资产版本：v%d\n", asset.CurrentVersion)
 	fmt.Fprintf(&b, "- 对象实例：%d\n", entityCount)
 	fmt.Fprintf(&b, "- 关系实例：%d\n\n", relationCount)
-	b.WriteString("## 调用方式\n\n")
+	b.WriteString("## 标准查询入口（在线）\n\n")
 	b.WriteString("### MCP 工具（推荐）\n\n")
 	b.WriteString("- `compile_list_assets`：列出当前工作区已发布的编译资产。\n")
 	b.WriteString("- `compile_query_asset`：按 `asset_id` 查询已发布版本快照；支持 `entity_type` / `relation_type` / `query` / `entity_keys` / `limit` / `include_schema`。\n\n")
@@ -277,9 +318,133 @@ func buildLightSkillMarkdown(
 	fmt.Fprintf(&b, "- `GET /api/v1/compile/spaces/%s/assets`：列出空间资产。\n", spaceID)
 	fmt.Fprintf(&b, "- `POST /api/v1/compile/assets/%s/query`：查询已发布快照。\n", asset.ID)
 	fmt.Fprintf(&b, "- `GET /api/v1/compile/assets/%s/export?format=zip|json|yaml|ttl`：导出资产。\n\n", asset.ID)
+	b.WriteString("### 查询参数示例\n\n")
+	fmt.Fprintf(&b, "```json\n{\"asset_id\":\"%s\",\"entity_type\":\"\",\"query\":\"关键词\",\"limit\":20,\"include_schema\":true}\n```\n\n", asset.ID)
 	b.WriteString("## 使用要求\n\n")
 	b.WriteString("1. 先调用 `compile_query_asset`（`include_schema=true`）了解对象与关系定义，再按类型检索实例。\n")
 	b.WriteString("2. 回答中引用实例时，保留 `source_refs` 与 `chunk_refs` 作为来源证据。\n")
 	b.WriteString("3. 不要编造数据中不存在的对象、属性或关系；草稿与已下线资产不可查询。\n")
+	return b.String()
+}
+
+// buildEmbeddedSkillArchive 生成自包含数据包：SKILL.md + Schema + 已发布实例快照 + 清单。
+func buildEmbeddedSkillArchive(
+	name, version, description string,
+	asset *types.CompileAsset,
+	revision *types.CompileAssetRevision,
+	schema *types.CompileSchema,
+	entities []*types.CompileEntityRevision,
+	relations []*types.CompileRelationRevision,
+) ([]byte, error) {
+	if schema == nil {
+		schema = &types.CompileSchema{}
+	}
+	schemaJSON, err := json.MarshalIndent(schema, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	schemaYAML, err := yaml.Marshal(schema)
+	if err != nil {
+		return nil, err
+	}
+	entBuf, relBuf, err := marshalSnapshotJSONL(entities, relations)
+	if err != nil {
+		return nil, err
+	}
+	files := []string{
+		"SKILL.md", "manifest.json", "schema.json", "schema.yaml",
+		"entities.jsonl", "relations.jsonl",
+	}
+	manifest := map[string]interface{}{
+		"asset_id":     asset.ID,
+		"asset_name":   asset.Name,
+		"version":      asset.CurrentVersion,
+		"revision_id":  revision.ID,
+		"mode":         types.CompileSkillModeEmbedded,
+		"generated_at": time.Now().UTC().Format(time.RFC3339),
+		"files":        files,
+		"counts": map[string]interface{}{
+			"objects":             len(schema.Objects),
+			"relations":           len(schema.Relations),
+			"entities":            len(entities),
+			"relations_instances": len(relations),
+		},
+	}
+	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	md := buildEmbeddedSkillMarkdown(name, version, description, asset, len(entities), len(relations))
+	contents := map[string][]byte{
+		"SKILL.md":       []byte(md),
+		"manifest.json":  manifestJSON,
+		"schema.json":    schemaJSON,
+		"schema.yaml":    schemaYAML,
+		"entities.jsonl": entBuf.Bytes(),
+		"relations.jsonl": relBuf.Bytes(),
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, fileName := range files {
+		w, err := zw.Create(name + "/" + fileName)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write(contents[fileName]); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	if buf.Len() > compileSkillEmbeddedMaxBytes {
+		return nil, compileBadRequest(fmt.Sprintf(
+			"embedded skill data exceeds %d MiB; choose query_only mode or export ZIP instead",
+			compileSkillEmbeddedMaxBytes>>20,
+		))
+	}
+	return buf.Bytes(), nil
+}
+
+func buildEmbeddedSkillMarkdown(
+	name, version, description string,
+	asset *types.CompileAsset,
+	entityCount, relationCount int,
+) string {
+	var b strings.Builder
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "name: %s\n", name)
+	fmt.Fprintf(&b, "slug: %s\n", name)
+	fmt.Fprintf(&b, "version: %s\n", version)
+	fmt.Fprintf(&b, "description: %s\n", strings.ReplaceAll(description, "\n", " "))
+	b.WriteString("---\n\n")
+	b.WriteString("# 本体语义编译资产（自包含数据包）\n\n")
+	b.WriteString("本数据包内含本体 Schema 与已发布实例快照，可离线检索；也可通过标准查询入口在线查询最新已发布版本。\n\n")
+	b.WriteString("## 资产信息\n\n")
+	fmt.Fprintf(&b, "- 资产名称：%s\n", asset.Name)
+	fmt.Fprintf(&b, "- 资产 ID：`%s`\n", asset.ID)
+	fmt.Fprintf(&b, "- 资产版本：v%d\n", asset.CurrentVersion)
+	fmt.Fprintf(&b, "- 对象实例：%d\n", entityCount)
+	fmt.Fprintf(&b, "- 关系实例：%d\n\n", relationCount)
+	b.WriteString("## 数据文件\n\n")
+	b.WriteString("- `schema.json` / `schema.yaml`：本体 Schema，定义对象类型、属性与关系类型。\n")
+	b.WriteString("- `entities.jsonl`：已发布对象实例，每行一条 JSON，包含 stable_key / entity_type / name / properties / source_refs / chunk_refs / confidence。\n")
+	b.WriteString("- `relations.jsonl`：已发布关系实例，每行一条 JSON，通过 source_entity_key / target_entity_key 关联对象实例。\n")
+	b.WriteString("- `manifest.json`：资产清单、版本与计数。\n\n")
+	b.WriteString("## 本地查询方式（离线）\n\n")
+	b.WriteString("1. 先读取 `schema.json` 了解对象类型、属性与关系定义。\n")
+	b.WriteString("2. 在 `entities.jsonl` 中按 `entity_type` / `name` / `stable_key` 检索对象实例，例如：`jq -c 'select(.entity_type==\"产品\")' entities.jsonl`。\n")
+	b.WriteString("3. 在 `relations.jsonl` 中按 `source_entity_key` / `target_entity_key` 关联对象实例。\n\n")
+	b.WriteString("## 标准查询入口（在线，获取最新已发布版本）\n\n")
+	b.WriteString("### MCP 工具（推荐）\n\n")
+	b.WriteString("- `compile_list_assets`：列出当前工作区已发布的编译资产。\n")
+	b.WriteString("- `compile_query_asset`：按 `asset_id` 查询已发布版本快照；支持 `entity_type` / `relation_type` / `query` / `entity_keys` / `limit` / `include_schema`。\n\n")
+	b.WriteString("### REST API\n\n")
+	fmt.Fprintf(&b, "- `POST /api/v1/compile/assets/%s/query`：查询已发布快照。\n", asset.ID)
+	fmt.Fprintf(&b, "- `GET /api/v1/compile/assets/%s/export?format=zip|json|yaml|ttl`：导出资产。\n\n", asset.ID)
+	b.WriteString("## 使用要求\n\n")
+	b.WriteString("1. 本地数据优先读取随包文件；需要最新发布内容时使用在线标准查询入口。\n")
+	b.WriteString("2. 回答中引用实例时，保留 `source_refs` 与 `chunk_refs` 作为来源证据。\n")
+	b.WriteString("3. 不要编造数据文件中不存在的对象、属性或关系。\n")
 	return b.String()
 }

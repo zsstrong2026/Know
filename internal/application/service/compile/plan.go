@@ -28,7 +28,7 @@ func (s *Service) runPlan(ctx context.Context, run *types.CompileRun) error {
 	if err != nil {
 		return err
 	}
-	docs, err := s.resolveSourceDocs(ctx, run.SpaceID)
+	docs, err := s.resolveSourceDocsForRun(ctx, run)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,13 @@ func (s *Service) runPlan(ctx context.Context, run *types.CompileRun) error {
 	for _, doc := range docs {
 		docIDs = append(docIDs, doc.Knowledge.ID)
 	}
-	run.SourceSnapshot = mustJSON(map[string]interface{}{"knowledge_ids": docIDs})
+	// 保留创建任务时固化的 @ 引用来源与 Skill 快照，只补充本次解析出的文档范围。
+	snapshot := map[string]interface{}{}
+	if len(run.SourceSnapshot) > 0 {
+		_ = json.Unmarshal(run.SourceSnapshot, &snapshot)
+	}
+	snapshot["knowledge_ids"] = docIDs
+	run.SourceSnapshot = mustJSON(snapshot)
 	progress := types.CompileProgress{Stage: "sampling", Total: len(docs)}
 	s.updateRunProgress(ctx, run, progress)
 	if s.runCancelled(ctx, run) {
@@ -129,6 +135,10 @@ func (s *Service) buildPlanUserPrompt(ctx context.Context, run *types.CompileRun
 		b.WriteString("已有 Schema / 约束：\n")
 		b.WriteString(string(run.InputSchema))
 		b.WriteString("\n\n")
+	}
+	if skillInstructions := formatRunSkillInstructions(run); skillInstructions != "" {
+		b.WriteString(skillInstructions)
+		b.WriteString("\n")
 	}
 	b.WriteString("文档样本：\n")
 	total := 0

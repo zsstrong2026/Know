@@ -93,6 +93,8 @@ export interface SopProject {
   notify_on_gate_or_fail: boolean;
   workspace_root: string;
   repos: SopRepo[];
+  /** 项目引用的已发布编译资产 ID（执行时注入节点任务书） */
+  compile_asset_ids: string[];
   status: string;
   domain_data: Record<string, unknown>;
   created_at: string;
@@ -114,6 +116,8 @@ export interface SopProjectInput {
   on_run_success_item_status?: string;
   notify_on_gate_or_fail?: boolean;
   workspace_root?: string;
+  /** 项目引用的已发布编译资产 ID；不传不修改，传空数组显式清空。 */
+  compile_asset_ids?: string[];
   /** 只在创建时生效：new=自动建库 / existing=绑既有库 / none=暂不建。 */
   kb_mode?: KBMode;
 }

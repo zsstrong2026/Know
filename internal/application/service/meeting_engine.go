@@ -51,6 +51,8 @@ type meetingEngine struct {
 	messageService    interfaces.MessageService                // 后台会话 assistant 消息落库（产物链路）
 	sandboxConfigRepo repository.TenantSandboxConfigRepository // 租户沙箱配置解析（产物执行沙箱）
 	collector         *ArtifactCollector                       // 沙箱产物采集（可能为 typed nil，使用前判空）
+	// compileSvc 会议级编译知识引用：讨论与产物生成时注入参考资料。
+	compileSvc interfaces.CompileService
 }
 
 func NewMeetingEngine(
@@ -71,6 +73,7 @@ func NewMeetingEngine(
 	collector *ArtifactCollector,
 	redisClient *redis.Client,
 	cfg *config.Config,
+	compileSvc interfaces.CompileService,
 ) interfaces.MeetingEngine {
 	// 上下文消息上限：优先取配置，缺失或非法时回退 50
 	contextMax := 50
@@ -99,6 +102,7 @@ func NewMeetingEngine(
 		messageService:    messageService,
 		sandboxConfigRepo: sandboxConfigRepo,
 		collector:         collector,
+		compileSvc:        compileSvc,
 	}
 }
 
@@ -1049,7 +1053,8 @@ func (e *meetingEngine) buildTurnQuery(
 ) builtTurnQuery {
 	// 会议文件资料与用户画像前置注入：所有议题的发言都基于同一批用户上传文件并了解用户背景；
 	// 画像片段随 attachmentCtx 一并传入盲投快照路径，实时与盲投保持同一口径。
-	attachmentCtx := e.meetingProfileContext(ctx) + e.meetingAttachmentContext(ctx, room, replyTo.Content)
+	attachmentCtx := e.meetingProfileContext(ctx) + e.meetingCompileContext(ctx, room, replyTo.Content) +
+		e.meetingAttachmentContext(ctx, room, replyTo.Content)
 	if tc != nil {
 		return e.buildSnapshotTurnQuery(room, replyTo, agentID, participants, kbIDs, userName, attachmentCtx, tc)
 	}
@@ -1148,6 +1153,23 @@ func (e *meetingEngine) meetingAttachmentContext(ctx context.Context, room *type
 		return ""
 	}
 	return b.String() + "\n"
+}
+
+// meetingCompileContext 把本会议引用的已发布编译资产渲染为发言参考上下文。
+// 未引用资产或编译服务不可用时返回空串，不影响正常讨论。
+func (e *meetingEngine) meetingCompileContext(ctx context.Context, room *types.MeetingRoom, query string) string {
+	if e.compileSvc == nil || room == nil || len(room.CompileAssetIDs) == 0 {
+		return ""
+	}
+	block, err := e.compileSvc.RenderReferenceContext(ctx, []string(room.CompileAssetIDs), query, 6)
+	if err != nil {
+		logger.Warnf(ctx, "meeting compile references render failed, room=%s err=%v", room.ID, err)
+		return ""
+	}
+	if s := strings.TrimSpace(block); s != "" {
+		return s + "\n\n"
+	}
+	return ""
 }
 
 // meetingUserName 解析会议创建者的用户名：智能体可以用 @用户名 直接称呼用户。

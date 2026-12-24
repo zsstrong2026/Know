@@ -464,6 +464,22 @@ export interface CompileTemplateListResponse {
   templates: CompileTemplateInfo[]
 }
 
+/** 内置官方 Skill：在编译会话中可调用，指令注入编译提示词 */
+export interface CompileOfficialSkill {
+  id: string
+  name: string
+  template: 'ontology' | 'graph' | string
+  description: string
+  usage: string
+  recommended_prompt?: string
+  instructions?: string
+  schema?: CompileSchema | null
+}
+
+export interface CompileOfficialSkillListResponse {
+  skills: CompileOfficialSkill[]
+}
+
 export interface CreateCompileSpaceFromTemplateResult {
   space: CompileSpace
   asset: CompileAsset

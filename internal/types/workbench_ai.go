@@ -175,6 +175,8 @@ type InlineAIRequest struct {
 	// 仅 custom / polish 这类改写动作生效：技能在这里只提供文风与结构约束，
 	// 不执行脚本、不调工具，因此不会让「只输出文字」的边界失效。
 	SkillNames []string `json:"skill_names,omitempty"`
+	// CompileAssetIDs 本次对话引用的已发布编译资产 ID（仅 custom 自由指令生效）。
+	CompileAssetIDs []string `json:"compile_asset_ids,omitempty"`
 	// Stream 为 false 时走非流式分支，用于测试与不支持 SSE 的客户端。
 	Stream bool `json:"stream"`
 }
@@ -229,6 +231,8 @@ type AskAIRequest struct {
 	DocTaskID      string `json:"doc_task_id"`
 	IncludeContext bool   `json:"include_context"`
 	AgentID        string `json:"agent_id"`
+	// CompileAssetIDs 本次问答引用的已发布编译资产 ID；服务端按资产快照注入上下文。
+	CompileAssetIDs []string `json:"compile_asset_ids,omitempty"`
 }
 
 // WorkbenchAIReference 问答命中来源的展示投影。
@@ -248,6 +252,7 @@ func (r *AskAIRequest) Normalize() {
 	r.ItemID = strings.TrimSpace(r.ItemID)
 	r.DocTaskID = strings.TrimSpace(r.DocTaskID)
 	r.AgentID = strings.TrimSpace(r.AgentID)
+	r.CompileAssetIDs = normalizeWorkbenchCompileAssetIDs(r.CompileAssetIDs)
 }
 
 // Validate 校验问题长度；超长与内联动作共用同一条 2402 口径。
@@ -280,6 +285,34 @@ func (r *InlineAIRequest) Normalize() {
 	r.AgentID = strings.TrimSpace(r.AgentID)
 	r.TargetLang = strings.TrimSpace(r.TargetLang)
 	r.SkillNames = normalizeWorkbenchSkillNames(r.SkillNames)
+	r.CompileAssetIDs = normalizeWorkbenchCompileAssetIDs(r.CompileAssetIDs)
+}
+
+// normalizeWorkbenchCompileAssetIDs 去空白、去重并最多保留 5 个编译资产引用。
+func normalizeWorkbenchCompileAssetIDs(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+		if len(out) >= 5 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // normalizeWorkbenchSkillNames 去空白、去重并保持顺序。

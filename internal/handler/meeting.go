@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -23,10 +24,14 @@ import (
 type MeetingHandler struct {
 	meetingService interfaces.MeetingService
 	engine         interfaces.MeetingEngine
+	// compileSvc 校验会议引用的编译资产；未注入时跳过校验。
+	compileSvc interfaces.CompileService
 }
 
-func NewMeetingHandler(meetingService interfaces.MeetingService, engine interfaces.MeetingEngine) *MeetingHandler {
-	return &MeetingHandler{meetingService: meetingService, engine: engine}
+func NewMeetingHandler(
+	meetingService interfaces.MeetingService, engine interfaces.MeetingEngine, compileSvc interfaces.CompileService,
+) *MeetingHandler {
+	return &MeetingHandler{meetingService: meetingService, engine: engine, compileSvc: compileSvc}
 }
 
 // ensureMeetingAccess 校验房间存在且归属当前租户；不存在/越权时写 404 并返回 false。
@@ -201,6 +206,71 @@ func (h *MeetingHandler) UpdateMeeting(c *gin.Context) {
 	if req.AdmissionMode != "" {
 		room.AdmissionMode = req.AdmissionMode
 	}
+	if err := h.meetingService.UpdateMeeting(ctx, room); err != nil {
+		c.Error(errors.NewInternalServerError(err.Error()))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": room})
+}
+
+type updateCompileRefsRequest struct {
+	AssetIDs []string `json:"asset_ids"`
+}
+
+// UpdateCompileRefs PUT /api/v1/meetings/:id/compile-refs —— 全量替换本会议引用的编译资产
+func (h *MeetingHandler) UpdateCompileRefs(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, _ := types.TenantIDFromContext(ctx)
+	var req updateCompileRefsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(errors.NewBadRequestError(err.Error()))
+		return
+	}
+	room, _, err := h.meetingService.GetMeeting(ctx, tenantID, c.Param("id"))
+	if err != nil {
+		c.Error(errors.NewNotFoundError("meeting not found"))
+		return
+	}
+	if room.Status == types.MeetingStatusArchived {
+		c.Error(errors.NewForbiddenError("会议已归档，仅可查看"))
+		return
+	}
+	cleaned := make(types.StringList, 0, len(req.AssetIDs))
+	seen := make(map[string]struct{}, len(req.AssetIDs))
+	for _, raw := range req.AssetIDs {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		cleaned = append(cleaned, id)
+		if len(cleaned) >= 5 {
+			break
+		}
+	}
+	if len(cleaned) > 0 && h.compileSvc != nil {
+		infos, lerr := h.compileSvc.ListPublishedAssetInfos(ctx, "")
+		if lerr != nil {
+			c.Error(errors.NewInternalServerError("Failed to validate compile assets"))
+			return
+		}
+		valid := make(map[string]struct{}, len(infos))
+		for _, info := range infos {
+			if info != nil && info.Asset != nil {
+				valid[info.Asset.ID] = struct{}{}
+			}
+		}
+		for _, id := range cleaned {
+			if _, ok := valid[id]; !ok {
+				c.Error(errors.NewBadRequestError("所选编译资产不可用或未发布：" + id))
+				return
+			}
+		}
+	}
+	room.CompileAssetIDs = cleaned
 	if err := h.meetingService.UpdateMeeting(ctx, room); err != nil {
 		c.Error(errors.NewInternalServerError(err.Error()))
 		return

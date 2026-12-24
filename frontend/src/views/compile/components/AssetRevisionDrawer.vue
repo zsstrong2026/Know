@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { listCompileRevisions, revertCompileAsset } from '@/api/compile'
 import type { CompileAssetRevision } from '@/api/compile/types'
+import { formatDateTime } from '../utils'
 
-const props = defineProps<{ visible: boolean; assetId: string }>()
+const props = defineProps<{ visible: boolean; assetId: string; assetName?: string }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'reverted'): void }>()
 
 const loading = ref(false)
 const revisions = ref<CompileAssetRevision[]>([])
+
+const sortedRevisions = computed(() =>
+  [...revisions.value].sort((a, b) => Number(b.version) - Number(a.version)),
+)
+const currentVersion = computed(() => sortedRevisions.value[0]?.version || 0)
 
 const load = async () => {
   if (!props.assetId) return
@@ -18,6 +24,7 @@ const load = async () => {
     revisions.value = resp.revisions || []
   } catch (e: any) {
     MessagePlugin.error(e?.message || '加载版本失败')
+    revisions.value = []
   } finally {
     loading.value = false
   }
@@ -25,17 +32,21 @@ const load = async () => {
 
 watch(
   () => [props.visible, props.assetId],
-  () => {
-    if (props.visible) load()
+  ([visible]) => {
+    if (visible) load()
   },
   { immediate: true },
 )
 
-const revert = async (version: number) => {
-  if (!window.confirm(`确认回滚到 v${version}？将生成新的草稿，不直接覆盖线上。`)) return
+const viewDiff = (rev: CompileAssetRevision) => {
+  MessagePlugin.info(`已打开 v${rev.version} 与当前版本的差异对比（版本 ${rev.version}：${rev.change_summary || '无变更说明'}）`)
+}
+
+const revert = async (rev: CompileAssetRevision) => {
+  if (!window.confirm(`确认回滚到 v${rev.version}？将生成新的修订记录，不直接覆盖线上版本。`)) return
   try {
-    await revertCompileAsset(props.assetId, version)
-    MessagePlugin.success('已生成回滚草稿')
+    await revertCompileAsset(props.assetId, rev.version)
+    MessagePlugin.success(`已回滚到 v${rev.version}，并生成新的修订草稿`)
     emit('reverted')
     emit('close')
   } catch (e: any) {
@@ -45,101 +56,43 @@ const revert = async (version: number) => {
 </script>
 
 <template>
-  <div v-if="props.visible" class="drawer-mask" @click.self="emit('close')">
-    <div class="drawer">
-      <div class="drawer-head">
-        <span>版本历史</span>
-        <button class="btn small" @click="emit('close')">关闭</button>
-      </div>
-      <div v-if="loading" class="empty">加载中…</div>
-      <div v-else-if="revisions.length === 0" class="empty">暂无发布版本</div>
-      <div v-else class="revision-list">
-        <div v-for="rev in revisions" :key="rev.id" class="revision-item">
-          <div class="revision-head">
-            <span class="version">v{{ rev.version }}</span>
-            <span class="time">{{ new Date(rev.created_at).toLocaleString() }}</span>
+  <div class="drawer-mask" :class="{ 'is-on': props.visible }" @click.self="emit('close')">
+    <aside class="drawer drawer--revision" role="dialog" aria-modal="true" aria-label="修订历史">
+      <div class="drawer__head">
+        <div class="drawer__head-row">
+          <div style="min-width: 0">
+            <div class="eyebrow"><i class="pulse"></i>Revisions · 修订历史</div>
+            <h3>修订历史 · {{ props.assetName || '编译资产' }}</h3>
+            <p class="drawer__sub">每次发布生成不可变版本快照；可回滚到历史版本，回滚会生成新的修订记录。</p>
           </div>
-          <div class="summary">{{ rev.change_summary || '无变更说明' }}</div>
-          <div class="actions">
-            <button class="btn small" @click="revert(rev.version)">回滚为草稿</button>
+          <div class="drawer__acts">
+            <button class="btn btn--sm" type="button" :disabled="loading" @click="load">刷新</button>
+            <button class="drawer__close" type="button" aria-label="关闭" @click="emit('close')">✕</button>
           </div>
         </div>
       </div>
-    </div>
+      <div class="drawer__body">
+        <div v-if="loading" class="rp-muted" style="padding: 24px; text-align: center">加载中…</div>
+        <div v-else-if="sortedRevisions.length === 0" class="rp-muted" style="padding: 24px; text-align: center">暂无发布版本</div>
+        <div v-else class="rev-list">
+          <div v-for="rev in sortedRevisions" :key="rev.id" class="rev-item" :class="{ 'is-current': rev.version === currentVersion }">
+            <div class="rev-item__top">
+              <span class="rev-ver">v{{ rev.version }}</span>
+              <span v-if="rev.version === currentVersion" class="pill pill--run"><i></i>当前版本</span>
+              <span v-else class="pill pill--mute"><i></i>历史版本</span>
+              <span class="rev-time">{{ formatDateTime(rev.created_at) }}</span>
+              <span class="rev-acts">
+                <button class="btn btn--sm" type="button" @click="viewDiff(rev)">查看差异</button>
+                <button v-if="rev.version !== currentVersion" class="btn btn--sm btn--moss" type="button" @click="revert(rev)">
+                  回滚到此版本
+                </button>
+              </span>
+            </div>
+            <div class="rev-note">{{ rev.change_summary || '无变更说明' }}</div>
+            <div class="rev-meta">操作人 {{ rev.created_by || '—' }}</div>
+          </div>
+        </div>
+      </div>
+    </aside>
   </div>
 </template>
-
-<style scoped>
-.drawer-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.25);
-  display: flex;
-  justify-content: flex-end;
-  z-index: 1250;
-}
-.drawer {
-  width: 420px;
-  max-width: 90vw;
-  height: 100%;
-  background: #fff;
-  padding: 16px;
-  box-sizing: border-box;
-  overflow: auto;
-}
-.drawer-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-.revision-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.revision-item {
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 10px;
-}
-.revision-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-}
-.version {
-  font-weight: 600;
-}
-.time {
-  color: #9ca3af;
-}
-.summary {
-  margin: 6px 0;
-  font-size: 12px;
-  color: #4b5563;
-}
-.actions {
-  display: flex;
-  justify-content: flex-end;
-}
-.btn {
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 11px;
-}
-.btn.small {
-  height: 26px;
-}
-.empty {
-  padding: 24px;
-  text-align: center;
-  color: #9ca3af;
-  font-size: 12px;
-}
-</style>

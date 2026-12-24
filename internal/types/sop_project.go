@@ -52,7 +52,9 @@ type SopProject struct {
 	NotifyOnGateOrFail bool             `gorm:"not null;default:true" json:"notify_on_gate_or_fail"`
 	WorkspaceRoot      string           `gorm:"type:varchar(500)" json:"workspace_root"`
 	Repos              []SopProjectRepo `gorm:"serializer:json" json:"repos"`
-	Status             string           `gorm:"type:varchar(16);default:active" json:"status"`
+	// CompileAssetIDs 项目引用的已发布编译资产 ID；执行时注入节点任务书的「项目现状」。
+	CompileAssetIDs StringList `gorm:"type:jsonb" json:"compile_asset_ids"`
+	Status          string     `gorm:"type:varchar(16);default:active" json:"status"`
 	DomainData         map[string]any   `gorm:"serializer:json" json:"domain_data"`
 	CreatedAt          time.Time        `json:"created_at"`
 	UpdatedAt          time.Time        `json:"updated_at"`
@@ -75,6 +77,9 @@ func (p *SopProject) BeforeCreate(_ *gorm.DB) error {
 	}
 	if p.Repos == nil {
 		p.Repos = []SopProjectRepo{}
+	}
+	if p.CompileAssetIDs == nil {
+		p.CompileAssetIDs = StringList{}
 	}
 	if p.DomainData == nil {
 		p.DomainData = map[string]any{}

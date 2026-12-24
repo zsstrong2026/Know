@@ -497,6 +497,16 @@ func (h *CompileHandler) ListTemplates(c *gin.Context) {
 	c.JSON(http.StatusOK, types.CompileTemplateListResponse{Templates: templates})
 }
 
+// ListOfficialSkills 返回知识编译内置官方 Skill（编译模板 + 行业模板）。
+func (h *CompileHandler) ListOfficialSkills(c *gin.Context) {
+	skills, err := h.svc.ListOfficialSkills(c.Request.Context())
+	if err != nil {
+		writeCompileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, types.CompileOfficialSkillListResponse{Skills: skills})
+}
+
 // CreateSpaceFromTemplate 按行业模板一键创建空间并生成初始 Schema 草稿。
 func (h *CompileHandler) CreateSpaceFromTemplate(c *gin.Context) {
 	var req types.CreateCompileSpaceFromTemplateRequest

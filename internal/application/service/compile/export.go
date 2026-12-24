@@ -115,42 +115,9 @@ func (s *Service) exportZIP(ctx context.Context, asset *types.CompileAsset) (*ty
 	if err != nil {
 		return nil, err
 	}
-	var entBuf, relBuf bytes.Buffer
-	for _, e := range entities {
-		line, err := json.Marshal(map[string]interface{}{
-			"stable_key":  e.StableKey,
-			"entity_type": e.EntityType,
-			"name":        e.Name,
-			"label":       e.Label,
-			"properties":  decodeStringMap(e.Properties),
-			"source_refs": e.SourceRefs,
-			"chunk_refs":  e.ChunkRefs,
-			"confidence":  e.Confidence,
-		})
-		if err != nil {
-			return nil, err
-		}
-		entBuf.Write(line)
-		entBuf.WriteByte('\n')
-	}
-	for _, rel := range relations {
-		line, err := json.Marshal(map[string]interface{}{
-			"stable_key":        rel.StableKey,
-			"relation_type":     rel.RelationType,
-			"name":              rel.Name,
-			"label":             rel.Label,
-			"source_entity_key": rel.SourceEntityKey,
-			"target_entity_key": rel.TargetEntityKey,
-			"properties":        decodeStringMap(rel.Properties),
-			"source_refs":       rel.SourceRefs,
-			"chunk_refs":        rel.ChunkRefs,
-			"confidence":        rel.Confidence,
-		})
-		if err != nil {
-			return nil, err
-		}
-		relBuf.Write(line)
-		relBuf.WriteByte('\n')
+	entBuf, relBuf, err := marshalSnapshotJSONL(entities, relations)
+	if err != nil {
+		return nil, err
 	}
 	manifest := map[string]interface{}{
 		"asset_id":    asset.ID,
@@ -207,6 +174,50 @@ func (s *Service) exportZIP(ctx context.Context, asset *types.CompileAsset) (*ty
 		ContentType: "application/zip",
 		Data:        buf.Bytes(),
 	}, nil
+}
+
+// marshalSnapshotJSONL 把已发布对象 / 关系快照序列化为 JSONL 字节块，供导出包与自包含 Skill 共用。
+func marshalSnapshotJSONL(
+	entities []*types.CompileEntityRevision, relations []*types.CompileRelationRevision,
+) (bytes.Buffer, bytes.Buffer, error) {
+	var entBuf, relBuf bytes.Buffer
+	for _, e := range entities {
+		line, err := json.Marshal(map[string]interface{}{
+			"stable_key":  e.StableKey,
+			"entity_type": e.EntityType,
+			"name":        e.Name,
+			"label":       e.Label,
+			"properties":  decodeStringMap(e.Properties),
+			"source_refs": e.SourceRefs,
+			"chunk_refs":  e.ChunkRefs,
+			"confidence":  e.Confidence,
+		})
+		if err != nil {
+			return entBuf, relBuf, err
+		}
+		entBuf.Write(line)
+		entBuf.WriteByte('\n')
+	}
+	for _, rel := range relations {
+		line, err := json.Marshal(map[string]interface{}{
+			"stable_key":        rel.StableKey,
+			"relation_type":     rel.RelationType,
+			"name":              rel.Name,
+			"label":             rel.Label,
+			"source_entity_key": rel.SourceEntityKey,
+			"target_entity_key": rel.TargetEntityKey,
+			"properties":        decodeStringMap(rel.Properties),
+			"source_refs":       rel.SourceRefs,
+			"chunk_refs":        rel.ChunkRefs,
+			"confidence":        rel.Confidence,
+		})
+		if err != nil {
+			return entBuf, relBuf, err
+		}
+		relBuf.Write(line)
+		relBuf.WriteByte('\n')
+	}
+	return entBuf, relBuf, nil
 }
 
 func buildSkillMarkdown(name string, asset *types.CompileAsset, entityCount, relationCount int) string {

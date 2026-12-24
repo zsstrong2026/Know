@@ -65,6 +65,8 @@ type SOPHandler struct {
 	modelSvc interfaces.ModelService
 	// agents 校验项目默认拆解智能体是否属于当前空间；未注入时跳过校验。
 	agents interfaces.CustomAgentService
+	// compileSvc 校验项目引用的编译资产是否均为已发布资产；未注入时跳过校验。
+	compileSvc interfaces.CompileService
 	// inventory 提供当前租户真实可用的技能/MCP 清单（AI 编排、发布、运行前校验共用）。
 	inventory  sop.InventorySource
 	credDelete func(ctx context.Context, tenantID uint64, id string) error
@@ -102,6 +104,8 @@ type SOPHandlerDeps struct {
 	ModelSvc interfaces.ModelService
 	// Agents 校验项目默认拆解智能体归属；未注入时跳过校验。
 	Agents interfaces.CustomAgentService
+	// CompileSvc 校验项目引用的编译资产；未注入时跳过校验。
+	CompileSvc interfaces.CompileService
 	// Inventory 提供当前租户真实可用的技能/MCP 清单；未注入时编排不做清单校验。
 	Inventory sop.InventorySource
 	// CredDelete 是凭据删除的实现（仓储没有 Delete，接线时给出）。
@@ -120,7 +124,8 @@ func NewSOPHandler(d SOPHandlerDeps) *SOPHandler {
 		connCreds:  d.ConnCreds,
 		credDelete: d.CredDelete, ingest: d.Ingest,
 		notes: d.Notes, brief: d.Brief, kbSvc: d.KBSvc, modelSvc: d.ModelSvc, agents: d.Agents,
-		inventory: d.Inventory,
+		compileSvc: d.CompileSvc,
+		inventory:  d.Inventory,
 	}
 }
 
@@ -265,6 +270,8 @@ type sopProjectPayload struct {
 	OnRunSuccessItemStatus string  `json:"on_run_success_item_status"`
 	NotifyOnGateOrFail     *bool   `json:"notify_on_gate_or_fail"`
 	WorkspaceRoot          string  `json:"workspace_root"`
+	// CompileAssetIDs 项目引用的已发布编译资产；指针区分「未传」与「显式清空」。
+	CompileAssetIDs *[]string `json:"compile_asset_ids"`
 	// KBMode 只在创建时生效：new（默认，自动建项目知识库）/ existing（绑既有库）/ none（暂不建）。
 	KBMode string `json:"kb_mode"`
 }
@@ -304,6 +311,45 @@ func (p sopProjectPayload) applyTo(proj *types.SopProject) {
 	if p.WorkspaceRoot != "" {
 		proj.WorkspaceRoot = p.WorkspaceRoot
 	}
+}
+
+// validateCompileAssetIDs 校验引用的编译资产均为当前工作区已发布资产；返回去重后的 ID 列表。
+func (h *SOPHandler) validateCompileAssetIDs(c *gin.Context, ids []string) (types.StringList, error) {
+	cleaned := make(types.StringList, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		cleaned = append(cleaned, id)
+		if len(cleaned) >= 5 {
+			break
+		}
+	}
+	if len(cleaned) == 0 || h.compileSvc == nil {
+		return cleaned, nil
+	}
+	infos, err := h.compileSvc.ListPublishedAssetInfos(c.Request.Context(), "")
+	if err != nil {
+		return nil, err
+	}
+	valid := make(map[string]struct{}, len(infos))
+	for _, info := range infos {
+		if info != nil && info.Asset != nil {
+			valid[info.Asset.ID] = struct{}{}
+		}
+	}
+	for _, id := range cleaned {
+		if _, ok := valid[id]; !ok {
+			return nil, sopClientf("所选编译资产不可用或未发布：%s", id)
+		}
+	}
+	return cleaned, nil
 }
 
 // ---- 项目 ----
@@ -351,6 +397,14 @@ func (h *SOPHandler) CreateProject(c *gin.Context) {
 	}
 	proj := &types.SopProject{TenantID: tenantID, OwnerUserID: sopUserID(c)}
 	req.applyTo(proj)
+	if req.CompileAssetIDs != nil {
+		ids, err := h.validateCompileAssetIDs(c, *req.CompileAssetIDs)
+		if err != nil {
+			sopFail(c, err, "")
+			return
+		}
+		proj.CompileAssetIDs = ids
+	}
 
 	// 知识库三选（spec §16.22）：new=自动建库（失败只 warn，不阻断项目创建）、
 	// existing=绑既有库（写 kb_owner=linked）、none=暂不建。
@@ -503,6 +557,14 @@ func (h *SOPHandler) UpdateProject(c *gin.Context) {
 		return
 	}
 	req.applyTo(proj)
+	if req.CompileAssetIDs != nil {
+		ids, err := h.validateCompileAssetIDs(c, *req.CompileAssetIDs)
+		if err != nil {
+			sopFail(c, err, "")
+			return
+		}
+		proj.CompileAssetIDs = ids
+	}
 	if err := h.projects.Update(c.Request.Context(), proj); err != nil {
 		if repository.IsUniqueViolation(err) {
 			sopAbort(c, h.sopProjectConflictError(c, tenantID, proj.ID, proj.Name, ""))
