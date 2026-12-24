@@ -601,12 +601,26 @@ const onAssetReverted = async () => {
 }
 
 /* ---------- 顶栏：高置信度自动通过 ---------- */
+// 自动通过配置变更后，后端会回扫已有待审实例；前端同步刷新资产、统计与审阅列表
+const refreshAfterAutoApprove = async () => {
+  await loadAssets()
+  await refreshReviewStats()
+  await workbenchRef.value?.reload()
+}
 const onAutoApproveChange = async (event: Event) => {
   const enabled = (event.target as HTMLInputElement).checked
   savingAutoApprove.value = true
   try {
     space.value = await updateCompileSpace(spaceId.value, { auto_approve_enabled: enabled })
-    MessagePlugin.success(enabled ? '已开启高置信度自动通过' : '已关闭高置信度自动通过')
+    const approved = Number(space.value.auto_approved_count || 0)
+    if (!enabled) {
+      MessagePlugin.success('已关闭高置信度自动通过')
+    } else if (approved > 0) {
+      MessagePlugin.success(`已开启高置信度自动通过，已自动通过 ${approved} 条待审实例`)
+    } else {
+      MessagePlugin.success('已开启高置信度自动通过（暂无符合条件的待审实例）')
+    }
+    if (enabled) await refreshAfterAutoApprove()
   } catch (e: any) {
     MessagePlugin.error(e?.message || '更新失败')
     await loadSpace()
@@ -623,7 +637,11 @@ const onThresholdChange = async (event: Event) => {
   }
   try {
     space.value = await updateCompileSpace(spaceId.value, { auto_approve_threshold: value })
-    MessagePlugin.success('自动通过阈值已更新')
+    const approved = Number(space.value.auto_approved_count || 0)
+    MessagePlugin.success(
+      approved > 0 ? `自动通过阈值已更新，已自动通过 ${approved} 条待审实例` : '自动通过阈值已更新',
+    )
+    if (approved > 0) await refreshAfterAutoApprove()
   } catch (e: any) {
     MessagePlugin.error(e?.message || '更新失败')
     await loadSpace()
@@ -870,8 +888,8 @@ onUnmounted(() => {
             max="1"
             step="0.01"
             :value="space?.auto_approve_threshold"
-            title="自动通过置信度阈值 (0, 1]"
-            :disabled="!space?.auto_approve_enabled"
+            :title="space?.auto_approve_enabled ? '自动通过开启时不可修改阈值，请先关闭开关' : '自动通过置信度阈值 (0, 1]'"
+            :disabled="Boolean(space?.auto_approve_enabled)"
             @change="onThresholdChange"
           />
         </template>
@@ -921,7 +939,7 @@ onUnmounted(() => {
               </div>
               <p class="brief__sub">
                 {{ space?.description || '按业务域将文档编译为本体 Schema 与结构化实例，经人工审阅后发布与导出。' }}
-                负责人 <b>{{ space?.created_by || '—' }}</b> · 更新于 <b>{{ formatDateTime(space?.updated_at) }}</b>
+                更新于 <b>{{ formatDateTime(space?.updated_at) }}</b>
               </p>
               <div class="chips">
                 <span class="chip"><i></i>引用知识 {{ sources.length }} 个来源</span>

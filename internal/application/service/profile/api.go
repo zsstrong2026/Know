@@ -122,7 +122,7 @@ func (s *Service) CreateFacet(ctx context.Context, domain, name, value string) (
 	now := s.deps.Clock()
 	f := &types.ProfileFacet{
 		ID: uuid.NewString(), TenantID: tenantID, OwnerID: ownerID, Domain: domain,
-		Key: types.ProfileCustomKeyPrefix + uuid.NewString(),
+		Key:   types.ProfileCustomKeyPrefix + uuid.NewString(),
 		Label: label, Value: types.JSON(raw),
 		Confidence: 1, Status: types.ProfileStatusActive,
 		Evidence: []types.ProfileEvidence{}, UpdatedFrom: types.ProfileOriginManual,

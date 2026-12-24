@@ -21,7 +21,9 @@ export default {
       automation_succeeded: '自动化已完成',
       automation_failed: '自动化失败',
       automation_awaiting_approval: '自动化等待审批',
-      automation_paused: '自动化已暂停'
+      automation_paused: '自动化已暂停',
+      todo_reminder: '待办提醒',
+      sop_awaiting_approval: 'SOP 待审批'
     }
   },
   toolbox: {
@@ -242,7 +244,7 @@ export default {
     iconTooLarge: '图片大小不能超过 512KB',
     iconReadFailed: '读取图片失败，请重试',
     systemName: '系统名称',
-    systemNameDescription: '显示在左侧导航顶部图标旁的系统名称，留空或使用默认名称「天禄」时保持默认',
+    systemNameDescription: '显示在左侧导航顶部图标旁和新对话欢迎词中的系统名称，留空或使用默认名称「天禄」时保持默认',
     systemNamePlaceholder: '请输入系统名称',
     resetName: '恢复默认'
   },

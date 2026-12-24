@@ -115,6 +115,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/models/embedding"
 	"github.com/Tencent/WeKnora/internal/models/limiter" // register built-in vendors
 	"github.com/Tencent/WeKnora/internal/models/utils/ollama"
+	"github.com/Tencent/WeKnora/internal/notificationprefs"
 	"github.com/Tencent/WeKnora/internal/router"
 	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/sandbox/admission"
@@ -3187,9 +3188,10 @@ func registerIMService(
 		// 提醒调度的三件依赖在 AIService 构造后补齐（那里只接了 WithTodoRepo）。
 		if todoRepo != nil && bindings != nil && pushSvc != nil {
 			aiSvc.WithTodoReminder(workbenchservice.TodoReminderDeps{
-				Todo:     todoRepo,
-				Bindings: bindings,
-				Pusher:   pushSvc,
+				Todo:          todoRepo,
+				Bindings:      bindings,
+				Pusher:        pushSvc,
+				Notifications: notificationprefs.New(db),
 			})
 		}
 	}

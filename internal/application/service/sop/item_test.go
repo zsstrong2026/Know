@@ -364,7 +364,8 @@ func TestSplitChildrenInheritParentAttributes(t *testing.T) {
 }
 
 // 大项与已有子项的父项都不能直接触发。
-func TestEnsureNotBigParent(t *testing.T) {	svc, db := newItemTestService(t)
+func TestEnsureNotBigParent(t *testing.T) {
+	svc, db := newItemTestService(t)
 	ctx := context.Background()
 	p := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
 	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, p))

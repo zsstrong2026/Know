@@ -174,7 +174,7 @@ func matrixGapKey(exec, current string) string {
 //	running|终态     —— 事项状态推导出的环节与节点推导冲突（仅在事项被手工回退时出现）。
 var matrixKnownGaps = map[string]string{
 	"closed|节点":  "事项已闭环，但最近一次运行仍有失败/待确认节点未被覆盖",
-	"running|空":   "运行已启动但节点尚未进入执行态",
+	"running|空":  "运行已启动但节点尚未进入执行态",
 	"running|终态": "事项被手工回退后与运行态冲突",
 }
 

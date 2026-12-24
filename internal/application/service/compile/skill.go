@@ -376,11 +376,11 @@ func buildEmbeddedSkillArchive(
 	}
 	md := buildEmbeddedSkillMarkdown(name, version, description, asset, len(entities), len(relations))
 	contents := map[string][]byte{
-		"SKILL.md":       []byte(md),
-		"manifest.json":  manifestJSON,
-		"schema.json":    schemaJSON,
-		"schema.yaml":    schemaYAML,
-		"entities.jsonl": entBuf.Bytes(),
+		"SKILL.md":        []byte(md),
+		"manifest.json":   manifestJSON,
+		"schema.json":     schemaJSON,
+		"schema.yaml":     schemaYAML,
+		"entities.jsonl":  entBuf.Bytes(),
 		"relations.jsonl": relBuf.Bytes(),
 	}
 	var buf bytes.Buffer

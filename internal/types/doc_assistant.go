@@ -31,11 +31,11 @@ const (
 	DocDocumentStatusEdited    = "edited"
 
 	// 模板校验上限
-	DocTemplateMaxChapters    = 30
-	DocTemplateMaxWordsUpper  = 5000
-	DocTemplateMaxWordsLower  = 200
-	DocDefaultTopK            = 8
-	DocMaxTopK                = 20
+	DocTemplateMaxChapters   = 30
+	DocTemplateMaxWordsUpper = 5000
+	DocTemplateMaxWordsLower = 200
+	DocDefaultTopK           = 8
+	DocMaxTopK               = 20
 
 	// 全局文档列表分页上限（P2-5）
 	DocDocumentsDefaultLimit = 30
@@ -66,16 +66,16 @@ type DocTemplateChapter struct {
 
 // DocTemplate 文档模板（个人私有：按 tenant_id + owner_id 隔离）
 type DocTemplate struct {
-	ID           string                  `json:"id" gorm:"type:varchar(36);primaryKey"`
-	TenantID     uint64                  `json:"tenant_id" gorm:"index"`
-	OwnerID      string                  `json:"owner_id" gorm:"index"`
-	Name         string                  `json:"name" gorm:"type:varchar(200);not null"`
-	Description  string                  `json:"description" gorm:"type:text"`
-	GlobalConfig JSON                    `json:"global_config" gorm:"type:jsonb"`
-	Chapters     JSON                    `json:"chapters" gorm:"type:jsonb"`
-	CreatedAt    time.Time               `json:"created_at"`
-	UpdatedAt    time.Time               `json:"updated_at"`
-	DeletedAt    gorm.DeletedAt          `json:"-" gorm:"index"`
+	ID           string         `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID     uint64         `json:"tenant_id" gorm:"index"`
+	OwnerID      string         `json:"owner_id" gorm:"index"`
+	Name         string         `json:"name" gorm:"type:varchar(200);not null"`
+	Description  string         `json:"description" gorm:"type:text"`
+	GlobalConfig JSON           `json:"global_config" gorm:"type:jsonb"`
+	Chapters     JSON           `json:"chapters" gorm:"type:jsonb"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	DeletedAt    gorm.DeletedAt `json:"-" gorm:"index"`
 }
 
 // DecodeGlobalConfig 解码模板全局配置
@@ -104,19 +104,19 @@ type DocTaskProgress struct {
 
 // DocGenerationTask 文档生成任务
 type DocGenerationTask struct {
-	ID               string     `json:"id" gorm:"type:varchar(36);primaryKey"`
-	TenantID         uint64     `json:"tenant_id" gorm:"index"`
-	OwnerID          string     `json:"owner_id" gorm:"index"`
-	TemplateID       string     `json:"template_id" gorm:"index"`
-	TemplateSnapshot JSON       `json:"template_snapshot" gorm:"type:jsonb"`
-	KbIDs            JSON       `json:"kb_ids" gorm:"type:jsonb"`
-	KbFilters        JSON       `json:"kb_filters" gorm:"type:jsonb"`
-	ModelID          string     `json:"model_id" gorm:"type:varchar(100)"`
-	Theme            string     `json:"theme" gorm:"type:text;not null"`
-	ExtraRequirement string     `json:"extra_requirement" gorm:"type:text"`
-	Status           string     `json:"status" gorm:"type:varchar(32);default:'pending'"`
-	Progress         JSON       `json:"progress" gorm:"type:jsonb"`
-	Error            string     `json:"error" gorm:"type:text"`
+	ID               string `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID         uint64 `json:"tenant_id" gorm:"index"`
+	OwnerID          string `json:"owner_id" gorm:"index"`
+	TemplateID       string `json:"template_id" gorm:"index"`
+	TemplateSnapshot JSON   `json:"template_snapshot" gorm:"type:jsonb"`
+	KbIDs            JSON   `json:"kb_ids" gorm:"type:jsonb"`
+	KbFilters        JSON   `json:"kb_filters" gorm:"type:jsonb"`
+	ModelID          string `json:"model_id" gorm:"type:varchar(100)"`
+	Theme            string `json:"theme" gorm:"type:text;not null"`
+	ExtraRequirement string `json:"extra_requirement" gorm:"type:text"`
+	Status           string `json:"status" gorm:"type:varchar(32);default:'pending'"`
+	Progress         JSON   `json:"progress" gorm:"type:jsonb"`
+	Error            string `json:"error" gorm:"type:text"`
 	// 自动归档（§6.9）：output_kb_id 是目标工作知识库；auto_archive 为 true 时
 	// 生成成功后自动入队一次归档。archive_status 只记录自动归档的结果，
 	// 展示口径仍以 workbench_archives 的实时计算态为准（§7.4）。
@@ -129,7 +129,7 @@ type DocGenerationTask struct {
 }
 
 // 自动归档状态（doc_generation_tasks.archive_status）。
-// '' 表示未请求或未开始；skipped 表示源已有映射（含 deleted）时按“不重建”跳过。
+// ” 表示未请求或未开始；skipped 表示源已有映射（含 deleted）时按“不重建”跳过。
 const (
 	DocArchiveStatusNone     = ""
 	DocArchiveStatusPending  = "pending"
@@ -166,15 +166,15 @@ type DocChapter struct {
 
 // DocDocument 生成的文档（version 版本化）
 type DocDocument struct {
-	ID        string     `json:"id" gorm:"type:varchar(36);primaryKey"`
-	TenantID  uint64     `json:"tenant_id" gorm:"index"`
-	OwnerID   string     `json:"owner_id" gorm:"index"`
-	TaskID    string     `json:"task_id" gorm:"index"`
-	Version   int        `json:"version"`
-	Status    string     `json:"status" gorm:"type:varchar(32);default:'generated'"`
-	Chapters  JSON       `json:"chapters" gorm:"type:jsonb"`
-	MdPath    string     `json:"md_path" gorm:"type:text"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID        string    `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TenantID  uint64    `json:"tenant_id" gorm:"index"`
+	OwnerID   string    `json:"owner_id" gorm:"index"`
+	TaskID    string    `json:"task_id" gorm:"index"`
+	Version   int       `json:"version"`
+	Status    string    `json:"status" gorm:"type:varchar(32);default:'generated'"`
+	Chapters  JSON      `json:"chapters" gorm:"type:jsonb"`
+	MdPath    string    `json:"md_path" gorm:"type:text"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // DocGenerationPayload 生成任务异步 payload（worker 无请求上下文，需携带归属信息）

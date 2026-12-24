@@ -778,6 +778,8 @@
 .cp-scope .rt-wrap{overflow-x:auto}
 .cp-scope .ent-type{margin-top:2px;font-family:var(--mono);font-size:9px;color:var(--muted)}
 .cp-scope .rt-meta{font-family:var(--mono);font-size:9.5px;line-height:1.6;color:var(--muted)}
+.cp-scope .rt-conf{font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.cp-scope .rt-conf.is-low{color:var(--amber);font-weight:600}
 .cp-scope .rt-props{font-family:var(--mono);font-size:9.5px;line-height:1.6;color:var(--ink-2);background:var(--surface-soft);border:1px solid var(--line);border-radius:7px;padding:5px 7px;max-height:48px;overflow:hidden}
 
 /* 审阅弹窗传送到 body 后的外壳：只提供 .cp-scope 的设计令牌与作用域，不参与布局 */
@@ -788,7 +790,7 @@
 .cp-scope .rm-mask.is-on{display:flex}
 .cp-scope .rm{
   /* 固定高度：不同实例、详情 / 图谱页签切换时弹窗高度保持一致，内容在 .rm__body 内滚动 */
-  width:min(1180px,96vw);height:min(88vh,840px);display:flex;flex-direction:column;
+  width:min(1360px,96vw);height:min(88vh,840px);display:flex;flex-direction:column;
   background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;
   box-shadow:0 40px 90px -40px rgba(0,0,0,.55);
   animation:rm-in .28s cubic-bezier(.2,.7,.2,1) both;
@@ -816,6 +818,13 @@
 .cp-scope .rm-pane{display:flex;flex-direction:column;gap:12px}
 .cp-scope .rm-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .cp-scope .rm-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+/* 审阅详情：三栏固定分区（左：属性 + Schema ｜ 中：证据切片 ｜ 右：冲突 + 来源），各栏独立滚动 */
+.cp-scope .rm__body--a{display:flex;flex-direction:column;overflow:hidden}
+.cp-scope .rm-pane--a{flex:1;min-height:0}
+.cp-scope .rm-a{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1.18fr) minmax(0,.9fr);gap:16px}
+.cp-scope .rm-a__col{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:4px;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+.cp-scope .rm-a__col::-webkit-scrollbar{width:5px}
+.cp-scope .rm-a__col::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px}
 .cp-scope .rm-sec{display:flex;flex-direction:column;gap:7px;min-width:0}
 .cp-scope .rm-sec__head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--ink-2)}
 .cp-scope .rm-sec__head .notes-k{font-weight:400}
@@ -859,6 +868,9 @@
 .cp-scope .rm-btn-reject.is-on{background:var(--red);border-color:var(--red);color:#fff}
 @media (max-width:900px){
   .cp-scope .rm-grid{grid-template-columns:1fr}
+  /* 窄屏三栏降级为上下堆叠，由 .rm-a 统一滚动 */
+  .cp-scope .rm-a{grid-template-columns:1fr;overflow-y:auto}
+  .cp-scope .rm-a__col{overflow:visible;padding-right:0}
   .cp-scope .rm__queue-hint{display:none}
   .cp-scope .rm__head,.cp-scope .rm__queue,.cp-scope .rm__tabs,.cp-scope .rm__body,.cp-scope .rm__foot{padding-left:16px;padding-right:16px}
 }
@@ -1122,6 +1134,14 @@
 .cp-scope .m-table-wrap{border:1px solid var(--line);border-radius:11px;background:var(--card);overflow:hidden}
 .cp-scope .m-table-wrap .m-table th{padding-left:11px;padding-right:11px}
 .cp-scope .m-table-wrap .m-table td{padding-left:11px;padding-right:11px}
+/* 质量报告「低质量实例」表：固定列宽 + 允许长文本换行，避免「操作」列被容器裁切 */
+.cp-scope .m-table--issues{table-layout:fixed}
+.cp-scope .m-table--issues th:nth-child(1){width:30%}
+.cp-scope .m-table--issues th:nth-child(2){width:15%}
+.cp-scope .m-table--issues th:nth-child(4){width:88px}
+.cp-scope .m-table--issues td{word-break:break-word;overflow-wrap:anywhere}
+.cp-scope .m-table--issues td:nth-child(4){white-space:nowrap}
+.cp-scope .m-table--issues td .btn{white-space:nowrap}
 /* 620px 抽屉里两张 5 列表并排会挤到裁列，改为上下堆叠、各占整行 */
 .cp-scope .m-split{display:grid;grid-template-columns:1fr;gap:10px}
 @media (max-width:560px){

@@ -9,6 +9,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/automation"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/notificationprefs"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -511,6 +512,12 @@ func (s *AutomationService) pause(ctx context.Context, a *types.Automation, reas
 func (s *AutomationService) notify(
 	ctx context.Context, a *types.Automation, run *types.AutomationRun, kind, body string,
 ) {
+	// 用户关闭了「自动化待审批」：站内通知与微信推送都不再发出。
+	// 其他类型（成功/失败/暂停）不受该开关影响，仍按原口径提醒。
+	if kind == types.NotificationAutomationAwaitingApproval &&
+		!notificationprefs.New(s.db).Enabled(ctx, a.TenantID, a.OwnerUserID, types.NotificationCategoryAutomationApproval) {
+		return
+	}
 	n := &types.Notification{
 		TenantID: a.TenantID, UserID: a.OwnerUserID, Kind: kind, Title: a.Name, Body: body,
 		SourceType: "automation", SourceID: a.ID, Link: "/platform/automations/" + a.ID,

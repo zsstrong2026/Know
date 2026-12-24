@@ -52,8 +52,8 @@ const (
 	// 与项目级旧触发（schedule）和事项级旧定时（item_schedule）并存，互不混淆。
 	SopRunTriggerTriggerTask = "trigger_task"
 	// SopRunTriggerWebhook 触发任务的 Webhook 入口发起（trigger_ref_id=触发任务 id）。
-	SopRunTriggerWebhook = "webhook"
-	SopRunTriggerAPI     = "api"
+	SopRunTriggerWebhook  = "webhook"
+	SopRunTriggerAPI      = "api"
 	SopRunTriggerChildRun = "child_run"
 )
 
@@ -199,27 +199,27 @@ type SopNodeRun struct {
 	TenantID uint64 `gorm:"index" json:"tenant_id"`
 	// (run_id, node_id) 唯一由迁移里的 ux_sop_node_runs_run_node 约束（GORM tag 不镜像
 	// 唯一索引，与 sop_items 的迁移口径一致）。
-	RunID           string           `gorm:"type:varchar(36);index" json:"run_id"`
-	NodeID          string           `gorm:"type:varchar(36)" json:"node_id"`
-	Status          string           `gorm:"type:varchar(24);default:pending" json:"status"`
-	Attempt         int              `gorm:"default:0" json:"attempt"`
-	ReworkCount     int              `gorm:"default:0" json:"rework_count"`
-	Output          string           `gorm:"type:text" json:"output"`
-	Error           string           `gorm:"type:text" json:"error"`
-	Feedback        string           `gorm:"type:text" json:"feedback"`
-	GateResult      string           `gorm:"type:varchar(16)" json:"gate_result"`
-	GateReason      string           `gorm:"type:text" json:"gate_reason"`
-	SessionID       string           `gorm:"type:varchar(36)" json:"session_id"`
-	ResumeSessionID string           `gorm:"type:varchar(128)" json:"resume_session_id"`
-	ChildRunID      string           `gorm:"type:varchar(36)" json:"child_run_id"`
+	RunID           string `gorm:"type:varchar(36);index" json:"run_id"`
+	NodeID          string `gorm:"type:varchar(36)" json:"node_id"`
+	Status          string `gorm:"type:varchar(24);default:pending" json:"status"`
+	Attempt         int    `gorm:"default:0" json:"attempt"`
+	ReworkCount     int    `gorm:"default:0" json:"rework_count"`
+	Output          string `gorm:"type:text" json:"output"`
+	Error           string `gorm:"type:text" json:"error"`
+	Feedback        string `gorm:"type:text" json:"feedback"`
+	GateResult      string `gorm:"type:varchar(16)" json:"gate_result"`
+	GateReason      string `gorm:"type:text" json:"gate_reason"`
+	SessionID       string `gorm:"type:varchar(36)" json:"session_id"`
+	ResumeSessionID string `gorm:"type:varchar(128)" json:"resume_session_id"`
+	ChildRunID      string `gorm:"type:varchar(36)" json:"child_run_id"`
 	// Route 条件路由标签：节点成功时上报给调用方，供出边 when=route:<标签> 选择分支。
-	Route           string           `gorm:"type:varchar(100)" json:"route,omitempty"`
-	Evidence        *SopNodeEvidence `gorm:"serializer:json" json:"evidence,omitempty"`
-	Usage           SopUsage         `gorm:"serializer:json" json:"usage"`
-	StartedAt       *time.Time       `json:"started_at"`
-	FinishedAt      *time.Time       `json:"finished_at"`
-	CreatedAt       time.Time        `json:"created_at"`
-	UpdatedAt       time.Time        `json:"updated_at"`
+	Route      string           `gorm:"type:varchar(100)" json:"route,omitempty"`
+	Evidence   *SopNodeEvidence `gorm:"serializer:json" json:"evidence,omitempty"`
+	Usage      SopUsage         `gorm:"serializer:json" json:"usage"`
+	StartedAt  *time.Time       `json:"started_at"`
+	FinishedAt *time.Time       `json:"finished_at"`
+	CreatedAt  time.Time        `json:"created_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
 }
 
 func (SopNodeRun) TableName() string { return "sop_node_runs" }

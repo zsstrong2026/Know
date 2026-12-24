@@ -12,7 +12,10 @@ import (
 )
 
 // fakeJudgeModel 固定返回一段正文，用来覆盖提示词与解析路径。
-type fakeJudgeModel struct{ reply string; err error }
+type fakeJudgeModel struct {
+	reply string
+	err   error
+}
 
 func (f *fakeJudgeModel) Chat(context.Context, []chat.Message, *chat.ChatOptions) (*types.ChatResponse, error) {
 	if f.err != nil {

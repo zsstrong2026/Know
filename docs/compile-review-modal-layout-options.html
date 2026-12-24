@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实例审阅弹窗 · 详情排版方案对比</title>
+<style>
+/* 设计令牌：与知识编译纸感编辑风一致 */
+:root{
+  --paper:#ffffff; --card:#ffffff; --surface-soft:#f8f9f8; --surface-mute:#f1f3f1;
+  --ink:#161d18; --ink-2:#3b453d; --muted:#8b9088;
+  --line:#e6e1d5; --line-2:#d5cfc1;
+  --moss:#0b6b44; --moss-bright:#17b86f; --moss-tint:#eef5ef;
+  --amber:#a56a1c; --amber-bg:#f7edda;
+  --red:#b0452f; --red-bg:#f8e8e2;
+  --blue:#2b5d8a; --blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;
+  background:#f3f1ec;-webkit-font-smoothing:antialiased;padding:22px 26px 60px;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+/* ---------- 页面头部 ---------- */
+.page-head{max-width:1180px;margin:0 auto 18px}
+.page-head h1{margin:0 0 6px;font-family:var(--serif);font-size:22px;font-weight:600;letter-spacing:.01em}
+.page-head p{margin:0;color:var(--ink-2);font-size:12.5px;line-height:1.7}
+.page-head .kbd{font-family:var(--mono);font-size:10.5px;background:var(--surface-mute);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.data-bar{
+  max-width:1180px;margin:12px auto 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);
+}
+.data-bar__label{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+.data-bar .seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
+.data-bar .seg button{height:26px;padding:0 12px;border-radius:7px;font-size:11.5px;color:var(--muted)}
+.data-bar .seg button.is-on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(22,29,24,.08)}
+.data-bar__hint{margin-left:auto;font-size:11px;color:var(--muted)}
+
+/* ---------- 方案块 ---------- */
+.opt{max-width:1180px;margin:0 auto 34px}
+.opt__head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.opt__tag{
+  display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:0 0 auto;
+  border-radius:8px;background:var(--moss);color:#fff;font-family:var(--mono);font-size:12px;font-weight:600;
+}
+.opt__title{margin:0;font-family:var(--serif);font-size:17px;font-weight:600}
+.opt__sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.opt__rec{
+  display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--moss) 32%,transparent);background:var(--moss-tint);
+  color:var(--moss);font-size:10.5px;
+}
+.notes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 14px}
+.note{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:9px 11px}
+.note b{display:block;font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:var(--muted);font-weight:500;margin-bottom:3px;text-transform:uppercase}
+.note span{font-size:11.5px;line-height:1.65;color:var(--ink-2)}
+.note.is-good b{color:var(--moss)}
+.note.is-cost b{color:var(--amber)}
+
+/* ---------- 弹窗外框（模拟真实审阅弹窗） ---------- */
+.modal{
+  width:100%;height:620px;display:flex;flex-direction:column;
+  background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;
+  box-shadow:0 30px 70px -40px rgba(22,29,24,.45);
+}
+.modal__head{flex:0 0 auto;display:flex;align-items:flex-start;gap:12px;padding:14px 22px 10px;border-bottom:1px solid var(--line)}
+.modal__head-main{min-width:0;flex:1}
+.eyebrow{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.eyebrow i{width:5px;height:5px;border-radius:50%;background:var(--moss-bright)}
+.title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.title-row h3{margin:0;font-family:var(--serif);font-size:19px;font-weight:600}
+.meta{margin-top:4px;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:11px;color:var(--ink-2);white-space:nowrap}
+.pill i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.pill--mute{color:var(--muted);background:var(--surface-mute);border-color:transparent}
+.pill--run{color:var(--moss);border-color:color-mix(in srgb,var(--moss) 32%,transparent);background:var(--moss-tint)}
+.pill--run i{background:var(--moss-bright)}
+.pill--amber{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 34%,transparent);background:var(--amber-bg)}
+.pill--amber i{background:var(--amber)}
+.pill--red{color:var(--red);border-color:color-mix(in srgb,var(--red) 32%,transparent);background:var(--red-bg)}
+.pill--red i{background:var(--red)}
+.close{margin-left:auto;color:var(--muted);font-size:14px;padding:2px 4px}
+
+.modal__tabs{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:9px 22px 0}
+.seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
+.seg button{height:26px;padding:0 11px;border-radius:7px;font-size:11.5px;color:var(--muted)}
+.seg button.is-on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(22,29,24,.06)}
+.tab-hint{font-size:10.5px;color:var(--muted)}
+
+.modal__body{flex:1;min-height:0;overflow:hidden;padding:12px 22px 14px;display:flex;flex-direction:column}
+.modal__foot{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 22px;border-top:1px solid var(--line);background:var(--surface-soft)}
+.foot-left,.foot-right{display:flex;align-items:center;gap:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 11px;border:1px solid var(--line);border-radius:7px;background:var(--card);font-size:11.5px;color:var(--ink-2)}
+.btn--pri{background:var(--moss);border-color:var(--moss);color:#fff}
+.btn--sm{height:25px;padding:0 9px;font-size:11px;border-radius:6px}
+.foot-hint{font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-right:4px}
+
+/* ---------- 通用内容块 ---------- */
+.sec{display:flex;flex-direction:column;gap:7px;min-width:0}
+.sec__head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--ink-2)}
+.notes-k{font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--muted);font-weight:400;text-transform:uppercase}
+.sec__hint{margin-left:auto;font-family:var(--mono);font-size:9px;font-weight:400;color:var(--muted)}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.card__head{display:flex;align-items:center;gap:8px;padding:8px 11px;background:var(--surface-soft);border-bottom:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.card__head .sec__hint{margin-left:auto}
+.card__body{padding:9px 11px}
+.rp-table-wrap{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+table.rp-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.rp-table th{padding:6px 9px;text-align:left;background:var(--surface-soft);border-bottom:1px solid var(--line);font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:var(--muted);font-weight:500;text-transform:uppercase}
+.rp-table td{padding:6px 9px;border-bottom:1px dashed var(--line);vertical-align:top;word-break:break-word}
+.rp-table tr:last-child td{border-bottom:0}
+.rp-table td.mono{font-family:var(--mono);font-size:10.5px;color:var(--ink-2)}
+.rp-muted{color:var(--muted);font-size:11px}
+.ev-refs{display:flex;flex-wrap:wrap;gap:5px}
+.ev-ref{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--card);font-family:var(--mono);font-size:9.5px;color:var(--ink-2);word-break:break-all}
+.ev-ref i{width:4px;height:4px;border-radius:50%;background:var(--moss);flex:0 0 auto}
+.conflict{border:1px solid color-mix(in srgb,var(--amber) 36%,var(--line));border-radius:10px;background:var(--amber-bg);padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.conflict__head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-2)}
+.conflict__head .chosen{margin-left:auto;color:var(--moss);font-weight:600}
+.conflict table{width:100%;border-collapse:collapse;font-size:11px;background:var(--card);border-radius:8px;overflow:hidden}
+.conflict th{padding:5px 8px;text-align:left;background:var(--surface-soft);border-bottom:1px solid var(--line);font-family:var(--mono);font-size:8px;letter-spacing:.08em;color:var(--muted);font-weight:500}
+.conflict td{padding:5px 8px;border-bottom:1px dashed var(--line);vertical-align:top}
+.conflict tr:last-child td{border-bottom:0}
+.conflict tr.is-chosen td{background:color-mix(in srgb,var(--moss-tint) 60%,transparent)}
+.rp-ev{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.rp-ev__head{padding:6px 10px;background:var(--surface-soft);border-bottom:1px solid var(--line);font-size:10.5px;color:var(--muted)}
+.rp-ev__head b{color:var(--ink-2);font-weight:600}
+.rp-ev__body{padding:9px 10px;font-size:11.5px;line-height:1.75;color:var(--ink-2);white-space:pre-wrap}
+.banner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 11px;border:1px solid color-mix(in srgb,var(--amber) 40%,var(--line));border-radius:10px;background:var(--amber-bg);font-size:11.5px;color:var(--ink-2)}
+.banner b{color:var(--amber)}
+.anchor-link{margin-left:auto;color:var(--moss);font-size:11px}
+.empty-line{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px dashed var(--line);border-radius:8px;font-size:11px;color:var(--muted);background:var(--surface-soft)}
+
+/* ---------- 方案 A：三栏固定分区（各自独立滚动） ---------- */
+.opt-a{flex:1;min-height:0;display:grid;grid-template-columns:1.02fr 1.18fr .9fr;gap:14px}
+.opt-a__col{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:4px;scrollbar-width:thin}
+.opt-a__col::-webkit-scrollbar{width:5px}
+.opt-a__col::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px}
+
+/* ---------- 方案 B：文档式双栏（左主右辅 + 卡片折叠） ---------- */
+.opt-b{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px}
+.opt-b__main,.opt-b__side{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:11px;padding-right:4px;scrollbar-width:thin}
+.opt-b__main::-webkit-scrollbar,.opt-b__side::-webkit-scrollbar{width:5px}
+.opt-b__main::-webkit-scrollbar-thumb,.opt-b__side::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px}
+.foldable .card__head{cursor:pointer;user-select:none}
+.foldable .caret{margin-left:6px;color:var(--muted);font-size:10px;transition:transform .16s}
+.foldable.is-folded .caret{transform:rotate(-90deg)}
+.foldable.is-folded .card__body{display:none}
+.foldable.is-folded .card__head{border-bottom:0}
+
+/* ---------- 方案 C：聚焦页签（一次只显示一个区块） ---------- */
+.opt-c{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.opt-c__tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ctab{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:11.5px;color:var(--ink-2)}
+.ctab b{font-family:var(--mono);font-size:9.5px;font-weight:500;color:var(--muted)}
+.ctab.is-on{background:var(--moss-tint);border-color:color-mix(in srgb,var(--moss) 38%,transparent);color:var(--moss);font-weight:600}
+.ctab.is-on b{color:var(--moss)}
+.ctab.is-empty{opacity:.55}
+.opt-c__body{flex:1;min-height:0;overflow-y:auto;padding-right:4px;scrollbar-width:thin}
+.opt-c__body::-webkit-scrollbar{width:5px}
+.opt-c__body::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px}
+.ctab-pane{display:none}
+.ctab-pane.is-on{display:block}
+.opt-c__note{font-size:11px;color:var(--muted);margin-top:8px}
+
+@media (max-width:1000px){
+  .notes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .opt-a,.opt-b{grid-template-columns:1fr;overflow-y:auto}
+  .opt-a__col,.opt-b__main,.opt-b__side{overflow:visible}
+  .modal{height:760px}
+}
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <h1>实例审阅弹窗 · 详情排版方案对比</h1>
+  <p>
+    问题根因：<b>实例属性 / Schema 定义 / 来源引用 / 冲突对比 / 证据切片</b> 五块内容长度差异极大（可能为空、可能几十行），当前 2×N 自由堆叠的网格让左右两栏高度严重失衡，区块位置随数据漂移，审阅时找不到稳定的视觉锚点。<br>
+    下面给出 3 套方案，均用同一组真实样本（实例「范围」· StandardObject）渲染，可在顶部切换<span class="kbd">短数据</span> / <span class="kbd">长数据</span>对比极端情况。
+  </p>
+</header>
+
+<div class="data-bar">
+  <span class="data-bar__label">数据量模拟</span>
+  <div class="seg" id="dataSeg">
+    <button type="button" class="is-on" data-mode="short">短数据（截图同款）</button>
+    <button type="button" data-mode="long">长数据（极端情况）</button>
+  </div>
+  <span class="data-bar__hint" id="dataHint"></span>
+</div>
+
+<!-- ==================== 方案 A ==================== -->
+<section class="opt">
+  <div class="opt__head">
+    <span class="opt__tag">A</span>
+    <div>
+      <h2 class="opt__title">三栏固定分区 · 各栏独立滚动</h2>
+      <p class="opt__sub">左：实例属性 + Schema 定义 ｜ 中：证据切片 ｜ 右：冲突对比 + 来源引用</p>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>布局结构</b><span>3 栏固定宽度，每栏内部独立滚动；区块位置永远不变。</span></div>
+    <div class="note is-good"><b>优点</b><span>扫描路径稳定，长证据不会把属性 / Schema 挤走；一屏可同时看到冲突与证据。</span></div>
+    <div class="note is-cost"><b>代价</b><span>三栏同时滚动，窄屏（&lt;1000px）需降级为上下堆叠；信息密度最高。</span></div>
+    <div class="note"><b>适合</b><span>宽屏桌面端、需要「属性 ↔ 冲突 ↔ 证据」横向对照的深度审阅。</span></div>
+  </div>
+  <div class="modal">
+    <div class="modal__head">
+      <div class="modal__head-main">
+        <div class="eyebrow"><i></i>Review · 实例审阅<span style="margin-left:4px">3B6B53</span></div>
+        <div class="title-row">
+          <h3>范围</h3>
+          <span class="pill pill--mute"><i></i>实体</span>
+          <span class="pill"><i></i>StandardObject</span>
+          <span class="pill pill--run"><i></i>已通过</span>
+        </div>
+        <div class="meta" id="metaA">置信度 0.90 · 文档 3 · 切片 2</div>
+      </div>
+      <button class="close" type="button" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal__tabs">
+      <div class="seg">
+        <button type="button" class="is-on">审阅详情</button>
+        <button type="button">实例关系图谱</button>
+      </div>
+      <span class="tab-hint">查看实例属性与证据切片，在底部给出通过或驳回结论</span>
+    </div>
+    <div class="modal__body">
+      <div class="opt-a" id="optA"></div>
+    </div>
+    <div class="modal__foot">
+      <div class="foot-left"><button class="btn btn--sm" type="button">编辑</button><button class="btn btn--sm" type="button">拆分</button></div>
+      <div class="foot-right"><span class="foot-hint">当前：已通过</span><button class="btn btn--sm" type="button" style="color:var(--red);border-color:color-mix(in srgb,var(--red) 34%,transparent)">驳回</button><button class="btn btn--sm btn--pri" type="button">通过</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 方案 B ==================== -->
+<section class="opt">
+  <div class="opt__head">
+    <span class="opt__tag">B</span>
+    <div>
+      <h2 class="opt__title">文档式双栏 · 左主右辅 + 卡片折叠</h2>
+      <p class="opt__sub">左侧主阅读流（属性 → 证据切片）｜ 右侧参考区（Schema / 冲突 / 来源），有冲突时顶部横幅提醒</p>
+    </div>
+    <span class="opt__rec">推荐</span>
+  </div>
+  <div class="notes">
+    <div class="note"><b>布局结构</b><span>左 60% 主阅读，右 40% 辅助信息卡片；空内容折叠为一行，长内容卡内滚动。</span></div>
+    <div class="note is-good"><b>优点</b><span>阅读流自然，证据切片得到足够宽度；Schema / 来源可折叠不抢戏；冲突置顶不遗漏。</span></div>
+    <div class="note is-cost"><b>代价</b><span>右侧短时会有留白（由卡片边界约束，不会显得凌乱）；折叠状态需记忆。</span></div>
+    <div class="note"><b>适合</b><span>以「读证据 → 下结论」为主的日常审阅，长短数据都能保持版面稳定。</span></div>
+  </div>
+  <div class="modal">
+    <div class="modal__head">
+      <div class="modal__head-main">
+        <div class="eyebrow"><i></i>Review · 实例审阅<span style="margin-left:4px">3B6B53</span></div>
+        <div class="title-row">
+          <h3>范围</h3>
+          <span class="pill pill--mute"><i></i>实体</span>
+          <span class="pill"><i></i>StandardObject</span>
+          <span class="pill pill--run"><i></i>已通过</span>
+        </div>
+        <div class="meta" id="metaB">置信度 0.90 · 文档 3 · 切片 2</div>
+      </div>
+      <button class="close" type="button" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal__tabs">
+      <div class="seg">
+        <button type="button" class="is-on">审阅详情</button>
+        <button type="button">实例关系图谱</button>
+      </div>
+      <span class="tab-hint">查看实例属性与证据切片，在底部给出通过或驳回结论</span>
+    </div>
+    <div class="modal__body">
+      <div class="opt-b">
+        <div class="opt-b__main" id="optBMain"></div>
+        <aside class="opt-b__side" id="optBSide"></aside>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <div class="foot-left"><button class="btn btn--sm" type="button">编辑</button><button class="btn btn--sm" type="button">拆分</button></div>
+      <div class="foot-right"><span class="foot-hint">当前：已通过</span><button class="btn btn--sm" type="button" style="color:var(--red);border-color:color-mix(in srgb,var(--red) 34%,transparent)">驳回</button><button class="btn btn--sm btn--pri" type="button">通过</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 方案 C ==================== -->
+<section class="opt">
+  <div class="opt__head">
+    <span class="opt__tag">C</span>
+    <div>
+      <h2 class="opt__title">聚焦页签 · 一次只看一个区块</h2>
+      <p class="opt__sub">顶部指标页签带计数徽标（属性 / Schema / 证据 / 冲突 / 来源），内容区统一滚动</p>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>布局结构</b><span>摘要条常驻；下方为带计数的区块页签，一次只渲染一个区块，空区块灰显。</span></div>
+    <div class="note is-good"><b>优点</b><span>彻底消除长短不一造成的错位；每屏聚焦一个任务，小屏也友好。</span></div>
+    <div class="note is-cost"><b>代价</b><span>跨区块对照（属性 ↔ 冲突 ↔ 证据）需来回切换；多一次点击。</span></div>
+    <div class="note"><b>适合</b><span>数据量差异大、或弹窗宽度受限（窄屏 / 分屏）的场景。</span></div>
+  </div>
+  <div class="modal">
+    <div class="modal__head">
+      <div class="modal__head-main">
+        <div class="eyebrow"><i></i>Review · 实例审阅<span style="margin-left:4px">3B6B53</span></div>
+        <div class="title-row">
+          <h3>范围</h3>
+          <span class="pill pill--mute"><i></i>实体</span>
+          <span class="pill"><i></i>StandardObject</span>
+          <span class="pill pill--run"><i></i>已通过</span>
+        </div>
+        <div class="meta" id="metaC">置信度 0.90 · 文档 3 · 切片 2</div>
+      </div>
+      <button class="close" type="button" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal__tabs">
+      <div class="seg">
+        <button type="button" class="is-on">审阅详情</button>
+        <button type="button">实例关系图谱</button>
+      </div>
+      <span class="tab-hint">查看实例属性与证据切片，在底部给出通过或驳回结论</span>
+    </div>
+    <div class="modal__body">
+      <div class="opt-c">
+        <div class="opt-c__tabs" id="optCTabs"></div>
+        <div class="opt-c__body" id="optCBody"></div>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <div class="foot-left"><button class="btn btn--sm" type="button">编辑</button><button class="btn btn--sm" type="button">拆分</button></div>
+      <div class="foot-right"><span class="foot-hint">当前：已通过</span><button class="btn btn--sm" type="button" style="color:var(--red);border-color:color-mix(in srgb,var(--red) 34%,transparent)">驳回</button><button class="btn btn--sm btn--pri" type="button">通过</button></div>
+    </div>
+  </div>
+</section>
+
+<script>
+/* ============================================================
+ * 样本数据：short 对应截图；long 模拟极端长度（多属性 / 多冲突 / 长证据）
+ * ============================================================ */
+const DATA = {
+  short: {
+    meta: '置信度 0.90 · 文档 3 · 切片 2',
+    props: [
+      ['name', '范围'],
+      ['description', '(无值)'],
+    ],
+    schemaTitle: 'StandardObject（标准对象）',
+    schemaDesc: '标准正文中的章、条、附录及条款部分（前言、引言、附录）结构性对象。',
+    attrs: [
+      { name: 'name', label: '', type: 'string', required: true, desc: '' },
+      { name: 'description', label: '', type: 'string', required: false, desc: '' },
+    ],
+    refs: [
+      'doc-3eb2a1f7-9c84-4d06-9bae7d0e8f31/城市轨道交通运营服务标准体系要求.pdf',
+      'doc-4b6c8d1a-0d3f-4e6f-9b1c-2f3a4b5c6d7e/城市轨道交通运营服务标准体系要求.pdf',
+      'doc-7c8d9e0f-1a2b-4c3d-8e9f-0a1b2c3d4e5f/城市轨道交通运营服务标准体系要求.pdf',
+    ],
+    conflicts: [],
+    chunks: [
+      {
+        title: '城市轨道交通运营服务标准体系要求.pdf', pos: '174-484',
+        content: '6 层次\n\n前言\n1 范围\n2 规范性引用文件\n3 术语和定义\n4 总体要求\n5 标准体系构成\n\n来源：城市轨道交通运营服务标准体系要求.pdf · 位置 1870-2052\n\n4 标准体系构成\n本文件给出了城市轨道交通运营服务标准体系构建的构建原则和框架，对该领域的基性、业务应用和平台等方面所涉及的标准体系建设进行规范化和标准化。',
+      },
+      {
+        title: '城市轨道交通运营服务标准体系要求.pdf', pos: '2053-2240',
+        content: '5 标准体系构成\n运营服务标准体系由基础通用、运营组织、运营服务、安全保障等子体系构成，各子体系之间相互衔接、相互支撑。',
+      },
+    ],
+  },
+  long: {
+    meta: '置信度 0.78 · 文档 6 · 切片 4 · 冲突 1 · 质量提示 2',
+    props: [
+      ['name', '范围'],
+      ['description', '本文件适用于城市轨道交通运营服务标准体系的规划、建设、评价与改进工作。'],
+      ['code', 'GB/T 38707-2020'],
+      ['issuer', '国家市场监督管理总局'],
+      ['effective_date', '2020-12-01'],
+      ['status', '现行'],
+      ['keywords', '城市轨道交通 / 运营服务 / 标准体系 / 评价'],
+    ],
+    schemaTitle: 'StandardObject（标准对象）',
+    schemaDesc: '标准正文中的章、条、附录及条款部分（前言、引言、附录）结构性对象。',
+    attrs: [
+      { name: 'name', label: '名称', type: 'string', required: true, desc: '标准对象的名称，必填' },
+      { name: 'description', label: '描述', type: 'string', required: false, desc: '标准对象的口径说明，可留空' },
+      { name: 'code', label: '标准编号', type: 'string', required: false, desc: '如 GB/T 38707-2020' },
+      { name: 'issuer', label: '发布机构', type: 'string', required: false, desc: '发布单位全称' },
+      { name: 'effective_date', label: '实施日期', type: 'date', required: false, desc: '标准正式实施的日期（YYYY-MM-DD）' },
+    ],
+    refs: [
+      'doc-3eb2a1f7-9c84-4d06-9bae7d0e8f31/城市轨道交通运营服务标准体系要求.pdf',
+      'doc-4b6c8d1a-0d3f-4e6f-9b1c-2f3a4b5c6d7e/城市轨道交通运营服务标准体系要求.pdf',
+      'doc-7c8d9e0f-1a2b-4c3d-8e9f-0a1b2c3d4e5f/城市轨道交通运营服务标准体系要求.pdf',
+      'doc-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/城市轨道交通运营服务评价规范.pdf',
+      'doc-2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e/城市轨道交通运营服务评价规范.pdf',
+      'doc-5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b/城市轨道交通运营服务标准体系要求.pdf',
+    ],
+    conflicts: [
+      {
+        attr: 'effective_date',
+        chosen: '2020-12-01',
+        candidates: [
+          { value: '2020-12-01', count: 3, conf: '0.900', src: 'doc-3eb2a1f7…pdf、doc-4b6c8d1a…pdf' },
+          { value: '2021-01-01', count: 1, conf: '0.520', src: 'doc-7c8d9e0f…pdf' },
+        ],
+      },
+    ],
+    chunks: [
+      {
+        title: '城市轨道交通运营服务标准体系要求.pdf', pos: '174-484',
+        content: '6 层次\n\n前言\n1 范围\n2 规范性引用文件\n3 术语和定义\n4 总体要求\n5 标准体系构成\n\n来源：城市轨道交通运营服务标准体系要求.pdf · 位置 1870-2052\n\n4 标准体系构成\n本文件给出了城市轨道交通运营服务标准体系构建的构建原则和框架，对该领域的基性、业务应用和平台等方面所涉及的标准体系建设进行规范化和标准化。\n\n5 运营服务标准体系\n运营服务标准体系由基础通用、运营组织、运营服务、安全保障等子体系构成，各子体系之间相互衔接、相互支撑，覆盖行车组织、客运服务、设备维护、应急处置等全业务链条。',
+      },
+      {
+        title: '城市轨道交通运营服务标准体系要求.pdf', pos: '2053-2240',
+        content: '6 评价与改进\n运营单位应建立标准体系运行评价机制，定期开展自我评价与第三方评价，并根据评价结果持续改进标准体系。',
+      },
+      {
+        title: '城市轨道交通运营服务评价规范.pdf', pos: '88-210',
+        content: '评价指标应包括服务质量、运营安全、设备可靠度、乘客满意度等维度，指标权重应根据线网规模与运营特点合理确定。',
+      },
+      {
+        title: '城市轨道交通运营服务评价规范.pdf', pos: '211-330',
+        content: '评价周期宜为每年一次，重大调整后应及时开展专项评价。',
+      },
+    ],
+  },
+};
+
+/* ---------- 区块渲染函数（三套方案共用同一份内容） ---------- */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const secProps = (d) => `
+  <section class="sec">
+    <div class="sec__head"><span class="notes-k">Properties</span><b>实例属性</b><span class="sec__hint">${d.props.length} 项</span></div>
+    <div class="rp-table-wrap">
+      <table class="rp-table">
+        <thead><tr><th style="width:34%">属性</th><th>值</th></tr></thead>
+        <tbody>
+          ${d.props.map(([k, v]) => `<tr><td class="mono" style="width:34%">${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  </section>`;
+
+const secSchema = (d) => `
+  <section class="sec">
+    <div class="sec__head"><span class="notes-k">Schema</span><b>Schema 定义</b><span class="sec__hint">匹配对象：StandardObject</span></div>
+    <div class="rp-schema-head" style="font-size:11.5px;color:var(--ink-2)">对象 <b>StandardObject</b>（标准对象）：${esc(d.schemaDesc)}</div>
+    <div class="rp-table-wrap">
+      <table class="rp-table">
+        <thead><tr><th>属性</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+        <tbody>
+          ${d.attrs.map((a) => `<tr><td>${esc(a.name)}${a.label ? `（${esc(a.label)}）` : ''}</td><td class="mono">${esc(a.type)}</td><td>${a.required ? '是' : '否'}</td><td class="rp-muted">${esc(a.desc || '—')}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  </section>`;
+
+const secRefs = (d) => `
+  <section class="sec">
+    <div class="sec__head"><span class="notes-k">Source Refs</span><b>来源引用</b><span class="sec__hint">${d.refs.length} 条</span></div>
+    <div class="ev-refs">${d.refs.map((r) => `<span class="ev-ref"><i></i>${esc(r)}</span>`).join('')}</div>
+  </section>`;
+
+const secConflicts = (d) => `
+  <section class="sec">
+    <div class="sec__head">
+      <span class="notes-k">Conflicts</span><b>冲突对比</b>
+      <span class="sec__hint">${d.conflicts.length ? `${d.conflicts.length} 处 · 已自动采用高置信度值` : '无冲突'}</span>
+    </div>
+    ${d.conflicts.length ? d.conflicts.map((c) => `
+      <div class="conflict">
+        <div class="conflict__head"><span>属性：<b>${esc(c.attr)}</b></span><span class="chosen">采用值：${esc(c.chosen)}</span></div>
+        <table>
+          <thead><tr><th>候选值</th><th>证据数</th><th>置信度</th><th>来源引用</th></tr></thead>
+          <tbody>
+            ${c.candidates.map((x, i) => `<tr class="${i === 0 ? 'is-chosen' : ''}"><td>${esc(x.value)}</td><td class="mono">${x.count}</td><td class="mono">${x.conf}</td><td class="rp-muted">${esc(x.src)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`).join('') : `<div class="empty-line">未检测到冲突值，可直接审阅通过。</div>`}
+  </section>`;
+
+const secEvidence = (d) => `
+  <section class="sec">
+    <div class="sec__head"><span class="notes-k">Evidence</span><b>证据切片</b><span class="sec__hint">共 ${d.chunks.length} 段</span></div>
+    ${d.chunks.map((c) => `
+      <div class="rp-ev">
+        <div class="rp-ev__head">来源：<b>${esc(c.title)}</b> · 位置 ${esc(c.pos)}</div>
+        <div class="rp-ev__body">${esc(c.content)}</div>
+      </div>`).join('')}
+  </section>`;
+
+/* ---------- 方案 A 渲染 ---------- */
+function renderA(d) {
+  const el = document.getElementById('optA');
+  el.innerHTML = `
+    <div class="opt-a__col">${secProps(d)}${secSchema(d)}</div>
+    <div class="opt-a__col">${secEvidence(d)}</div>
+    <div class="opt-a__col">${secConflicts(d)}${secRefs(d)}</div>`;
+}
+
+/* ---------- 方案 B 渲染：左主（属性→证据）+ 右辅（Schema/冲突/来源 折叠卡） ---------- */
+function renderB(d) {
+  const main = document.getElementById('optBMain');
+  const side = document.getElementById('optBSide');
+  main.innerHTML = `
+    ${d.conflicts.length ? `<div class="banner"><b>发现 ${d.conflicts.length} 处属性冲突</b><span>已自动采用高置信度值，请对照证据确认</span></div>` : ''}
+    ${secProps(d)}
+    ${secEvidence(d)}`;
+  const folded = (title, k, body, hint, isFolded) => `
+    <div class="card foldable ${isFolded ? 'is-folded' : ''}" data-fold>
+      <div class="card__head" data-fold-toggle>
+        <span class="notes-k">${k}</span>${title}
+        <span class="sec__hint">${hint}</span><span class="caret">▾</span>
+      </div>
+      <div class="card__body">${body}</div>
+    </div>`;
+  side.innerHTML = `
+    ${folded('Schema 定义', 'Schema', `<div style="font-size:11.5px;color:var(--ink-2);margin-bottom:7px">对象 <b>StandardObject</b>（标准对象）</div>
+      <div class="rp-table-wrap"><table class="rp-table">
+        <thead><tr><th>属性</th><th>类型</th><th>必填</th></tr></thead>
+        <tbody>${d.attrs.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.type)}</td><td>${a.required ? '是' : '否'}</td></tr>`).join('')}</tbody>
+      </table></div>`, `${d.attrs.length} 个属性`, false)}
+    ${folded('冲突对比', 'Conflicts', d.conflicts.length ? d.conflicts.map((c) => `
+      <div class="conflict" style="margin:0">
+        <div class="conflict__head"><span>属性：<b>${esc(c.attr)}</b></span></div>
+        <table><thead><tr><th>候选值</th><th>证据数</th><th>置信度</th></tr></thead>
+        <tbody>${c.candidates.map((x, i) => `<tr class="${i === 0 ? 'is-chosen' : ''}"><td>${esc(x.value)}</td><td class="mono">${x.count}</td><td class="mono">${x.conf}</td></tr>`).join('')}</tbody></table>
+      </div>`).join('') : '<div class="empty-line">未检测到冲突值</div>', d.conflicts.length ? `${d.conflicts.length} 处` : '无冲突', !d.conflicts.length)}
+    ${folded('来源引用', 'Source Refs', `<div class="ev-refs">${d.refs.map((r) => `<span class="ev-ref"><i></i>${esc(r)}</span>`).join('')}</div>`, `${d.refs.length} 条`, false)}`;
+  // 折叠交互
+  side.querySelectorAll('[data-fold-toggle]').forEach((head) => {
+    head.addEventListener('click', () => head.closest('[data-fold]').classList.toggle('is-folded'));
+  });
+}
+
+/* ---------- 方案 C 渲染：带计数的聚焦页签 ---------- */
+function renderC(d) {
+  const tabs = [
+    { key: 'props', label: '实例属性', count: d.props.length, empty: false },
+    { key: 'schema', label: 'Schema 定义', count: d.attrs.length, empty: false },
+    { key: 'evidence', label: '证据切片', count: d.chunks.length, empty: false },
+    { key: 'conflicts', label: '冲突对比', count: d.conflicts.length, empty: d.conflicts.length === 0 },
+    { key: 'refs', label: '来源引用', count: d.refs.length, empty: false },
+  ];
+  const panes = {
+    props: secProps(d), schema: secSchema(d), evidence: secEvidence(d), conflicts: secConflicts(d), refs: secRefs(d),
+  };
+  const tabsEl = document.getElementById('optCTabs');
+  const bodyEl = document.getElementById('optCBody');
+  tabsEl.innerHTML = tabs.map((t, i) => `
+    <button type="button" class="ctab ${i === 0 ? 'is-on' : ''} ${t.empty ? 'is-empty' : ''}" data-ctab="${t.key}">
+      ${t.label} <b>${t.count}</b>
+    </button>`).join('');
+  bodyEl.innerHTML = tabs.map((t, i) => `
+    <div class="ctab-pane ${i === 0 ? 'is-on' : ''}" data-cpane="${t.key}">${panes[t.key]}</div>`).join('');
+  tabsEl.querySelectorAll('[data-ctab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tabsEl.querySelectorAll('[data-ctab]').forEach((b) => b.classList.toggle('is-on', b === btn));
+      bodyEl.querySelectorAll('[data-cpane]').forEach((p) => p.classList.toggle('is-on', p.dataset.cpane === btn.dataset.ctab));
+    });
+  });
+}
+
+/* ---------- 数据量切换 ---------- */
+let mode = 'short';
+function renderAll() {
+  const d = DATA[mode];
+  document.getElementById('metaA').textContent = d.meta;
+  document.getElementById('metaB').textContent = d.meta;
+  document.getElementById('metaC').textContent = d.meta;
+  document.getElementById('dataHint').textContent = mode === 'short'
+    ? '当前：与截图一致的少量数据（2 属性 / 3 引用 / 2 切片 / 无冲突）'
+    : '当前：极端数据（7 属性 / 6 引用 / 4 长切片 / 1 处冲突）';
+  renderA(d); renderB(d); renderC(d);
+}
+document.getElementById('dataSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]');
+  if (!btn) return;
+  mode = btn.dataset.mode;
+  document.querySelectorAll('#dataSeg button').forEach((b) => b.classList.toggle('is-on', b === btn));
+  renderAll();
+});
+renderAll();
+</script>
+</body>
+</html>

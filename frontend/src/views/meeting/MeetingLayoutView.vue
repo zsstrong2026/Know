@@ -675,6 +675,11 @@ function remove(room: MeetingRoom) {
   box-shadow: var(--sop-shadow-pop);
 }
 
+/* 方案正文弹窗：加宽展示，窄视口下不超出屏幕 */
+.meeting-solution-dialog.t-dialog {
+  max-width: calc(100vw - 32px);
+}
+
 .meeting-form-dialog .t-dialog__header,
 .meeting-form-dialog .t-dialog__footer {
   flex: 0 0 auto;

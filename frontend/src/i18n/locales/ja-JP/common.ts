@@ -21,7 +21,9 @@ export default {
       automation_succeeded: 'オートメーション完了',
       automation_failed: 'オートメーション失敗',
       automation_awaiting_approval: 'オートメーション承認待ち',
-      automation_paused: 'オートメーション一時停止'
+      automation_paused: 'オートメーション一時停止',
+      todo_reminder: 'ToDo リマインダー',
+      sop_awaiting_approval: 'SOP 承認待ち'
     }
   },
   toolbox: {
@@ -499,7 +501,7 @@ export default {
     iconTooLarge: '画像サイズは 512KB 以内にしてください',
     iconReadFailed: '画像の読み込みに失敗しました。もう一度お試しください',
     systemName: 'システム名',
-    systemNameDescription: '左サイドバー上部のアイコン横に表示されるシステム名です。空欄またはデフォルト名「天禄」の場合はデフォルトのままです',
+    systemNameDescription: '左サイドバー上部のアイコン横と新規チャットのウェルカムメッセージに表示されるシステム名です。空欄またはデフォルト名「天禄」の場合はデフォルトのままです',
     systemNamePlaceholder: 'システム名を入力',
     resetName: 'デフォルトに戻す'
   },

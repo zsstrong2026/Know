@@ -37,6 +37,32 @@
           </t-popup>
         </template>
       </ChildAgentTabBar>
+      <t-popup v-model:visible="notifyOpen" trigger="click" placement="bottom-right"
+        :overlay-inner-style="{ padding: 0 }">
+        <button type="button" class="assistant-panel__action" :aria-label="t('assistant.notifySettings.title')"
+          :title="t('assistant.notifySettings.title')" @pointerdown.stop>
+          <t-icon name="setting" size="16px" />
+        </button>
+        <template #content>
+          <div class="assistant-notify">
+            <p class="assistant-notify__title">{{ t('assistant.notifySettings.title') }}</p>
+            <p class="assistant-notify__hint">{{ t('assistant.notifySettings.hint') }}</p>
+            <div v-for="cat in NOTIFICATION_CATEGORIES" :key="cat" class="assistant-notify__row">
+              <span>{{ t(`assistant.notifySettings.categories.${cat}`) }}</span>
+              <t-switch :value="prefs[cat]" :loading="saving[cat]" @change="(v: unknown) => toggle(cat, !!v)" />
+            </div>
+            <div class="assistant-notify__binding">
+              <span class="assistant-notify__state">
+                {{ bound ? t('assistant.binding.bound', { platform: platformText }) : t('assistant.binding.unbound') }}
+              </span>
+              <t-button size="small" variant="outline" @click="openBindingFromPanel">
+                {{ bound ? t('assistant.binding.manage') : t('assistant.binding.bind') }}
+              </t-button>
+            </div>
+            <p class="assistant-notify__hint">{{ t('assistant.notifySettings.wechatHint') }}</p>
+          </div>
+        </template>
+      </t-popup>
       <t-tooltip :content="t('assistant.newConversation')" placement="bottom">
         <button type="button" class="assistant-panel__action" :disabled="!assistant.sessionId || starting"
           :aria-label="t('assistant.newConversation')" @click="startNewConversation">
@@ -162,6 +188,7 @@
       </div>
     </div>
   </aside>
+  <AssistantBindingModal v-model:visible="bindingOpen" />
   </Teleport>
 </template>
 
@@ -178,6 +205,9 @@ import InputField from '@/components/Input-field.vue'
 import PanelResizeHandle from '@/components/PanelResizeHandle.vue'
 import ResourceIcon from '@/components/icons/ResourceIcon.vue'
 import AssistantContextMenu from './AssistantContextMenu.vue'
+import AssistantBindingModal from '@/components/AssistantBindingModal.vue'
+import { useIMAccountBinding } from '@/composables/useIMAccountBinding'
+import { useNotificationPrefs, NOTIFICATION_CATEGORIES } from '@/composables/useNotificationPrefs'
 import AssistantSelectionChip from './AssistantSelectionChip.vue'
 import AssistantAccessPicker from './AssistantAccessPicker.vue'
 import { createSessions, getSessionsList, getSession, type SessionSummary } from '@/api/chat'
@@ -205,6 +235,21 @@ const auth = useAuthStore()
 useAssistantDataChange(() => { void auth.refreshFromAuthMe() }, { areas: ['workspace'] })
 const conversationOwner = computed(() => `${auth.user?.id}:${auth.effectiveTenantId}`)
 const assistantName = computed(() => assistant.displayName || t('assistant.title'))
+
+// Myra 通知设置：三类主动通知开关 + 当前微信绑定状态入口（面板头部齿轮）。
+const notifyOpen = ref(false)
+const bindingOpen = ref(false)
+const { prefs, saving, load: loadNotifyPrefs, toggle } = useNotificationPrefs()
+const { bound, platformText, ensureLoaded } = useIMAccountBinding()
+watch(notifyOpen, (open) => {
+  if (!open) return
+  void loadNotifyPrefs()
+  void ensureLoaded()
+})
+function openBindingFromPanel() {
+  notifyOpen.value = false
+  bindingOpen.value = true
+}
 
 // Below this the page would be too cramped beside a docked panel, so the
 // panel floats instead whatever the preference.
@@ -1019,6 +1064,55 @@ html.has-assistant-dock {
 
   .t-drawer--right:not(.t-drawer--attach):not(.chat-artifacts-drawer) {
     right: var(--assistant-dock-width);
+  }
+}
+</style>
+
+<style lang="less" scoped>
+// Myra 通知设置小面板（面板头部齿轮弹出）
+.assistant-notify {
+  width: 280px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &__title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--td-text-color-primary);
+  }
+
+  &__hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--td-text-color-placeholder);
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--td-text-color-primary);
+  }
+
+  &__binding {
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--td-component-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__state {
+    font-size: 12px;
+    color: var(--td-text-color-secondary);
   }
 }
 </style>

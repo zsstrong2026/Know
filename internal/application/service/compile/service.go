@@ -532,6 +532,7 @@ func (s *Service) UpdateSpace(ctx context.Context, id string, req *types.UpdateC
 	if caller.Role != types.TenantRoleOwner && space.CreatedBy != caller.UserID {
 		return nil, compileForbidden("only the owner or creator can update the compile space")
 	}
+	autoApproveChanged := false
 	if req != nil {
 		if req.Name != nil {
 			name := strings.TrimSpace(*req.Name)
@@ -554,11 +555,21 @@ func (s *Service) UpdateSpace(ctx context.Context, id string, req *types.UpdateC
 			space.DefaultModelID = strings.TrimSpace(*req.DefaultModelID)
 		}
 		if req.AutoApproveEnabled != nil {
+			if space.AutoApproveEnabled != *req.AutoApproveEnabled {
+				autoApproveChanged = true
+			}
 			space.AutoApproveEnabled = *req.AutoApproveEnabled
 		}
 		if req.AutoApproveThreshold != nil {
+			// 自动通过开启期间锁定阈值，需先关闭开关再调整，避免运行中口径漂移。
+			if space.AutoApproveEnabled {
+				return nil, compileBadRequest("disable auto approve before changing threshold")
+			}
 			if err := validateAutoApproveThreshold(*req.AutoApproveThreshold); err != nil {
 				return nil, err
+			}
+			if space.AutoApproveThreshold != *req.AutoApproveThreshold {
+				autoApproveChanged = true
 			}
 			space.AutoApproveThreshold = *req.AutoApproveThreshold
 		}
@@ -568,6 +579,14 @@ func (s *Service) UpdateSpace(ctx context.Context, id string, req *types.UpdateC
 		return nil, err
 	}
 	s.logAudit(ctx, types.AuditActionCompileSpaceUpdated, space.ID, space.ID, nil)
+	// 自动通过开关开启或阈值变化时，回扫空间内已存在的待审实例，让配置变更立即生效。
+	if autoApproveChanged && space.AutoApproveEnabled {
+		approved, err := s.autoApprovePendingInstances(ctx, space)
+		if err != nil {
+			return nil, err
+		}
+		space.AutoApprovedCount = approved
+	}
 	return space, nil
 }
 
@@ -830,13 +849,13 @@ func (s *Service) CreateRun(ctx context.Context, spaceID string, req *types.Crea
 		return nil, err
 	}
 	run := &types.CompileRun{
-		ID:            uuid.NewString(),
-		TenantID:      compileTenantID(ctx),
-		SpaceID:       spaceID,
-		Type:          runType,
-		Template:      template,
-		Prompt:        req.Prompt,
-		InputSchema:   req.InputSchema,
+		ID:          uuid.NewString(),
+		TenantID:    compileTenantID(ctx),
+		SpaceID:     spaceID,
+		Type:        runType,
+		Template:    template,
+		Prompt:      req.Prompt,
+		InputSchema: req.InputSchema,
 		SourceSnapshot: mustJSON(types.CompileRunScope{
 			SourceIDs: sourceIDs,
 			SkillIDs:  skillIDs,

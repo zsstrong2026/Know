@@ -235,6 +235,10 @@ const (
 	NotificationAutomationFailed           = "automation.failed"
 	NotificationAutomationAwaitingApproval = "automation.awaiting_approval"
 	NotificationAutomationPaused           = "automation.paused"
+	// NotificationTodoReminder 是墨匣待办到期提醒的站内兜底。
+	NotificationTodoReminder = "todo.reminder"
+	// NotificationSOPAwaitingApproval 是 SOP 审批节点等待处理的站内兜底。
+	NotificationSOPAwaitingApproval = "sop.awaiting_approval"
 )
 
 // Notification is an in-app message for one user.

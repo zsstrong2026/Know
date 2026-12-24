@@ -165,8 +165,8 @@ const goReview = (issue: CompileQualityIssue) => emit('locate', issue)
             <span class="dsec__meta">{{ report.issue_total }} 条</span>
           </div>
           <div class="m-table-wrap">
-            <table class="m-table">
-              <thead><tr><th>实例</th><th>类型</th><th>问题</th><th style="width: 78px">操作</th></tr></thead>
+            <table class="m-table m-table--issues">
+              <thead><tr><th>实例</th><th>类型</th><th>问题</th><th>操作</th></tr></thead>
               <tbody>
                 <tr v-for="issue in report.issues" :key="`${issue.kind}-${issue.id}`">
                   <td class="m-name">{{ issue.name }}</td>

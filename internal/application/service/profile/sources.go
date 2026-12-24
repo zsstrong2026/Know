@@ -80,6 +80,8 @@ func (r *repoSources) InsightReportsSince(
 		}
 		out = append(out, InsightRef{
 			ID: rep.ID, ThemeID: th.ID, Title: rep.Title, At: rep.CreatedAt,
+			// 带上报告结论：只给标题时模型没有可提炼的素材。
+			Summary: insightReportSummary(rep.ContentJSON),
 		})
 	}
 	return out, nil

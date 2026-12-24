@@ -362,7 +362,7 @@ export default {
     attachmentStillProcessing: '附件 {name} 仍在解析，请稍候'
   },
   createChat: {
-    title: 'Hi，我是天禄，让你的知识触手可及',
+    title: 'Hi，我是{name}，欢迎来到你的蛋头岛',
     newSessionTitle: '新会话',
     openProject: '选择项目',
     clearProject: '取消绑定',

@@ -486,6 +486,7 @@ onUnmounted(() => {
               <th style="width: 190px">名称 / 类型</th>
               <th>属性</th>
               <th style="width: 92px">证据</th>
+              <th style="width: 68px">置信度</th>
               <th style="width: 96px">冲突</th>
               <th style="width: 78px">状态</th>
               <th style="width: 58px">操作</th>
@@ -518,6 +519,14 @@ onUnmounted(() => {
                 <div class="rt-meta">文档 {{ row.sourceRefs.length }}<br />切片 {{ row.chunkRefs.length }}</div>
               </td>
               <td>
+                <!-- 低置信度阈值与质量报告默认口径一致（0.85），低于阈值高亮提示 -->
+                <span
+                  class="rt-conf"
+                  :class="{ 'is-low': row.confidence < 0.85 }"
+                  :title="row.confidence < 0.85 ? '低置信度（低于 0.85）' : '当前置信度'"
+                >{{ row.confidence.toFixed(2) }}</span>
+              </td>
+              <td>
                 <span v-if="row.conflicts.length" class="pill pill--red"><i></i>冲突 {{ row.conflicts.length }}</span>
                 <span v-else-if="row.qualityFlags.length" class="pill pill--amber"><i></i>质量提示 {{ row.qualityFlags.length }}</span>
                 <span v-else class="src">—</span>
@@ -530,7 +539,7 @@ onUnmounted(() => {
               </td>
             </tr>
             <tr v-if="!loading && rows.length === 0">
-              <td :colspan="showWriteControls ? 7 : 6" style="text-align: center; padding: 26px; color: var(--muted)">
+              <td :colspan="showWriteControls ? 8 : 7" style="text-align: center; padding: 26px; color: var(--muted)">
                 {{ loading ? '加载中…' : props.readonly ? '暂无可查看的已发布实例' : '没有符合筛选条件的实例' }}
               </td>
             </tr>

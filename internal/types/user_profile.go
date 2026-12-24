@@ -65,16 +65,16 @@ type ProfileEvidence struct {
 
 // ProfileFacet 是一份结构化画像条目。
 type ProfileFacet struct {
-	ID         string `json:"id"          gorm:"type:varchar(36);primaryKey"`
-	TenantID   uint64 `json:"tenant_id"   gorm:"column:tenant_id;not null;index:idx_profile_owner,priority:1"`
-	OwnerID    string `json:"owner_id"    gorm:"column:owner_id;type:varchar(36);not null;index:idx_profile_owner,priority:2"`
-	Domain     string `json:"domain"      gorm:"column:domain;type:varchar(16);not null;index:idx_profile_owner,priority:3"`
-	Key        string `json:"key"         gorm:"column:facet_key;type:varchar(64);not null"`
+	ID       string `json:"id"          gorm:"type:varchar(36);primaryKey"`
+	TenantID uint64 `json:"tenant_id"   gorm:"column:tenant_id;not null;index:idx_profile_owner,priority:1"`
+	OwnerID  string `json:"owner_id"    gorm:"column:owner_id;type:varchar(36);not null;index:idx_profile_owner,priority:2"`
+	Domain   string `json:"domain"      gorm:"column:domain;type:varchar(16);not null;index:idx_profile_owner,priority:3"`
+	Key      string `json:"key"         gorm:"column:facet_key;type:varchar(64);not null"`
 	// Label 是自定义条目的名称（仅 custom.* 有值）；AI 采集条目留空，名称取自目录。
-	Label      string `json:"label"       gorm:"column:label;type:varchar(32);not null;default:''"`
-	Value      JSON   `json:"value"       gorm:"column:value_text;type:text;not null"`
-	Confidence float64 `json:"confidence" gorm:"not null;default:0"`
-	Status     string `json:"status"      gorm:"type:varchar(16);not null;default:'pending';index:idx_profile_owner,priority:4"`
+	Label      string            `json:"label"       gorm:"column:label;type:varchar(32);not null;default:''"`
+	Value      JSON              `json:"value"       gorm:"column:value_text;type:text;not null"`
+	Confidence float64           `json:"confidence" gorm:"not null;default:0"`
+	Status     string            `json:"status"      gorm:"type:varchar(16);not null;default:'pending';index:idx_profile_owner,priority:4"`
 	Evidence   []ProfileEvidence `json:"evidence" gorm:"column:evidence_json;type:jsonb;not null;serializer:json"`
 	// EvidenceFingerprint 是证据指针集合的稳定哈希；刷新时用来判断是否需要重算。
 	EvidenceFingerprint string     `json:"evidence_fingerprint" gorm:"column:evidence_fingerprint;type:varchar(64);not null;default:''"`

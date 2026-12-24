@@ -20,6 +20,8 @@ export interface CompileSpace {
   organization_name?: string
   source_count?: number
   asset_count?: number
+  /** 更新空间响应：本次自动通过回扫命中的实例数（仅 UpdateSpace 返回） */
+  auto_approved_count?: number
 }
 
 export interface CompileSpaceShare {

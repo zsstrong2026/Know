@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -771,6 +772,21 @@ func (s *userService) UpdateUserPreferences(
 			g.Status = status
 		}
 		merged.Gallery = g
+	}
+	if patch.NotificationPrefsPatch != nil {
+		// 通知开关按工作区隔离：写到当前租户那一条下，其他租户互不影响。
+		if tenantID, ok := types.TenantIDFromContext(ctx); ok && tenantID != 0 {
+			key := strconv.FormatUint(tenantID, 10)
+			if merged.NotificationPrefsByTenant == nil {
+				merged.NotificationPrefsByTenant = map[string]*types.NotificationPrefs{}
+			}
+			cur := merged.NotificationPrefsByTenant[key]
+			if cur == nil {
+				cur = &types.NotificationPrefs{}
+			}
+			cur.Apply(*patch.NotificationPrefsPatch)
+			merged.NotificationPrefsByTenant[key] = cur
+		}
 	}
 
 	user.Preferences = merged

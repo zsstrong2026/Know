@@ -73,11 +73,11 @@ const (
 	MeetingPhaseArchived   = "archived"   // 已归档只读
 
 	// 会议事件类型（只追加，作为状态机与审计的事实来源）
-	MeetingEventRoomCreated     = "room_created"
-	MeetingEventOpeningReady    = "opening_ready"
-	MeetingEventFlowConfirmed   = "flow_confirmed"
-	MeetingEventTurnStarted     = "turn_started"
-	MeetingEventTurnEnded       = "turn_ended"
+	MeetingEventRoomCreated   = "room_created"
+	MeetingEventOpeningReady  = "opening_ready"
+	MeetingEventFlowConfirmed = "flow_confirmed"
+	MeetingEventTurnStarted   = "turn_started"
+	MeetingEventTurnEnded     = "turn_ended"
 	// MeetingEventTurnFailed 本轮发言全部失败，讨论暂停等待用户重试
 	MeetingEventTurnFailed      = "turn_failed"
 	MeetingEventConsensus       = "consensus_reached"

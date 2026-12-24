@@ -48,7 +48,7 @@ func TestWorkbenchAIDatabasePatch_ValidateAcceptsThreeOps(t *testing.T) {
 
 func TestWorkbenchAIDatabasePatch_ValidateRejects(t *testing.T) {
 	cases := map[string]*WorkbenchAIDatabasePatch{
-		"空补丁": {},
+		"空补丁":   {},
 		"未知 op": {Ops: []WorkbenchAIDatabasePatchOp{{Op: "delete_column", Name: "x"}}},
 		"列类型不支持": {Ops: []WorkbenchAIDatabasePatchOp{
 			{Op: WorkbenchAIDatabaseOpAddProperty, Name: "附件", Type: "attachment"},

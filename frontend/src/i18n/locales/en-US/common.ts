@@ -21,7 +21,9 @@ export default {
       automation_succeeded: 'Automation finished',
       automation_failed: 'Automation failed',
       automation_awaiting_approval: 'Automation needs approval',
-      automation_paused: 'Automation paused'
+      automation_paused: 'Automation paused',
+      todo_reminder: 'To-do reminder',
+      sop_awaiting_approval: 'SOP approval pending'
     }
   },
   toolbox: {
@@ -499,7 +501,7 @@ export default {
     iconTooLarge: 'Image size cannot exceed 512KB',
     iconReadFailed: 'Failed to read the image, please try again',
     systemName: 'System Name',
-    systemNameDescription: 'The system name shown next to the icon at the top of the left sidebar. Leave empty or use the default name "天禄" to keep the default',
+    systemNameDescription: 'The system name shown next to the icon at the top of the left sidebar and in the new chat welcome message. Leave empty or use the default name "天禄" to keep the default',
     systemNamePlaceholder: 'Enter system name',
     resetName: 'Reset to Default'
   },

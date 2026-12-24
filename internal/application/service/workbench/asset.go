@@ -1,4 +1,4 @@
-﻿package workbench
+package workbench
 
 import (
 	"context"
@@ -61,10 +61,10 @@ var assetInlineImageTypes = map[string]bool{
 
 // 明确拒绝的类型：可执行文件与脚本。
 var assetBlockedTypes = map[string]bool{
-	"application/x-msdownload": true,
+	"application/x-msdownload":    true,
 	"application/x-msdos-program": true,
-	"application/x-sh":         true,
-	"application/x-executable": true,
+	"application/x-sh":            true,
+	"application/x-executable":    true,
 }
 
 // WithAssetStore 注入资产存储，返回自身便于链式装配。

@@ -12,6 +12,7 @@ import {
 } from '@/api/compile'
 import type {
   CompileEntity,
+  CompileGraphNode,
   CompileInstanceEvidence,
   CompileRelation,
   CompileSchema,
@@ -20,13 +21,14 @@ import {
   apiReviewStatus,
   findObjectDef,
   findRelationDef,
+  mapReviewState,
   normalizeEntity,
   normalizeRelation,
   propsToPairs,
   STATE_LABEL,
-  truncateText,
   type ReviewInstance,
 } from '../utils'
+import CompileAssetGraph from './CompileAssetGraph.vue'
 
 const props = defineProps<{
   visible: boolean
@@ -63,10 +65,10 @@ const evidence = ref<CompileInstanceEvidence | null>(null)
 const loadingEvidence = ref(false)
 const busy = ref(false)
 
-// 实体索引：关系端点展示、实例图谱邻居与切换审阅都依赖
+// 实体索引：关系端点展示与图谱切换审阅依赖
 const entityById = ref<Map<string, CompileEntity>>(new Map())
-const allRelations = ref<CompileRelation[]>([])
-const relationsLoaded = ref(false)
+// 图谱组件刷新令牌：弹窗内审阅/编辑后递增，触发图谱重新加载状态
+const graphRefreshToken = ref(0)
 
 interface QueueEntry {
   key: string
@@ -95,8 +97,6 @@ const displayProps = computed<Record<string, unknown>>(() => {
   return { ...base, ...draft }
 })
 
-const stateLabelOf = (state: string): string =>
-  STATE_LABEL[state as keyof typeof STATE_LABEL] || state
 const displayPairs = computed(() => propsToPairs(displayProps.value))
 const hasDraftSaved = computed(() => {
   const draft = current.value?.draftProperties
@@ -131,11 +131,15 @@ const endpointText = (which: 'from' | 'to'): string => {
   return entityId || '—'
 }
 
+// 低置信度阈值与质量报告 / 列表口径一致（0.85）
+const LOW_CONFIDENCE_THRESHOLD = 0.85
+const confidenceLow = computed(() => (current.value ? current.value.confidence < LOW_CONFIDENCE_THRESHOLD : false))
+const confidencePillClass = computed(() => (confidenceLow.value ? 'pill pill--amber' : 'pill'))
+
 const metaText = computed(() => {
   const inst = current.value
   if (!inst) return ''
   const parts = [
-    `置信度 ${inst.confidence.toFixed(2)}`,
     `文档 ${refs.value.length}`,
     `切片 ${chunks.value.length}`,
   ]
@@ -150,124 +154,6 @@ const stateLabel = computed(() => (current.value ? STATE_LABEL[current.value.sta
 const displayCode = computed(() => {
   const id = current.value?.id || ''
   return id ? id.replace(/-/g, '').slice(0, 6).toUpperCase() : '—'
-})
-
-/* ---------- 关系图谱数据 ---------- */
-const connectedRelations = computed(() => {
-  if (!current.value || current.value.kind !== 'entity') return []
-  return allRelations.value.filter(
-    (r) => r.source_entity_id === current.value!.id || r.target_entity_id === current.value!.id,
-  )
-})
-
-// 图谱布局：以当前对象为中心，环形排布邻居（与原型一致）
-interface GraphItem {
-  id: string
-  name: string
-  type: string
-  state: string
-  x: number
-  y: number
-  label: string
-}
-const graphModel = computed(() => {
-  const cx = 360
-  const cy = 190
-  const base = {
-    kind: 'entity' as 'entity' | 'relation',
-    fromText: '',
-    toText: '',
-    label: '',
-    stateLabel: '',
-    cx,
-    cy,
-    center: { x: cx - 85, y: cy - 26, name: '', sub: '' },
-    items: [] as GraphItem[],
-  }
-  const inst = current.value
-  if (!inst) return base
-  if (inst.kind === 'relation') {
-    return {
-      ...base,
-      kind: 'relation' as const,
-      fromText: truncateText(endpointText('from'), 12),
-      toText: truncateText(endpointText('to'), 12),
-      label: inst.type,
-      stateLabel: stateLabelOf(inst.state),
-    }
-  }
-  const map = new Map<string, { id: string; name: string; type: string; state: string; labels: string[] }>()
-  for (const rel of connectedRelations.value) {
-    const otherId =
-      rel.source_entity_id === inst.id ? rel.target_entity_id : rel.source_entity_id
-    if (!otherId) continue
-    const entity = entityById.value.get(otherId)
-    const otherName = entity?.name || rel.name || otherId
-    const otherType = entity?.entity_type || '实体'
-    const state = entity ? (entity.review_status === 'approved' ? 'passed' : entity.review_status) : 'pending'
-    if (!map.has(otherId)) {
-      map.set(otherId, { id: otherId, name: otherName, type: otherType, state, labels: [] })
-    }
-    map.get(otherId)!.labels.push(rel.relation_type || rel.label || rel.name)
-  }
-  const neighbors = Array.from(map.values()).slice(0, 8)
-  const rx = 246
-  const ry = 126
-  const items: GraphItem[] = neighbors.map((item, index) => {
-    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / Math.max(1, neighbors.length)
-    return {
-      id: item.id,
-      name: item.name,
-      type: item.type,
-      state: item.state,
-      x: cx + Math.cos(angle) * rx,
-      y: cy + Math.sin(angle) * ry,
-      label: truncateText(item.labels.join(' / '), 16),
-    }
-  })
-  return {
-    ...base,
-    kind: 'entity' as const,
-    center: {
-      x: cx - 85,
-      y: cy - 26,
-      name: truncateText(inst.name, 13),
-      sub: `当前审阅 · ${inst.type}`,
-    },
-    items,
-  }
-})
-
-const relationTableRows = computed(() => {
-  const inst = current.value
-  if (!inst) return []
-  if (inst.kind === 'relation' && inst.relation) {
-    return [
-      {
-        key: inst.relation.id,
-        relation: inst.relation.relation_type || inst.relation.name,
-        from: endpointText('from'),
-        to: endpointText('to'),
-        otherId: '',
-        otherName: inst.name,
-        state: inst.state,
-      },
-    ]
-  }
-  return connectedRelations.value.map((rel) => {
-    const otherId =
-      rel.source_entity_id === inst.id ? rel.target_entity_id : rel.source_entity_id
-    const other = entityById.value.get(otherId)
-    return {
-      key: rel.id,
-      relation: rel.relation_type || rel.label || rel.name,
-      from: entityById.value.get(rel.source_entity_id)?.name || rel.source_entity_id,
-      to: entityById.value.get(rel.target_entity_id)?.name || rel.target_entity_id,
-      otherId,
-      otherName: other?.name || otherId,
-      state: other ? (other.review_status === 'approved' ? 'passed' : other.review_status) : 'pending',
-    }
-  })
 })
 
 /* ---------- 数据加载 ---------- */
@@ -293,17 +179,6 @@ const loadEntityIndex = async () => {
     entityById.value = map
   } catch {
     entityById.value = new Map()
-  }
-}
-
-const loadRelationsForGraph = async () => {
-  if (!props.assetId || relationsLoaded.value) return
-  try {
-    const resp = await listCompileRelations(props.assetId, { page: 1, page_size: 200 })
-    allRelations.value = resp.items || []
-    relationsLoaded.value = true
-  } catch {
-    allRelations.value = []
   }
 }
 
@@ -353,8 +228,6 @@ const initFromProps = async () => {
   splitOpen.value = false
   splitName.value = ''
   evidence.value = null
-  relationsLoaded.value = false
-  allRelations.value = []
   await loadEntityIndex()
   await Promise.all([loadEvidence(), loadQueue(current.value)])
 }
@@ -365,10 +238,6 @@ watch(
     if (visible && props.instance) void initFromProps()
   },
 )
-
-watch(pane, (value) => {
-  if (value === 'graph' && current.value?.kind === 'entity') void loadRelationsForGraph()
-})
 
 /* ---------- 队列切换 ---------- */
 const switchToInstance = async (inst: ReviewInstance) => {
@@ -382,6 +251,10 @@ const switchToInstance = async (inst: ReviewInstance) => {
   await Promise.all([loadEvidence(), loadQueue(current.value)])
   const body = document.querySelector('#reviewModal .rm__body')
   if (body) body.scrollTop = 0
+  // 切换实例后三栏各自回到顶部，避免停留在上一条的阅读位置
+  document.querySelectorAll('#reviewModal .rm-a__col').forEach((el) => {
+    el.scrollTop = 0
+  })
 }
 
 const stepQueue = async (delta: number) => {
@@ -404,13 +277,25 @@ const onQueueSelect = async (event: Event) => {
   await switchToInstance(entry.instance)
 }
 
-const switchToNeighbor = async (entityId: string) => {
-  const entity = entityById.value.get(entityId)
-  if (!entity) {
-    MessagePlugin.info('该实例不在已加载的实例索引中，请回到列表查看')
-    return
+// 图谱节点切换审阅：优先复用已加载实体索引中的草稿与证据信息
+const onGraphSelect = async (node: CompileGraphNode) => {
+  const cached = entityById.value.get(node.id)
+  const inst: ReviewInstance = {
+    id: node.id,
+    kind: 'entity',
+    name: node.name || '未命名实体',
+    type: node.entity_type || '未分类',
+    label: node.label || '',
+    confidence: Number(node.confidence ?? 0),
+    state: mapReviewState(node.review_status),
+    properties: node.properties || {},
+    draftProperties: cached?.draft_properties || null,
+    sourceRefs: cached?.source_refs || [],
+    chunkRefs: cached?.chunk_refs || [],
+    conflicts: cached?.conflicts || [],
+    qualityFlags: node.quality_flags || [],
   }
-  await switchToInstance(normalizeEntity(entity))
+  await switchToInstance(inst)
 }
 
 /* ---------- 属性编辑 / 拆分 / 通过驳回 ---------- */
@@ -455,6 +340,7 @@ const saveDraft = async () => {
     editing.value = false
     draftRows.value = []
     MessagePlugin.success('属性草稿已保存（待审阅），请继续通过或驳回')
+    graphRefreshToken.value += 1
     emit('changed')
     await Promise.all([loadEvidence(), loadQueue(current.value)])
   } catch (e: any) {
@@ -494,6 +380,7 @@ const confirmSplit = async () => {
     splitOpen.value = false
     splitName.value = ''
     MessagePlugin.success(`已拆分出新实体「${resp.entity.name}」，可在关系实例中迁移端点（新实体已加入待审阅）`)
+    graphRefreshToken.value += 1
     emit('changed')
     await loadQueue(current.value)
   } catch (e: any) {
@@ -511,6 +398,9 @@ const setVerdict = async (state: 'passed' | 'rejected') => {
     return
   }
   busy.value = true
+  // 记录当前实例在待审队列中的位置，审阅后据此定位下一个待审阅实例
+  const reviewedKey = `${inst.kind}:${inst.id}`
+  const reviewedIndex = queue.value.findIndex((entry) => entry.key === reviewedKey)
   try {
     const resp = await reviewCompileInstances(props.assetId, {
       kind: inst.kind,
@@ -528,8 +418,19 @@ const setVerdict = async (state: 'passed' | 'rejected') => {
       draftRows.value = []
     }
     MessagePlugin.success(state === 'passed' ? `已通过：${inst.name}` : `已驳回：${inst.name}`)
+    graphRefreshToken.value += 1
     emit('changed')
-    await Promise.all([loadEvidence(), loadQueue(current.value)])
+    // 重新拉取待审队列（当前实例已移出 pending），自动切换到下一条待审阅实例
+    await loadQueue(null)
+    const nextList = queue.value
+    if (nextList.length) {
+      // 原位置即“下一条”；若已到队尾则回到队首，形成连续审阅循环
+      const nextIndex = reviewedIndex >= 0 ? reviewedIndex % nextList.length : 0
+      await switchToInstance(nextList[nextIndex].instance)
+      return
+    }
+    // 没有更多待审阅实例：保留当前实例并刷新证据
+    await loadEvidence()
   } catch (e: any) {
     MessagePlugin.error(e?.message || '审阅失败')
   } finally {
@@ -565,6 +466,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             <h3 class="rm__title">{{ current.name }}</h3>
             <span class="pill pill--mute"><i></i>{{ current.kind === 'relation' ? '关系' : '实体' }}</span>
             <span class="pill"><i></i>{{ current.type }}</span>
+            <span
+              :class="confidencePillClass"
+              :title="confidenceLow ? `低置信度（低于 ${LOW_CONFIDENCE_THRESHOLD}）` : '当前置信度'"
+            >
+              <i></i>置信度 {{ current.confidence.toFixed(2) }}
+            </span>
             <span :class="statePillClass"><i></i>{{ stateLabel }}</span>
           </div>
           <div class="rm__meta">{{ metaText }}</div>
@@ -594,15 +501,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           <button type="button" :class="{ 'is-on': pane === 'graph' }" @click="pane = 'graph'">实例关系图谱</button>
         </div>
         <span class="rm__tab-hint">
-          {{ pane === 'graph' ? '查看当前审阅对象通过关系实例关联到的其他实例，点击节点或行可切换审阅' : '查看实例属性与证据切片，在底部给出通过或驳回结论' }}
+          {{ pane === 'graph' ? '查看当前实例资产的关系图谱，点击节点或关系查看详情，双击节点或点击「审阅该实例」可切换审阅' : '查看实例属性与证据切片，在底部给出通过或驳回结论' }}
         </span>
       </div>
 
-      <div class="rm__body">
-        <!-- 审阅详情 -->
-        <div v-if="pane === 'detail'" class="rm-pane">
-          <div class="rm-grid">
-            <div class="rm-col">
+      <div class="rm__body" :class="{ 'rm__body--a': pane === 'detail' }">
+        <!-- 审阅详情：三栏固定分区（左：属性 + Schema ｜ 中：证据切片 ｜ 右：冲突 + 来源），各栏独立滚动 -->
+        <div v-if="pane === 'detail'" class="rm-pane rm-pane--a">
+          <div class="rm-a">
+            <div class="rm-a__col">
               <section v-if="current.kind === 'relation'" class="rm-sec">
                 <div class="rm-sec__head"><span class="notes-k">Endpoints</span><b>关系端点</b></div>
                 <div class="rp-table-wrap">
@@ -707,15 +614,27 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
               </section>
             </div>
 
-            <div class="rm-col">
+            <div class="rm-a__col">
               <section class="rm-sec">
-                <div class="rm-sec__head"><span class="notes-k">Source Refs</span><b>来源引用</b><span class="rm-sec__hint">{{ refs.length }} 条</span></div>
-                <div class="ev-refs">
-                  <span v-for="(ref, index) in refs" :key="`${ref}-${index}`" class="ev-ref"><i></i>{{ ref }}</span>
-                  <span v-if="refs.length === 0" class="rp-muted">无来源引用</span>
+                <div class="rm-sec__head">
+                  <span class="notes-k">Evidence</span><b>证据切片</b>
+                  <span class="rm-sec__hint">{{ loadingEvidence ? '加载中…' : `共 ${chunks.length} 段` }}</span>
                 </div>
+                <div v-if="chunks.length">
+                  <div v-for="chunk in chunks" :key="chunk.chunk_id" class="rp-ev">
+                    <div class="rp-ev__head">
+                      来源：<b>{{ chunk.knowledge_title || chunk.wiki_slug || chunk.chunk_id }}</b>
+                      <template v-if="chunk.source === 'wiki' && chunk.wiki_version"> · wiki@v{{ chunk.wiki_version }}</template>
+                      <template v-else-if="chunk.start_at !== undefined && chunk.end_at !== undefined"> · 位置 {{ chunk.start_at }}–{{ chunk.end_at }}</template>
+                    </div>
+                    <div class="rp-ev__body">{{ chunk.content }}</div>
+                  </div>
+                </div>
+                <div v-else class="rp-muted">{{ loadingEvidence ? '加载证据中…' : '（无证据切片）' }}</div>
               </section>
+            </div>
 
+            <div class="rm-a__col">
               <section class="rm-sec">
                 <div class="rm-sec__head">
                   <span class="notes-k">Conflicts</span><b>冲突对比</b>
@@ -744,112 +663,24 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
               </section>
 
               <section class="rm-sec">
-                <div class="rm-sec__head">
-                  <span class="notes-k">Evidence</span><b>证据切片</b>
-                  <span class="rm-sec__hint">{{ loadingEvidence ? '加载中…' : `共 ${chunks.length} 段` }}</span>
+                <div class="rm-sec__head"><span class="notes-k">Source Refs</span><b>来源引用</b><span class="rm-sec__hint">{{ refs.length }} 条</span></div>
+                <div class="ev-refs">
+                  <span v-for="(ref, index) in refs" :key="`${ref}-${index}`" class="ev-ref"><i></i>{{ ref }}</span>
+                  <span v-if="refs.length === 0" class="rp-muted">无来源引用</span>
                 </div>
-                <div v-if="chunks.length">
-                  <div v-for="chunk in chunks" :key="chunk.chunk_id" class="rp-ev">
-                    <div class="rp-ev__head">
-                      来源：<b>{{ chunk.knowledge_title || chunk.wiki_slug || chunk.chunk_id }}</b>
-                      <template v-if="chunk.source === 'wiki' && chunk.wiki_version"> · wiki@v{{ chunk.wiki_version }}</template>
-                      <template v-else-if="chunk.start_at !== undefined && chunk.end_at !== undefined"> · 位置 {{ chunk.start_at }}–{{ chunk.end_at }}</template>
-                    </div>
-                    <div class="rp-ev__body">{{ chunk.content }}</div>
-                  </div>
-                </div>
-                <div v-else class="rp-muted">{{ loadingEvidence ? '加载证据中…' : '（无证据切片）' }}</div>
               </section>
             </div>
           </div>
         </div>
 
-        <!-- 实例关系图谱 -->
-        <div v-else class="rm-pane">
-          <div class="rm-graph">
-            <div class="graph-wrap rm-graph__canvas">
-              <svg viewBox="0 0 720 380" role="img" aria-label="当前审阅对象的实例关系图谱">
-                <template v-if="graphModel?.kind === 'relation'">
-                  <line class="g-edge is-hi" x1="200" y1="190" x2="520" y2="190" />
-                  <text class="rm-edge-label" x="360" y="178" text-anchor="middle">{{ graphModel.label }}</text>
-                  <g class="g-node rm-node rm-node--center">
-                    <rect x="60" y="160" width="150" height="60" rx="12" />
-                    <text x="74" y="184">{{ graphModel.fromText }}</text>
-                    <text class="sub" x="74" y="202">起点对象</text>
-                  </g>
-                  <g class="g-node rm-node rm-node--center">
-                    <rect x="510" y="160" width="150" height="60" rx="12" />
-                    <text x="524" y="184">{{ graphModel.toText }}</text>
-                    <text class="sub" x="524" y="202">终点对象</text>
-                  </g>
-                  <text class="rm-edge-label" x="360" y="236" text-anchor="middle">关系实例：{{ graphModel.label }} · {{ graphModel.stateLabel }}</text>
-                </template>
-                <template v-else-if="graphModel">
-                  <template v-if="graphModel.items.length === 0">
-                    <g class="g-node rm-node rm-node--center">
-                      <rect :x="graphModel.center.x" :y="graphModel.center.y" width="170" height="52" rx="12" />
-                      <text :x="graphModel.center.x + 12" :y="graphModel.center.y + 23">{{ graphModel.center.name }}</text>
-                      <text class="sub" :x="graphModel.center.x + 12" :y="graphModel.center.y + 40">{{ graphModel.center.sub }}</text>
-                    </g>
-                    <text class="rm-edge-label" :x="graphModel.cx" :y="graphModel.cy + 64" text-anchor="middle">暂无关联实例关系</text>
-                  </template>
-                  <template v-else>
-                    <template v-for="item in graphModel.items" :key="`edge-${item.id}`">
-                      <line class="g-edge is-hi" :x1="graphModel.cx" :y1="graphModel.cy" :x2="item.x" :y2="item.y" />
-                      <text class="rm-edge-label" :x="(graphModel.cx + item.x) / 2" :y="(graphModel.cy + item.y) / 2 - 6" text-anchor="middle">{{ item.label }}</text>
-                    </template>
-                    <g
-                      v-for="item in graphModel.items"
-                      :key="`node-${item.id}`"
-                      class="g-node rm-node"
-                      @click="switchToNeighbor(item.id)"
-                    >
-                      <rect :x="item.x - 71" :y="item.y - 22" width="142" height="44" rx="10" />
-                      <text :x="item.x - 61" :y="item.y - 2">{{ truncateText(item.name, 11) }}</text>
-                      <text class="sub" :x="item.x - 61" :y="item.y + 13">
-                        {{ truncateText(item.type, 8) }} · {{ stateLabelOf(item.state) }}
-                      </text>
-                      <circle v-if="item.state === 'pending'" :cx="item.x + 61" :cy="item.y - 12" r="3.5" fill="var(--amber)" />
-                    </g>
-                    <g class="g-node rm-node rm-node--center">
-                      <rect x="275" y="164" width="170" height="52" rx="12" />
-                      <text x="287" y="193">{{ graphModel.center.name }}</text>
-                      <text class="sub" x="287" y="210">{{ graphModel.center.sub }}</text>
-                    </g>
-                  </template>
-                </template>
-              </svg>
-            </div>
-            <div class="g-legend">
-              <span><i style="background: var(--moss)"></i>当前审阅对象</span>
-              <span><i style="background: var(--amber)"></i>待审阅邻居</span>
-              <span>点击邻居节点可切换到该实例审阅；关系标签来自关系实例</span>
-            </div>
-          </div>
-          <div class="rm-graph-rel">
-            <div class="notes-k">Relations · 与当前对象相关的实例关系</div>
-            <div class="rp-table-wrap">
-              <table class="rp-table">
-                <thead><tr><th>关系</th><th>起点 → 终点</th><th>关联实例</th><th style="width: 96px">状态</th></tr></thead>
-                <tbody>
-                  <tr
-                    v-for="row in relationTableRows"
-                    :key="row.key"
-                    :style="row.otherId ? 'cursor:pointer' : ''"
-                    @click="row.otherId && switchToNeighbor(row.otherId)"
-                  >
-                    <td>{{ row.relation }}</td>
-                    <td>{{ row.from }} <span class="rel-arrow">→</span> {{ row.to }}</td>
-                    <td>{{ row.otherName }}</td>
-                    <td><span :class="STATE_PILL[row.state] || 'pill'"><i></i>{{ stateLabelOf(row.state) }}</span></td>
-                  </tr>
-                  <tr v-if="relationTableRows.length === 0">
-                    <td colspan="4" class="rp-muted" style="text-align: center">暂无关联关系</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+        <!-- 实例关系图谱：直接复用资产图谱组件（力导向布局 / 缩放平移 / 节点关系详情） -->
+        <div v-else class="rm-pane rm-graph-reuse">
+          <CompileAssetGraph
+            :asset-id="props.assetId"
+            :readonly="props.readonly"
+            :refresh-token="graphRefreshToken"
+            @select="onGraphSelect"
+          />
         </div>
       </div>
 
@@ -885,5 +716,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 <style scoped>
 .erp-none {
   display: none;
+}
+
+/* 弹窗内复用图谱组件：画布降低高度，避免在固定高度弹窗内过多滚动 */
+.rm-graph-reuse :deep(.graph-wrap.cg-canvas),
+.rm-graph-reuse :deep(.cg-canvas .cg-svg) {
+  height: 460px;
 }
 </style>

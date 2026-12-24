@@ -10,8 +10,8 @@
         </div>
         <div class="dialogue-answers">
             <div class="dialogue-title" style="--wails-draggable: drag">
-                <TextType as="span" :text="$t('createChat.title')" :typing-speed="70" :initial-delay="260"
-                    :pause-duration="3200" :deleting-speed="26" type-effect="fade" cursor-style="bar"
+                <TextType as="span" :text="welcomeTitle" :typing-speed="70" :initial-delay="260"
+                    :pause-duration="3200" :deleting-speed="26" type-effect="fade" :show-cursor="false"
                     :mistakes="0" :loop="false" style="--wails-draggable: drag" />
             </div>
             <!-- 推荐问题 -->
@@ -108,6 +108,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import KnowledgeBaseEditorModal from '@/views/knowledge/KnowledgeBaseEditorModal.vue';
 import { useKnowledgeBaseCreationNavigation } from '@/hooks/useKnowledgeBaseCreationNavigation';
+import { useBranding } from '@/composables/useBranding';
 
 const router = useRouter();
 const route = useRoute();
@@ -124,6 +125,9 @@ const uiStore = useUIStore();
 const deploymentCapabilities = useDeploymentCapabilitiesStore();
 const { t } = useI18n();
 const { navigateToKnowledgeBaseList } = useKnowledgeBaseCreationNavigation();
+// 欢迎词中的助手名称跟随「通用设置 - 系统名称」，未自定义时回退默认名称
+const { systemName } = useBranding();
+const welcomeTitle = computed(() => t('createChat.title', { name: systemName.value }));
 
 const hostSandboxEnabled = computed(() =>
     shouldRenderHostProjectSettings(deploymentCapabilities.isSupported('settings.sandbox.host')),

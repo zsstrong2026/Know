@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
@@ -49,11 +49,20 @@ type TodoPusher interface {
 	PushReminderWithRef(ctx context.Context, tenantID uint64, platform, imUserID, text string, ref types.PushRef) error
 }
 
+// TodoNotifications 是站内兜底与通知偏好所需的窄接口
+// （真实实现 = notificationprefs.Service）。
+type TodoNotifications interface {
+	Enabled(ctx context.Context, tenantID uint64, userID string, category types.NotificationCategory) bool
+	NotifyOnce(ctx context.Context, n *types.Notification)
+}
+
 // TodoReminderDeps 是一次提醒调度需要的全部依赖。
 type TodoReminderDeps struct {
 	Todo     interfaces.WorkbenchTodoRepository
 	Bindings interfaces.IMBindingRepository
 	Pusher   TodoPusher
+	// Notifications 可选：未注入时保持旧行为（没有绑定就跳过，不落站内）。
+	Notifications TodoNotifications
 }
 
 // RunTodoReminders 扫描一批到期镜像并推送提醒。
@@ -92,14 +101,21 @@ func (s *AIService) RunTodoReminders(ctx context.Context, now time.Time) error {
 		if row.RemindAt.IsZero() {
 			continue
 		}
-		// 未绑定就没有收件箱：静默跳过，不计数，等用户绑定后自然生效。
+		// 用户关闭了待办提醒：仍认领名额（让这条到期行退出队列，避免占住批量窗口），
+		// 但不落站内通知、也不发微信。
+		enabled := deps.Notifications == nil ||
+			deps.Notifications.Enabled(ctx, row.TenantID, row.OwnerID, types.NotificationCategoryTodoReminder)
+		// 个人微信绑定只决定是否额外发一条微信；没有绑定时仍由站内通知兜底。
 		binding, err := deps.Bindings.FindActiveBindingByUser(ctx, row.TenantID, row.OwnerID)
 		if err != nil {
 			logger.Warnf(ctx, "workbench todo reminder: lookup binding failed: tenant=%d owner=%s mirror=%s err=%v",
 				row.TenantID, row.OwnerID, row.ID, err)
-			continue
+			binding = nil
 		}
-		if binding == nil || strings.TrimSpace(binding.Platform) == "" || strings.TrimSpace(binding.IMUserID) == "" {
+		hasInbox := binding != nil &&
+			strings.TrimSpace(binding.Platform) != "" && strings.TrimSpace(binding.IMUserID) != ""
+		// 兼容未接线站内兜底的部署形态：没有绑定且没有站内通道时保持旧行为（跳过、不认领）。
+		if !hasInbox && deps.Notifications == nil {
 			continue
 		}
 
@@ -113,6 +129,21 @@ func (s *AIService) RunTodoReminders(ctx context.Context, now time.Time) error {
 		}
 		if !won {
 			// 别的副本已经认领（或计数已变）：不重复推。
+			continue
+		}
+		if !enabled {
+			// 用户关闭了待办提醒：本轮静默消费掉这次提醒，不落库也不推送。
+			continue
+		}
+		if deps.Notifications != nil {
+			deps.Notifications.NotifyOnce(ctx, &types.Notification{
+				TenantID: row.TenantID, UserID: row.OwnerID,
+				Kind: types.NotificationTodoReminder, Title: "待办提醒", Body: text,
+				Link: "/platform/assistant/overview", SourceType: "todo_mirror", SourceID: row.ID,
+			})
+		}
+		if !hasInbox {
+			// 没有个人微信绑定：站内已兜底，认领名额保留，不再每轮重推。
 			continue
 		}
 		ref := types.PushRef{SourceType: "todo_mirror", SourceID: row.ID}

@@ -1584,6 +1584,16 @@ export default {
       "pending": "Verifying {time}",
       "bound": "Connected {platform}"
     },
+    "notifySettings": {
+      "title": "Notification settings",
+      "hint": "Choose which reminders you receive. Turning one off stops both WeChat pushes and in-app notifications for that category.",
+      "categories": {
+        "todo_reminder": "To-do due reminders",
+        "sop_approval": "SOP approval reminders",
+        "automation_approval": "Automation approval reminders"
+      },
+      "wechatHint": "WeChat is an extra delivery channel: reminders still appear in in-app notifications when WeChat is not connected."
+    },
     "overview": {
       "portraitTitle": "How it sees you",
       "summaryHint": "From memory · insight · 30-day activity",
@@ -4665,6 +4675,7 @@ export default {
     "createFailed": "作成に失敗しました",
     "pending": "保留",
     "solution": "案",
+    "viewSolution": "案 v{v} を表示",
     "generateSolution": "案を生成",
     "artifacts": "過去の成果物",
     "inlineArtifacts": "会議の成果物",

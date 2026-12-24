@@ -9,6 +9,61 @@ import (
 	"gorm.io/gorm"
 )
 
+// NotificationCategory 是用户可自行开关的主动通知分类。
+type NotificationCategory string
+
+const (
+	// NotificationCategoryTodoReminder 墨匣待办到期提醒。
+	NotificationCategoryTodoReminder NotificationCategory = "todo_reminder"
+	// NotificationCategorySOPApproval SOP 节点等待审批的提醒。
+	NotificationCategorySOPApproval NotificationCategory = "sop_approval"
+	// NotificationCategoryAutomationApproval 自动化运行等待审批的提醒。
+	NotificationCategoryAutomationApproval NotificationCategory = "automation_approval"
+)
+
+// NotificationPrefs 是单个用户在同一工作区内的通知分类开关。
+// 指针字段区分「没设置」与「显式关闭」；nil 一律视为开启。
+type NotificationPrefs struct {
+	TodoReminder       *bool `json:"todo_reminder,omitempty"`
+	SOPApproval        *bool `json:"sop_approval,omitempty"`
+	AutomationApproval *bool `json:"automation_approval,omitempty"`
+}
+
+// IsEnabled 返回分类是否开启；未设置该分类时默认开启。
+func (p *NotificationPrefs) IsEnabled(category NotificationCategory) bool {
+	if p == nil {
+		return true
+	}
+	var v *bool
+	switch category {
+	case NotificationCategoryTodoReminder:
+		v = p.TodoReminder
+	case NotificationCategorySOPApproval:
+		v = p.SOPApproval
+	case NotificationCategoryAutomationApproval:
+		v = p.AutomationApproval
+	default:
+		return true
+	}
+	return v == nil || *v
+}
+
+// Apply 按 PATCH 语义合并：只覆盖调用方显式给出的分类开关。
+func (p *NotificationPrefs) Apply(patch NotificationPrefs) {
+	if patch.TodoReminder != nil {
+		v := *patch.TodoReminder
+		p.TodoReminder = &v
+	}
+	if patch.SOPApproval != nil {
+		v := *patch.SOPApproval
+		p.SOPApproval = &v
+	}
+	if patch.AutomationApproval != nil {
+		v := *patch.AutomationApproval
+		p.AutomationApproval = &v
+	}
+}
+
 // UserPreferences holds per-user preferences persisted server-side
 // so they sync across devices/browsers. Fields are pointers so we can
 // distinguish "client didn't send this key" (leave existing value alone)
@@ -57,6 +112,15 @@ type UserPreferences struct {
 	// gallery renders the same activation state on every device. Nil = the
 	// user never touched the gallery controls (mode defaults to "all").
 	Gallery *GalleryUserPrefs `json:"gallery,omitempty"`
+
+	// NotificationPrefsByTenant 按工作区隔离的主动通知分类开关：
+	// key 是租户 id（字符串，JSON 对象的键只能是 string），value 是该工作区下
+	// 三类的开关。某工作区没有键 = 该工作区全部开启。
+	NotificationPrefsByTenant map[string]*NotificationPrefs `json:"notification_prefs,omitempty"`
+
+	// NotificationPrefsPatch 仅作为 PATCH 入参使用（不持久化）：handler 把请求体里的
+	// notification_prefs 填进来，UpdateUserPreferences 按当前工作区合并进上面的 map。
+	NotificationPrefsPatch *NotificationPrefs `json:"-"`
 }
 
 // GalleryUserPrefs is the user-tier slice of the gallery configuration. The

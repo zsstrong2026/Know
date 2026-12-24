@@ -21,7 +21,9 @@ export default {
       automation_succeeded: '自動化已完成',
       automation_failed: '自動化失敗',
       automation_awaiting_approval: '自動化等待審批',
-      automation_paused: '自動化已暫停'
+      automation_paused: '自動化已暫停',
+      todo_reminder: '待辦提醒',
+      sop_awaiting_approval: 'SOP 待審批'
     }
   },
   toolbox: {
@@ -242,7 +244,7 @@ export default {
     iconTooLarge: '圖片大小不能超過 512KB',
     iconReadFailed: '讀取圖片失敗，請重試',
     systemName: '系統名稱',
-    systemNameDescription: '顯示在左側導覽頂部圖示旁的系統名稱，留空或使用預設名稱「天祿」時保持預設',
+    systemNameDescription: '顯示在左側導覽頂部圖示旁和對話歡迎詞中的系統名稱，留空或使用預設名稱「天祿」時保持預設',
     systemNamePlaceholder: '請輸入系統名稱',
     resetName: '恢復預設'
   },

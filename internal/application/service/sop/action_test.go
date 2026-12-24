@@ -36,8 +36,8 @@ func newActionTestDB(t *testing.T) *gorm.DB {
 
 func actionReq(run *types.SopRun, action *types.SopNodeAction, ws, inputs string) engine.ActionRequest {
 	return engine.ActionRequest{
-		Run: run,
-		Node: &types.SopNode{ID: "act", Name: "动作", Type: types.SopNodeTypeAction, Action: action},
+		Run:           run,
+		Node:          &types.SopNode{ID: "act", Name: "动作", Type: types.SopNodeTypeAction, Action: action},
 		WorkspaceRoot: ws, InputsDir: inputs,
 	}
 }
@@ -130,7 +130,7 @@ func TestActionNotifyRendersInput(t *testing.T) {
 	// 未配置收件人时通知创建者
 	n.got = nil
 	out, err = svc.ExecuteAction(context.Background(), actionReq(run, &types.SopNodeAction{
-		Type: types.SopActionTypeNotify,
+		Type:   types.SopActionTypeNotify,
 		Notify: &types.SopActionNotify{Title: "默认通知", Channel: "inapp"},
 	}, t.TempDir(), ""))
 	require.NoError(t, err)
@@ -166,7 +166,7 @@ func TestActionKBIngestReadsUpstreamFile(t *testing.T) {
 
 	// 文件不存在按动作失败（rework）返回，带原因
 	out, err = svc.ExecuteAction(context.Background(), actionReq(run, &types.SopNodeAction{
-		Type: types.SopActionTypeKBIngest,
+		Type:     types.SopActionTypeKBIngest,
 		KBIngest: &types.SopActionKBIngest{KBID: "kb-1", File: "missing.md"},
 	}, ws, inputsDir))
 	require.NoError(t, err)

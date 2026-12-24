@@ -1663,22 +1663,39 @@ watch(keyword, () => { collapsedKbSections.value = new Set() })
   flex-shrink: 0;
 }
 
+// 与相邻「排序 / 新建知识库」按钮同尺寸同字重，图标与 hover 用品牌色区分编译入口
 .header-compile-btn {
-  height: 28px;
-  padding: 0 10px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
-  background: var(--td-bg-color-secondarycontainer);
+  gap: 6px;
+  font-size: var(--app-text-md);
+  font-weight: 400;
+  color: var(--td-text-color-primary);
+  background: var(--td-bg-color-container);
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-sm);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--td-bg-color-container) 72%, transparent);
+  box-shadow: none;
+  cursor: pointer;
+  transition: color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease,
+    border-color var(--app-motion-fast) ease;
+
+  :deep(.t-icon) {
+    color: var(--td-brand-color);
+    flex-shrink: 0;
+  }
 
   &:hover {
-    color: var(--td-text-color-primary);
-    border-color: var(--td-component-stroke);
+    color: var(--td-brand-color);
+    background: color-mix(in srgb, var(--td-brand-color) 6%, var(--td-bg-color-container));
+    border-color: color-mix(in srgb, var(--td-brand-color) 40%, var(--td-component-stroke));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--td-brand-color);
+    outline-offset: 2px;
   }
 }
 

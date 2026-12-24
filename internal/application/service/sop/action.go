@@ -35,8 +35,8 @@ type ActionDeps struct {
 	Notify      interface {
 		Notify(ctx context.Context, n *types.Notification)
 	}
-	Push     IPusher
-	Bindings interfaces.IMBindingRepository
+	Push      IPusher
+	Bindings  interfaces.IMBindingRepository
 	Knowledge interface {
 		CreateKnowledgeFromManual(
 			ctx context.Context, kbID string, payload *types.ManualKnowledgePayload, channel string,

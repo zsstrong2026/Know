@@ -21,7 +21,9 @@ export default {
       automation_succeeded: '자동화 완료',
       automation_failed: '자동화 실패',
       automation_awaiting_approval: '자동화 승인 필요',
-      automation_paused: '자동화 일시 중지'
+      automation_paused: '자동화 일시 중지',
+      todo_reminder: '할 일 알림',
+      sop_awaiting_approval: 'SOP 승인 대기'
     }
   },
   toolbox: {
@@ -242,7 +244,7 @@ export default {
     iconTooLarge: '이미지 크기는 512KB를 초과할 수 없습니다',
     iconReadFailed: '이미지를 읽지 못했습니다. 다시 시도해 주세요',
     systemName: '시스템 이름',
-    systemNameDescription: '왼쪽 사이드바 상단 아이콘 옆에 표시되는 시스템 이름입니다. 비워 두거나 기본 이름 "天禄"을 사용하면 기본값이 유지됩니다',
+    systemNameDescription: '왼쪽 사이드바 상단 아이콘 옆과 새 대화 환영 메시지에 표시되는 시스템 이름입니다. 비워 두거나 기본 이름 "天禄"을 사용하면 기본값이 유지됩니다',
     systemNamePlaceholder: '시스템 이름을 입력하세요',
     resetName: '기본값으로 복원'
   },

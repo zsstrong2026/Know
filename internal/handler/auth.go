@@ -715,6 +715,9 @@ type updateMyPreferencesRequest struct {
 	// login, not here. Nil = field omitted from the PATCH and stays
 	// untouched.
 	LastActiveTenantID *uint64 `json:"last_active_tenant_id"`
+	// NotificationPrefs 是当前工作区的通知分类开关（待办 / SOP 审批 / 自动化待审批）。
+	// 只覆盖请求体里出现的键，其余保持原值。
+	NotificationPrefs *types.NotificationPrefs `json:"notification_prefs"`
 }
 
 // UpdateMyPreferences godoc
@@ -750,6 +753,7 @@ func (h *AuthHandler) UpdateMyPreferences(c *gin.Context) {
 	patch := types.UserPreferences{
 		LastActiveTenantID:        req.LastActiveTenantID,
 		BrowserSearchInstructions: req.BrowserSearchInstructions,
+		NotificationPrefsPatch:    req.NotificationPrefs,
 	}
 	prefs, err := h.userService.UpdateUserPreferences(ctx, user.ID, patch)
 	if err != nil {

@@ -14,8 +14,8 @@ import (
 // 而 ModelService 的 ListModels/GetChatModel 依赖 ctx 里的 tenantID。
 // 这里在每次调用时把 state 带来的 tenantID 注入 ctx，再解析默认模型。
 type tenantModel struct {
-	models    interfaces.ModelService
-	tenantID  uint64
+	models   interfaces.ModelService
+	tenantID uint64
 }
 
 // NewTenantModel 构造按租户的模型适配器。

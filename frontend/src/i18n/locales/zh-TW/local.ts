@@ -1884,6 +1884,16 @@ export default {
       "pending": "待驗證 {time}",
       "bound": "已綁定 {platform}"
     },
+    "notifySettings": {
+      "title": "通知設定",
+      "hint": "選擇你想收到哪些提醒；關閉後該類提醒不再推送微信，也不產生站內通知。",
+      "categories": {
+        "todo_reminder": "待辦到期提醒",
+        "sop_approval": "SOP 審批提醒",
+        "automation_approval": "自動化待審批提醒"
+      },
+      "wechatHint": "微信只是額外送達通道：未綁定微信時，提醒仍會出現在站內通知裡。"
+    },
     "overview": {
       "portraitTitle": "它眼中的你",
       "summaryHint": "來自記憶 · 洞察 · 近 30 天行為",
@@ -4965,6 +4975,7 @@ export default {
     "createFailed": "建立失敗",
     "pending": "待定",
     "solution": "方案",
+    "viewSolution": "查看方案 v{v}",
     "generateSolution": "生成方案",
     "artifacts": "歷史產物",
     "inlineArtifacts": "會議產物",

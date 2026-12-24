@@ -114,8 +114,13 @@
                     {{ $t('meeting.senderAgent') }}
                   </t-tag>
                 </div>
-                <div class="bubble markdown-content"
-                  :class="{ 'is-solution': item.msg.is_solution, 'is-consensus': item.msg.is_consensus }"
+                <!-- 方案消息不在对话流内展开正文，仅展示方案链接，点击弹窗查看 -->
+                <button v-if="item.msg.is_solution" type="button" class="solution-link"
+                  @click="openSolution(item.msg)">
+                  <t-icon name="file" />
+                  <span>{{ $t('meeting.viewSolution', { v: item.msg.solution_version }) }}</span>
+                </button>
+                <div v-else class="bubble markdown-content" :class="{ 'is-consensus': item.msg.is_consensus }"
                   v-html="renderMarkdown(item.msg)" />
               </div>
             </div>
@@ -179,6 +184,14 @@
 
     <ArtifactGenerateDialog v-model:visible="showGenerate" :initial-kind="generateKind"
       @requested="onArtifactRequested" />
+
+    <!-- 方案正文弹窗：对话流仅展示方案链接，点击后在此查看完整方案 -->
+    <t-dialog :visible="!!solutionMsg" :header="solutionDialogTitle" :footer="false" :width="1000"
+      placement="center" :z-index="2700" dialog-class-name="meeting-form-dialog meeting-solution-dialog"
+      attach="body" @close="solutionMsg = null">
+      <div v-if="solutionMsg" class="solution-dialog-content markdown-content"
+        v-html="renderMarkdown(solutionMsg)" />
+    </t-dialog>
 
     <!-- 开场确认坞：待确认态常驻输入区上方，免去回滚消息找按钮；两种语义（澄清 / 确认）共用一处 -->
     <div v-if="isAwaiting" class="confirm-dock">
@@ -380,6 +393,7 @@ const showArtifacts = ref(false); // 历史产物抽屉可见性（视图本地�
 const showTimeline = ref(false); // 会议时间线抽屉可见性
 const showGenerate = ref(false); // 产物生成弹窗可见性（视图本地状态）
 const showItemDrafts = ref(false); // 「整理为事项」弹窗可见性
+const solutionMsg = ref<MeetingMessage | null>(null); // 方案弹窗当前展示的方案消息（null = 关闭）
 // 弹窗打开时的预选形态：「下一步」的生成方案入口直达方案形态，其余入口用默认形态
 const generateKind = ref<ArtifactKindType | undefined>(undefined);
 const scrollRef = ref<HTMLElement | null>(null);
@@ -393,7 +407,7 @@ function onItemDraftsSynced() {
   showItemDrafts.value = false;
 }
 
-// 聊天流内产物：只展示已就绪的生成类产物（方案已有专用气泡，避免重复展示）
+// 聊天流内产物：只展示已就绪的生成类产物（方案已有专用链接，避免重复展示）
 const streamArtifacts = computed(() => store.artifacts
   .filter((a) => a.kind !== 'solution' && a.kind_type !== 'solution' && a.status === 'ready'));
 
@@ -578,6 +592,16 @@ const inputPlaceholder = computed(() => {
   return t('meeting.inputPlaceholder');
 });
 
+// 方案弹窗标题：按版本号展示，如「方案 v1」
+const solutionDialogTitle = computed(() => (solutionMsg.value
+  ? `${t('meeting.solution')} v${solutionMsg.value.solution_version}`
+  : ''));
+
+// 打开方案弹窗查看完整正文
+function openSolution(m: MeetingMessage) {
+  solutionMsg.value = m;
+}
+
 // Markdown 渲染器与结果缓存：同一消息内容未变时直接复用 HTML，避免重复 parse
 const markdownRenderer = createChatMarkdownRenderer();
 const renderCache = new Map<string, { content: string; html: string }>();
@@ -656,6 +680,7 @@ async function openRoom(id: string) {
   draft.value = '';
   showArtifacts.value = false;
   showGenerate.value = false;
+  solutionMsg.value = null;
   adjustMode.value = false;
   confirming.value = false;
   store.leaveRoom();
@@ -1486,12 +1511,6 @@ async function interrupt() {
     color: var(--sop-paper);
   }
 
-  /* 方案气泡：苔绿浅底 + 描边，与讨论消息区分 */
-  &.is-solution {
-    border-color: color-mix(in srgb, var(--sop-moss) 26%, transparent);
-    background: var(--sop-moss-tint);
-  }
-
   /* 共识气泡：靛蓝浅底 + 描边，标识裁判判定的收敛结论 */
   &.is-consensus {
     border-color: color-mix(in srgb, var(--sop-blue) 24%, transparent);
@@ -1506,6 +1525,38 @@ async function interrupt() {
 
   color: var(--sop-ink);
   font-size: var(--app-text-base);
+}
+
+/* 方案链接：对话流内不展开方案正文，仅给入口，点击弹窗查看 */
+.solution-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--sop-moss) 26%, transparent);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-moss-tint);
+  color: var(--sop-moss);
+  font-size: var(--app-text-xs);
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    border-color var(--app-motion-fast),
+    background-color var(--app-motion-fast);
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--sop-moss) 48%, transparent);
+    background: color-mix(in srgb, var(--sop-moss) 12%, var(--sop-card));
+  }
+}
+
+/* 方案弹窗正文：沿用对话流 Markdown 排版，长文在弹窗 body 内滚动 */
+.solution-dialog-content {
+  padding: 2px 0;
+  line-height: 1.8;
+  word-break: break-word;
 }
 
 /* ---------- 聊天流内产物卡片 ---------- */

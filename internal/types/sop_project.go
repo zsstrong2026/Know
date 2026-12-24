@@ -53,12 +53,12 @@ type SopProject struct {
 	WorkspaceRoot      string           `gorm:"type:varchar(500)" json:"workspace_root"`
 	Repos              []SopProjectRepo `gorm:"serializer:json" json:"repos"`
 	// CompileAssetIDs 项目引用的已发布编译资产 ID；执行时注入节点任务书的「项目现状」。
-	CompileAssetIDs StringList `gorm:"type:jsonb" json:"compile_asset_ids"`
-	Status          string     `gorm:"type:varchar(16);default:active" json:"status"`
-	DomainData         map[string]any   `gorm:"serializer:json" json:"domain_data"`
-	CreatedAt          time.Time        `json:"created_at"`
-	UpdatedAt          time.Time        `json:"updated_at"`
-	DeletedAt          gorm.DeletedAt   `gorm:"index" json:"-"`
+	CompileAssetIDs StringList     `gorm:"type:jsonb" json:"compile_asset_ids"`
+	Status          string         `gorm:"type:varchar(16);default:active" json:"status"`
+	DomainData      map[string]any `gorm:"serializer:json" json:"domain_data"`
+	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
+	DeletedAt       gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 func (SopProject) TableName() string { return "sop_projects" }

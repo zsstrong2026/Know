@@ -10,14 +10,15 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
 // ---- 测试替身 ----
 
 type fakeRepo struct {
-	facets  []*types.ProfileFacet
-	states  map[string]*types.ProfileRefreshState
-	dirty   bool
+	facets []*types.ProfileFacet
+	states map[string]*types.ProfileRefreshState
+	dirty  bool
 }
 
 func newFakeRepo() *fakeRepo { return &fakeRepo{states: map[string]*types.ProfileRefreshState{}} }
@@ -426,6 +427,53 @@ func TestCollectEvidenceKeepsMemoryOutsideWindow(t *testing.T) {
 	}
 	if !strings.Contains(ev[0].Summary, "喜欢简洁") {
 		t.Fatalf("summary must carry memory content, got %q", ev[0].Summary)
+	}
+}
+
+// fakeInsightRepo 只实现洞察来源用到的两个方法，其余方法由内嵌接口兜底。
+type fakeInsightRepo struct {
+	interfaces.InsightRepository
+	themes  []*types.InsightTheme
+	reports map[string]*types.InsightReport
+}
+
+func (r *fakeInsightRepo) ListThemes(context.Context, uint64, string) ([]*types.InsightTheme, error) {
+	return r.themes, nil
+}
+
+func (r *fakeInsightRepo) LatestReportByTheme(_ context.Context, _ uint64, _, themeID string) (*types.InsightReport, error) {
+	return r.reports[themeID], nil
+}
+
+// 洞察报告结论必须随证据进入画像：只给标题时模型没有可提炼的素材。
+func TestInsightEvidenceCarriesReportConclusion(t *testing.T) {
+	at := time.Now()
+	repo := &fakeInsightRepo{
+		themes: []*types.InsightTheme{{ID: "th1", Name: "思维模式"}},
+		reports: map[string]*types.InsightReport{
+			"th1": {
+				ID: "rep1", Title: "思维模式 · 洞察报告", CreatedAt: at,
+				ContentJSON: types.JSON(`{"conclusion":"先定调再验证，决策偏快"}`),
+			},
+		},
+	}
+	src := NewRepoSources(SourcesDeps{Insights: repo})
+	refs, err := src.InsightReportsSince(context.Background(), 1, "u1", at.Add(-time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].Summary != "先定调再验证，决策偏快" {
+		t.Fatalf("insight ref must carry conclusion, got %+v", refs)
+	}
+
+	spec := types.ProfileFacetSpec{Key: "trait.decision", Domain: types.ProfileDomainPerson}
+	ev, err := collectEvidence(context.Background(), src, 1, "u1", spec,
+		EvidenceWindow{Since: at.Add(-time.Hour), Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ev) != 1 || !strings.Contains(ev[0].Summary, "先定调再验证") {
+		t.Fatalf("insight evidence summary must include conclusion, got %+v", ev)
 	}
 }
 

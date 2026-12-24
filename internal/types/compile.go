@@ -76,6 +76,8 @@ type CompileSpace struct {
 	OrganizationName string `json:"organization_name,omitempty" gorm:"-"`
 	SourceCount      int    `json:"source_count,omitempty" gorm:"-"`
 	AssetCount       int    `json:"asset_count,omitempty" gorm:"-"`
+	// AutoApprovedCount 仅用于 UpdateSpace 响应：本次自动通过回扫命中的实例数，不落库。
+	AutoApprovedCount int `json:"auto_approved_count,omitempty" gorm:"-"`
 }
 
 func (CompileSpace) TableName() string { return "compile_spaces" }

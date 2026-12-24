@@ -198,6 +198,7 @@ func sameFolderParent(a, b *string) bool {
 // 先把 moving 从既有顺序里摘掉，再夹下标，最后插入：
 //   - position < 0 表示「追加到末尾」，供「只移动层级、不关心顺序」的调用方使用；
 //   - 否则夹到 [0, len(rest)]，越界即贴边。
+//
 // 这样「拖到自己原位」「拖到列表末尾」「跨层拖进空层」都是安全的。
 func planFolderOrder(siblings []string, moving string, position int) []string {
 	rest := make([]string, 0, len(siblings)+1)

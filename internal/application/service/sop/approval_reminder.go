@@ -17,6 +17,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/notificationprefs"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
@@ -87,7 +88,7 @@ func (s *ApprovalReminderService) scanSOPPending(ctx context.Context) {
 			text := approvalnotice.SOPApprovalText(title, run.ID)
 			ref := types.PushRef{SourceType: "sop_run", SourceID: run.ID}
 			for _, userID := range s.sopRecipients(ctx, run, nrs[j].NodeID) {
-				s.pushIfUnsent(ctx, run.TenantID, userID, text, ref)
+				s.notifySOPApproval(ctx, run, userID, title, text, ref)
 			}
 		}
 	}
@@ -204,11 +205,40 @@ func (s *ApprovalReminderService) scanAutomationPending(ctx context.Context) {
 		logger.Warnf(ctx, "[sop-approval-reminder] 读取自动化待审批失败：%v", err)
 		return
 	}
+	prefs := notificationprefs.New(s.d.DB)
 	for _, r := range rows {
+		// 自动化待审批分类被关闭：微信与站内都不再提醒。
+		if !prefs.Enabled(ctx, r.TenantID, r.OwnerUserID, types.NotificationCategoryAutomationApproval) {
+			continue
+		}
 		text := approvalnotice.AutomationApprovalText(r.Name, r.AutomationID, r.RunID)
 		ref := types.PushRef{SourceType: "automation_run", SourceID: r.RunID}
 		s.pushIfUnsent(ctx, r.TenantID, r.OwnerUserID, text, ref)
 	}
+}
+
+// notifySOPApproval 落站内审批通知并补发微信提醒；分类开关关闭时两者都不做。
+// 站内通知与微信推送各自幂等：站内按 (来源, 文案) 去重，微信按推送审计去重。
+func (s *ApprovalReminderService) notifySOPApproval(
+	ctx context.Context, run *types.SopRun, userID, title, text string, ref types.PushRef,
+) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" || userID == "system" {
+		return
+	}
+	prefs := notificationprefs.New(s.d.DB)
+	if !prefs.Enabled(ctx, run.TenantID, userID, types.NotificationCategorySOPApproval) {
+		return
+	}
+	prefs.NotifyOnce(ctx, &types.Notification{
+		TenantID: run.TenantID, UserID: userID,
+		Kind:       types.NotificationSOPAwaitingApproval,
+		Title:      "SOP 待审批：" + strings.TrimSpace(title),
+		Body:       text,
+		Link:       "/platform/sop/approvals",
+		SourceType: ref.SourceType, SourceID: ref.SourceID,
+	})
+	s.pushIfUnsent(ctx, run.TenantID, userID, text, ref)
 }
 
 // pushIfUnsent 先确认对应审批文案尚未成功推送过，再补发；查询/推送失败只记日志。

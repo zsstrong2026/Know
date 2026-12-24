@@ -67,7 +67,7 @@ type Service struct {
 
 	// 回音壁：文章仓储 + 智能体读取 + 会话/AgentQA 通道。
 	// 三者都可能为 nil（未启用回音壁的环境），此时生成接口直接报不支持。
-	echoRepo interfaces.MeetingEchoArticleRepository
+	echoRepo   interfaces.MeetingEchoArticleRepository
 	echoAgents echoAgentProvider
 	echoQA     echoSessionRunner
 }

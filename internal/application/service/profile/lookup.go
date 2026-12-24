@@ -15,8 +15,8 @@ type LookupResult struct {
 
 // DomainFacets 是某域的 facet 列表。
 type DomainFacets struct {
-	Domain string              `json:"domain"`
-	Items  []FacetView         `json:"items"`
+	Domain string      `json:"domain"`
+	Items  []FacetView `json:"items"`
 }
 
 // FacetView 是读取给 UI / 工具的单条画像。

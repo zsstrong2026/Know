@@ -108,6 +108,16 @@ export interface UserPreferences {
     mode?: 'all' | 'custom'
     status?: Record<string, string>
   }
+  // notification_prefs 按工作区隔离：key 是租户 id（字符串），value 是该工作区下
+  // 三类主动通知的开关；缺省或没配过 = 开启。
+  notification_prefs?: Record<string, NotificationCategoryPrefs>
+}
+
+// 用户可自行开关的三类主动通知（与后端 types.NotificationPrefs 对齐）。
+export interface NotificationCategoryPrefs {
+  todo_reminder?: boolean | null
+  sop_approval?: boolean | null
+  automation_approval?: boolean | null
 }
 
 // 用户信息接口
@@ -363,12 +373,18 @@ export async function getCurrentUser(): Promise<{ success: boolean; data?: { use
   }
 }
 
+// PATCH 入参：notification_prefs 在请求体里是「当前工作区的三类开关」（扁平对象），
+// 与响应里按租户 id 分组的存储形态不同，所以这里单独覆写类型。
+export type UpdateMyPreferencesPatch = Omit<Partial<UserPreferences>, 'notification_prefs'> & {
+  notification_prefs?: NotificationCategoryPrefs
+}
+
 /**
  * 更新当前用户的偏好设置（PATCH 语义：只发要改的字段，后端只覆盖发了的 key，
  * 其它 key 保持不变）。后端会返回更新后的完整 preferences 对象。
  */
 export async function updateMyPreferences(
-  patch: Partial<UserPreferences>,
+  patch: UpdateMyPreferencesPatch,
 ): Promise<{ success: boolean; data?: UserPreferences; message?: string }> {
   try {
     const response = await put('/api/v1/auth/me/preferences', patch)

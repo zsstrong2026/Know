@@ -721,6 +721,86 @@ func (s *Service) collectRelationsForReview(
 	return s.listAllRelations(ctx, asset.TenantID, asset.ID, filter)
 }
 
+// autoApprovePendingInstances 回扫空间内已存在的待审实例：
+// 与 Build 阶段同一判定口径（置信度达标、无质量提示、无冲突、无人工草稿）的 pending 实例直接通过。
+// 返回本次自动通过的实体与关系总数；每个资产写一条审阅审计记录。
+func (s *Service) autoApprovePendingInstances(ctx context.Context, space *types.CompileSpace) (int, error) {
+	if space == nil || !space.AutoApproveEnabled {
+		return 0, nil
+	}
+	assets, err := s.repo.ListAssets(ctx, space.TenantID, space.ID)
+	if err != nil {
+		return 0, err
+	}
+	now := time.Now()
+	total := 0
+	for _, asset := range assets {
+		if asset == nil {
+			continue
+		}
+		if asset.Kind != types.CompileAssetKindOntology && asset.Kind != types.CompileAssetKindKnowledgeGraph {
+			continue
+		}
+		pendingFilter := types.CompileInstanceFilter{Status: types.CompileReviewStatusPending}
+		entities, err := s.listAllEntities(ctx, asset.TenantID, asset.ID, pendingFilter)
+		if err != nil {
+			return total, err
+		}
+		approvedEntities := make([]*types.CompileEntity, 0)
+		for _, entity := range entities {
+			if entity == nil || len(entity.DraftProperties) > 0 {
+				continue
+			}
+			if !shouldAutoApprove(space, entity.Confidence, entity.QualityFlags, entity.Conflicts) {
+				continue
+			}
+			entity.ReviewStatus = types.CompileReviewStatusApproved
+			entity.ReviewNote = types.CompileAutoApproveNote
+			entity.UpdatedAt = now
+			approvedEntities = append(approvedEntities, entity)
+		}
+		if len(approvedEntities) > 0 {
+			if err := s.repo.UpdateEntities(ctx, approvedEntities); err != nil {
+				return total, err
+			}
+		}
+		relations, err := s.listAllRelations(ctx, asset.TenantID, asset.ID, pendingFilter)
+		if err != nil {
+			return total, err
+		}
+		approvedRelations := make([]*types.CompileRelation, 0)
+		for _, rel := range relations {
+			if rel == nil || len(rel.DraftProperties) > 0 {
+				continue
+			}
+			if !shouldAutoApprove(space, rel.Confidence, rel.QualityFlags, rel.Conflicts) {
+				continue
+			}
+			rel.ReviewStatus = types.CompileReviewStatusApproved
+			rel.ReviewNote = types.CompileAutoApproveNote
+			rel.UpdatedAt = now
+			approvedRelations = append(approvedRelations, rel)
+		}
+		if len(approvedRelations) > 0 {
+			if err := s.repo.UpdateRelations(ctx, approvedRelations); err != nil {
+				return total, err
+			}
+		}
+		count := len(approvedEntities) + len(approvedRelations)
+		if count > 0 {
+			total += count
+			s.logAudit(ctx, types.AuditActionCompileReviewUpdated, asset.SpaceID, asset.ID,
+				map[string]interface{}{
+					"kind":     "auto",
+					"decision": types.CompileReviewStatusApproved,
+					"count":    count,
+					"source":   "space_auto_approve",
+				})
+		}
+	}
+	return total, nil
+}
+
 func applyEntityReview(entity *types.CompileEntity, decision string, now time.Time) {
 	if decision == types.CompileReviewStatusApproved && len(entity.DraftProperties) > 0 {
 		base := decodeStringMap(entity.Properties)

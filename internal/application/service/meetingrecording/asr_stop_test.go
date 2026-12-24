@@ -1,4 +1,4 @@
-﻿package meetingrecording
+package meetingrecording
 
 import (
 	"context"
@@ -69,4 +69,3 @@ func TestStopASRSidecarPropagatesStopError(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "daemon 不可用")
 }
-
