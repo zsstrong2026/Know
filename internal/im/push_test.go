@@ -15,17 +15,19 @@ import (
 // without a real platform. It implements the full Adapter interface; the
 // callback methods are unused by the push path.
 type stubAdapter struct {
-	sent []string
-	err  error
+	sent     []string
+	incoming []*IncomingMessage
+	err      error
 }
 
 func (s *stubAdapter) Platform() Platform { return PlatformWeChat }
 
-func (s *stubAdapter) SendReply(_ context.Context, _ *IncomingMessage, reply *ReplyMessage) error {
+func (s *stubAdapter) SendReply(_ context.Context, incoming *IncomingMessage, reply *ReplyMessage) error {
 	if s.err != nil {
 		return s.err
 	}
 	s.sent = append(s.sent, reply.Content)
+	s.incoming = append(s.incoming, incoming)
 	return nil
 }
 
@@ -69,6 +71,38 @@ func TestPushProgressSendsToBoundUser(t *testing.T) {
 
 	require.NoError(t, ps.PushProgress(context.Background(), 1, "wechat", "wx-1", "hello"))
 	require.Equal(t, []string{"hello"}, a.sent)
+}
+
+// fakeTokenStore 内存版 context_token 存储。
+type fakeTokenStore struct {
+	token string
+	calls int
+}
+
+func (f *fakeTokenStore) SaveContextToken(
+	_ context.Context, _ uint64, _, _, _, token string,
+) error {
+	f.token = token
+	return nil
+}
+
+func (f *fakeTokenStore) FindContextToken(
+	_ context.Context, _ uint64, _, _, _ string,
+) (string, error) {
+	f.calls++
+	return f.token, nil
+}
+
+// TestPushApprovalCarriesPersistedContextToken：主动推送必须带回入站消息持久化的
+// context_token，否则 iLink 会返回 ret=-2 prepare failed。
+func TestPushApprovalCarriesPersistedContextToken(t *testing.T) {
+	a := &stubAdapter{}
+	ps := boundPushService(t, a)
+	ps.WithContextTokenStore(&fakeTokenStore{token: "ctx-token-1"})
+
+	require.NoError(t, ps.PushApproval(context.Background(), 1, "wechat", "wx-1", "待审批"))
+	require.Len(t, a.incoming, 1)
+	require.Equal(t, "ctx-token-1", a.incoming[0].Extra["context_token"])
 }
 
 func TestPushNoBindingNoSend(t *testing.T) {

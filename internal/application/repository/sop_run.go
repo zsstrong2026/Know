@@ -23,6 +23,10 @@ type SopRunFilter = types.SopRunFilter
 // queued run 时，落败方换个候选再试，避免一轮就空手而归。
 const sopClaimAttempts = 16
 
+// systemRunCreator 是历史/定时派发写进 sop_runs.created_by 的系统占位账号
+// （与 service/sop 的 systemTriggerUser 同口径）。
+const systemRunCreator = "system"
+
 // SopRunRepo 是 SOP 运行、节点运行与产物的 GORM 实现。
 //
 // 不变式：
@@ -196,7 +200,14 @@ func (r *SopRunRepo) applyRunFilter(
 		)
 	}
 	if f.CreatedBy != "" {
-		q = q.Where("created_by = ?", f.CreatedBy)
+		// 「本人发起」口径：历史/定时来源（SOP 任务、事项定时）可能把创建者写成
+		// system 占位，这类运行按事项归属（创建者/负责人/定时负责人）认领，否则
+		// 需要审批的 SOP 任务运行不会出现在 Myra 记录页的「运行」分类里。
+		q = q.Where(
+			"(created_by = ? OR (created_by = ? AND item_id IN ("+
+				"SELECT id FROM sop_items WHERE deleted_at IS NULL AND (created_by = ? OR owner = ? OR schedule_owner = ?))))",
+			f.CreatedBy, systemRunCreator, f.CreatedBy, f.CreatedBy, f.CreatedBy,
+		)
 	}
 	return q
 }

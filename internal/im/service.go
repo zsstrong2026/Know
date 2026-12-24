@@ -351,6 +351,10 @@ type Service struct {
 	// to-do mirrors. May be nil when the workbench assistant is not wired.
 	todoFeedback imTodoFeedback
 
+	// contextTokens 持久化入站消息里的平台上下文令牌（微信 iLink 的 context_token），
+	// 供主动推送带回；nil 表示不启用（不影响收发消息）。
+	contextTokens interfaces.IMContextTokenStore
+
 	// cmdRegistry holds all registered slash-commands.
 	cmdRegistry *CommandRegistry
 
@@ -1015,6 +1019,29 @@ type imTodoFeedback interface {
 func (s *Service) WithTodoFeedback(f imTodoFeedback) *Service {
 	s.todoFeedback = f
 	return s
+}
+
+// WithContextTokenStore 注入平台上下文令牌存储；nil 表示不启用持久化。
+func (s *Service) WithContextTokenStore(store interfaces.IMContextTokenStore) *Service {
+	s.contextTokens = store
+	return s
+}
+
+// rememberContextToken 把入站消息携带的 context_token 落库（best-effort）。
+// 微信 iLink 的主动推送必须带回最近一次入站消息的 token，否则返回 prepare failed。
+func (s *Service) rememberContextToken(ctx context.Context, tenantID uint64, channelID string, msg *IncomingMessage) {
+	if s == nil || s.contextTokens == nil || msg == nil || msg.Extra == nil {
+		return
+	}
+	token := strings.TrimSpace(msg.Extra["context_token"])
+	if token == "" {
+		return
+	}
+	if err := s.contextTokens.SaveContextToken(
+		ctx, tenantID, string(msg.Platform), channelID, msg.UserID, token,
+	); err != nil {
+		logger.Warnf(ctx, "[IM] 保存 context_token 失败：channel=%s user=%s err=%v", channelID, msg.UserID, err)
+	}
 }
 
 // triggerTodoFeedback runs to-do feedback parsing for a finished turn without
@@ -1961,6 +1988,9 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 			return fmt.Errorf("channel adapter not available after start: %s", channelID)
 		}
 	}
+
+	// 持久化平台上下文令牌（微信 iLink 的 context_token），供后续主动推送带回。
+	s.rememberContextToken(ctx, channel.TenantID, channelID, msg)
 
 	// Resolve threadID for key building — only include in thread mode to avoid
 	// leaking thread scope into user-mode rate limit / inflight keys.

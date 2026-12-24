@@ -1340,8 +1340,9 @@ func (e *Engine) answeredClarifications(ctx context.Context, run *types.SopRun) 
 
 // notifyApproval 发「需要人工处理」通知并留审计（事项为空时只发通知）。
 func (e *Engine) notifyApproval(ctx context.Context, run *types.SopRun, node *types.SopNode, reason string) {
-	// 节点配置了指定审批人时优先通知他们；未配置则走通用 Notify（容器默认通知运行创建者）。
-	recipients := compactUserIDs(node.ApproverUserIDs)
+	// 收件人口径与超时提醒一致：指定审批人 → 运行创建者 → 事项定时负责人/负责人；
+	// 否则 SOP 任务/定时派发的运行（创建者为 system）审批通知会无人可收。
+	recipients := e.approvalRecipients(ctx, run, node, false)
 	e.notifyApprovalRecipients(ctx, run, recipients, "sop_approval",
 		firstNonEmpty(node.Name, node.ID, "步骤需要人工处理"), reason)
 	e.audit(ctx, run, "等待人工处理", firstNonEmpty(nodeDisplayName(run, node.ID), node.ID)+"："+reason)

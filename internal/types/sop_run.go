@@ -295,7 +295,8 @@ type SopRunFilter struct {
 	TemplateID string `json:"template_id"`
 	// Q 模糊搜索：匹配运行 id 或事项标题（运行记录页的检索框）。
 	Q string `json:"q"`
-	// CreatedBy 非空时只返回该用户创建/发起的运行（记录页「运行」分类用）。
+	// CreatedBy 非空时只返回该用户创建/发起的运行（记录页「运行」分类用）；
+	// created_by=system 的定时/SOP 任务运行按其关联事项的归属人认领。
 	CreatedBy string `json:"created_by"`
 	// TriggerKind 非空时只返回该触发来源（manual/schedule/item_schedule/api/child_run）。
 	TriggerKind string `json:"trigger_kind"`

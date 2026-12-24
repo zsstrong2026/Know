@@ -25,7 +25,9 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
-// systemTriggerUser 定时派发写进 run.CreatedBy 的系统账号（与项目级批量触发同口径）。
+// systemTriggerUser 定时派发在事项没有可用归属人时写进 run.CreatedBy 的系统占位账号。
+// 正常情况优先写事项归属人（定时负责人 → 负责人 → 创建者），这样运行会出现在
+// Myra 记录页的「运行」分类，审批/终态通知也能找到真实收件人。
 const systemTriggerUser = "system"
 
 // 事项定时的业务错误（handler 按其映射 HTTP 状态码）。
@@ -353,7 +355,7 @@ func (s *ItemScheduleService) dispatch(ctx context.Context, it *types.SopItem, n
 		s.saveSchedule(ctx, it)
 		return
 	}
-	if _, err := s.d.RunSvc.Create(ctx, it.TenantID, systemTriggerUser, CreateRunInput{
+	if _, err := s.d.RunSvc.Create(ctx, it.TenantID, firstNonEmptyStr(itemScheduleOwnerUser(it), systemTriggerUser), CreateRunInput{
 		TemplateID:   s.templateFor(ctx, it),
 		ItemID:       it.ID,
 		TriggerKind:  types.SopRunTriggerItemSchedule,

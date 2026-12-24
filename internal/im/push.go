@@ -8,6 +8,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -51,6 +52,8 @@ type PushService struct {
 	dedupe *pushDedupe
 	// audit 供每个推送分支落审计；nil 时跳过（审计失败不影响推送）。
 	audit types.PushLogWriter
+	// contextTokens 读取入站消息持久化的平台上下文令牌（微信 iLink 主动推送必带）。
+	contextTokens interfaces.IMContextTokenStore
 	// clock 只为测试注入时间；生产走 time.Now。
 	clock func() time.Time
 }
@@ -81,6 +84,34 @@ func (s *PushService) WithAudit(a types.PushLogWriter) *PushService {
 		s.audit = a
 	}
 	return s
+}
+
+// WithContextTokenStore 注入平台上下文令牌存储；未注入时主动推送不带 context_token。
+func (s *PushService) WithContextTokenStore(store interfaces.IMContextTokenStore) *PushService {
+	if s != nil {
+		s.contextTokens = store
+	}
+	return s
+}
+
+// incomingForPush 构造主动推送用的合成入站消息；有持久化 context_token 时一并带上。
+// 微信 iLink 在会话空闲后会要求 sendmessage 带 context_token，缺失会返回 prepare failed。
+func (s *PushService) incomingForPush(
+	ctx context.Context, tenantID uint64, platform, channelID, imUserID string,
+) *IncomingMessage {
+	incoming := &IncomingMessage{Platform: Platform(platform), UserID: imUserID}
+	if s == nil || s.contextTokens == nil {
+		return incoming
+	}
+	token, err := s.contextTokens.FindContextToken(ctx, tenantID, platform, channelID, imUserID)
+	if err != nil {
+		logger.Warnf(ctx, "[IM] 读取 context_token 失败：platform=%s user=%s err=%v", platform, imUserID, err)
+		return incoming
+	}
+	if token = strings.TrimSpace(token); token != "" {
+		incoming.Extra = map[string]string{"context_token": token}
+	}
+	return incoming
 }
 
 // WithRedis 让每日预算与推送幂等标记在多副本间共享；rdb 为 nil 时退回进程内实现。
@@ -207,7 +238,7 @@ func (s *PushService) push(
 		return nil
 	}
 
-	incoming := &IncomingMessage{Platform: Platform(platform), UserID: imUserID}
+	incoming := s.incomingForPush(ctx, tenantID, platform, channelID, imUserID)
 	if err := adapter.SendReply(ctx, incoming, &ReplyMessage{Content: text, IsFinal: true}); err != nil {
 		// 发送失败归还占位，让下一轮巡检还能重试同一条提醒。
 		s.dedupe.release(ctx, dedupeKey)

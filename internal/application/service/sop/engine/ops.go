@@ -582,7 +582,7 @@ func (e *Engine) approvalRecipients(
 	}
 	if e.deps.Items != nil && strings.TrimSpace(run.ItemID) != "" {
 		if item, err := e.deps.Items.GetByID(ctx, run.TenantID, run.ItemID); err == nil && item != nil {
-			candidates = append(candidates, item.ScheduleOwner, item.Owner)
+			candidates = append(candidates, item.ScheduleOwner, item.Owner, item.CreatedBy)
 		}
 	}
 	return compactUserIDs(candidates)

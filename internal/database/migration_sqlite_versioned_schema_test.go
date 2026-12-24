@@ -110,6 +110,8 @@ var versionedSQLiteTables = []string{
 	"wiki_page_embeddings",
 	// 000113（对应 PG 000216）P4-C：编译消费效果事件。
 	"compile_usage_events",
+	// 000115（对应 PG 000218）IM 平台上下文令牌（微信 iLink context_token）。
+	"im_context_tokens",
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -183,8 +185,9 @@ var versionedSQLiteColumns = map[string][]string{
 // 000108（知识编译 P0，对应 PG 000211）与 000109（编译质量标记，对应 PG 000212）后为 109；
 // 000110（知识编译 P1-A：自动通过开关 + 轻量 Skill，对应 PG 000213）后为 110；
 // 000113（P4-C：编译消费效果事件，对应 PG 000216）后为 113；
-// 000114（编译资产引用：sop_projects.compile_asset_ids，对应 PG 000217）后为 114。
-const expectedSQLiteMigrationVersion = 114
+// 000114（编译资产引用：sop_projects.compile_asset_ids，对应 PG 000217）后为 114；
+// 000115（IM 平台上下文令牌 im_context_tokens，对应 PG 000218）后为 115。
+const expectedSQLiteMigrationVersion = 115
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

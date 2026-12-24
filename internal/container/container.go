@@ -1276,6 +1276,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// re-checks) → web handler. Provided before im.Service so dig can resolve
 	// the binding service injected by registerIMService.
 	must(container.Provide(repository.NewIMBindingRepository))
+	// iLink context_token 持久化：入站消息保存，主动推送带回（缺失会 prepare failed）。
+	must(container.Provide(repository.NewIMContextTokenRepository))
 	must(container.Provide(provideIMBindingService))
 	must(container.Provide(imPkg.NewService))
 	// Proactive push bridge: bindings decide whether an IM user has an inbox,
@@ -1291,6 +1293,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		audit *repository.PushLogRepository,
 		cfg *config.Config,
 		rdb *redis.Client,
+		contextTokens interfaces.IMContextTokenStore,
 	) *imPkg.PushService {
 		quietHours, dailyLimit := "", 0
 		if cfg != nil && cfg.IM != nil {
@@ -1301,7 +1304,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			logger.Warnf(context.Background(), "[IM] 主动推送打扰策略配置非法，已回落默认：%v", err)
 		}
 		// Redis 让每日打扰预算在多副本间共享；未配置 Redis 时退化为进程内计数。
-		return imPkg.NewPushService(bindings, imService).WithPolicy(policy).WithRedis(rdb).WithAudit(audit)
+		return imPkg.NewPushService(bindings, imService).WithPolicy(policy).WithRedis(rdb).WithAudit(audit).
+			WithContextTokenStore(contextTokens)
 	}))
 	// 推送审计仓储（实现 types.PushLogWriter）；同时供推送写入与记录页读取。
 	must(container.Provide(repository.NewPushLogRepository))
@@ -1579,18 +1583,23 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			WorkspaceRoot: sopWorkspaceRoot(),
 			Notify: func(ctx context.Context, tenantID uint64, kind, title, body, refID string) {
 				// 通知必须落到人身上（NotificationService 对空 UserID 直接丢弃）：
-				// 收件人取运行创建者，读不到就跳过，绝不广播。
+				// 收件人优先运行创建者；SOP 任务/定时派发的 system 占位回落事项归属人，
+				// 仍读不到就跳过，绝不广播。
 				run, err := runs.GetRun(ctx, tenantID, refID)
-				if err != nil || run == nil || run.CreatedBy == "" {
+				if err != nil || run == nil {
+					return
+				}
+				recipient := sop.RunOwnerUserID(ctx, items, run)
+				if recipient == "" {
 					return
 				}
 				notices.Notify(ctx, &types.Notification{
-					TenantID: tenantID, UserID: run.CreatedBy, Kind: kind, Title: title, Body: body,
+					TenantID: tenantID, UserID: recipient, Kind: kind, Title: title, Body: body,
 					SourceType: "sop", SourceID: refID, Link: "/platform/sop/runs/" + refID,
 				})
-				// 站内通知之后补一条 IM 消息：创建者无 active 绑定时内部直接 no-op。
+				// 站内通知之后补一条 IM 消息：收件人无 active 绑定时内部直接 no-op。
 				sop.NotifyIM(ctx, pushSvc, bindings, sop.NotifyInput{
-					TenantID: tenantID, CreatorID: run.CreatedBy,
+					TenantID: tenantID, CreatorID: recipient,
 					Kind: kind, Title: title, Body: body, RefID: refID,
 				})
 			},
@@ -1661,9 +1670,10 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// 审批中心待办巡检：事件推送漏发时按未发送审计补发微信提醒。
 	must(container.Provide(func(
 		db *gorm.DB, pushSvc *imPkg.PushService, pushLog *repository.PushLogRepository,
+		items interfaces.SopItemRepository,
 	) *sop.ApprovalReminderService {
 		return sop.NewApprovalReminderService(sop.ApprovalReminderDeps{
-			DB: db, Pusher: pushSvc, Sent: pushLog,
+			DB: db, Pusher: pushSvc, Sent: pushLog, Items: items,
 		})
 	}))
 	must(container.Provide(func(
@@ -3152,10 +3162,12 @@ func registerIMService(
 	automationSvc *service.AutomationService,
 	broker *hitl.Broker,
 	db *gorm.DB,
+	contextTokens interfaces.IMContextTokenStore,
 ) {
 	// Identity binding + memory extraction hooks. Both are optional at the
 	// service level (nil-safe), but the container always supplies them.
-	imService.WithBindingService(binding).WithMemoryService(mem)
+	imService.WithBindingService(binding).WithMemoryService(mem).
+		WithContextTokenStore(contextTokens)
 	// 自动化待审批与智能体挂起接入微信审批推送。
 	if automationSvc != nil && pushSvc != nil {
 		automationSvc.WithApprovalPusher(pushSvc)

@@ -171,7 +171,9 @@ func (s *TriggerService) ScanOnce(
 			notes = append(notes, it.No+"：未绑定 SOP 模板且没有默认模板")
 			continue
 		}
-		_, err = s.d.Runs.Create(ctx, cfg.TenantID, "system", CreateRunInput{
+		// 归属人取事项侧（负责人 → 创建者）：写 system 会导致运行不进 Myra 记录，
+		// 需要审批时也找不到可通知/可推送的真实用户。
+		_, err = s.d.Runs.Create(ctx, cfg.TenantID, firstNonEmptyStr(itemScheduleOwnerUser(it), systemTriggerUser), CreateRunInput{
 			TemplateID:   tplID,
 			ItemID:       it.ID,
 			TriggerKind:  types.SopRunTriggerSchedule,

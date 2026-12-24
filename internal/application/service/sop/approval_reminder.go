@@ -18,6 +18,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/approvalnotice"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
 )
 
@@ -36,6 +37,8 @@ type ApprovalReminderDeps struct {
 	DB     *gorm.DB
 	Pusher ApprovalReminderPusher
 	Sent   ApprovalSentChecker
+	// Items 用于给 system 创建者（SOP 任务/定时派发）回落事项归属人；可 nil。
+	Items interfaces.SopItemRepository
 }
 
 // ApprovalReminderService 周期性扫描审批中心待办并补发微信提醒。
@@ -83,15 +86,16 @@ func (s *ApprovalReminderService) scanSOPPending(ctx context.Context) {
 			// 同一运行同一时刻的待审批文案按节点标题生成；不同标题文案不同，可据此区分阶段。
 			text := approvalnotice.SOPApprovalText(title, run.ID)
 			ref := types.PushRef{SourceType: "sop_run", SourceID: run.ID}
-			for _, userID := range s.sopRecipients(run, nrs[j].NodeID) {
+			for _, userID := range s.sopRecipients(ctx, run, nrs[j].NodeID) {
 				s.pushIfUnsent(ctx, run.TenantID, userID, text, ref)
 			}
 		}
 	}
 }
 
-// sopRecipients 与引擎提醒口径一致：优先指定审批人，未配置时退回运行创建者。
-func (s *ApprovalReminderService) sopRecipients(run *types.SopRun, nodeID string) []string {
+// sopRecipients 与引擎提醒口径一致：优先指定审批人，未配置时退回运行创建者；
+// 创建者是 system（SOP 任务/定时派发）时回落事项归属人，避免提醒无人可发。
+func (s *ApprovalReminderService) sopRecipients(ctx context.Context, run *types.SopRun, nodeID string) []string {
 	var configured []string
 	for i := range run.WorkflowSnapshot.Nodes {
 		n := &run.WorkflowSnapshot.Nodes[i]
@@ -101,8 +105,10 @@ func (s *ApprovalReminderService) sopRecipients(run *types.SopRun, nodeID string
 		}
 	}
 	raw := append([]string{}, configured...)
-	if len(raw) == 0 && strings.TrimSpace(run.CreatedBy) != "" && run.CreatedBy != "system" {
-		raw = append(raw, run.CreatedBy)
+	if len(raw) == 0 {
+		if owner := RunOwnerUserID(ctx, s.d.Items, run); owner != "" {
+			raw = append(raw, owner)
+		}
 	}
 	return compactReminderUserIDs(raw)
 }
