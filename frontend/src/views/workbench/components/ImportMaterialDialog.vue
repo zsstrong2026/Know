@@ -1,5 +1,5 @@
 ﻿<template>
-  <!-- 导入资料（P4-1）：加入工作知识库 / 作为画布附件两条路径共用一次选文件 -->
+  <!-- 导入资料（P4-1）：生成可编辑文档 / 作为画布附件两条路径共用一次选文件 -->
   <t-dialog
     v-model:visible="visible"
     :header="t('workbench.import.title')"
@@ -11,8 +11,8 @@
   >
     <div class="imp-body">
       <!-- 路径二选一：只有在条目编辑页打开时才提供「作为附件」 -->
-      <t-radio-group v-if="canAttach" v-model="target" variant="default-filled">
-        <t-radio-button value="kb">{{ t('workbench.import.target.kb') }}</t-radio-button>
+      <t-radio-group v-if="canAttach" v-model="target" variant="default-filled" :disabled="running">
+        <t-radio-button value="document">{{ t('workbench.import.target.document') }}</t-radio-button>
         <t-radio-button value="attachment">{{ t('workbench.import.target.attachment') }}</t-radio-button>
       </t-radio-group>
       <p class="imp-hint">{{ hint }}</p>
@@ -25,7 +25,7 @@
           ref="inputRef"
           type="file"
           multiple
-          :accept="IMPORT_ACCEPT"
+          :accept="accept"
           style="display: none"
           @change="onFileChange"
         />
@@ -43,7 +43,7 @@
           <t-icon :name="iconFor(task.state)" size="15px" :class="`imp-state is-${task.state}`" />
           <span class="imp-name" :title="task.file.name">{{ task.file.name }}</span>
           <span class="imp-size">{{ formatFileSize(task.file.size) }}</span>
-          <span class="imp-note">{{ noteFor(task) }}</span>
+          <span class="imp-note" :title="task.error || ''">{{ noteFor(task) }}</span>
         </div>
       </div>
 
@@ -78,31 +78,37 @@
  * 导入资料对话框（P4-1，实现方案 §12.3）。
  *
  * 两条路径的差别只在「交给谁」：
- *   - 加入工作知识库：交给全局上传队列（进度、取消、重试都在那边），本对话框只做入口；
+ *   - 生成文档：服务端把文件解析成 Markdown，再由前端离屏生成 Y.Doc 并创建文档条目，
+ *     新文档直接出现在「最近」中，可继续在线编辑；
  *   - 作为画布附件：本对话框串行上传成条目资产，再让条目页插入 attachment 块。
  * 校验（格式/大小/空文件）与逐项状态机在 workbench/import-material.ts，便于单测。
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { useWorkbenchStore } from '@/stores/workbench'
-import { useUploadTasksStore } from '@/stores/uploadTasks'
+import { parseWorkbenchImportDocument } from '@/api/workbench'
 import { formatFileSize } from '@/utils/files'
 import { MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB } from '@/utils'
 import {
+  ATTACHMENT_ACCEPT,
   ATTACHMENT_MAX_BYTES,
   IMPORT_ACCEPT,
   collectAttachments,
   createImportTasks,
+  documentTitleFromFileName,
   failedCount,
+  fileExtension,
+  generatedCount,
   pendingCount,
   pickImportFiles,
   resetFailedTasks,
+  runDocumentImportTasks,
   runImportTasks,
+  type DocumentImportResult,
+  type ImportedAttachment,
   type ImportTask,
   type RejectedFile,
 } from '@/workbench/import-material'
-import type { ImportedAttachment } from '@/workbench/import-material'
 
 const props = defineProps<{
   /** 与同目录其他对话框一致：v-model:visible */
@@ -117,13 +123,11 @@ const emit = defineEmits<{
   'update:visible': [value: boolean]
   /** 附件全部上传完成后交给条目页插入块 */
   attach: [files: ImportedAttachment[]]
-  /** 已提交到工作知识库上传队列 */
-  enqueued: [count: number]
+  /** 已生成的可编辑文档数量 */
+  imported: [count: number]
 }>()
 
 const { t } = useI18n()
-const store = useWorkbenchStore()
-const uploadTasks = useUploadTasksStore()
 
 const visible = computed({
   get: () => props.visible,
@@ -131,7 +135,7 @@ const visible = computed({
 })
 
 const inputRef = ref<HTMLInputElement | null>(null)
-const target = ref<'kb' | 'attachment'>('kb')
+const target = ref<'document' | 'attachment'>('document')
 const tasks = ref<ImportTask[]>([])
 const rejected = ref<RejectedFile[]>([])
 const running = ref(false)
@@ -142,15 +146,21 @@ const canAttach = computed(() => Boolean(props.itemId && props.uploadAsset))
 const hint = computed(() =>
   target.value === 'attachment'
     ? t('workbench.import.hint.attachment')
-    : t('workbench.import.hint.kb'),
+    : t('workbench.import.hint.document'),
 )
 
-/** 附着路径上限 20MB，知识库路径跟随部署期 MAX_FILE_SIZE_MB；文案随路径切换。 */
+/** 文档路径跟随部署期 MAX_FILE_SIZE_MB，附件路径上限 20MB；文案与 accept 随路径切换。 */
 const kbMaxBytes = MAX_FILE_SIZE_BYTES
 const pickHint = computed(() =>
   target.value === 'attachment'
     ? t('workbench.import.pickHintAttachment')
     : t('workbench.import.pickHint', { size: MAX_FILE_SIZE_MB }),
+)
+const accept = computed(() =>
+  target.value === 'attachment' ? ATTACHMENT_ACCEPT : IMPORT_ACCEPT,
+)
+const maxBytes = computed(() =>
+  target.value === 'attachment' ? ATTACHMENT_MAX_BYTES : kbMaxBytes,
 )
 
 watch(
@@ -160,7 +170,7 @@ watch(
     tasks.value = []
     rejected.value = []
     running.value = false
-    target.value = 'kb'
+    target.value = 'document'
   },
 )
 
@@ -174,29 +184,34 @@ function onFileChange(event: Event) {
   const picked = Array.from(input.files ?? [])
   input.value = ''
   if (picked.length === 0) return
-  // 附件路径走条目资产接口，上限比知识库上传更小（与后端常量同口径）
-  const maxBytes = target.value === 'attachment' ? ATTACHMENT_MAX_BYTES : kbMaxBytes
-  const { accepted, rejected: invalid } = pickImportFiles(picked, maxBytes)
+  const { accepted, rejected: invalid } = pickImportFiles(picked, maxBytes.value, accept.value)
   rejected.value = invalid
   // 追加而不是替换：允许分几次挑文件再一起导入
   tasks.value = [...tasks.value, ...createImportTasks(accepted)]
 }
 
 /**
- * 切到附件路径时把超过附件上限的待导入项挪到「已跳过」。
+ * 切换路径时按新路径的上限与格式重新筛一遍待导入项。
  *
- * 两条路径的上限不同（50MB vs 20MB），不重新筛一遍会让用户在提交时才
- * 收到服务端的 413，白等一次上传。
+ * 两条路径的上限与支持格式不同（50MB vs 20MB，文档格式 vs 附件格式），
+ * 不重新筛一遍会让用户在提交时才收到服务端拒绝，白等一次上传/解析。
  */
-watch(target, (next) => {
-  if (next !== 'attachment') return
-  const oversized = tasks.value.filter((task) => task.file.size > ATTACHMENT_MAX_BYTES)
-  if (oversized.length === 0) return
-  tasks.value = tasks.value.filter((task) => task.file.size <= ATTACHMENT_MAX_BYTES)
-  rejected.value = [
-    ...rejected.value,
-    ...oversized.map((task) => ({ name: task.file.name, reason: 'too_large' as const })),
-  ]
+watch(target, () => {
+  const extensions = accept.value.split(',')
+  const kept: ImportTask[] = []
+  const extra: RejectedFile[] = []
+  for (const task of tasks.value) {
+    if (task.file.size > maxBytes.value) {
+      extra.push({ name: task.file.name, reason: 'too_large' })
+    } else if (!extensions.includes(fileExtension(task.file.name))) {
+      extra.push({ name: task.file.name, reason: 'unsupported' })
+    } else {
+      kept.push(task)
+    }
+  }
+  if (extra.length === 0) return
+  tasks.value = kept
+  rejected.value = [...rejected.value, ...extra]
 })
 
 function iconFor(state: ImportTask['state']): string {
@@ -215,7 +230,11 @@ function iconFor(state: ImportTask['state']): string {
 function noteFor(task: ImportTask): string {
   if (task.state === 'done') return t('workbench.import.state.done')
   if (task.state === 'failed') return t('workbench.import.state.failed')
-  if (task.state === 'uploading') return t('workbench.import.state.uploading')
+  if (task.state === 'uploading') {
+    return target.value === 'document'
+      ? t('workbench.import.state.processing')
+      : t('workbench.import.state.uploading')
+  }
   return t('workbench.import.state.pending')
 }
 
@@ -224,23 +243,40 @@ function onClose() {
   visible.value = false
 }
 
-/** 加入工作知识库：交给全局上传队列，本对话框立即关闭。 */
-function submitToKb() {
-  const kbId = store.workKbId
-  if (!kbId) {
-    MessagePlugin.error(t('workbench.import.failed'))
-    return
+/** 解析单个文件并生成墨匣文档；长文档被截断时在文末补一条提示。 */
+async function importOneDocument(file: File): Promise<DocumentImportResult> {
+  const parsed = await parseWorkbenchImportDocument(file)
+  const markdown = parsed.truncated
+    ? `${parsed.markdown}\n\n> ${t('workbench.import.truncatedNote')}`
+    : parsed.markdown
+  const title = documentTitleFromFileName(file.name, t('workbench.import.untitled'))
+  // 按需加载：列表页不因导入入口把编辑器运行时打进初始 chunk。
+  const { saveMarkdownAsWorkbenchDoc } = await import('@/workbench/insight-export')
+  const saved = await saveMarkdownAsWorkbenchDoc({ title, markdown })
+  return { itemId: saved.itemId, truncated: parsed.truncated }
+}
+
+/** 生成文档：串行解析并创建文档，失败项留在列表里可单独重试。 */
+async function runDocumentTasks() {
+  running.value = true
+  try {
+    tasks.value = await runDocumentImportTasks(
+      tasks.value,
+      importOneDocument,
+      (next) => {
+        tasks.value = next
+      },
+    )
+    const count = generatedCount(tasks.value)
+    if (count > 0) {
+      MessagePlugin.success(t('workbench.import.generated', { count }))
+      emit('imported', count)
+    }
+    // 有失败项时停在对话框里，用户可以单独重试
+    if (failedCount(tasks.value) === 0) visible.value = false
+  } finally {
+    running.value = false
   }
-  const files = tasks.value.filter((task) => task.state === 'pending').map((task) => task.file)
-  if (files.length === 0) return
-  uploadTasks.enqueue({
-    kbId,
-    kbName: store.bootstrap?.work_kb.name ?? '',
-    uploads: files.map((file) => ({ file })),
-  })
-  MessagePlugin.success(t('workbench.import.enqueued', { count: files.length }))
-  emit('enqueued', files.length)
-  visible.value = false
 }
 
 /** 作为附件：串行上传后把成功的资产交给条目页插入。 */
@@ -261,7 +297,6 @@ async function runAttachmentTasks() {
       emit('attach', attachments)
       MessagePlugin.success(t('workbench.import.attached', { count: attachments.length }))
     }
-    // 有失败项时停在对话框里，用户可以单独重试
     if (failedCount(tasks.value) === 0) visible.value = false
   } finally {
     running.value = false
@@ -275,7 +310,7 @@ function submit() {
     if (failedCount(tasks.value) === 0) visible.value = false
     return
   }
-  if (target.value === 'kb') submitToKb()
+  if (target.value === 'document') void runDocumentTasks()
   else void runAttachmentTasks()
 }
 

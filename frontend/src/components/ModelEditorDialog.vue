@@ -93,7 +93,7 @@
               <span class="source-option__label">{{ $t('model.editor.sourceRemote') }}</span>
             </button>
             <button
-              v-if="activeModelType !== 'rerank'"
+              v-if="activeModelType !== 'rerank' && activeModelType !== 'tts'"
               type="button"
               class="source-option"
               :class="{ 'is-active': formData.source === 'local', 'is-disabled': ollamaServiceStatus === false }"
@@ -619,7 +619,7 @@
 import { ref, watch, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import {
-  checkOllamaModels, checkRemoteModel, testEmbeddingModel, checkRerankModel, checkASRModel, listOllamaModels,
+  checkOllamaModels, checkRemoteModel, testEmbeddingModel, checkRerankModel, checkASRModel, checkTTSModel, listOllamaModels,
   downloadOllamaModel, getDownloadProgress, checkOllamaStatus, resolveModelCatalog,
   type OllamaModelInfo, type ModelProviderOption, type ModelProviderExtraField,
   type ModelProviderExtraFieldOption, type ModelCatalogEntry,
@@ -723,7 +723,7 @@ const LEGACY_THINKING_CONTROL_VALUES = ['none', 'enable_thinking', 'thinking_typ
 /** Keys of extra_config that are edited by dedicated controls, not the generic renderer. */
 const RESERVED_EXTRA_CONFIG_KEYS = new Set(['thinking_control'])
 
-type EditorModelType = 'chat' | 'embedding' | 'rerank' | 'vllm' | 'asr'
+type EditorModelType = 'chat' | 'embedding' | 'rerank' | 'vllm' | 'asr' | 'tts'
 
 interface Props {
   visible: boolean
@@ -762,6 +762,7 @@ const modelTypeChoices = computed(() => ([
   { value: 'rerank' as const, label: t('modelSettings.typeShort.rerank'), icon: 'filter-sort' },
   { value: 'vllm' as const, label: t('modelSettings.typeShort.vllm'), icon: 'image' },
   { value: 'asr' as const, label: t('modelSettings.typeShort.asr'), icon: 'sound' },
+  { value: 'tts' as const, label: t('modelSettings.typeShort.tts'), icon: 'play-circle' },
 ]))
 
 // 厂商列表完全来自后端目录（store 按模型类型缓存）；前端不再维护任何厂商表。
@@ -1173,6 +1174,7 @@ const modelTypeIcon = computed(() => {
     rerank: 'filter-sort',
     vllm: 'image',
     asr: 'sound',
+    tts: 'play-circle',
   }
   return map[activeModelType.value] || 'setting'
 })
@@ -1414,6 +1416,9 @@ const getModelNamePlaceholder = () => {
   }
   if (activeModelType.value === 'asr') {
     return t('model.editor.modelNamePlaceholder.remoteAsr')
+  }
+  if (activeModelType.value === 'tts') {
+    return t('model.editor.modelNamePlaceholder.remoteTts')
   }
   return formData.value.source === 'local'
     ? t('model.editor.modelNamePlaceholder.local')
@@ -1989,6 +1994,19 @@ const checkRemoteAPI = async () => {
       case 'asr':
         // ASR 模型（语音识别）— 使用专用的 ASR 测试接口（/v1/audio/transcriptions）
         result = await checkASRModel({
+          modelName: formData.value.modelName,
+          baseUrl: formData.value.baseUrl || '',
+          apiKey: formData.value.apiKey || '',
+          provider: formData.value.provider,
+          ...idPayload,
+          ...headerPayload,
+          ...extraPayload,
+        })
+        break
+
+      case 'tts':
+        // TTS 模型（语音合成）— 使用专用的 TTS 测试接口（/v1/audio/speech）
+        result = await checkTTSModel({
           modelName: formData.value.modelName,
           baseUrl: formData.value.baseUrl || '',
           apiKey: formData.value.apiKey || '',

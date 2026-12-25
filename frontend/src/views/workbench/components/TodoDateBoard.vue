@@ -364,7 +364,9 @@
  * 分组口径（与设计稿一致）：
  *   - 已完成：勾选即归入最后一组，不再看截止日；
  *   - 今天：截止日 ≤ 今天（逾期的也留在这里，截止文案标红）；
- *   - 明天 / 本周内（未来 2–7 天）/ 以后（无截止或 7 天以后）。
+ *   - 明天：截止日为明天；
+ *   - 本周内：去除今天、明天后，截止日仍落在本周（周一至周日）的剩余几天；
+ *   - 以后：无截止日，或截止日在下一周及更晚。
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -405,13 +407,19 @@ function dayDiff(iso: string): number {
   return Math.round((target - today) / 86_400_000)
 }
 
+/** 本周（周一至周日）的最后一天；与右栏「本周节奏」同一周口径。 */
+function weekEndISO(): string {
+  return addDays(mondayISO(), 6)
+}
+
 function groupOf(row: TodoRow): GroupKey {
   if (row.done) return 'done'
   if (!row.dueIso) return 'later'
   const diff = dayDiff(row.dueIso)
   if (diff <= 0) return 'today'
   if (diff === 1) return 'tomorrow'
-  if (diff <= 7) return 'week'
+  // 本周内：去掉今天与明天后，仍落在本周（周一至周日）的剩余日期
+  if (diff >= 2 && row.dueIso <= weekEndISO()) return 'week'
   return 'later'
 }
 
@@ -442,7 +450,11 @@ function dateTextOf(key: GroupKey): string {
     return `${monthDay(tomorrow)} · ${weekdayText(tomorrow)}`
   }
   if (key === 'week') {
-    return `${monthDay(addDays(today, 2))} – ${monthDay(addDays(today, 7))}`
+    // 与分组口径一致：今天 +2 到本周周日；周六/周日时本周已无剩余日期
+    const start = addDays(today, 2)
+    const end = weekEndISO()
+    if (start > end) return ''
+    return start === end ? monthDay(start) : `${monthDay(start)} – ${monthDay(end)}`
   }
   if (key === 'later') return t('workbench.todo.noDue')
   return ''
@@ -499,7 +511,8 @@ const stats = computed(() => {
       continue
     }
     if (key === 'today') today += 1
-    if (key === 'today' || key === 'tomorrow' || key === 'week') week += 1
+    // 「本周内」与分组同口径：只统计去除今天、明天后的本周剩余日期
+    if (key === 'week') week += 1
     if (isOverdue(row)) overdue += 1
   }
   return { today, week, overdue, done }
@@ -532,8 +545,8 @@ const visibleRows = computed(() => {
       case 'today':
         return groupOf(row) === 'today'
       case 'week': {
-        const key = groupOf(row)
-        return key === 'today' || key === 'tomorrow' || key === 'week'
+        // 与「本周内」统计/分组同口径：只保留本周剩余日期（不含今天、明天）
+        return groupOf(row) === 'week'
       }
       case 'overdue':
         return isOverdue(row)

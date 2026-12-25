@@ -339,8 +339,10 @@ const allModelTypeOptions = computed(() => {
     Rerank: { short: 'rerank', icon: 'filter-sort' },
     VLLM: { short: 'vllm', icon: 'image' },
     ASR: { short: 'asr', icon: 'sound' },
+    TTS: { short: 'tts', icon: 'play-circle' },
   }
-  return (Object.keys(keys) as DebugModelType[]).map(value => ({
+  // TTS 暂不支持在线调试（需返回音频），不列入调试类型
+  return (Object.keys(keys) as DebugModelType[]).filter(value => value !== 'TTS').map(value => ({
     value,
     label: t(`modelSettings.typeShort.${keys[value].short}`),
     icon: keys[value].icon,

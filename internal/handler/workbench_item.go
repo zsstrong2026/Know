@@ -12,6 +12,7 @@ import (
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/utils"
 )
 
 // WorkbenchItemHandler 工作台条目、内容与版本的 HTTP 入口。
@@ -270,6 +271,47 @@ func (h *WorkbenchItemHandler) RestoreVersion(c *gin.Context) {
 	}
 	result, err := h.service.RestoreVersion(
 		c.Request.Context(), c.Param("id"), version, req.BaseVersion)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}
+
+// ParseImportDocument POST /api/v1/workbench/imports/parse
+//
+// 导入资料第一步：上传文件并解析成 Markdown。前端拿到 Markdown 后再生成
+// Y.Doc 并创建文档条目（服务端不生成 Y.Doc）。
+func (h *WorkbenchItemHandler) ParseImportDocument(c *gin.Context) {
+	maxSizeMB := utils.GetMaxFileSizeMB()
+	maxSize := int64(maxSizeMB) * 1024 * 1024
+	limitUploadBody(c, maxSize)
+
+	header, err := c.FormFile("file")
+	if err != nil {
+		if isRequestBodyTooLarge(err) {
+			c.Error(apperrors.NewBadRequestError("file exceeds the size limit"))
+			return
+		}
+		c.Error(apperrors.NewValidationError("file is required").WithDetails(err.Error()))
+		return
+	}
+	if header.Size > maxSize {
+		c.Error(apperrors.NewBadRequestError("file exceeds the size limit"))
+		return
+	}
+	file, err := header.Open()
+	if err != nil {
+		c.Error(apperrors.NewBadRequestError("failed to read uploaded file").WithDetails(err.Error()))
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
+	if err != nil {
+		c.Error(apperrors.NewBadRequestError("failed to read uploaded file").WithDetails(err.Error()))
+		return
+	}
+	result, err := h.service.ParseImportDocument(c.Request.Context(), header.Filename, data)
 	if err != nil {
 		h.fail(c, err)
 		return

@@ -396,8 +396,8 @@
       @ignored="onRelationsIgnored"
     />
 
-    <!-- 导入资料（P4-1）：加入工作知识库或作为本条目附件。
-         数据库条目的“页面”是数据视图，没有正文可插附件，因此只提供加入知识库 -->
+    <!-- 导入资料（P4-1）：生成可编辑文档或作为本条目附件。
+         数据库条目的“页面”是数据视图，没有正文可插附件，因此只提供生成文档 -->
     <ImportMaterialDialog
       v-model:visible="importOpen"
       :item-id="isDatabase ? '' : itemId"

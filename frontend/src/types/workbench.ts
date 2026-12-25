@@ -238,6 +238,13 @@ export interface WorkbenchAsset {
   created_at: string
 }
 
+/** 导入资料解析结果：只含 Markdown，Y.Doc 由前端离屏生成。 */
+export interface WorkbenchImportDocument {
+  name: string
+  markdown: string
+  truncated: boolean
+}
+
 /** 文档模板元数据（§9.16）；不含 ydoc，最多 50 条，不分页。 */
 export interface WorkbenchTemplateSummary {
   id: string

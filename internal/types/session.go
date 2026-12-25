@@ -77,12 +77,23 @@ type ContextConfig struct {
 // SessionKindAssistant keeps assistant conversations out of ordinary chat listings.
 const SessionKindAssistant = "assistant"
 
+// SessionKindAssistantVoice 是 Myra 语音对话产生的会话：只出现在「语音对话记录」里，
+// 不进入普通助手历史，也不进入普通会话列表。
+const SessionKindAssistantVoice = "assistant_voice"
+
 // SessionKindAgentDelegated retains a child transcript outside ordinary listings.
 const SessionKindAgentDelegated = "agent_delegated"
 
-// IsValidSessionKind restricts API kinds to ordinary chats (empty) and assistant history.
+// IsValidSessionKind restricts API kinds to ordinary chats (empty), assistant history,
+// and Myra voice conversations.
 func IsValidSessionKind(kind string) bool {
-	return kind == "" || kind == SessionKindAssistant
+	return kind == "" || kind == SessionKindAssistant || kind == SessionKindAssistantVoice
+}
+
+// IsAssistantSessionKind 返回该 kind 是否属于「助手」类会话（文字助手 + 语音对话），
+// 这类会话都按当前用户隔离，且不进入普通会话列表。
+func IsAssistantSessionKind(kind string) bool {
+	return kind == SessionKindAssistant || kind == SessionKindAssistantVoice
 }
 
 // Session represents the session

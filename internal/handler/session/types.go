@@ -63,6 +63,11 @@ type CreateKnowledgeQARequest struct {
 	LocalBrowserEnabled bool `json:"local_browser_enabled"`
 	// Whether web search is enabled for this request
 	WebSearchEnabled bool `json:"web_search_enabled"`
+	// VoiceDialogue marks a Myra voice-dialogue turn: the server appends a
+	// spoken-style note to this run's system prompt (short spoken sentences,
+	// no markdown / links / raw tool output). It never changes the stored
+	// user message or the agent's own configuration.
+	VoiceDialogue bool `json:"voice_dialogue"`
 	// Optional summary model ID for this request (overrides session default)
 	SummaryModelID string `json:"summary_model_id"`
 	// Per-request MCP services selected via @mention

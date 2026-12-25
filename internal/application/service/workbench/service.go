@@ -70,6 +70,8 @@ type Service struct {
 	semanticModels    semanticModelProvider
 	// 资产文件存储；未注入时资产端点返回 503，其余端点不受影响。
 	assetStore AssetStore
+	// 导入资料解析（docx/pdf/html → Markdown）；未注入时导入解析返回 503。
+	docReader interfaces.DocReader
 	// 发布门禁（§9.1）：只用于 bootstrap 下发，路由注册由 router 侧判定。
 	features types.WorkbenchFeatureToggles
 	// linksEnabled 显式双链子门禁（默认开，可单独关闭）；关闭时保存不重算显式链接。

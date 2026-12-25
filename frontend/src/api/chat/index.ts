@@ -1,6 +1,7 @@
 import { get, post, put, del, postChat, getDown, postUpload } from "../../utils/request";
 
-export type SessionKind = '' | 'assistant';
+// assistant_voice：Myra 语音对话产生的会话（只在「语音对话记录」里展示）
+export type SessionKind = '' | 'assistant' | 'assistant_voice';
 
 export interface SessionSummary {
   id: string;

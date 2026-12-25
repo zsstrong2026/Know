@@ -409,6 +409,29 @@ export function checkASRModel(modelConfig: {
     });
 }
 
+// 检查 TTS 模型连接（通过 /v1/audio/speech 端点合成一小段文本测试）
+export function checkTTSModel(modelConfig: {
+    modelName: string;
+    baseUrl: string;
+    apiKey?: string;
+    provider?: string;
+    modelId?: string;
+} & BaseModelTestPayload): Promise<{
+    available: boolean;
+    message?: string;
+}> {
+    return new Promise((resolve, reject) => {
+        post('/api/v1/initialization/tts/check', modelConfig)
+            .then((response: any) => {
+                resolve(response.data || {});
+            })
+            .catch((error: any) => {
+                console.error('Failed to check TTS model:', error);
+                reject(error);
+            });
+    });
+}
+
 export function testMultimodalFunction(testData: {
     image: File;
     vlm_model: string;

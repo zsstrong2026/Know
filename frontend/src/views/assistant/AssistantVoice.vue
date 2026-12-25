@@ -1,0 +1,1219 @@
+<template>
+  <div class="voice-page" :class="{ 'is-fullscreen': fullscreen, 'is-subs-off': !subtitleOn }">
+    <!-- 顶部：对话者胶囊 / 计时 / 字幕与全屏 -->
+    <header class="voice-top">
+      <div class="agent-wrap">
+        <button type="button" class="agent-pill" @click.stop="toggleMenu">
+          <span class="agent-mark">{{ agentInitial }}</span>
+          <span class="agent-name">{{ effectiveAgent.name }}</span>
+          <svg class="ic ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+
+        <!-- 对话者 + 转写设置面板 -->
+        <div v-if="menuOpen" class="agent-menu" @click.stop>
+          <div class="pop-title">{{ t('assistant.voice.agentTitle') }}</div>
+          <button
+            v-for="a in agentOptions"
+            :key="a.id"
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': a.id === effectiveAgent.id }"
+            @click="selectAgent(a)"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">
+                {{ a.name }}
+                <span class="tag" :class="a.is_builtin ? 'tag--gray' : 'tag--moss'">
+                  {{ a.is_builtin ? t('assistant.voice.agentBuiltin') : t('assistant.voice.agentCustom') }}
+                </span>
+              </span>
+              <span class="pop-item__d">{{ optionDesc(a) }}</span>
+            </span>
+            <svg v-if="a.id === effectiveAgent.id" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+
+          <div class="pop-divider" />
+          <div class="pop-title">{{ t('assistant.voice.asrTitle') }}</div>
+          <button
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': asrMode === 'auto' }"
+            @click="setAsrMode('auto')"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">
+                {{ t('assistant.voice.asrAuto') }}
+                <span class="tag tag--moss">{{ t('assistant.voice.asrRecommended') }}</span>
+              </span>
+              <span class="pop-item__d">{{ t('assistant.voice.asrAutoDesc') }}</span>
+            </span>
+            <svg v-if="asrMode === 'auto'" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': asrMode === 'vendor' }"
+            @click="setAsrMode('vendor')"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">
+                {{ vendorModelId
+                  ? t('assistant.voice.asrVendor', { model: asrModelLabel })
+                  : t('assistant.voice.asrVendorGeneric') }}
+              </span>
+              <span class="pop-item__d">
+                {{ vendorModelId ? t('assistant.voice.asrVendorDesc') : t('assistant.voice.asrVendorUnset') }}
+              </span>
+            </span>
+            <svg v-if="asrMode === 'vendor'" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': asrMode === 'local' }"
+            @click="setAsrMode('local')"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">{{ t('assistant.voice.asrLocal') }}</span>
+              <span class="pop-item__d">{{ t('assistant.voice.asrLocalDesc') }}</span>
+            </span>
+            <svg v-if="asrMode === 'local'" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+
+          <div class="pop-divider" />
+          <div class="pop-title">{{ t('assistant.voice.voiceAsrTitle') }}</div>
+          <button
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': !vendorModelId }"
+            @click="selectVoiceAsr('')"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">{{ t('assistant.voice.voiceAsrNone') }}</span>
+            </span>
+            <svg v-if="!vendorModelId" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+          <button
+            v-for="m in asrModels"
+            :key="m.id"
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': m.id === vendorModelId }"
+            @click="selectVoiceAsr(m.id || '')"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">{{ m.display_name || m.name }}</span>
+              <span class="pop-item__d">{{ m.id }}</span>
+            </span>
+            <svg v-if="m.id === vendorModelId" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+          <div v-if="!asrModels.length" class="pop-note">{{ t('assistant.voice.voiceAsrEmpty') }}</div>
+
+          <div class="pop-divider" />
+          <div class="pop-title">{{ t('assistant.voice.voiceTtsTitle') }}</div>
+          <button
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': readAloud }"
+            @click="toggleReadAloud"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">{{ t('assistant.voice.ttsReadAloud') }}</span>
+              <span class="pop-item__d">{{ t('assistant.voice.ttsReadAloudDesc') }}</span>
+            </span>
+            <svg v-if="readAloud" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': !ttsModelId }"
+            @click="selectVoiceTts('')"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">{{ t('assistant.voice.voiceTtsNone') }}</span>
+            </span>
+            <svg v-if="!ttsModelId" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+          <button
+            v-for="m in ttsModels"
+            :key="m.id"
+            type="button"
+            class="pop-item"
+            :class="{ 'is-on': m.id === ttsModelId }"
+            @click="selectVoiceTts(m.id || '')"
+          >
+            <span class="pop-item__main">
+              <span class="pop-item__t">{{ m.display_name || m.name }}</span>
+              <span class="pop-item__d">{{ m.id }}</span>
+            </span>
+            <svg v-if="m.id === ttsModelId" class="ic ic--sm pop-item__check" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          </button>
+          <div v-if="!ttsModels.length" class="pop-note">{{ t('assistant.voice.voiceTtsEmpty') }}</div>
+          <div class="pop-note">{{ t('assistant.voice.ttsHalfDuplexNote') }}</div>
+
+          <div class="pop-divider" />
+          <div class="pop-meta">
+            {{ t('assistant.voice.transcribed') }}
+            <span class="mono">{{ fmtClock(Math.round(transcribedSeconds)) }}</span>
+            <template v-if="costText">
+              <span class="pop-meta__dot">·</span>{{ costText }}
+            </template>
+          </div>
+          <div class="pop-note">{{ t('assistant.voice.fallbackNote') }}</div>
+        </div>
+      </div>
+
+      <div class="voice-timer mono">{{ fmtClock(sessionSeconds) }}</div>
+
+      <div class="top-actions">
+        <button type="button" class="sub-toggle" @click="toggleSubtitle">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M7 12h4M13 12h4M7 16h7" />
+          </svg>
+          <span>{{ subtitleOn ? t('assistant.voice.closeSubtitle') : t('assistant.voice.showSubtitle') }}</span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          :title="fullscreen ? t('assistant.voice.exitFullscreen') : t('assistant.voice.fullscreen')"
+          @click="toggleFullscreen"
+        >
+          <svg v-if="fullscreen" class="ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+          </svg>
+          <svg v-else class="ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 本地转写未就绪提示 -->
+    <div v-if="localWarnVisible" class="warn-bar">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 4 3 20h18L12 4Z" /><path d="M12 10v4M12 17h.01" />
+      </svg>
+      <span class="warn-bar__text">{{ t('assistant.voice.localWarn') }}</span>
+      <button type="button" class="mini-btn" :disabled="localStatus.checking" @click="retryLocal">
+        {{ t('assistant.voice.retryLocal') }}
+      </button>
+      <button type="button" class="mini-btn mini-btn--solid" @click="switchToVendor">
+        {{ t('assistant.voice.switchToVendor') }}
+      </button>
+    </div>
+
+    <!-- 会话字幕流 -->
+    <div v-show="subtitleOn" class="stream-wrap">
+      <div ref="streamEl" class="stream" @scroll.passive="onStreamScroll">
+        <div class="stream-inner">
+          <template v-for="m in messages" :key="m.id">
+            <div v-if="m.role === 'user'" class="bubble bubble--user">
+              <div class="bubble__body">{{ m.text }}</div>
+            </div>
+            <div v-else-if="m.role === 'assistant'" class="bubble bubble--agent">
+              <div class="bubble__body">
+                <span v-if="m.streaming && !m.sentences?.length" class="dots"><i /><i /><i /></span>
+                <span v-for="(s, si) in m.sentences" :key="si" class="sentence">{{ s }}</span>
+                <span v-if="m.interrupted" class="interrupted-mark">{{ t('assistant.voice.interrupted') }}</span>
+              </div>
+            </div>
+            <div v-else class="chip-row"><span class="chip">{{ m.text }}</span></div>
+          </template>
+        </div>
+      </div>
+      <button v-show="!pinned" type="button" class="back-bottom" @click="jumpBottom">
+        <svg class="ic ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+        {{ t('assistant.voice.backBottom') }}
+      </button>
+    </div>
+
+    <!-- 关闭字幕时：中间区域展示语音 Orb 动态光球 -->
+    <div v-if="!subtitleOn" class="orb-stage">
+      <div class="orb-stage__inner">
+        <VoiceOrb
+          :colors="orbColors"
+          background-color=""
+          :hue="275"
+          :size="0.52"
+          :glow="1.1"
+          :bleed="1"
+          :wobble="1"
+          :highlight="1"
+          :trail="1"
+          :speed="1"
+          :hover-intensity="1"
+          :rotate-on-hover="true"
+          :follow-cursor="true"
+          :click-pulse="true"
+          :intro="false"
+        />
+      </div>
+    </div>
+
+    <!-- 底部：临时字幕 + 状态提示 + 三键 -->
+    <footer class="voice-foot">
+      <!-- 关闭字幕时：只在底部显示最新一次 Myra 回复（逐句） -->
+      <div v-show="!subtitleOn" class="latest-reply">
+        <template v-if="latestReply">
+          <span v-if="latestReply.streaming && !latestReply.sentences?.length" class="dots"><i /><i /><i /></span>
+          <span v-for="(s, si) in latestReply.sentences" :key="si" class="sentence">{{ s }}</span>
+          <span v-if="latestReply.interrupted" class="interrupted-mark">{{ t('assistant.voice.interrupted') }}</span>
+        </template>
+      </div>
+
+      <div v-show="subtitleOn && status === 'recognizing'" class="interim-row">
+        <span class="interim-tag">{{ t('assistant.voice.interimTag') }}</span>
+        <span class="interim-text">{{ interimText }}</span>
+      </div>
+
+      <div class="foot-hint">
+        <span class="mini-wave" :class="{ 'is-paused': status === 'paused' }"><i /><i /><i /><i /><i /></span>
+        <span class="hint-text">{{ hintText }}</span>
+      </div>
+
+      <div class="controls">
+        <!-- 左：结束（浅色小圆，文字按钮） -->
+        <button type="button" class="round-btn round-btn--end" @click="endDiscussion">
+          {{ t('assistant.voice.end') }}
+        </button>
+        <!-- 中：启停语音（墨色大圆，主操作）；默认未开启，点一下才开始收音 -->
+        <button
+          type="button"
+          class="round-btn round-btn--mic"
+          :class="{
+            'is-live': captureStarted && status !== 'paused',
+            'is-off': captureStarted && status === 'paused',
+          }"
+          :title="speaking ? t('assistant.voice.micStopSpeak') : status === 'paused' ? t('assistant.voice.micResume') : t('assistant.voice.micPause')"
+          @click="togglePause"
+        >
+          <svg v-if="status === 'paused' && captureStarted" class="ic ic--lg" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16" />
+          </svg>
+          <svg v-else class="ic ic--lg" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+          </svg>
+        </button>
+        <button type="button" class="round-btn round-btn--reserved" :title="t('assistant.voice.cameraTitle')" @click="camTip">
+          <svg class="ic ic--lg" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="7" width="12" height="10" rx="2" /><path d="m15 10 6-3v10l-6-3" />
+          </svg>
+        </button>
+      </div>
+    </footer>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * Myra · 语音对话（一期）：纯语音界面。
+ * 采集：useVoiceDialog（16k PCM + 本地 VAD 断句）→ 分片转写（厂商优先，失败回退本地 sidecar）
+ * 对话：复用 assistant 会话 SSE（kind=assistant_voice），回答按句逐句显示；开口即打断。
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { MessagePlugin } from 'tdesign-vue-next'
+import VoiceOrb from './VoiceOrb.vue'
+import { useAuthStore } from '@/stores/auth'
+import {
+  BUILTIN_WEKNORA_ASSISTANT_ID,
+  listAgents,
+  listAllIMChannels,
+  type CustomAgent,
+  type CustomAgentConfig,
+} from '@/api/agent'
+import { updateMyPreferences, type MyraVoiceBinding } from '@/api/auth'
+import { listModels, type ModelConfig } from '@/api/model'
+import { createSessions, stopSession, updateSession } from '@/api/chat'
+import { useStream } from '@/api/chat/streame'
+import {
+  getVoiceASRStatus,
+  synthesizeVoice,
+  transcribeVoiceDialog,
+  type VoiceASRBackend,
+  type VoiceASRMode,
+} from '@/api/assistant-voice'
+import { useVoiceDialog, type VoiceDialogCaptureError } from '@/composables/useVoiceDialog'
+import { cleanVoiceReply, splitReplySentences } from './voiceReply'
+
+type VoiceStatus = 'listening' | 'recognizing' | 'answering' | 'paused'
+
+interface VoiceMessage {
+  id: number
+  role: 'user' | 'assistant' | 'system'
+  text?: string
+  sentences?: string[]
+  streaming?: boolean
+  interrupted?: boolean
+}
+
+interface EffectiveAgent {
+  id: string
+  name: string
+  isBuiltin: boolean
+  config: CustomAgentConfig
+  source: 'myra' | 'wechat' | 'builtin'
+  sourceTenantId?: number
+}
+
+const { t, locale } = useI18n()
+const auth = useAuthStore()
+const { onChunk, startStream, stopStream } = useStream()
+
+// ---------------- 状态 ----------------
+const agents = ref<CustomAgent[]>([])
+// 当前工作区可选的 ASR 模型（语音对讲专用，与智能体「附件上传」的 ASR 无关）
+const asrModels = ref<ModelConfig[]>([])
+// 当前工作区可选的 TTS 模型（回答朗读用）
+const ttsModels = ref<ModelConfig[]>([])
+// 是否朗读回答：默认开启，用户可关闭（持久化到 localStorage）
+const readAloud = ref(localStorage.getItem('myra-voice-read-aloud') !== '0')
+// 是否正在朗读（播放 TTS 音频）
+const speaking = ref(false)
+const wechatAgent = ref<{ id: string; name: string } | null>(null)
+const localBinding = ref<MyraVoiceBinding | null>(null)
+const asrMode = ref<VoiceASRMode>(
+  (localStorage.getItem('myra-voice-asr-mode') as VoiceASRMode) || 'auto',
+)
+const localStatus = reactive({ checked: false, ready: false, checking: false })
+const backendUsed = ref<VoiceASRBackend>('vendor')
+const modelUsed = ref('')
+const transcribedSeconds = ref(0)
+const vendorSeconds = ref(0)
+const sessionSeconds = ref(0)
+const status = ref<VoiceStatus>('paused')
+// 是否已成功开启过麦克风（区分「默认未开始」与「收音中手动暂停」的按钮样式）
+const captureStarted = ref(false)
+const interimText = ref('')
+const messages = ref<VoiceMessage[]>([])
+// 进入 Myra 语音对话默认关闭字幕（仅显示最新一次回复）
+const subtitleOn = ref(false)
+// Orb 光球配色（两色旋流 + 深色光晕底色）
+const orbColors = ['#9c43fe', '#4cc2e9', '#101499']
+const fullscreen = ref(false)
+const menuOpen = ref(false)
+const pinned = ref(true)
+const streamEl = ref<HTMLElement | null>(null)
+
+// 非响应式运行时状态
+let sessionId: string | null = null
+let assistantMessageId = ''
+let answerRaw = ''
+let currentAnswer: VoiceMessage | null = null
+let msgSeq = 0
+let utteranceSeq = 0
+// 提问/回答轮次令牌：新提问、打断、暂停都会自增，用来丢弃过期的在途提问
+let answerTurn = 0
+let interimInFlight = false
+let clockTimer: number | null = null
+// ---- TTS 朗读运行时状态 ----
+// speechEpoch 每次停止朗读自增，用于丢弃旧回答的合成结果与播放回调。
+let speechEpoch = 0
+// 朗读队列项：blob 为预取的合成结果（null 表示尚未发起预取）
+interface SpeechItem {
+  text: string
+  blob: Promise<Blob | null> | null
+}
+// 预取窗口：播放当前句时提前合成后续 1~2 句，避免每句之间等 TTS 网络往返
+const SPEECH_PREFETCH_AHEAD = 2
+let speechQueue: SpeechItem[] = []
+let speechPlaying = false
+let speechAudio: HTMLAudioElement | null = null
+let speechAbort: (() => void) | null = null
+// 是否因朗读而暂停了拾音（播放结束后据此恢复）
+let speechPausedCapture = false
+// 当前回答里已经入队朗读的句子数（流式重算时避免重复入队）
+let spokenSentenceCount = 0
+
+// ---------------- 对话者解析：Myra 绑定 → 微信渠道绑定 → 内置天禄助手 ----------------
+const tenantKey = computed(() => String(auth.effectiveTenantId ?? auth.user?.tenant_id ?? ''))
+const bound = computed<MyraVoiceBinding | null>(
+  () => localBinding.value ?? auth.user?.preferences?.myra_voice_binding?.[tenantKey.value] ?? null,
+)
+
+const effectiveAgent = computed<EffectiveAgent>(() => {
+  const list = agents.value
+  const boundId = bound.value?.agent_id
+  if (boundId) {
+    const found = list.find((a) => a.id === boundId)
+    if (found) {
+      return {
+        id: found.id,
+        name: found.name,
+        isBuiltin: !!found.is_builtin,
+        config: found.config || {},
+        source: 'myra',
+        sourceTenantId: bound.value?.agent_source_tenant_id,
+      }
+    }
+  }
+  if (wechatAgent.value) {
+    const found = list.find((a) => a.id === wechatAgent.value!.id)
+    return {
+      id: wechatAgent.value.id,
+      name: found?.name || wechatAgent.value.name,
+      isBuiltin: !!found?.is_builtin,
+      config: found?.config || {},
+      source: 'wechat',
+    }
+  }
+  const builtin = list.find((a) => a.id === BUILTIN_WEKNORA_ASSISTANT_ID)
+  return {
+    id: BUILTIN_WEKNORA_ASSISTANT_ID,
+    name: builtin?.name || '天禄助手',
+    isBuiltin: true,
+    config: builtin?.config || {},
+    source: 'builtin',
+  }
+})
+
+const agentOptions = computed<CustomAgent[]>(() => {
+  // 内置智能体放前面，其余保持接口顺序
+  const builtin = agents.value.filter((a) => a.is_builtin)
+  const others = agents.value.filter((a) => !a.is_builtin)
+  return [...builtin, ...others]
+})
+
+const agentInitial = computed(() => (effectiveAgent.value.name || '天').trim().slice(0, 1))
+// 语音对讲专用 ASR 模型：来自 Myra 绑定（不是智能体「附件上传」里的 asr_model_id）
+const vendorModelId = computed(() => bound.value?.asr_model_id || '')
+const asrModelLabel = computed(() => {
+  const m = asrModels.value.find((x) => x.id === vendorModelId.value)
+  return m ? (m.display_name || m.name) : vendorModelId.value
+})
+// 朗读用 TTS 模型：来自 Myra 绑定
+const ttsModelId = computed(() => bound.value?.tts_model_id || '')
+const localWarnVisible = computed(() => asrMode.value === 'local' && localStatus.checked && !localStatus.ready)
+
+// ---------------- 提示文案与计费 ----------------
+const hintText = computed(() => {
+  if (speaking.value) return t('assistant.voice.hintSpeaking')
+  switch (status.value) {
+    case 'recognizing': return t('assistant.voice.hintRecognizing')
+    case 'answering': return t('assistant.voice.hintAnswering')
+    case 'paused': return t('assistant.voice.hintPaused')
+    default: return t('assistant.voice.hintListening')
+  }
+})
+
+// 已知厂商单价（元/秒）：阿里 qwen 系列 0.00022、小米 mimo 0.5 元/小时
+const COST_RATES: Array<[RegExp, number]> = [
+  [/qwen/i, 0.00022],
+  [/mimo/i, 0.00014],
+]
+const costText = computed(() => {
+  if (backendUsed.value === 'local') return t('assistant.voice.costLocal')
+  const rate = COST_RATES.find(([re]) => re.test(modelUsed.value))?.[1]
+  if (!rate) return ''
+  return t('assistant.voice.costEstimate', { cost: (vendorSeconds.value * rate).toFixed(2) })
+})
+
+const latestReply = computed<VoiceMessage | null>(() => {
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    if (messages.value[i].role === 'assistant') return messages.value[i]
+  }
+  return null
+})
+
+function fmtClock(total: number): string {
+  const s = Math.max(0, Math.floor(total))
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+}
+
+function optionDesc(a: CustomAgent): string {
+  const parts: string[] = []
+  if (a.id === bound.value?.agent_id) parts.push(t('assistant.voice.agentBoundMyra'))
+  if (a.id === wechatAgent.value?.id) parts.push(t('assistant.voice.agentBoundWechat'))
+  if (parts.length) return parts.join(' · ')
+  return a.description || t('assistant.voice.agentCustom')
+}
+
+// ---------------- 消息与滚动 ----------------
+function pushMessage(patch: Omit<VoiceMessage, 'id'>): VoiceMessage {
+  const msg: VoiceMessage = { id: ++msgSeq, ...patch }
+  messages.value.push(msg)
+  return messages.value[messages.value.length - 1]
+}
+
+function pushSystem(text: string) {
+  pushMessage({ role: 'system', text })
+  scrollToBottomIfPinned()
+}
+
+function scrollToBottomIfPinned() {
+  if (!pinned.value) return
+  void nextTick(() => {
+    const el = streamEl.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+function onStreamScroll() {
+  const el = streamEl.value
+  if (!el) return
+  pinned.value = el.scrollTop + el.clientHeight >= el.scrollHeight - 28
+}
+
+function jumpBottom() {
+  pinned.value = true
+  const el = streamEl.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+
+// ---------------- 回答流：按句切分、逐句显示与朗读 ----------------
+// 朗读队列：逐句合成并串行播放；播放期间暂停拾音（半双工），队列播完后恢复。
+function pauseCaptureForSpeech() {
+  if (speechPausedCapture) return
+  if (capture.isRunning() && status.value !== 'paused') {
+    capture.pause()
+    speechPausedCapture = true
+  }
+}
+
+function resumeCaptureFromSpeech() {
+  if (!speechPausedCapture) return
+  speechPausedCapture = false
+  if (capture.isRunning() && status.value !== 'paused') {
+    capture.resume()
+  }
+}
+
+function finishSpeech() {
+  speaking.value = false
+  resumeCaptureFromSpeech()
+}
+
+/** 停止当前朗读并清空队列（不影响对话流与转写）。 */
+function stopSpeech() {
+  speechEpoch++
+  speechQueue = []
+  const audio = speechAudio
+  speechAudio = null
+  if (audio) {
+    audio.onended = null
+    audio.onerror = null
+    try { audio.pause() } catch { /* 忽略 */ }
+    if (audio.src) URL.revokeObjectURL(audio.src)
+  }
+  const abort = speechAbort
+  speechAbort = null
+  abort?.()
+  speaking.value = false
+  resumeCaptureFromSpeech()
+}
+
+/** 播放一段音频，直到播完/出错/被 stopSpeech 中断。 */
+function playSpeechBlob(blob: Blob, epoch: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (epoch !== speechEpoch) {
+      resolve()
+      return
+    }
+    const url = URL.createObjectURL(blob)
+    const audio = new Audio(url)
+    speechAudio = audio
+    speaking.value = true
+    pauseCaptureForSpeech()
+    const done = () => {
+      URL.revokeObjectURL(url)
+      if (speechAudio === audio) speechAudio = null
+      speechAbort = null
+      resolve()
+    }
+    speechAbort = done
+    audio.onended = done
+    audio.onerror = done
+    void audio.play().catch(done)
+  })
+}
+
+/** 为队列里最早的若干句提前发起 TTS 合成（结果失败时解析为 null，播放时静默跳过）。 */
+function prefetchSpeech() {
+  const modelId = ttsModelId.value
+  if (!modelId) return
+  let started = 0
+  for (const item of speechQueue) {
+    if (started >= SPEECH_PREFETCH_AHEAD) break
+    if (item.blob) {
+      started++
+      continue
+    }
+    item.blob = synthesizeVoice(item.text, modelId).then(
+      (blob) => blob,
+      () => null,
+    )
+    started++
+  }
+}
+
+async function runSpeechQueue(epoch: number) {
+  if (speechPlaying) return
+  speechPlaying = true
+  try {
+    while (speechQueue.length && epoch === speechEpoch) {
+      const item = speechQueue.shift()!
+      // 播放当前句的同时，提前合成后面 1~2 句，实现句间无缝衔接
+      prefetchSpeech()
+      if (!item.blob) {
+        const modelId = ttsModelId.value
+        if (!modelId) break
+        item.blob = synthesizeVoice(item.text, modelId).then(
+          (blob) => blob,
+          () => null,
+        )
+      }
+      const blob = await item.blob
+      if (epoch !== speechEpoch || !blob) continue
+      await playSpeechBlob(blob, epoch)
+      prefetchSpeech()
+    }
+  } finally {
+    speechPlaying = false
+    if (epoch === speechEpoch) finishSpeech()
+  }
+}
+
+/** 把新出现的完整句子加入朗读队列（未配置 TTS 或关闭朗读时跳过）。 */
+function enqueueSpeech(sentences: string[]) {
+  const start = spokenSentenceCount
+  spokenSentenceCount = sentences.length
+  if (!readAloud.value || !ttsModelId.value) return
+  for (let i = start; i < sentences.length; i++) {
+    const s = sentences[i].trim()
+    if (s) speechQueue.push({ text: s, blob: null })
+  }
+  if (speechQueue.length) {
+    // 播放中新增的句子也要立刻开始预取，否则要等当前句播完才发起合成
+    prefetchSpeech()
+    void runSpeechQueue(speechEpoch)
+  }
+}
+
+function flushSentences(final: boolean) {
+  const ans = currentAnswer
+  if (!ans) return
+  // 先整理再按句切分：去掉工具结果片段（url=/title=/裸链接）、Markdown 记号与字面量 \n。
+  // 每次都从完整原文重算，避免清洗规则跨流式分片失效；已有句子按索引复用 DOM，不重复入场动画。
+  const cleaned = cleanVoiceReply(answerRaw)
+  const sentences = splitReplySentences(cleaned, final)
+  ans.sentences = sentences
+  if (sentences.length) {
+    scrollToBottomIfPinned()
+    // 被打断/取消的回答不再入队朗读
+    if (!ans.interrupted) enqueueSpeech(sentences)
+  }
+}
+
+function finishAnswer() {
+  const ans = currentAnswer
+  if (ans) ans.streaming = false
+  currentAnswer = null
+  assistantMessageId = ''
+  if (status.value !== 'paused') status.value = 'listening'
+}
+
+function handleChunk(data: any) {
+  const rt = data?.response_type
+  if (rt === 'agent_query') {
+    if (data.assistant_message_id) assistantMessageId = String(data.assistant_message_id)
+    return
+  }
+  if (rt === 'answer') {
+    if (!currentAnswer || !currentAnswer.streaming) return
+    const content = typeof data.content === 'string' ? data.content : ''
+    if (data?.data?.replace) {
+      answerRaw = content
+      currentAnswer.sentences = []
+      // 整段替换：清掉旧句子的朗读队列与游标
+      stopSpeech()
+      spokenSentenceCount = 0
+    } else {
+      answerRaw += content
+    }
+    flushSentences(false)
+    return
+  }
+  if (rt === 'complete' || rt === 'stop') {
+    flushSentences(true)
+    finishAnswer()
+    return
+  }
+  if (rt === 'error') {
+    flushSentences(true)
+    if (currentAnswer && !currentAnswer.sentences?.length) {
+      pushSystem(t('assistant.voice.errorAnswer'))
+    }
+    finishAnswer()
+  }
+}
+
+/**
+ * 收尾当前回答：停掉 SSE、通知后端停止生成，并按需把未完成标记为「被打断」。
+ * 所有收尾路径（新提问、打断、暂停、结束）都必须走这里，避免留下永远不结束的「…」气泡。
+ */
+function finalizeCurrentAnswer(interrupted: boolean, flushFinal = true) {
+  const sid = sessionId
+  const mid = assistantMessageId
+  stopStream()
+  if (sid && mid) void Promise.resolve(stopSession(sid, mid)).catch(() => undefined)
+  assistantMessageId = ''
+  const ans = currentAnswer
+  if (ans) {
+    // 先置 interrupted，flush 时就不会把残句再送去朗读
+    if (interrupted) ans.interrupted = true
+    ans.streaming = false
+    if (flushFinal) flushSentences(true)
+    currentAnswer = null
+  }
+}
+
+/** 打断：停掉本地 SSE、后端生成与朗读，标记当前回答，开始新一轮聆听。 */
+function interruptAnswer() {
+  if (status.value !== 'answering' || !currentAnswer) return
+  answerTurn++
+  stopSpeech()
+  spokenSentenceCount = 0
+  finalizeCurrentAnswer(true)
+  pushSystem(t('assistant.voice.interruptedChip'))
+  status.value = 'listening'
+}
+
+// ---------------- 提问（复用 assistant 会话 SSE） ----------------
+async function askAgent(text: string, originSeq: number) {
+  // 只接受仍属于「当前这句话」的提问：转写期间用户又开口（utteranceSeq 已自增）则丢弃旧句
+  if (originSeq !== utteranceSeq || (status.value as VoiceStatus) === 'paused') return
+  // 每轮提问领一个令牌，异步创建会话期间若被新语音/暂停/打断抢先，就在下面直接放弃
+  const myTurn = ++answerTurn
+  stopSpeech()
+  spokenSentenceCount = 0
+  // 上一轮回答还没收尾（例如连续说了两句、没停顿就触发新一轮）：先把旧回答标记打断并停掉旧 SSE，
+  // 否则旧气泡的「…」会永远残留，形成两条回答同时卡死
+  if (currentAnswer || status.value === 'answering') {
+    finalizeCurrentAnswer(true)
+    pushSystem(t('assistant.voice.interruptedChip'))
+  }
+  if (!sessionId) {
+    try {
+      const res: any = await createSessions({ kind: 'assistant_voice' })
+      sessionId = res?.data?.id || null
+    } catch {
+      sessionId = null
+    }
+    // 等待建会话期间，用户可能已开始下一句 / 点了暂停 / 又发起了新提问
+    if (myTurn !== answerTurn || originSeq !== utteranceSeq || (status.value as VoiceStatus) === 'paused') return
+    if (!sessionId) {
+      pushSystem(t('assistant.voice.errorSend'))
+      if (status.value === 'recognizing') status.value = 'listening'
+      return
+    }
+  }
+  pushMessage({ role: 'user', text })
+  answerRaw = ''
+  assistantMessageId = ''
+  const ans = pushMessage({ role: 'assistant', sentences: [], streaming: true })
+  currentAnswer = ans
+  scrollToBottomIfPinned()
+  status.value = 'answering'
+
+  const agent = effectiveAgent.value
+  void startStream({
+    session_id: sessionId,
+    query: text,
+    method: 'POST',
+    url: '/api/v1/agent-chat',
+    agent_enabled: true,
+    agent_id: agent.id,
+    agent_source_tenant_id: agent.sourceTenantId,
+    // 联网搜索：与嵌入助手（AssistantPanel）同口径——请求侧放开，最终由智能体自身的
+    // web_search_enabled 与服务商配置决定（后端按 customAgent.Config.WebSearchEnabled && req.WebSearchEnabled 计算）。
+    web_search_enabled: true,
+    // 语音对话轮次：后端只在本轮系统提示词末尾追加口语化约束（短句、无 Markdown/链接/工具原始结果）。
+    voice_dialogue: true,
+  })
+}
+
+// ---------------- 采集与转写 ----------------
+function transcribeParams() {
+  return {
+    asrModelId: vendorModelId.value || undefined,
+    mode: asrMode.value,
+    locale: locale.value,
+  }
+}
+
+function applyTranscriptionMeta(data: { backend?: VoiceASRBackend; model?: string }) {
+  if (data.backend) backendUsed.value = data.backend
+  if (data.model) modelUsed.value = data.model
+}
+
+async function handleInterim(wav: Blob) {
+  // 临时字幕：同一时刻只允许一个在飞请求，失败静默
+  if (interimInFlight || status.value !== 'recognizing') return
+  interimInFlight = true
+  const seq = utteranceSeq
+  try {
+    const res = await transcribeVoiceDialog(wav, transcribeParams())
+    const data = res?.data
+    if (!data) return
+    applyTranscriptionMeta(data)
+    if (data.text && seq === utteranceSeq && status.value === 'recognizing') {
+      interimText.value = data.text
+    }
+  } catch {
+    // 临时字幕失败不影响主流程
+  } finally {
+    interimInFlight = false
+  }
+}
+
+async function handleFinal(wav: Blob, durationMs: number) {
+  if (status.value === 'paused') return
+  // 记录本句的语音序号：转写是异步的，期间用户若又开口，utteranceSeq 会自增，此时旧句结果直接丢弃
+  const seq = utteranceSeq
+  interimText.value = ''
+  try {
+    const res = await transcribeVoiceDialog(wav, transcribeParams())
+    // 转写期间用户又说了下一句 / 点了暂停 / 结束：这条旧片段不能再触发回答
+    if ((status.value as VoiceStatus) === 'paused' || seq !== utteranceSeq) return
+    const data = res?.data
+    if (!data) {
+      if (status.value === 'recognizing') status.value = 'listening'
+      return
+    }
+    applyTranscriptionMeta(data)
+    const secs = durationMs / 1000
+    transcribedSeconds.value += secs
+    if (data.backend === 'vendor') vendorSeconds.value += secs
+    const text = (data.text || '').trim()
+    if (text) {
+      await askAgent(text, seq)
+    } else if (status.value === 'recognizing') {
+      status.value = 'listening'
+    }
+  } catch (err: any) {
+    // 已被新语音/暂停取代的旧片段：静默忽略，避免干扰当前收音状态
+    if ((status.value as VoiceStatus) === 'paused' || seq !== utteranceSeq) return
+    const msg = String(err?.message || '')
+    if (msg.includes('ASR model')) {
+      // 绑定的语音对讲 ASR 模型被删除 / 停用 / 类型不对：提示去面板重新选择
+      MessagePlugin.warning(t('assistant.voice.errorAsrModel'))
+    } else if (msg.includes('local transcription')) {
+      void probeLocal(false)
+      MessagePlugin.warning(t('assistant.voice.errorLocalUnavailable'))
+    } else {
+      MessagePlugin.error(t('assistant.voice.errorTranscribe'))
+    }
+    if (status.value === 'recognizing') status.value = 'listening'
+  }
+}
+
+function handleCaptureError(kind: VoiceDialogCaptureError) {
+  status.value = 'paused'
+  const key =
+    kind === 'permission' ? 'assistant.voice.errorMicPermission'
+      : kind === 'insecure' ? 'assistant.voice.errorMicInsecure'
+        : kind === 'unsupported' ? 'assistant.voice.errorMicUnsupported'
+          : 'assistant.voice.errorMicDevice'
+  MessagePlugin.warning(t(key))
+}
+
+const capture = useVoiceDialog({
+  onSpeechStart: () => {
+    if (status.value === 'answering') interruptAnswer()
+    if (status.value === 'paused') return
+    utteranceSeq++
+    interimText.value = ''
+    interimInFlight = false
+    status.value = 'recognizing'
+  },
+  onInterim: (wav) => { void handleInterim(wav) },
+  onFinal: (wav, durationMs) => { void handleFinal(wav, durationMs) },
+})
+
+async function startCapture() {
+  const ok = await capture.start()
+  if (ok) {
+    captureStarted.value = true
+    status.value = 'listening'
+  }
+}
+
+function cancelOngoing() {
+  // 作废在途提问，并干净收尾当前回答（暂停/结束场景不需要补朗读）
+  answerTurn++
+  stopSpeech()
+  spokenSentenceCount = 0
+  finalizeCurrentAnswer(false, false)
+  interimText.value = ''
+  interimInFlight = false
+  utteranceSeq++
+}
+
+function togglePause() {
+  if (speaking.value) {
+    // 播放期间点麦克风：停止朗读并恢复拾音（半双工打断）
+    if (status.value === 'answering' && currentAnswer) {
+      interruptAnswer()
+    } else {
+      stopSpeech()
+    }
+    return
+  }
+  if (status.value === 'paused') {
+    // 继续收音：若采集从未启动（首次拒绝/未授权）则重新申请
+    if (capture.isRunning()) {
+      capture.resume()
+      status.value = 'listening'
+    } else {
+      void startCapture()
+    }
+    return
+  }
+  cancelOngoing()
+  capture.pause()
+  status.value = 'paused'
+}
+
+// ---------------- 对话者 / 转写后端 ----------------
+function toggleMenu() {
+  menuOpen.value = !menuOpen.value
+}
+
+async function loadAgents() {
+  try {
+    const res: any = await listAgents({ creator: 'all' })
+    agents.value = res?.data ?? []
+  } catch {
+    agents.value = []
+  }
+}
+
+async function loadWechatAgent() {
+  try {
+    const res = await listAllIMChannels()
+    const list = res?.data ?? []
+    const ch = list.find((c) => c.platform === 'wechat' && c.enabled && c.agent_id)
+    if (ch) wechatAgent.value = { id: ch.agent_id, name: ch.agent_name || ch.agent_id }
+  } catch {
+    // 渠道读取失败不影响默认回退
+  }
+}
+
+async function selectAgent(a: CustomAgent) {
+  // 保留已选的语音对讲 ASR 与朗读 TTS，只更新对话者
+  const patch: MyraVoiceBinding = {
+    agent_id: a.id,
+    asr_model_id: bound.value?.asr_model_id || '',
+    tts_model_id: bound.value?.tts_model_id || '',
+  }
+  const res = await updateMyPreferences({ myra_voice_binding: patch })
+  if (!res.success) {
+    MessagePlugin.error(res.message || t('assistant.voice.errorSend'))
+    return
+  }
+  localBinding.value = patch
+  menuOpen.value = false
+  MessagePlugin.success(t('assistant.voice.toastAgentSwitched', { name: a.name }))
+  void auth.refreshFromAuthMe().catch(() => undefined)
+}
+
+// 选择 / 清除语音对讲专用 ASR 模型：写入 Myra 绑定，不改动智能体自身的附件 ASR 配置
+async function selectVoiceAsr(modelId: string) {
+  const patch: MyraVoiceBinding = {
+    agent_id: bound.value?.agent_id || '',
+    agent_source_tenant_id: bound.value?.agent_source_tenant_id,
+    asr_model_id: modelId,
+    tts_model_id: bound.value?.tts_model_id || '',
+  }
+  const res = await updateMyPreferences({ myra_voice_binding: patch })
+  if (!res.success) {
+    MessagePlugin.error(res.message || t('assistant.voice.errorSend'))
+    return
+  }
+  localBinding.value = patch
+  if (modelId) {
+    const m = asrModels.value.find((x) => x.id === modelId)
+    MessagePlugin.success(
+      t('assistant.voice.toastVoiceAsrSet', { model: m?.display_name || m?.name || modelId }),
+    )
+  } else {
+    MessagePlugin.success(t('assistant.voice.toastVoiceAsrCleared'))
+  }
+  void auth.refreshFromAuthMe().catch(() => undefined)
+}
+
+async function selectVoiceTts(modelId: string) {
+  const patch: MyraVoiceBinding = {
+    agent_id: bound.value?.agent_id || '',
+    agent_source_tenant_id: bound.value?.agent_source_tenant_id,
+    asr_model_id: bound.value?.asr_model_id || '',
+    tts_model_id: modelId,
+  }
+  const res = await updateMyPreferences({ myra_voice_binding: patch })
+  if (!res.success) {
+    MessagePlugin.error(res.message || t('assistant.voice.errorSend'))
+    return
+  }
+  localBinding.value = patch
+  if (modelId) {
+    const m = ttsModels.value.find((x) => x.id === modelId)
+    MessagePlugin.success(
+      t('assistant.voice.toastVoiceTtsSet', { model: m?.display_name || m?.name || modelId }),
+    )
+  } else {
+    stopSpeech()
+    MessagePlugin.success(t('assistant.voice.toastVoiceTtsCleared'))
+  }
+  void auth.refreshFromAuthMe().catch(() => undefined)
+}
+
+function toggleReadAloud() {
+  readAloud.value = !readAloud.value
+  localStorage.setItem('myra-voice-read-aloud', readAloud.value ? '1' : '0')
+  if (!readAloud.value) stopSpeech()
+}
+
+async function loadAsrModels() {
+  try {
+    asrModels.value = await listModels('ASR')
+  } catch {
+    asrModels.value = []
+  }
+}
+
+async function loadTtsModels() {
+  try {
+    ttsModels.value = await listModels('TTS')
+  } catch {
+    ttsModels.value = []
+  }
+}
+
+async function probeLocal(announce: boolean) {
+  localStatus.checking = true
+  try {
+    const res = await getVoiceASRStatus()
+    localStatus.ready = !!res?.data?.local_ready
+    localStatus.checked = true
+    if (announce && !localStatus.ready) MessagePlugin.warning(t('assistant.voice.toastLocalDown'))
+  } catch {
+    localStatus.ready = false
+    localStatus.checked = true
+  } finally {
+    localStatus.checking = false
+  }
+}
+
+function setAsrMode(mode: VoiceASRMode) {
+  asrMode.value = mode
+  localStorage.setItem('myra-voice-asr-mode', mode)
+  if (mode === 'local') {
+    void probeLocal(true)
+    return
+  }
+  localStatus.checked = false
+  if (mode === 'vendor') MessagePlugin.success(t('assistant.voice.toastVendor'))
+  else MessagePlugin.success(t('assistant.voice.toastAuto'))
+}
+
+function retryLocal() {
+  MessagePlugin.info(t('assistant.voice.toastProbing'))
+  void probeLocal(false).then(() => {
+    if (!localStatus.ready) MessagePlugin.warning(t('assistant.voice.toastLocalStillDown'))
+  })
+}
+
+function switchToVendor() {
+  setAsrMode('auto')
+}
+
+// ---------------- 字幕 / 全屏 / 结束 ----------------
+function toggleSubtitle() {
+  subtitleOn.value = !subtitleOn.value
+  if (subtitleOn.value) scrollToBottomIfPinned()
+}
+
+function toggleFullscreen() {
+  fullscreen.value = !fullscreen.value
+}
+
+function camTip() {
+  MessagePlugin.info(t('assistant.voice.cameraTip'))
+}
+
+async function endDiscussion() {
+  cancelOngoing()
+  stopSpeech()
+  capture.pause()
+  status.value = 'paused'
+  const sid = sessionId
+  sessionId = null
+  if (sid) {
+    const title = `${t('assistant.voice.recordTitlePrefix')} · ${effectiveAgent.value.name}`
+    try {
+      await updateSession(sid, { title })
+    } catch {
+      // 标题保存失败不影响结束
+    }
+  }
+  messages.value = []
+  interimText.value = ''
+  sessionSeconds.value = 0
+  transcribedSeconds.value = 0
+  vendorSeconds.value = 0
+  pinned.value = true
+  MessagePlugin.success(t('assistant.voice.toastEnded'))
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && fullscreen.value) fullscreen.value = false
+}
+
+function closeMenu() {
+  menuOpen.value = false
+}
+
+// ---------------- 生命周期 ----------------
+onMounted(async () => {
+  onChunk(handleChunk)
+  clockTimer = window.setInterval(() => {
+    if (status.value !== 'paused') sessionSeconds.value += 1
+  }, 1000)
+  document.addEventListener('click', closeMenu)
+  window.addEventListener('keydown', onKeydown)
+  await Promise.all([loadAgents(), loadWechatAgent(), loadAsrModels(), loadTtsModels()])
+  if (asrMode.value === 'local') void probeLocal(false)
+  // 进入页面默认不开启语音：保持「已暂停」状态，等用户点麦克风按钮再申请权限并开始收音
+  status.value = 'paused'
+})
+
+onBeforeUnmount(() => {
+  if (clockTimer) window.clearInterval(clockTimer)
+  document.removeEventListener('click', closeMenu)
+  window.removeEventListener('keydown', onKeydown)
+  stopSpeech()
+  stopStream()
+  capture.stop()
+})
+</script>
+
+<style lang="less" scoped src="./assistantVoice.less"></style>

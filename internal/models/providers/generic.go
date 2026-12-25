@@ -44,6 +44,21 @@ import (
 //go:embed assets/generic.svg
 var genericIcon []byte
 
+// ttsVoiceField 是 TTS 模型的音色输入项：写入 extra_config.voice，
+// 调用 /audio/speech 时作为 voice 字段发送；留空时后端退回 alloy。
+func ttsVoiceField() ExtraField {
+	return ExtraField{
+		Key:          "voice",
+		Label:        "Voice",
+		Labels:       map[string]string{"zh-CN": "音色"},
+		Type:         "string",
+		Required:     false,
+		Placeholder:  "alloy",
+		Placeholders: map[string]string{"zh-CN": "如 alloy、Cherry、female-shaonv（留空用 alloy）"},
+		ModelTypes:   []types.ModelType{types.ModelTypeTTS},
+	}
+}
+
 func newGenericProvider() *Definition {
 	return &Definition{
 		ID:              GenericID,
@@ -63,8 +78,9 @@ func newGenericProvider() *Definition {
 			types.ModelTypeRerank,
 			types.ModelTypeVLLM,
 			types.ModelTypeASR,
+			types.ModelTypeTTS,
 		},
-		ExtraFields: []ExtraField{{
+		ExtraFields: []ExtraField{ttsVoiceField(), {
 			Key:    models.ExtraScoreScale,
 			Label:  "Rerank score scale",
 			Labels: map[string]string{"zh-CN": "Rerank 分数标度"},

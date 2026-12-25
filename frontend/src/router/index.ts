@@ -353,13 +353,14 @@ const router = createRouter({
           meta: { requiresInit: true, requiresAuth: true, requiresSystemAdmin: true },
         },
         {
-          // 助手：与墨匣同级的一级模块；概览 / 画像 / 记录 用顶部 tab 切换。
-          // 与工作台同口径受 workbench_enabled 门控。
+          // 助手：与墨匣同级的一级模块；语音对话 / 概览 / 画像 / 记录 用顶部 tab 切换。
+          // 进入 Myra 默认打开「语音对话」。与工作台同口径受 workbench_enabled 门控。
           path: "assistant",
           component: () => import("../views/assistant/AssistantLayout.vue"),
-          redirect: "/platform/assistant/overview",
+          redirect: "/platform/assistant/voice",
           meta: { requiresInit: true, requiresAuth: true, requiresWorkbench: true },
           children: [
+            { path: "voice", name: "assistantVoice", component: () => import("../views/assistant/AssistantVoice.vue"), meta: { requiresInit: true, requiresAuth: true } },
             { path: "overview", name: "assistantOverview", component: () => import("../views/assistant/AssistantOverview.vue"), meta: { requiresInit: true, requiresAuth: true } },
             { path: "profile", name: "assistantProfile", component: () => import("../views/assistant/AssistantProfileView.vue"), meta: { requiresInit: true, requiresAuth: true } },
             { path: "log", name: "assistantLog", component: () => import("../views/assistant/AssistantLog.vue"), meta: { requiresInit: true, requiresAuth: true } },

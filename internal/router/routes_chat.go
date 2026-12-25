@@ -173,6 +173,18 @@ func RegisterChatRoutes(r *gin.RouterGroup, handler *session.Handler, g *rbacGua
 	}
 }
 
+// RegisterAssistantVoiceRoutes 注册 Myra 语音对话相关路由：
+// 分片转写（厂商/本地可切换）、本地转写服务状态探测、语音对话记录列表。
+func RegisterAssistantVoiceRoutes(r *gin.RouterGroup, handler *session.Handler, g *rbacGuards) {
+	voice := g.apiKeyGroup(r.Group("/assistant/voice", g.Viewer()), apiKeyChat(apiKeyFullAccess()))
+	{
+		voice.POST("/transcribe", handler.TranscribeVoiceDialog)
+		voice.POST("/synthesize", handler.SynthesizeVoiceDialog)
+		voice.GET("/asr-status", handler.VoiceDialogASRStatus)
+		voice.GET("/sessions", handler.ListVoiceDialogSessions)
+	}
+}
+
 // RegisterSandboxTerminalRoutes registers the interactive-terminal WebSocket.
 //
 // Like the IM callback routes this is registered BEFORE the global auth

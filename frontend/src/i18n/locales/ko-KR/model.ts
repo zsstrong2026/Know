@@ -295,6 +295,11 @@ export default {
       desc: '음성 인식 및 오디오 전사를 위한 음성 인식 모델 설정 (예: OpenAI Whisper)',
       empty: 'ASR 음성 모델 없음'
     },
+    tts: {
+      title: 'TTS Speech Models',
+      desc: 'Configure text-to-speech models (OpenAI-compatible /audio/speech)',
+      empty: 'No TTS models'
+    },
     vllm: {
       title: 'VLLM 비전 모델',
       desc: '시각 이해 및 멀티모달용 비전 언어 모델 설정',
@@ -329,7 +334,8 @@ export default {
       embedding: 'Embedding',
       rerank: 'ReRank',
       vllm: '비전',
-      asr: '음성'
+      asr: '음성',
+      tts: 'TTS'
     }
   },
   model: {
@@ -497,7 +503,8 @@ export default {
         remote: '예: gpt-4, claude-3-opus',
         localVllm: '예: llava:latest',
         remoteVllm: '예: gpt-4-vision-preview',
-        remoteAsr: '예: whisper-1'
+        remoteAsr: '예: whisper-1',
+        remoteTts: 'e.g. tts-1, qwen3-tts-flash'
       },
       description: {
         chat: '대화용 대규모 언어 모델 설정',
@@ -505,6 +512,7 @@ export default {
         rerank: '결과 재정렬용 모델 설정',
         vllm: '시각 이해 및 멀티모달용 비전 언어 모델 설정',
         asr: '음성 인식 및 오디오 전사를 위한 음성 인식 모델 설정',
+        tts: 'Configure text-to-speech models that turn text into audio',
         default: '모델 정보 설정'
       }
     }

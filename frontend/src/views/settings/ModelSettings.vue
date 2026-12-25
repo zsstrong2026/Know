@@ -471,7 +471,7 @@ const providersStore = useModelProvidersStore()
 const router = useRouter()
 const route = useRoute()
 const assistant = useAssistantStore()
-type ModelType = 'chat' | 'embedding' | 'rerank' | 'vllm' | 'asr'
+type ModelType = 'chat' | 'embedding' | 'rerank' | 'vllm' | 'asr' | 'tts'
 type FilterType = 'all' | ModelType
 
 const showDialog = ref(false)
@@ -494,7 +494,7 @@ const loading = ref(true)
 const activeTypeFilter = ref<FilterType>('all')
 const modelQuery = ref('')
 
-const MODEL_TAB_TYPES: ModelType[] = ['chat', 'embedding', 'rerank', 'vllm', 'asr']
+const MODEL_TAB_TYPES: ModelType[] = ['chat', 'embedding', 'rerank', 'vllm', 'asr', 'tts']
 const KNOWLEDGE_BASE_EDITOR_HOST_ROUTES = new Set([
   'home',
   'knowledgeBaseList',
@@ -523,7 +523,8 @@ const backendTypeToModelType: Record<string, ModelType> = {
   Embedding: 'embedding',
   Rerank: 'rerank',
   VLLM: 'vllm',
-  ASR: 'asr'
+  ASR: 'asr',
+  TTS: 'tts'
 }
 
 // 将后端模型格式转换为旧的前端格式（附带 _modelType 便于渲染）
@@ -587,6 +588,7 @@ const typeIcon = (type: ModelType): string => {
     rerank: 'filter-sort',
     vllm: 'image',
     asr: 'sound',
+    tts: 'play-circle',
   }
   return map[type]
 }
@@ -597,14 +599,15 @@ const typeLabel = (type: ModelType) => {
     embedding: t('modelSettings.typeShort.embedding'),
     rerank: t('modelSettings.typeShort.rerank'),
     vllm: t('modelSettings.typeShort.vllm'),
-    asr: t('modelSettings.typeShort.asr')
+    asr: t('modelSettings.typeShort.asr'),
+    tts: t('modelSettings.typeShort.tts')
   }
   return map[type]
 }
 
 const sourceLabel = (type: ModelType) => {
   // vllm / asr 的 remote 文案特殊，其余走通用 remote 文案
-  if (type === 'vllm' || type === 'asr') {
+  if (type === 'vllm' || type === 'asr' || type === 'tts') {
     return t('modelSettings.source.openaiCompatible')
   }
   return t('modelSettings.source.remote')
@@ -671,7 +674,8 @@ const emptyHint = computed(() => {
     embedding: t('modelSettings.embedding.empty'),
     rerank: t('modelSettings.rerank.empty'),
     vllm: t('modelSettings.vllm.empty'),
-    asr: t('modelSettings.asr.empty')
+    asr: t('modelSettings.asr.empty'),
+    tts: t('modelSettings.tts.empty')
   }
   return map[activeTypeFilter.value as ModelType]
 })
@@ -1135,13 +1139,14 @@ const copyModel = async (_type: ModelType, modelId: string) => {
 }
 
 // 获取后端模型类型
-function getModelType(type: ModelType): 'KnowledgeQA' | 'Embedding' | 'Rerank' | 'VLLM' | 'ASR' {
+function getModelType(type: ModelType): 'KnowledgeQA' | 'Embedding' | 'Rerank' | 'VLLM' | 'ASR' | 'TTS' {
   const typeMap = {
     chat: 'KnowledgeQA' as const,
     embedding: 'Embedding' as const,
     rerank: 'Rerank' as const,
     vllm: 'VLLM' as const,
-    asr: 'ASR' as const
+    asr: 'ASR' as const,
+    tts: 'TTS' as const
   }
   return typeMap[type]
 }
@@ -1317,7 +1322,7 @@ useAssistantDataChange(() => { void loadModels() }, { areas: ['model'] })
   :deep(.t-tabs__nav-item) {
     height: 44px;
     padding: 0;
-    margin-right: 24px;
+    margin-right: 14px;
     font-size: var(--app-text-base);
     font-weight: 500;
     color: var(--td-text-color-secondary);
@@ -1359,7 +1364,7 @@ useAssistantDataChange(() => { void loadModels() }, { areas: ['model'] })
 .model-type-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .model-tab-count {
@@ -1484,6 +1489,10 @@ useAssistantDataChange(() => { void loadModels() }, { areas: ['model'] })
 
 .model-card--asr .model-card__badge {
   .provider-card-badge-color(#118053);
+}
+
+.model-card--tts .model-card__badge {
+  .provider-card-badge-color(#8a5a00);
 }
 
 .model-card__body {

@@ -821,6 +821,17 @@ type WorkbenchReindexResult struct {
 	ModelID string `json:"model_id"`
 }
 
+// WorkbenchImportParseResult 导入资料解析结果：只返回 Markdown，Y.Doc 由前端生成。
+type WorkbenchImportParseResult struct {
+	Name      string `json:"name"`
+	Markdown  string `json:"markdown"`
+	Truncated bool   `json:"truncated"`
+}
+
+// WorkbenchImportMaxMarkdownBytes 导入资料解析后的 Markdown 上限。
+// 留足余量给前端 Y.Doc（上限 8MB）与块结构开销，超出时截断并置 truncated。
+const WorkbenchImportMaxMarkdownBytes = 1 << 20
+
 // WorkbenchCleanupStats 清理任务统计。
 type WorkbenchCleanupStats struct {
 	OrphansPurged   int `json:"orphans_purged"`

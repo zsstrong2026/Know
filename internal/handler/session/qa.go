@@ -76,6 +76,8 @@ type qaRequestContext struct {
 	reasoningEffort       string
 	localBrowserEnabled   bool
 	webSearchEnabled      bool
+	// voiceDialogue 表示本轮来自 Myra 语音对话：系统提示词末尾追加口语化约束。
+	voiceDialogue         bool
 	mentionedItems        types.MentionedItems
 	effectiveTenantID     uint64                   // when using shared agent, tenant ID for model/KB/MCP resolution; 0 = use context tenant
 	sharedAgentReadOnly   bool                     // access was granted by a read-only agent share
@@ -169,11 +171,23 @@ func (rc *qaRequestContext) buildQARequest() *types.QARequest {
 		Mode:        mode,
 		Resume:      rc.resume,
 	}
+	// 语音对话轮次：只在本轮系统提示词末尾追加口语化约束（不改智能体配置，也不改用户原文）。
+	if rc.voiceDialogue {
+		req.RunNote = voiceDialoguePromptNote
+	}
 	if rc.steerSink != nil {
 		req.SteerSink = rc.steerSink
 	}
 	return req
 }
+
+// voiceDialoguePromptNote 是 Myra 语音对话每轮追加到系统提示词末尾的约束：
+// 语音字幕按句展示、没有富文本，模型不应输出 Markdown、链接或工具原始结果。
+const voiceDialoguePromptNote = "【语音对话】本轮是语音对讲，回答会被逐句显示为字幕朗读：" +
+	"请用简洁、自然的口语短句直接回答（每句尽量不超过 40 字）；" +
+	"不要输出 Markdown 标记、标题、列表符号、代码块、表格或裸链接；" +
+	"不要把网页搜索或工具返回的原始结果（如 url=…、title=…、HTML/XML 标签、snippet 原文）抄进回答；" +
+	"需要引用来源时用一句话说明出处名称即可。"
 
 // uploadOnlyQuery returns the question used for a request that carries inline
 // image or file content but no text, or "" when it carries neither. URL-only
@@ -524,6 +538,7 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 		summaryModelID:        secutils.SanitizeForLog(request.SummaryModelID),
 		reasoningEffort:       request.ReasoningEffort,
 		webSearchEnabled:      request.WebSearchEnabled,
+		voiceDialogue:         request.VoiceDialogue,
 		localBrowserEnabled:   request.LocalBrowserEnabled,
 		mentionedItems:        convertMentionedItems(request.MentionedItems),
 		effectiveTenantID:     effectiveTenantID,

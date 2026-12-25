@@ -718,6 +718,9 @@ type updateMyPreferencesRequest struct {
 	// NotificationPrefs 是当前工作区的通知分类开关（待办 / SOP 审批 / 自动化待审批）。
 	// 只覆盖请求体里出现的键，其余保持原值。
 	NotificationPrefs *types.NotificationPrefs `json:"notification_prefs"`
+	// MyraVoiceBinding 是当前工作区的「Myra · 语音对话」对话者绑定；
+	// agent_id 为空表示清除绑定（回退到微信渠道绑定 / 内置助手）。
+	MyraVoiceBinding *types.MyraVoiceBinding `json:"myra_voice_binding"`
 }
 
 // UpdateMyPreferences godoc
@@ -754,6 +757,7 @@ func (h *AuthHandler) UpdateMyPreferences(c *gin.Context) {
 		LastActiveTenantID:        req.LastActiveTenantID,
 		BrowserSearchInstructions: req.BrowserSearchInstructions,
 		NotificationPrefsPatch:    req.NotificationPrefs,
+		MyraVoiceBindingPatch:     req.MyraVoiceBinding,
 	}
 	prefs, err := h.userService.UpdateUserPreferences(ctx, user.ID, patch)
 	if err != nil {

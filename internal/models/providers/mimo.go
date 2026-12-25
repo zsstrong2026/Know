@@ -22,7 +22,11 @@
 //     free for now), so cache accounting is on;
 //   - mimo-v2-flash — together with mimo-v2-pro, mimo-v2-omni and mimo-v2-tts —
 //     was retired on 2026-06-30 and is kept only as a deprecated entry
-//     (https://mimo.mi.com/static/docs/updates/deprecate.md).
+//     (https://mimo.mi.com/static/docs/updates/deprecate.md);
+//   - TTS models (mimo-v2.5-tts 等) 复用同一 base URL，但走
+//     POST /v1/chat/completions：assistant 消息承载文本，audio:{format,voice}
+//     指定输出，音频以 base64 放在 choices[0].message.audio.data 中
+//     (https://mimo.mi.com/docs/zh-CN/api/audio/tts-post)。
 //
 // Unverified: `stream_options.include_usage` is absent from the documented
 // request schema, but the streaming chunks document a `usage` object, so the
@@ -30,9 +34,7 @@
 // parallel_tool_calls and seed are likewise absent from the documented schema
 // without being documented as rejected; mimo-v2.5-pro-ultraspeed is a closed
 // beta that neither the model list nor the price list carries, so its id,
-// limits and prices are unconfirmed; the ASR (mimo-v2.5-asr) and TTS models
-// are documented but not registered here, since this vendor only declares the
-// chat model type.
+// limits and prices are unconfirmed.
 package providers
 
 import (
@@ -66,12 +68,38 @@ func newMimoProvider() *Definition {
 		URLPatterns:  []string{"xiaomimimo.com"},
 		DefaultBaseURLs: map[types.ModelType]string{
 			types.ModelTypeKnowledgeQA: MimoBaseURL,
+			types.ModelTypeTTS:         MimoBaseURL,
 		},
 		TranscriptionAPI: api.TranscriptionChatAudio,
 		ModelTypes: []types.ModelType{
 			types.ModelTypeKnowledgeQA,
 			types.ModelTypeASR,
+			types.ModelTypeTTS,
 		},
+		ExtraFields: []ExtraField{{
+			Key:         "voice",
+			Label:       "Voice",
+			Labels:      map[string]string{"zh-CN": "音色"},
+			Type:        "select",
+			Required:    false,
+			Default:     "mimo_default",
+			Placeholder: "mimo_default",
+			Placeholders: map[string]string{
+				"zh-CN": "默认 mimo_default（MiMo-默认）",
+			},
+			Options: []ExtraFieldOption{
+				{Label: "MiMo default", Labels: map[string]string{"zh-CN": "MiMo-默认（mimo_default）"}, Value: "mimo_default"},
+				{Label: "冰糖（中文·女）", Labels: map[string]string{"zh-CN": "冰糖（中文·女）"}, Value: "冰糖"},
+				{Label: "茉莉（中文·女）", Labels: map[string]string{"zh-CN": "茉莉（中文·女）"}, Value: "茉莉"},
+				{Label: "苏打（中文·男）", Labels: map[string]string{"zh-CN": "苏打（中文·男）"}, Value: "苏打"},
+				{Label: "白桦（中文·男）", Labels: map[string]string{"zh-CN": "白桦（中文·男）"}, Value: "白桦"},
+				{Label: "Mia", Value: "Mia"},
+				{Label: "Chloe", Value: "Chloe"},
+				{Label: "Milo", Value: "Milo"},
+				{Label: "Dean", Value: "Dean"},
+			},
+			ModelTypes: []types.ModelType{types.ModelTypeTTS},
+		}},
 		Compat: VendorCompat{
 			// ASR: mimo-v2.5-asr on the chat endpoint, WAV or MP3 as a base64
 			// data URI whose "encoded string size must not exceed 10 MB"

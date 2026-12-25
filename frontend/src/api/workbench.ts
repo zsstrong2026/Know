@@ -31,6 +31,7 @@ import type {
   WorkbenchExplicitLink,
   WorkbenchHeadingRef,
   ResolveWorkbenchLinksResult,
+  WorkbenchImportDocument,
   WorkbenchItem,
   WorkbenchItemContent,
   WorkbenchItemKind,
@@ -253,6 +254,19 @@ export function uploadWorkbenchAsset(itemId: string, file: File): Promise<Workbe
   form.append('file', file)
   return postUpload(`${BASE}/items/${encodeURIComponent(itemId)}/assets`, form).then(
     (r) => r.data as WorkbenchAsset,
+  )
+}
+
+/**
+ * 导入资料：上传文件并解析为 Markdown。
+ *
+ * 服务端只返回 Markdown，前端再通过 saveMarkdownAsWorkbenchDoc 生成可编辑文档。
+ */
+export function parseWorkbenchImportDocument(file: File): Promise<WorkbenchImportDocument> {
+  const form = new FormData()
+  form.append('file', file)
+  return postUpload(`${BASE}/imports/parse`, form).then(
+    (r) => r.data as WorkbenchImportDocument,
   )
 }
 

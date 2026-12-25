@@ -2924,7 +2924,7 @@ const defaultFormData = {
     citation_enabled: true, // 默认输出知识库/网页来源引用
     // Agent模式设置
     max_iterations: 10,
-    llm_call_timeout: 120,  // 120 seconds
+    llm_call_timeout: 45,  // 45 seconds（与后端 defaultLLMStallTimeout 保持一致）
     allowed_tools: [] as string[],
     reflection_enabled: false,
     // MCP 服务设置

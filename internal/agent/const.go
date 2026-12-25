@@ -34,8 +34,10 @@ const (
 	// runs for minutes while emitting continuously, and killing it on elapsed
 	// time throws away the half-assembled call. The overall ceiling belongs to
 	// the provider transport (WEKNORA_LLM_STREAM_TIMEOUT_SECONDS).
+	// Kept well under two minutes so an upstream gateway that hangs can be
+	// detected and retried quickly instead of blocking the turn for minutes.
 	// Can be overridden via AgentConfig.LLMCallTimeout.
-	defaultLLMStallTimeout = 120 * time.Second
+	defaultLLMStallTimeout = 45 * time.Second
 
 	// defaultToolExecTimeout is the default maximum time for a single tool execution.
 	// Prevents long-running tools (for example database_query) from hanging indefinitely.
@@ -53,7 +55,10 @@ const (
 	workWaitToolSlack = 30 * time.Second
 
 	// maxLLMRetries is the maximum number of retries for transient LLM errors.
-	maxLLMRetries = 2
+	// Two attempts were not enough against an unstable gateway: a turn whose
+	// first attempt hit a TLS timeout and whose second stalled had no budget
+	// left for the third attempt that would have succeeded.
+	maxLLMRetries = 3
 
 	// maxEmptyResponseRetries is the maximum number of retries when the LLM
 	// returns an empty content with a natural stop (no tool calls). This guards

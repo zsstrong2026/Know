@@ -539,7 +539,7 @@ const sortOptions = computed(() => [
   { label: t('workbench.list.sortCreated'), value: 'created' },
   { label: t('workbench.list.sortTitle'), value: 'title' },
 ])
-/** 导入资料对话框（P4-1）；列表页只走「加入工作知识库」 */
+/** 导入资料对话框（P4-1）；列表页只走「生成文档」，导入后直接出现在「最近」 */
 const importOpen = ref(false)
 /** 钉到某天对话框：日历选择当前条目要钉的日期 */
 const pinDialogOpen = ref(false)

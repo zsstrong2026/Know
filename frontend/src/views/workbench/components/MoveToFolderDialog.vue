@@ -150,10 +150,16 @@ watch(
   flex-direction: column;
   gap: 2px;
   max-height: 320px;
-  margin: 0 -4px;
-  padding: 2px 4px;
+  padding: 2px 0;
+  overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: thin;
+  /* 隐藏滚动条但保留滚动能力，避免弹窗内出现横/纵向滚动条 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .mtf-row {

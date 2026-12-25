@@ -295,6 +295,11 @@ export default {
       desc: '配置用于语音识别和音频转录的语音转文本模型（如 OpenAI Whisper）',
       empty: '暂无 ASR 语音模型'
     },
+    tts: {
+      title: 'TTS 语音合成模型',
+      desc: '配置用于把文本合成为语音的文本转语音模型（OpenAI 兼容 /audio/speech）',
+      empty: '暂无 TTS 语音合成模型'
+    },
     vllm: {
       title: 'VLLM 视觉模型',
       desc: '配置用于视觉理解和多模态的视觉语言模型',
@@ -329,7 +334,8 @@ export default {
       embedding: 'Embedding',
       rerank: 'ReRank',
       vllm: '视觉',
-      asr: '语音'
+      asr: '语音',
+      tts: '语音合成'
     }
   },
   model: {
@@ -497,7 +503,8 @@ export default {
         remote: '例如：gpt-4, claude-3-opus',
         localVllm: '例如：llava:latest',
         remoteVllm: '例如：gpt-4-vision-preview',
-        remoteAsr: '例如：whisper-1'
+        remoteAsr: '例如：whisper-1',
+        remoteTts: '例如：tts-1、qwen3-tts-flash'
       },
       description: {
         chat: '配置用于对话的大语言模型',
@@ -505,6 +512,7 @@ export default {
         rerank: '配置用于结果重排序的模型',
         vllm: '配置用于视觉理解和多模态的视觉语言模型',
         asr: '配置用于语音识别和音频转录的语音转文本模型',
+        tts: '配置用于把文本合成为语音的文本转语音模型',
         default: '配置模型信息'
       }
     }

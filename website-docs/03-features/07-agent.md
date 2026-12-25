@@ -105,7 +105,7 @@ smart-reasoning 下还可选**类型预设**（`Config.AgentType`，定义在 `c
 | 模型 | `model_id`、`rerank_model_id`、`temperature`、`max_completion_tokens`、`thinking`、`reasoning_effort`、`citation_enabled` | temperature<0 → 0.7；max_completion_tokens=0 使用运行时默认：quick-answer 2048、smart-reasoning 4096、绑定沙箱的 smart-reasoning 24576；绑定沙箱时显式值低于 8192 按 8192 执行；`reasoning_effort` 取 `off`/`auto`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`，设置后优先于 `thinking`（`thinking: true` 等同 `auto`），模型不支持的档位在调用时自动就近调整；两者都未设时不开启思考；单次对话可用请求字段 `reasoning_effort` 临时覆盖；citation 未设时视为 true |
 | Agent | `access_level` | 普通智能体的执行权限：read_only / confirm / auto_write，未配置时默认 auto_write；助手另受空间上限约束 |
 | Agent | `max_iterations` | 默认 10，负数表示不限轮数（服务层上限 100） |
-| Agent | `llm_call_timeout` | 单次模型流式调用允许连续无输出的秒数，0 用默认 120s；总时长由模型传输层控制 |
+| Agent | `llm_call_timeout` | 单次模型流式调用允许连续无输出的秒数，0 用默认 45s；总时长由模型传输层控制 |
 | Agent | `allowed_tools` | 工具白名单；未设置/null 回退 DefaultAllowedTools，显式 `[]` 不选内置工具 |
 | MCP | `mcp_selection_mode`（all/selected/none）、`mcp_services`、`mcp_auth_wait_timeout` | OAuth 等待秒数 <=0 用 Gate 默认 |
 | 技能 | `skills_selection_mode`（all/selected/none）、`selected_skills`、`sandbox_config_id` | 选择空间沙箱及其已安装技能，见[技能目录与沙箱](22-skills-sandbox.md) |
@@ -333,8 +333,8 @@ if !state.IsComplete && ctx.Err() == nil {
 **① Think（思考）**：先做上下文窗口管理（见[记忆与上下文压缩](#_4-记忆与上下文压缩)），再把用户在运行中追加的 `inject` 消息写入历史并接到消息列表末尾（见[向运行中的回答追加消息](../04-api/02-api-chat.md#steer)），然后 `callLLMWithRetry`（`internal/agent/think.go`）：
 
 - `agenttools.SanitizeMessages` 修复连续同角色、孤儿 tool result 等问题；
-- 流式调用 LLM（`streamThinkingToEventBus`），连续 `defaultLLMStallTimeout = 120s` 没有任何输出才取消（可用 `AgentConfig.LLMCallTimeout` 覆盖），持续输出的长轮次不受总时长限制，总时长由模型传输层兜底；
-- 瞬时错误（429/5xx/timeout/overloaded 等，见 `transientErrorMarkers`）最多重试 `maxLLMRetries = 2` 次，退避 1s、2s；
+- 流式调用 LLM（`streamThinkingToEventBus`），连续 `defaultLLMStallTimeout = 45s` 没有任何输出才取消（可用 `AgentConfig.LLMCallTimeout` 覆盖），持续输出的长轮次不受总时长限制，总时长由模型传输层兜底；
+- 瞬时错误（429/5xx/timeout/overloaded 等，见 `transientErrorMarkers`）最多重试 `maxLLMRetries = 3` 次，退避 1s、2s、3s；
 - 若重试仍失败但此前已有工具结果，走**优雅降级**：`streamFinalAnswerToEventBus` 基于既有工具结果合成最终答案，`state.IsComplete = true`。
 
 流式过程中：`reasoning_content` 通道（DeepSeek 等）与内嵌 `<think>` 块（由 `ThinkStreamSplitter` 切分）都路由到"思考"区（`EventAgentThought`）；普通 content 直接乐观地流到最终答案区（`EventAgentFinalAnswer`），如果本轮随后发起了工具调用，这段文本会被 UI 视为 preamble 挪进步骤树，同时保留为该轮的 `Thought`。

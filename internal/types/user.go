@@ -121,6 +121,27 @@ type UserPreferences struct {
 	// NotificationPrefsPatch 仅作为 PATCH 入参使用（不持久化）：handler 把请求体里的
 	// notification_prefs 填进来，UpdateUserPreferences 按当前工作区合并进上面的 map。
 	NotificationPrefsPatch *NotificationPrefs `json:"-"`
+
+	// MyraVoiceBindingByTenant 按工作区隔离的「Myra · 语音对话」对话者绑定：
+	// key 是租户 id（字符串），value 是该工作区绑定的自定义智能体。
+	// 某工作区没有键 = 未绑定，按「微信渠道绑定 → 内置天禄助手」回退。
+	MyraVoiceBindingByTenant map[string]*MyraVoiceBinding `json:"myra_voice_binding,omitempty"`
+
+	// MyraVoiceBindingPatch 仅作为 PATCH 入参使用（不持久化）。
+	MyraVoiceBindingPatch *MyraVoiceBinding `json:"-"`
+}
+
+// MyraVoiceBinding 是「Myra · 语音对话」绑定的对话者（自定义智能体）、
+// 语音对讲专用 ASR 模型（与智能体「附件上传」里的 ASR 相互独立）与朗读用 TTS 模型。
+// AgentID、ASRModelID 与 TTSModelID 都为空表示清除绑定。
+type MyraVoiceBinding struct {
+	AgentID string `json:"agent_id,omitempty"`
+	// AgentSourceTenantID 仅共享智能体需要（智能体所属空间 id）。
+	AgentSourceTenantID uint64 `json:"agent_source_tenant_id,omitempty"`
+	// ASRModelID 是语音对讲专用 ASR 模型（当前工作区的模型 id）；为空时自动模式走本地 sidecar。
+	ASRModelID string `json:"asr_model_id,omitempty"`
+	// TTSModelID 是回答朗读用的 TTS 模型（当前工作区的模型 id）；为空时不朗读。
+	TTSModelID string `json:"tts_model_id,omitempty"`
 }
 
 // GalleryUserPrefs is the user-tier slice of the gallery configuration. The

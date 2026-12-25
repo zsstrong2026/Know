@@ -259,6 +259,7 @@ export default {
         rerank: 'Configure models for result re-ranking',
         vllm: 'Configure vision-language models for multimodal understanding',
         asr: 'Configure speech-to-text models for audio transcription',
+        tts: 'Configure text-to-speech models that turn text into audio',
         default: 'Configure model information'
       },
       modelNamePlaceholder: {
@@ -266,7 +267,8 @@ export default {
         remote: 'e.g. gpt-4, claude-3-opus',
         localVllm: 'e.g. llava:latest',
         remoteVllm: 'e.g. gpt-4-vision-preview',
-        remoteAsr: 'e.g. whisper-1'
+        remoteAsr: 'e.g. whisper-1',
+        remoteTts: 'e.g. tts-1, qwen3-tts-flash'
       },
       baseUrlLabel: 'Base URL',
       displayNameLabel: 'Display name (optional)',
@@ -350,7 +352,8 @@ export default {
       embedding: 'Embedding',
       rerank: 'ReRank',
       vllm: 'Vision',
-      asr: 'Speech'
+      asr: 'Speech',
+      tts: 'TTS'
     },
     actions: {
       addModel: 'Add Model',
@@ -385,6 +388,11 @@ export default {
       title: 'ASR Speech Models',
       desc: 'Configure speech-to-text models for audio transcription (e.g. OpenAI Whisper)',
       empty: 'No ASR models'
+    },
+    tts: {
+      title: 'TTS Speech Models',
+      desc: 'Configure text-to-speech models (OpenAI-compatible /audio/speech)',
+      empty: 'No TTS models'
     },
     toasts: {
       nameRequired: 'Model name cannot be empty',

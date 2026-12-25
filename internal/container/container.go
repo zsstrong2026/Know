@@ -363,6 +363,18 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		}
 		return svc
 	}))
+	// 本地 ASR sidecar 的可注入包装（语音对话在厂商 ASR 缺失/失败时回退到它）。
+	// 未启用 sidecar 时内部为 nil，但包装对象非 nil，dig 注入不受影响。
+	must(container.Provide(func(cfgp *config.Config) *asrclient.Local {
+		mc := cfgp.MeetingRecording()
+		if !mc.ASRSidecarEnabled || mc.ASRSidecarAddr == "" {
+			return asrclient.NewLocal(nil)
+		}
+		return asrclient.NewLocal(asrclient.New(asrclient.Config{
+			Addr:    mc.ASRSidecarAddr,
+			Timeout: mc.ASRSidecarTimeout,
+		}))
+	}))
 	// 洞察仓储：主题/运行/证据/报告/自我洞悉，全部按 tenant_id + owner_id 隔离。
 	must(container.Provide(repository.NewInsightRepository))
 	// 工作台服务：归档写路径依赖知识库与知识服务，用显式构造注入，
@@ -375,6 +387,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		kbService interfaces.KnowledgeBaseService,
 		knowledgeService interfaces.KnowledgeService,
 		fileService interfaces.FileService,
+		docReader interfaces.DocumentReader,
 		cfg *config.Config,
 	) *workbenchservice.Service {
 		// WithDocTasks 只用到 ListTasks，用来统计“章节文档”数量与离开预览。
@@ -396,6 +409,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		}
 		svc := workbenchservice.NewService(repo).
 			WithArchiveServices(kbService, knowledgeService).
+			WithDocReader(docReader).
 			WithFeatures(features).
 			WithLinksEnabled(features.Links)
 		if fileService != nil {
@@ -1130,10 +1144,12 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		collaboration *service.AgentCollaboration, automations *service.AutomationService,
 		sessionService interfaces.SessionService,
 		messages *handler.MessageHandler, gate *approval.Gate, streams interfaces.StreamManager,
+		localASR *asrclient.Local,
 	) {
 		rewind.SetSuspendedRuns(runs)
 		sessions.SetSuspendedRuns(broker, runs)
 		sessions.SetCollaborationStopper(collaboration.Stop)
+		sessions.SetLocalASR(localASR)
 		// Automation runs resume under their automation, delegated ones
 		// through the collaboration scheduler; neither as an ordinary chat.
 		sessions.SetDelegatedPromptRouter(func(ctx context.Context, p *types.AgentPrompt) bool {

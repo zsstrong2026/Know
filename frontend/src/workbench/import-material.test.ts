@@ -2,15 +2,19 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  ATTACHMENT_ACCEPT,
   IMPORT_ACCEPT,
   collectAttachments,
   createImportTasks,
+  documentTitleFromFileName,
   doneCount,
   failedCount,
   fileExtension,
+  generatedCount,
   pendingCount,
   pickImportFiles,
   resetFailedTasks,
+  runDocumentImportTasks,
   runImportTasks,
   type ImportTask,
 } from './import-material.ts'
@@ -104,4 +108,44 @@ test('onChange 在每项开始与结束时都回调', async () => {
     states.push(next[0].state)
   })
   assert.deepEqual(states, ['uploading', 'done'])
+})
+
+test('文档导入只接受 DOCX / MD / TXT / HTML / PDF，附件路径仍保留原格式范围', () => {
+  assert.deepEqual(
+    pickImportFiles([file('a.xlsx'), file('b.pptx'), file('c.txt')]).rejected.map((r) => `${r.name}:${r.reason}`),
+    ['a.xlsx:unsupported', 'b.pptx:unsupported'],
+  )
+  assert.equal(pickImportFiles([file('a.xlsx')], 10, ATTACHMENT_ACCEPT).accepted.length, 1)
+  for (const ext of IMPORT_ACCEPT.split(',')) {
+    assert.equal(pickImportFiles([file(`a${ext}`)]).accepted.length, 1, `${ext} 应被接受`)
+  }
+})
+
+test('文档标题取文件名去掉扩展名，空名回退兜底文案', () => {
+  assert.equal(documentTitleFromFileName('季度报告.docx', '导入文档'), '季度报告')
+  assert.equal(documentTitleFromFileName('  ', '导入文档'), '导入文档')
+})
+
+test('生成文档：逐项回调状态，记录 itemId 与截断标记，失败项可重试', async () => {
+  const tasks = createImportTasks([file('a.md'), file('b.pdf'), file('c.md')])
+  const seen: string[] = []
+  const result = await runDocumentImportTasks(
+    tasks,
+    async (input) => {
+      seen.push(input.name)
+      if (input.name === 'b.pdf') throw new Error('parse failed')
+      return { itemId: `item-${input.name}`, truncated: input.name === 'c.md' }
+    },
+    () => {},
+  )
+  assert.deepEqual(seen, ['a.md', 'b.pdf', 'c.md'])
+  assert.equal(generatedCount(result), 2)
+  assert.equal(failedCount(result), 1)
+  assert.equal(result[2].truncated, true)
+  assert.equal(result[1].error, 'parse failed')
+
+  const retried = resetFailedTasks(result)
+  assert.equal(failedCount(retried), 0)
+  const next = await runDocumentImportTasks(retried, async () => ({ itemId: 'item-b' }), () => {})
+  assert.equal(generatedCount(next), 3)
 })

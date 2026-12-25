@@ -64,6 +64,7 @@ func newSiliconflowProvider() *Definition {
 			types.ModelTypeRerank:      SiliconflowBaseURL,
 			types.ModelTypeVLLM:        SiliconflowBaseURL,
 			types.ModelTypeASR:         SiliconflowBaseURL,
+			types.ModelTypeTTS:         SiliconflowBaseURL,
 		},
 		ModelTypes: []types.ModelType{
 			types.ModelTypeKnowledgeQA,
@@ -71,7 +72,9 @@ func newSiliconflowProvider() *Definition {
 			types.ModelTypeRerank,
 			types.ModelTypeVLLM,
 			types.ModelTypeASR,
+			types.ModelTypeTTS,
 		},
+		ExtraFields: []ExtraField{ttsVoiceField()},
 		Compat: VendorCompat{
 			Transcriptions: api.TranscriptionsCompat{
 				// https://api-docs.siliconflow.cn/docs/api/audio-transcriptions-post:

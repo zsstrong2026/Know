@@ -1,5 +1,17 @@
 <template>
   <div class="assistant-log">
+    <!-- 二级切换：原有记录（推送/候选/提醒/变更/运行） / 语音对话记录（独立列表，不混入） -->
+    <div class="rec-tabs">
+      <button type="button" class="rec-tab" :class="{ 'is-on': recordTab === 'log' }" @click="switchRecordTab('log')">
+        {{ $t('assistant.log.tabLog') }}
+      </button>
+      <button type="button" class="rec-tab" :class="{ 'is-on': recordTab === 'voice' }" @click="switchRecordTab('voice')">
+        {{ $t('assistant.log.tabVoice') }}
+        <span v-if="voiceLoaded" class="rec-tab__n">{{ voiceSessions.length }}</span>
+      </button>
+    </div>
+
+    <template v-if="recordTab === 'log'">
     <!-- 分类 -->
     <div class="profile-toolbar">
       <button
@@ -108,6 +120,68 @@
         <div><span class="pill">{{ $t('assistant.log.outcomeUnbound') }}</span> {{ $t('assistant.log.legendUnbound') }}</div>
       </div>
     </section>
+    </template>
+
+    <!-- 语音对话记录：独立列表（只含 kind=assistant_voice 的会话） -->
+    <template v-else>
+      <p class="voice-note">{{ $t('assistant.log.voiceNote') }}</p>
+      <div
+        v-for="s in voiceSessions"
+        :key="s.id"
+        class="voice-row"
+        role="button"
+        tabindex="0"
+        @click="openVoiceDetail(s)"
+        @keydown.enter="openVoiceDetail(s)"
+      >
+        <span class="voice-row__time">{{ fmtVoiceTime(s.created_at) }}</span>
+        <span class="voice-row__main">
+          <span class="voice-row__head">
+            <span class="voice-row__title">{{ s.title || $t('assistant.log.voiceUntitled') }}</span>
+            <span class="voice-row__dur">{{ fmtVoiceDuration(s.duration_seconds) }}</span>
+          </span>
+          <span class="voice-row__snippet">{{ s.snippet || '—' }}</span>
+        </span>
+      </div>
+      <p v-if="voiceLoaded && !voiceSessions.length" class="card__empty voice-empty">{{ $t('assistant.log.voiceEmpty') }}</p>
+      <p v-else-if="!voiceLoaded" class="card__empty">{{ $t('assistant.overview.empty') }}</p>
+    </template>
+
+    <!-- 语音对话详情：点列表行查看整段对话全文 -->
+    <t-dialog
+      v-model:visible="voiceDetailVisible"
+      :header="voiceDetailTitle"
+      width="720px"
+      :footer="false"
+      :close-on-overlay-click="true"
+      attach="body"
+    >
+      <div class="voice-detail">
+        <div class="voice-detail__meta">
+          <span>{{ voiceDetailItem ? fmtVoiceTime(voiceDetailItem.created_at) : '' }}</span>
+          <template v-if="voiceDetailItem">
+            <span class="voice-detail__dot">·</span>
+            <span>{{ fmtVoiceDuration(voiceDetailItem.duration_seconds) }}</span>
+          </template>
+        </div>
+        <div v-if="voiceDetailLoading" class="voice-detail__state">{{ $t('assistant.log.voiceDetailLoading') }}</div>
+        <div v-else-if="voiceDetailError" class="voice-detail__state">{{ $t('assistant.log.voiceDetailFailed') }}</div>
+        <div v-else-if="!voiceDetailMessages.length" class="voice-detail__state">{{ $t('assistant.log.voiceDetailEmpty') }}</div>
+        <div v-else class="voice-detail__list">
+          <div
+            v-for="m in voiceDetailMessages"
+            :key="m.id"
+            class="voice-detail__msg"
+            :class="m.role === 'user' ? 'is-user' : 'is-assistant'"
+          >
+            <div class="voice-detail__role">
+              {{ m.role === 'user' ? $t('assistant.log.voiceDetailYou') : $t('assistant.log.voiceDetailAgent') }}
+            </div>
+            <div class="voice-detail__text">{{ m.content }}</div>
+          </div>
+        </div>
+      </div>
+    </t-dialog>
   </div>
 </template>
 
@@ -131,6 +205,8 @@ import {
   type TodoUpdate,
   type SopRunBrief,
 } from '@/api/workbench-todo'
+import { listVoiceSessions, type VoiceSessionItem } from '@/api/assistant-voice'
+import { getMessageList } from '@/api/chat'
 
 type Category = 'push' | 'candidate' | 'mirror' | 'update' | 'run'
 
@@ -147,6 +223,87 @@ const runs = ref<SopRunBrief[]>([])
 
 // 已加载完成的分类：未加载时不给数字，避免把「还没请求」误显示成 0
 const loadedCategories = ref<Set<Category>>(new Set())
+
+// 记录页二级切换：原有记录 / 语音对话记录（各自独立列表，互不混入）
+const recordTab = ref<'log' | 'voice'>('log')
+const voiceSessions = ref<VoiceSessionItem[]>([])
+const voiceLoaded = ref(false)
+
+async function loadVoiceSessions() {
+  try {
+    const res = await listVoiceSessions(1, 50)
+    voiceSessions.value = res?.data ?? []
+  } catch {
+    voiceSessions.value = []
+  } finally {
+    voiceLoaded.value = true
+  }
+}
+
+function switchRecordTab(tab: 'log' | 'voice') {
+  recordTab.value = tab
+  if (tab === 'voice') void loadVoiceSessions()
+}
+
+/** 时长展示：{m} 分 {ss} 秒 */
+function fmtVoiceDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds || 0))
+  const m = Math.floor(total / 60)
+  const s = String(total % 60).padStart(2, '0')
+  return t('assistant.log.voiceDuration', { m, s })
+}
+
+// ---- 语音对话详情：点列表行加载该会话的消息全文 ----
+interface VoiceDetailMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+}
+
+const voiceDetailVisible = ref(false)
+const voiceDetailLoading = ref(false)
+const voiceDetailError = ref(false)
+const voiceDetailItem = ref<VoiceSessionItem | null>(null)
+const voiceDetailMessages = ref<VoiceDetailMessage[]>([])
+const voiceDetailTitle = computed(
+  () => voiceDetailItem.value?.title || t('assistant.log.voiceUntitled'),
+)
+
+async function openVoiceDetail(s: VoiceSessionItem) {
+  voiceDetailItem.value = s
+  voiceDetailVisible.value = true
+  voiceDetailLoading.value = true
+  voiceDetailError.value = false
+  voiceDetailMessages.value = []
+  try {
+    const res: any = await getMessageList({ session_id: s.id, limit: 200, created_at: '' })
+    const rows = Array.isArray(res?.data) ? res.data : []
+    voiceDetailMessages.value = rows
+      .filter((m: any) =>
+        (m?.role === 'user' || m?.role === 'assistant') &&
+        typeof m?.content === 'string' &&
+        m.content.trim() !== '',
+      )
+      .map((m: any) => ({ id: String(m.id || ''), role: m.role, content: m.content }))
+  } catch {
+    voiceDetailError.value = true
+  } finally {
+    voiceDetailLoading.value = false
+  }
+}
+
+/** 语音记录时间：今天 HH:MM，其余 MM-DD HH:MM */
+function fmtVoiceTime(iso: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const now = new Date()
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+  if (sameDay) return `${t('assistant.log.today')} ${hh}:${mm}`
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${hh}:${mm}`
+}
 
 const categories = computed(() => {
   const rows = [
@@ -435,5 +592,215 @@ onMounted(() => {
   color: var(--td-text-color-secondary);
 
   .pill { margin-right: 6px; }
+}
+
+/* ===== 记录页二级切换 + 语音对话记录（纸感令牌，尺寸走 --app-*） ===== */
+.rec-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-4);
+  border-bottom: 1px solid var(--sop-line);
+  margin-bottom: var(--app-space-3);
+}
+
+.rec-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  height: 34px;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--sop-muted);
+  font-size: var(--app-text-sm);
+  cursor: pointer;
+  transition: color var(--app-motion-base);
+
+  &:hover { color: var(--sop-ink); }
+
+  &.is-on {
+    color: var(--sop-ink);
+    font-weight: 600;
+
+    &::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      height: 1.5px;
+      background: var(--sop-moss);
+    }
+  }
+}
+
+.rec-tab__n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--app-radius-pill);
+  background: var(--sop-surface-mute);
+  color: var(--sop-slate);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+}
+
+.voice-note {
+  margin: 0 0 var(--app-space-3);
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+  color: var(--sop-muted);
+}
+
+.voice-row {
+  display: flex;
+  gap: var(--app-space-3);
+  padding: var(--app-space-3);
+  margin-bottom: var(--app-space-2);
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-xl);
+  background: var(--sop-card);
+  cursor: pointer;
+  transition: border-color var(--app-motion-base), box-shadow var(--app-motion-base);
+
+  &:hover {
+    border-color: var(--sop-line-2);
+    box-shadow: var(--sop-shadow-panel);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--sop-moss);
+    outline-offset: -2px;
+  }
+}
+
+/* ===== 语音对话详情弹窗 ===== */
+.voice-detail__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  margin-bottom: var(--app-space-3);
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+.voice-detail__dot {
+  color: var(--sop-line-2);
+}
+
+.voice-detail__state {
+  padding: var(--app-space-10) 0;
+  text-align: center;
+  font-size: var(--app-text-sm);
+  color: var(--sop-muted);
+}
+
+.voice-detail__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-right: var(--app-space-1);
+}
+
+.voice-detail__msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-1);
+  max-width: 88%;
+
+  &.is-user {
+    align-self: flex-end;
+    align-items: flex-end;
+
+    .voice-detail__text {
+      border-radius: var(--app-radius-xl) var(--app-radius-xl) var(--app-radius-xs) var(--app-radius-xl);
+      background: var(--sop-moss-tint);
+      border-color: var(--sop-moss-tint);
+    }
+  }
+
+  &.is-assistant {
+    align-self: flex-start;
+
+    .voice-detail__text {
+      border-radius: var(--app-radius-xl) var(--app-radius-xl) var(--app-radius-xl) var(--app-radius-xs);
+      background: var(--sop-surface-soft);
+      border-color: var(--sop-line);
+    }
+  }
+}
+
+.voice-detail__role {
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+}
+
+.voice-detail__text {
+  padding: var(--app-space-2) var(--app-space-3);
+  border: 1px solid var(--sop-line);
+  font-size: var(--app-text-base);
+  line-height: 1.7;
+  color: var(--sop-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.voice-row__time {
+  flex: 0 0 auto;
+  width: 92px;
+  padding-top: 2px;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+.voice-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-1);
+}
+
+.voice-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+.voice-row__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--app-text-md);
+  font-weight: 500;
+  color: var(--sop-ink);
+}
+
+.voice-row__dur {
+  flex: 0 0 auto;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+.voice-row__snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--app-text-sm);
+  color: var(--sop-ink-2);
+}
+
+.voice-empty {
+  padding: var(--app-space-10) 0;
+  text-align: center;
 }
 </style>

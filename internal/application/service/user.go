@@ -788,6 +788,29 @@ func (s *userService) UpdateUserPreferences(
 			merged.NotificationPrefsByTenant[key] = cur
 		}
 	}
+	if patch.MyraVoiceBindingPatch != nil {
+		// 语音对话的对话者、语音对讲 ASR 与朗读 TTS 绑定按工作区隔离：
+		// agent_id、asr_model_id 与 tts_model_id 都为空表示清除该工作区的绑定。
+		if tenantID, ok := types.TenantIDFromContext(ctx); ok && tenantID != 0 {
+			key := strconv.FormatUint(tenantID, 10)
+			agentID := strings.TrimSpace(patch.MyraVoiceBindingPatch.AgentID)
+			asrModelID := strings.TrimSpace(patch.MyraVoiceBindingPatch.ASRModelID)
+			ttsModelID := strings.TrimSpace(patch.MyraVoiceBindingPatch.TTSModelID)
+			if agentID == "" && asrModelID == "" && ttsModelID == "" {
+				delete(merged.MyraVoiceBindingByTenant, key)
+			} else {
+				if merged.MyraVoiceBindingByTenant == nil {
+					merged.MyraVoiceBindingByTenant = map[string]*types.MyraVoiceBinding{}
+				}
+				merged.MyraVoiceBindingByTenant[key] = &types.MyraVoiceBinding{
+					AgentID:             agentID,
+					AgentSourceTenantID: patch.MyraVoiceBindingPatch.AgentSourceTenantID,
+					ASRModelID:          asrModelID,
+					TTSModelID:          ttsModelID,
+				}
+			}
+		}
+	}
 
 	user.Preferences = merged
 	user.UpdatedAt = time.Now()

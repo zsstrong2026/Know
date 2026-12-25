@@ -638,9 +638,7 @@ const onThresholdChange = async (event: Event) => {
   try {
     space.value = await updateCompileSpace(spaceId.value, { auto_approve_threshold: value })
     const approved = Number(space.value.auto_approved_count || 0)
-    MessagePlugin.success(
-      approved > 0 ? `自动通过阈值已更新，已自动通过 ${approved} 条待审实例` : '自动通过阈值已更新',
-    )
+    // 阈值调整不弹气泡提示；若命中待审实例则直接刷新列表体现结果
     if (approved > 0) await refreshAfterAutoApprove()
   } catch (e: any) {
     MessagePlugin.error(e?.message || '更新失败')

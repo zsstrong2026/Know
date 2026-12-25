@@ -259,6 +259,7 @@ export default {
         rerank: '検索結果のリランクに使うモデルを設定します',
         vllm: 'マルチモーダル理解に使う視覚言語モデルを設定します',
         asr: '音声の文字起こしに使う音声認識モデルを設定します',
+        tts: 'テキストを音声に変換する音声合成モデルを設定します',
         default: 'モデル情報を設定します'
       },
       modelNamePlaceholder: {
@@ -266,7 +267,8 @@ export default {
         remote: '例: gpt-4, claude-3-opus',
         localVllm: '例: llava:latest',
         remoteVllm: '例: gpt-4-vision-preview',
-        remoteAsr: '例: whisper-1'
+        remoteAsr: '例: whisper-1',
+        remoteTts: 'e.g. tts-1, qwen3-tts-flash'
       },
       baseUrlLabel: 'ベースURL',
       displayNameLabel: '表示名（任意）',
@@ -350,7 +352,8 @@ export default {
       embedding: '埋め込み',
       rerank: 'リランク',
       vllm: '視覚',
-      asr: '音声'
+      asr: '音声',
+      tts: 'TTS'
     },
     actions: {
       addModel: 'モデルを追加',
@@ -385,6 +388,11 @@ export default {
       title: 'ASR音声モデル',
       desc: '音声の文字起こしに使用する音声認識モデルを設定します（例: OpenAI Whisper）',
       empty: 'ASRモデルがありません'
+    },
+    tts: {
+      title: 'TTS Speech Models',
+      desc: 'Configure text-to-speech models (OpenAI-compatible /audio/speech)',
+      empty: 'No TTS models'
     },
     toasts: {
       nameRequired: 'モデル名を入力してください',

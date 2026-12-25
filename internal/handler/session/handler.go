@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"net/http"
 
+	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
 	"github.com/Tencent/WeKnora/internal/agent/hitl"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/browserskill"
@@ -83,6 +84,14 @@ type Handler struct {
 	background        *service.BackgroundWork
 	// hostModes switches the Lite host approval mode. Nil outside Lite.
 	hostModes HostApprovalModes
+	// localASR 是本地 ASR sidecar 的可注入包装（语音对话在厂商 ASR 缺失/失败时回退）。
+	// 容器通过 SetLocalASR 回填；未回填时视为未启用。
+	localASR *asrclient.Local
+}
+
+// SetLocalASR 回填本地 ASR sidecar 客户端（容器装配时调用）。
+func (h *Handler) SetLocalASR(local *asrclient.Local) {
+	h.localASR = local
 }
 
 // NewHandler creates a new instance of Handler with all necessary dependencies

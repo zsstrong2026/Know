@@ -295,6 +295,11 @@ export default {
       desc: 'Модели распознавания речи для транскрибации аудио (например, OpenAI Whisper)',
       empty: 'Нет ASR моделей'
     },
+    tts: {
+      title: 'TTS Speech Models',
+      desc: 'Configure text-to-speech models (OpenAI-compatible /audio/speech)',
+      empty: 'No TTS models'
+    },
     vllm: {
       title: 'VLLM модели зрения',
       desc: 'Визуально-языковые модели для мультимодального понимания',
@@ -329,7 +334,8 @@ export default {
       embedding: 'Embedding',
       rerank: 'ReRank',
       vllm: 'Зрение',
-      asr: 'Речь'
+      asr: 'Речь',
+      tts: 'TTS'
     }
   },
   model: {
@@ -497,7 +503,8 @@ export default {
         remote: 'например: gpt-4, claude-3-opus',
         localVllm: 'например: llava:latest',
         remoteVllm: 'например: gpt-4-vision-preview',
-        remoteAsr: 'например: whisper-1'
+        remoteAsr: 'например: whisper-1',
+        remoteTts: 'e.g. tts-1, qwen3-tts-flash'
       },
       description: {
         chat: 'Настройте языковую модель для диалогов',
@@ -505,6 +512,7 @@ export default {
         rerank: 'Настройте модель для повторного ранжирования результатов',
         vllm: 'Настройте визуально-языковую модель для мультимодального понимания',
         asr: 'Настройте модель распознавания речи для транскрибации аудио',
+        tts: 'Configure text-to-speech models that turn text into audio',
         default: 'Настройте информацию о модели'
       }
     }

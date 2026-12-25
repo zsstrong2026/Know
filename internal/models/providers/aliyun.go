@@ -122,6 +122,7 @@ func newAliyunProvider() *Definition {
 			types.ModelTypeEmbedding:   AliyunBaseURL,
 			types.ModelTypeRerank:      AliyunRerankBaseURL,
 			types.ModelTypeVLLM:        AliyunBaseURL,
+			types.ModelTypeTTS:         AliyunBaseURL,
 		},
 		ModelTypes: []types.ModelType{
 			types.ModelTypeKnowledgeQA,
@@ -129,7 +130,9 @@ func newAliyunProvider() *Definition {
 			types.ModelTypeRerank,
 			types.ModelTypeVLLM,
 			types.ModelTypeASR,
+			types.ModelTypeTTS,
 		},
+		ExtraFields: []ExtraField{ttsVoiceField()},
 		RerankAPI: api.RerankDashScope,
 		// Text and multimodal embeddings live under different roots of the
 		// same host — /compatible-mode/v1 and /api/v1 — and a row stores one

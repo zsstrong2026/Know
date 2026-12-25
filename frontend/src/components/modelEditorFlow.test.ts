@@ -90,7 +90,7 @@ async function fixture(options: {
         MessagePlugin: Object.fromEntries(['success', 'error', 'warning', 'info'].map(key => [key, (text: string) => toasts.push(text)])),
       }
       if (name === '@/api/initialization') return {
-        checkRemoteModel: check, testEmbeddingModel: check, checkRerankModel: check, checkASRModel: check,
+        checkRemoteModel: check, testEmbeddingModel: check, checkRerankModel: check, checkASRModel: check, checkTTSModel: check,
         listModelProviders: async () => [], checkOllamaStatus: async () => ({ available: false }),
         resolveModelCatalog: async (params: any) => { resolves.push(params); return options.resolve ? options.resolve(params) : {
           provider: params.provider, api: 'openai-completions', base_url: params.base_url, remote_model: params.model,

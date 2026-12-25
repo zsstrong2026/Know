@@ -74,6 +74,8 @@ func RegisterWorkbenchRoutes(
 
 		group.GET("/items", g.Viewer(), itemHandler.ListItems)
 		group.POST("/items", g.Viewer(), itemHandler.CreateItem)
+		// 导入资料：上传文件解析为 Markdown，前端再生成可在线编辑的文档条目。
+		group.POST("/imports/parse", g.Viewer(), itemHandler.ParseImportDocument)
 		group.GET("/items/:id", g.Viewer(), itemHandler.GetItem)
 		group.PUT("/items/:id", g.Viewer(), itemHandler.UpdateItem)
 		group.DELETE("/items/:id", g.Viewer(), itemHandler.DeleteItem)

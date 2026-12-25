@@ -111,6 +111,19 @@ export interface UserPreferences {
   // notification_prefs 按工作区隔离：key 是租户 id（字符串），value 是该工作区下
   // 三类主动通知的开关；缺省或没配过 = 开启。
   notification_prefs?: Record<string, NotificationCategoryPrefs>
+  // myra_voice_binding 按工作区隔离：「Myra · 语音对话」绑定的自定义智能体；
+  // 缺省 = 未绑定（按微信渠道绑定 → 内置天禄助手 回退）。
+  myra_voice_binding?: Record<string, MyraVoiceBinding>
+}
+
+// 「Myra · 语音对话」的对话者、语音对讲 ASR 与朗读 TTS 绑定（与后端 types.MyraVoiceBinding 对齐）。
+export interface MyraVoiceBinding {
+  agent_id?: string
+  agent_source_tenant_id?: number
+  /** 语音对讲专用 ASR 模型（当前工作区模型 id）；与智能体「附件上传」的 ASR 相互独立。 */
+  asr_model_id?: string
+  /** 回答朗读用 TTS 模型（当前工作区模型 id）；为空时不朗读。 */
+  tts_model_id?: string
 }
 
 // 用户可自行开关的三类主动通知（与后端 types.NotificationPrefs 对齐）。
@@ -373,10 +386,14 @@ export async function getCurrentUser(): Promise<{ success: boolean; data?: { use
   }
 }
 
-// PATCH 入参：notification_prefs 在请求体里是「当前工作区的三类开关」（扁平对象），
-// 与响应里按租户 id 分组的存储形态不同，所以这里单独覆写类型。
-export type UpdateMyPreferencesPatch = Omit<Partial<UserPreferences>, 'notification_prefs'> & {
+// PATCH 入参：notification_prefs / myra_voice_binding 在请求体里都是「当前工作区」
+// 的扁平对象，与响应里按租户 id 分组的存储形态不同，所以这里单独覆写类型。
+export type UpdateMyPreferencesPatch = Omit<
+  Partial<UserPreferences>,
+  'notification_prefs' | 'myra_voice_binding'
+> & {
   notification_prefs?: NotificationCategoryPrefs
+  myra_voice_binding?: MyraVoiceBinding
 }
 
 /**
