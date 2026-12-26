@@ -24,8 +24,13 @@ export interface VoiceDialogHandlers {
 const TARGET_RATE = 16000
 const FRAME_MS = 20
 const FRAME_SAMPLES = (TARGET_RATE * FRAME_MS) / 1000 // 320
-const SPEECH_MIN_FRAMES = 3 // 连续 60ms 过阈值才算开口
+const SPEECH_MIN_FRAMES = 6 // 连续 120ms 过开口阈值才算开口，过滤呼吸声等短促轻音
 const SILENCE_END_MS = 1000 // 停顿 1s 判定一句结束（避免说话中途短暂换气被切成两句）
+// 双阈值（滞回）：开口要求更高能量，开口后允许较低能量维持，避免把轻呼吸当说话又把句尾吞掉
+const VAD_MIN_START_RMS = 0.028
+const VAD_START_NOISE_MULT = 4.5
+const VAD_MIN_SUSTAIN_RMS = 0.016
+const VAD_SUSTAIN_NOISE_MULT = 3.0
 const INTERIM_INTERVAL_MS = 1600 // 临时字幕刷新间隔
 const MAX_SEGMENT_MS = 25000 // 单句上限
 const PREROLL_MS = 400 // 开口前保留的音频，避免吞字
@@ -57,7 +62,10 @@ export function useVoiceDialog(handlers: VoiceDialogHandlers) {
   // 降采样后、还没凑满一帧的余量
   let carry: number[] = []
 
-  const threshold = () => Math.max(0.012, noiseFloor * 3.2)
+  // 开口阈值（静音态）：更高，避免轻微呼吸/环境音触发「已开口」与打断回答
+  const startThreshold = () => Math.max(VAD_MIN_START_RMS, noiseFloor * VAD_START_NOISE_MULT)
+  // 维持阈值（说话中）：较低，保证句尾轻声与辅音不被提前切断
+  const sustainThreshold = () => Math.max(VAD_MIN_SUSTAIN_RMS, noiseFloor * VAD_SUSTAIN_NOISE_MULT)
 
   function resetSegment() {
     seg = []
@@ -84,16 +92,15 @@ export function useVoiceDialog(handlers: VoiceDialogHandlers) {
     for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i]
     const rms = Math.sqrt(sum / frame.length)
     handlers.onLevel?.(rms)
-    const voiced = rms > threshold()
 
     if (!speechActive) {
-      // 静音期：维护 pre-roll，并缓慢跟踪底噪
+      // 静音期：维护 pre-roll，并跟踪底噪；只有连续超过开口阈值才判定为开口
       preroll.push(frame)
       prerollSamples += frame.length
       while (prerollSamples > (TARGET_RATE * PREROLL_MS) / 1000 && preroll.length > 1) {
         prerollSamples -= preroll.shift()!.length
       }
-      if (!voiced) {
+      if (rms <= startThreshold()) {
         noiseFloor = noiseFloor * 0.95 + rms * 0.05
         speechFrames = 0
         return
@@ -113,10 +120,10 @@ export function useVoiceDialog(handlers: VoiceDialogHandlers) {
       return
     }
 
-    // 说话中
+    // 说话中（使用更低的维持阈值）
     seg.push(frame)
     segSamples += frame.length
-    if (voiced) silenceFrames = 0
+    if (rms > sustainThreshold()) silenceFrames = 0
     else silenceFrames++
 
     const durationMs = (segSamples / TARGET_RATE) * 1000

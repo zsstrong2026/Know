@@ -686,8 +686,80 @@
   }
 }
 
-.round-btn--reserved {
+/* 右：影像开关（开启时高亮） */
+.round-btn--camera {
   position: relative;
+
+  &.is-on {
+    border-color: var(--sop-moss);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+
+    &:hover {
+      border-color: var(--sop-moss);
+      background: var(--sop-moss-tint);
+      color: var(--sop-moss);
+    }
+  }
+}
+
+/* 右下角悬浮摄像头预览 */
+.camera-float {
+  position: fixed;
+  right: var(--app-space-5);
+  bottom: var(--app-space-5);
+  z-index: 40;
+  width: 220px;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--sop-line-2);
+  border-radius: var(--app-radius-lg);
+  background: #0d0f0e;
+  box-shadow: var(--sop-shadow-pop);
+}
+
+.camera-float__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* 自拍视角水平镜像 */
+  transform: scaleX(-1);
+}
+
+.camera-float__close {
+  position: absolute;
+  top: var(--app-space-2);
+  right: var(--app-space-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-radius-pill);
+  background: rgba(13, 15, 14, 0.62);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color var(--app-motion-base);
+
+  &:hover {
+    background: rgba(13, 15, 14, 0.82);
+  }
+}
+
+.camera-float__warn {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: var(--app-space-1) var(--app-space-2);
+  background: rgba(13, 15, 14, 0.72);
+  color: #fff;
+  font-size: var(--app-text-xs);
+  line-height: 1.4;
+  text-align: center;
 }
 
 /* ===== 关闭字幕：不显示历史流，中间展示 Orb 光球，底部显示最新一次回复 ===== */
@@ -726,5 +798,12 @@
 
   .controls {
     gap: var(--app-space-6);
+  }
+
+  /* 窄屏下摄像头框上移，避免遮住底部三键 */
+  .camera-float {
+    right: var(--app-space-3);
+    bottom: 104px;
+    width: 160px;
   }
 }

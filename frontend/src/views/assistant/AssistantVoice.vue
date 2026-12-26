@@ -313,13 +313,35 @@
             <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
           </svg>
         </button>
-        <button type="button" class="round-btn round-btn--reserved" :title="t('assistant.voice.cameraTitle')" @click="camTip">
+        <button
+          type="button"
+          class="round-btn round-btn--camera"
+          :class="{ 'is-on': cameraOn }"
+          :title="cameraOn ? t('assistant.voice.cameraCloseTitle') : t('assistant.voice.cameraTitle')"
+          @click="toggleCamera"
+        >
           <svg class="ic ic--lg" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="7" width="12" height="10" rx="2" /><path d="m15 10 6-3v10l-6-3" />
           </svg>
         </button>
       </div>
     </footer>
+
+    <!-- 影像：开启后在右下角悬浮显示摄像头画面；提问时自动抽取当前帧随消息发给智能体 -->
+    <div v-if="cameraOn" class="camera-float">
+      <video ref="cameraVideo" class="camera-float__video" autoplay playsinline muted />
+      <button
+        type="button"
+        class="camera-float__close"
+        :title="t('assistant.voice.cameraCloseTitle')"
+        @click="stopCamera"
+      >
+        <svg class="ic ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <div v-if="!cameraAttachEnabled" class="camera-float__warn">
+        {{ t('assistant.voice.cameraImageOff') }}
+      </div>
+    </div>
   </div>
 </template>
 
@@ -413,6 +435,13 @@ const fullscreen = ref(false)
 const menuOpen = ref(false)
 const pinned = ref(true)
 const streamEl = ref<HTMLElement | null>(null)
+// ---- 影像（摄像头）状态 ----
+const cameraOn = ref(false)
+const cameraStarting = ref(false)
+const cameraVideo = ref<HTMLVideoElement | null>(null)
+let cameraStream: MediaStream | null = null
+let cameraReqSeq = 0
+let cameraAgentWarned = false
 
 // 非响应式运行时状态
 let sessionId: string | null = null
@@ -435,8 +464,12 @@ interface SpeechItem {
 }
 // 预取窗口：播放当前句时提前合成后续 1~2 句，避免每句之间等 TTS 网络往返
 const SPEECH_PREFETCH_AHEAD = 2
+// 单句过长时按字符硬切，避免超过 TTS 接口/厂商单次合成上限导致整句被跳过
+const SPEECH_MAX_CHARS = 450
 let speechQueue: SpeechItem[] = []
 let speechPlaying = false
+// 朗读执行序号：stopSpeech 时自增，旧 runner 立刻失效并允许新队列马上启动
+let speechRunnerSeq = 0
 let speechAudio: HTMLAudioElement | null = null
 let speechAbort: (() => void) | null = null
 // 是否因朗读而暂停了拾音（播放结束后据此恢复）
@@ -502,6 +535,8 @@ const asrModelLabel = computed(() => {
 })
 // 朗读用 TTS 模型：来自 Myra 绑定
 const ttsModelId = computed(() => bound.value?.tts_model_id || '')
+// 当前对话者是否允许携带图片（后端只对开启「图片上传」的智能体接收 images 字段）
+const cameraAttachEnabled = computed(() => !!effectiveAgent.value.config?.image_upload_enabled)
 const localWarnVisible = computed(() => asrMode.value === 'local' && localStatus.checked && !localStatus.ready)
 
 // ---------------- 提示文案与计费 ----------------
@@ -605,6 +640,10 @@ function finishSpeech() {
 /** 停止当前朗读并清空队列（不影响对话流与转写）。 */
 function stopSpeech() {
   speechEpoch++
+  // 立即释放 runner 占用：否则旧 runner 还在 await 时，新队列调用 runSpeechQueue
+  // 会因 speechPlaying=true 直接返回，导致后续句子永远没人播（语音内容不全）。
+  speechRunnerSeq++
+  speechPlaying = false
   speechQueue = []
   const audio = speechAudio
   speechAudio = null
@@ -646,10 +685,35 @@ function playSpeechBlob(blob: Blob, epoch: number): Promise<void> {
   })
 }
 
+/** 单句合成（失败重试一次），失败解析为 null，播放时静默跳过，避免偶发网络/限流造成漏读。 */
+async function synthesizeSpeechSafe(text: string): Promise<Blob | null> {
+  const modelId = ttsModelId.value
+  if (!modelId) return null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await synthesizeVoice(text, modelId)
+    } catch {
+      if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, 350))
+    }
+  }
+  return null
+}
+
+/** 把超长句切成不超过上限的片段，按原顺序朗读。 */
+function splitLongSpeechText(text: string): string[] {
+  const chars = Array.from(text)
+  if (chars.length <= SPEECH_MAX_CHARS) return [text]
+  const parts: string[] = []
+  for (let i = 0; i < chars.length; i += SPEECH_MAX_CHARS) {
+    const part = chars.slice(i, i + SPEECH_MAX_CHARS).join('').trim()
+    if (part) parts.push(part)
+  }
+  return parts
+}
+
 /** 为队列里最早的若干句提前发起 TTS 合成（结果失败时解析为 null，播放时静默跳过）。 */
 function prefetchSpeech() {
-  const modelId = ttsModelId.value
-  if (!modelId) return
+  if (!ttsModelId.value) return
   let started = 0
   for (const item of speechQueue) {
     if (started >= SPEECH_PREFETCH_AHEAD) break
@@ -657,10 +721,7 @@ function prefetchSpeech() {
       started++
       continue
     }
-    item.blob = synthesizeVoice(item.text, modelId).then(
-      (blob) => blob,
-      () => null,
-    )
+    item.blob = synthesizeSpeechSafe(item.text)
     started++
   }
 }
@@ -668,27 +729,26 @@ function prefetchSpeech() {
 async function runSpeechQueue(epoch: number) {
   if (speechPlaying) return
   speechPlaying = true
+  const runner = ++speechRunnerSeq
+  const stale = () => epoch !== speechEpoch || runner !== speechRunnerSeq
   try {
-    while (speechQueue.length && epoch === speechEpoch) {
+    while (speechQueue.length && !stale()) {
       const item = speechQueue.shift()!
       // 播放当前句的同时，提前合成后面 1~2 句，实现句间无缝衔接
       prefetchSpeech()
-      if (!item.blob) {
-        const modelId = ttsModelId.value
-        if (!modelId) break
-        item.blob = synthesizeVoice(item.text, modelId).then(
-          (blob) => blob,
-          () => null,
-        )
-      }
+      if (!item.blob) item.blob = synthesizeSpeechSafe(item.text)
       const blob = await item.blob
-      if (epoch !== speechEpoch || !blob) continue
+      if (stale() || !blob) continue
       await playSpeechBlob(blob, epoch)
+      if (stale()) return
       prefetchSpeech()
     }
   } finally {
-    speechPlaying = false
-    if (epoch === speechEpoch) finishSpeech()
+    // 已被 stopSpeech 取代的旧 runner：不要覆盖新 runner 的 speechPlaying，也不要调用 finishSpeech
+    if (runner === speechRunnerSeq) {
+      speechPlaying = false
+      if (epoch === speechEpoch) finishSpeech()
+    }
   }
 }
 
@@ -699,7 +759,10 @@ function enqueueSpeech(sentences: string[]) {
   if (!readAloud.value || !ttsModelId.value) return
   for (let i = start; i < sentences.length; i++) {
     const s = sentences[i].trim()
-    if (s) speechQueue.push({ text: s, blob: null })
+    if (!s) continue
+    for (const part of splitLongSpeechText(s)) {
+      speechQueue.push({ text: part, blob: null })
+    }
   }
   if (speechQueue.length) {
     // 播放中新增的句子也要立刻开始预取，否则要等当前句播完才发起合成
@@ -835,6 +898,8 @@ async function askAgent(text: string, originSeq: number) {
   status.value = 'answering'
 
   const agent = effectiveAgent.value
+  // 影像开启且对话者允许图片上传时，把当前画面抽一帧随本轮提问发送给智能体/视觉模型
+  const frame = cameraOn.value && cameraAttachEnabled.value ? captureCameraFrame() : null
   void startStream({
     session_id: sessionId,
     query: text,
@@ -848,6 +913,7 @@ async function askAgent(text: string, originSeq: number) {
     web_search_enabled: true,
     // 语音对话轮次：后端只在本轮系统提示词末尾追加口语化约束（短句、无 Markdown/链接/工具原始结果）。
     voice_dialogue: true,
+    images: frame ? [{ data: frame }] : undefined,
   })
 }
 
@@ -1156,8 +1222,92 @@ function toggleFullscreen() {
   fullscreen.value = !fullscreen.value
 }
 
-function camTip() {
-  MessagePlugin.info(t('assistant.voice.cameraTip'))
+// ---------------- 影像（摄像头预览 + 每轮抽帧） ----------------
+function toggleCamera() {
+  if (cameraStarting.value) return
+  if (cameraOn.value) {
+    stopCamera()
+    return
+  }
+  void startCamera()
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    MessagePlugin.warning(t('assistant.voice.cameraErrUnsupported'))
+    return
+  }
+  const reqId = ++cameraReqSeq
+  cameraStarting.value = true
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+    })
+    // 等待权限期间用户已取消/离开：立刻释放刚拿到的轨道
+    if (reqId !== cameraReqSeq) {
+      stream.getTracks().forEach((tr) => tr.stop())
+      return
+    }
+    cameraStream = stream
+    cameraOn.value = true
+    await nextTick()
+    if (reqId !== cameraReqSeq) return
+    const video = cameraVideo.value
+    if (video) {
+      video.srcObject = stream
+      await video.play().catch(() => undefined)
+    }
+    // 当前对话者未开启图片上传时，画面无法随提问发送，只提示一次
+    if (!cameraAttachEnabled.value && !cameraAgentWarned) {
+      cameraAgentWarned = true
+      MessagePlugin.warning(t('assistant.voice.cameraImageOff'))
+    }
+  } catch (err: any) {
+    if (reqId !== cameraReqSeq) return
+    const name = String(err?.name || '')
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      MessagePlugin.warning(t('assistant.voice.cameraErrDenied'))
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+      MessagePlugin.warning(t('assistant.voice.cameraErrNotFound'))
+    } else if (name === 'NotReadableError' || name === 'AbortError') {
+      MessagePlugin.warning(t('assistant.voice.cameraErrBusy'))
+    } else {
+      MessagePlugin.warning(t('assistant.voice.cameraErrGeneric'))
+    }
+  } finally {
+    if (reqId === cameraReqSeq) cameraStarting.value = false
+  }
+}
+
+function stopCamera() {
+  cameraReqSeq++
+  cameraStarting.value = false
+  cameraOn.value = false
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((tr) => tr.stop())
+    cameraStream = null
+  }
+  if (cameraVideo.value) cameraVideo.value.srcObject = null
+}
+
+/** 抽取当前摄像头画面为 JPEG Data URI（限制长边 1024，避免请求体过大）；摄像头未就绪返回 null。 */
+function captureCameraFrame(): string | null {
+  const video = cameraVideo.value
+  if (!cameraOn.value || !video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null
+  const maxSide = 1024
+  const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  try {
+    return canvas.toDataURL('image/jpeg', 0.82)
+  } catch {
+    return null
+  }
 }
 
 async function endDiscussion() {
@@ -1212,6 +1362,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   stopSpeech()
   stopStream()
+  stopCamera()
   capture.stop()
 })
 </script>
