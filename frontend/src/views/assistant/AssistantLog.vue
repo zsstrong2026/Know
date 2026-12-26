@@ -706,7 +706,37 @@ onMounted(() => {
   gap: var(--app-space-3);
   max-height: 56vh;
   overflow-y: auto;
-  padding-right: var(--app-space-1);
+  /* 滚动不外溢到弹窗背后的页面 */
+  overscroll-behavior: contain;
+  padding-right: var(--app-space-2);
+  /* 细滚动条：默认隐藏，悬停列表时显现，与纸张风格协调 */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+
+  &:hover {
+    scrollbar-color: color-mix(in srgb, var(--sop-muted) 42%, transparent) transparent;
+  }
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: var(--app-radius-pill);
+    background: transparent;
+  }
+
+  &:hover::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--sop-muted) 42%, transparent);
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--sop-muted);
+  }
 }
 
 .voice-detail__msg {

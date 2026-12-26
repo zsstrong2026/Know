@@ -223,8 +223,14 @@
 
     <!-- 会话字幕流 -->
     <div v-show="subtitleOn" class="stream-wrap">
-      <div ref="streamEl" class="stream" @scroll.passive="onStreamScroll">
-        <div class="stream-inner">
+      <div
+        ref="streamEl"
+        class="stream"
+        @scroll.passive="onStreamScroll"
+        @wheel.passive="onUserScrollIntent"
+        @touchmove.passive="onUserScrollIntent"
+      >
+        <div ref="streamInnerEl" class="stream-inner">
           <template v-for="m in messages" :key="m.id">
             <div v-if="m.role === 'user'" class="bubble bubble--user">
               <div class="bubble__body">{{ m.text }}</div>
@@ -435,6 +441,11 @@ const fullscreen = ref(false)
 const menuOpen = ref(false)
 const pinned = ref(true)
 const streamEl = ref<HTMLElement | null>(null)
+const streamInnerEl = ref<HTMLElement | null>(null)
+// 字幕流滚动动画运行时状态（打字机式平滑跟随底部）
+let scrollRaf = 0
+let lastAutoScrollAt = 0
+let streamObserver: ResizeObserver | null = null
 // ---- 影像（摄像头）状态 ----
 const cameraOn = ref(false)
 const cameraStarting = ref(false)
@@ -462,12 +473,14 @@ interface SpeechItem {
   text: string
   blob: Promise<Blob | null> | null
 }
-// 预取窗口：播放当前句时提前合成后续 1~2 句，避免每句之间等 TTS 网络往返
+// 预取窗口：播放当前句时提前合成后续 1~2 句，避免句间等待 TTS 网络往返（串行会导致明显停顿）
 const SPEECH_PREFETCH_AHEAD = 2
 // 单句过长时按字符硬切，避免超过 TTS 接口/厂商单次合成上限导致整句被跳过
 const SPEECH_MAX_CHARS = 450
 let speechQueue: SpeechItem[] = []
 let speechPlaying = false
+// 在途合成请求的取消控制器：打断/切轮次时主动 abort，让后端也取消对厂商的调用
+let speechSynthControllers: AbortController[] = []
 // 朗读执行序号：stopSpeech 时自增，旧 runner 立刻失效并允许新队列马上启动
 let speechRunnerSeq = 0
 let speechAudio: HTMLAudioElement | null = null
@@ -594,24 +607,65 @@ function pushSystem(text: string) {
   scrollToBottomIfPinned()
 }
 
+function stopScrollAnim() {
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
+}
+
+/**
+ * 打字机式平滑滚动到底部：每帧向目标逼近，内容持续增长时自动续追。
+ * 新消息、逐句回答、临时状态都会走这里，保证最新内容始终可见。
+ */
+function smoothScrollToBottom() {
+  const el = streamEl.value
+  if (!el) return
+  if (scrollRaf) return
+  const step = () => {
+    const node = streamEl.value
+    if (!node) {
+      scrollRaf = 0
+      return
+    }
+    // 每帧重读 scrollHeight：流式内容增长时目标随之抬高，避免滚到旧位置就停
+    const target = Math.max(0, node.scrollHeight - node.clientHeight)
+    const diff = target - node.scrollTop
+    if (Math.abs(diff) < 0.8) {
+      node.scrollTop = target
+      scrollRaf = 0
+      lastAutoScrollAt = performance.now()
+      return
+    }
+    node.scrollTop += diff * 0.18
+    lastAutoScrollAt = performance.now()
+    scrollRaf = requestAnimationFrame(step)
+  }
+  scrollRaf = requestAnimationFrame(step)
+}
+
 function scrollToBottomIfPinned() {
   if (!pinned.value) return
-  void nextTick(() => {
-    const el = streamEl.value
-    if (el) el.scrollTop = el.scrollHeight
-  })
+  void nextTick(() => smoothScrollToBottom())
+}
+
+/** 用户主动滚动（滚轮/触摸）：立即让出控制权，由 scroll 事件重算是否继续跟随。 */
+function onUserScrollIntent() {
+  stopScrollAnim()
+  lastAutoScrollAt = 0
 }
 
 function onStreamScroll() {
+  // 程序滚动触发的 scroll 事件不改写「跟随底部」状态，避免自动滚动把自己打断
+  if (performance.now() - lastAutoScrollAt < 200) return
   const el = streamEl.value
   if (!el) return
-  pinned.value = el.scrollTop + el.clientHeight >= el.scrollHeight - 28
+  pinned.value = el.scrollTop + el.clientHeight >= el.scrollHeight - 32
 }
 
 function jumpBottom() {
   pinned.value = true
-  const el = streamEl.value
-  if (el) el.scrollTop = el.scrollHeight
+  smoothScrollToBottom()
 }
 
 // ---------------- 回答流：按句切分、逐句显示与朗读 ----------------
@@ -644,6 +698,11 @@ function stopSpeech() {
   // 会因 speechPlaying=true 直接返回，导致后续句子永远没人播（语音内容不全）。
   speechRunnerSeq++
   speechPlaying = false
+  // 取消在途合成请求：客户端断开后后端 ctx 随之取消，不会继续占着厂商的并发
+  for (const ctrl of speechSynthControllers) {
+    try { ctrl.abort() } catch { /* 忽略 */ }
+  }
+  speechSynthControllers = []
   speechQueue = []
   const audio = speechAudio
   speechAudio = null
@@ -686,14 +745,23 @@ function playSpeechBlob(blob: Blob, epoch: number): Promise<void> {
 }
 
 /** 单句合成（失败重试一次），失败解析为 null，播放时静默跳过，避免偶发网络/限流造成漏读。 */
-async function synthesizeSpeechSafe(text: string): Promise<Blob | null> {
+async function synthesizeSpeechSafe(text: string, epoch: number): Promise<Blob | null> {
   const modelId = ttsModelId.value
   if (!modelId) return null
   for (let attempt = 0; attempt < 2; attempt++) {
+    // 已被打断/切到新一轮：旧句不再重试，避免浪费请求占用在途名额
+    if (epoch !== speechEpoch) return null
+    const ctrl = new AbortController()
+    speechSynthControllers.push(ctrl)
     try {
-      return await synthesizeVoice(text, modelId)
+      return await synthesizeVoice(text, modelId, ctrl.signal)
     } catch {
-      if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, 350))
+      if (attempt === 0 && epoch === speechEpoch) {
+        await new Promise((resolve) => window.setTimeout(resolve, 350))
+      }
+    } finally {
+      const idx = speechSynthControllers.indexOf(ctrl)
+      if (idx >= 0) speechSynthControllers.splice(idx, 1)
     }
   }
   return null
@@ -721,7 +789,7 @@ function prefetchSpeech() {
       started++
       continue
     }
-    item.blob = synthesizeSpeechSafe(item.text)
+    item.blob = synthesizeSpeechSafe(item.text, speechEpoch)
     started++
   }
 }
@@ -736,7 +804,7 @@ async function runSpeechQueue(epoch: number) {
       const item = speechQueue.shift()!
       // 播放当前句的同时，提前合成后面 1~2 句，实现句间无缝衔接
       prefetchSpeech()
-      if (!item.blob) item.blob = synthesizeSpeechSafe(item.text)
+      if (!item.blob) item.blob = synthesizeSpeechSafe(item.text, epoch)
       const blob = await item.blob
       if (stale() || !blob) continue
       await playSpeechBlob(blob, epoch)
@@ -1350,6 +1418,13 @@ onMounted(async () => {
   }, 1000)
   document.addEventListener('click', closeMenu)
   window.addEventListener('keydown', onKeydown)
+  // 内容高度变化（新增句子/消息、换行等）时，若处于跟随状态就平滑滚到底
+  if (typeof ResizeObserver !== 'undefined' && streamInnerEl.value) {
+    streamObserver = new ResizeObserver(() => {
+      if (pinned.value && subtitleOn.value) smoothScrollToBottom()
+    })
+    streamObserver.observe(streamInnerEl.value)
+  }
   await Promise.all([loadAgents(), loadWechatAgent(), loadAsrModels(), loadTtsModels()])
   if (asrMode.value === 'local') void probeLocal(false)
   // 进入页面默认不开启语音：保持「已暂停」状态，等用户点麦克风按钮再申请权限并开始收音
@@ -1358,6 +1433,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (clockTimer) window.clearInterval(clockTimer)
+  stopScrollAnim()
+  streamObserver?.disconnect()
+  streamObserver = null
   document.removeEventListener('click', closeMenu)
   window.removeEventListener('keydown', onKeydown)
   stopSpeech()

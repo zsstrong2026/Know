@@ -29,7 +29,9 @@ const (
 	// maxAudioBytes 单次合成允许的最大音频体积，避免异常响应撑爆内存。
 	maxAudioBytes = 20 << 20
 	// requestTimeout 单次合成请求的超时时间。
-	requestTimeout = 60 * time.Second
+	// 厂商偶发长尾挂起时（实测并发下可挂满 60s），过长的超时会阻塞整条朗读队列，
+	// 15s 足够覆盖正常合成（实测 1~4s），超时后由前端快速重试。
+	requestTimeout = 15 * time.Second
 )
 
 // Options 是单次合成的可选参数；零值表示使用模型配置里的默认值。

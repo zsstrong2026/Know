@@ -65,25 +65,46 @@ export async function listVoiceSessions(
   return get(`/api/v1/assistant/voice/sessions?page=${page}&page_size=${pageSize}`)
 }
 
+// 单句合成请求超时：略大于后端 15s 的厂商超时，避免异常时前端无限等待
+const SYNTH_TIMEOUT_MS = 20000
+
 /**
  * 语音对话朗读合成：调用后端 TTS 模型（OpenAI 兼容 /audio/speech），
  * 成功返回音频 Blob（通常是 audio/mpeg）。
  */
-export async function synthesizeVoice(text: string, ttsModelId: string): Promise<Blob> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/assistant/voice/synthesize`, {
-    method: 'POST',
-    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ text, tts_model_id: ttsModelId }),
-  })
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`
-    try {
-      const payload = await response.json()
-      message = payload?.message || payload?.error?.message || message
-    } catch {
-      // 非 JSON 错误体：保留状态码文案
-    }
-    throw new Error(message)
+export async function synthesizeVoice(
+  text: string,
+  ttsModelId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), SYNTH_TIMEOUT_MS)
+  // 外部取消（打断/切换轮次）与超时共用同一个 abort 信号
+  const onExternalAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', onExternalAbort, { once: true })
   }
-  return response.blob()
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/api/v1/assistant/voice/synthesize`, {
+      method: 'POST',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ text, tts_model_id: ttsModelId }),
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      let message = `HTTP ${response.status}`
+      try {
+        const payload = await response.json()
+        message = payload?.message || payload?.error?.message || message
+      } catch {
+        // 非 JSON 错误体：保留状态码文案
+      }
+      throw new Error(message)
+    }
+    return await response.blob()
+  } finally {
+    window.clearTimeout(timer)
+    signal?.removeEventListener('abort', onExternalAbort)
+  }
 }
