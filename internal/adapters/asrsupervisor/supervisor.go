@@ -126,9 +126,9 @@ func (s *Supervisor) InstallASRSidecar(ctx context.Context, report func(Progress
 
 // StopASRSidecar 停止 sidecar 容器，但保留容器、镜像与模型卷。
 //
-// 关闭「重启策略」是这步的关键：容器按 compose 口径是 unless-stopped，
-// 只调 ContainerStop 的话，Docker 服务一旦重启它就会自己回来，用户会以为
-// 开关失效。因此先把策略改成 no 再停，下次安装时再改回 unless-stopped。
+// 关闭「重启策略」是这步的关键：若容器仍带自动重启策略，只调 ContainerStop
+// 的话，Docker 服务一旦重启它就会自己回来，用户会以为开关失效。因此先确保
+// 策略为 no 再停；下次手动启动时也保持 no，确保开机默认不启动。
 //
 // 容器从未创建过时视为已经是「关闭」状态，直接成功。
 func (s *Supervisor) StopASRSidecar(ctx context.Context) error {
@@ -208,9 +208,9 @@ func (s *Supervisor) ensureStarted(ctx context.Context) (bool, error) {
 		}
 		return true, nil
 	}
-	// 手动开启时用 on-failure：运行中崩溃会自动恢复，但 Docker/宿主机重启后
-	// 不会再把约 4GB 的模型服务自动拉起，保持「按需启动」。
-	if err := s.setRestartPolicy(ctx, inspected.Container.ID, container.RestartPolicyOnFailure); err != nil {
+	// 必须用 no（禁用自动重启）：Docker Desktop 在守护进程重启（开机）时会把
+	// on-failure 的容器一并拉起，违背「开机默认不启动约 4GB 模型服务」的约定。
+	if err := s.setRestartPolicy(ctx, inspected.Container.ID, container.RestartPolicyDisabled); err != nil {
 		return false, err
 	}
 	if _, err := s.api.ContainerStart(ctx, inspected.Container.ID, client.ContainerStartOptions{}); err != nil {
@@ -321,9 +321,9 @@ func (s *Supervisor) createContainer(
 				Source: volume,
 				Target: "/models",
 			}},
-			// 与 compose 的 restart: "no" 保持一致：安装后不随 Docker 开机自启，
-			// 运行中崩溃由 on-failure 兜底。
-			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyOnFailure},
+			// 与 compose 的 restart: "no" 保持一致：不随 Docker 开机自启（on-failure
+			// 在 Docker Desktop 开机时也会被拉起，不能用）。
+			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 			NetworkMode:   container.NetworkMode(netName),
 		},
 		NetworkingConfig: &network.NetworkingConfig{

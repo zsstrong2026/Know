@@ -228,8 +228,8 @@ func TestStopSetsPolicyNoThenStops(t *testing.T) {
 	}
 }
 
-// 重新开启：把 no 恢复为 unless-stopped，宿主机重启后才会自动回来。
-func TestInstallRestoresRestartPolicy(t *testing.T) {
+// 重新开启：重启策略保持 no，只在本次运行期间提供服务，开机后不自动拉起。
+func TestInstallKeepsRestartPolicyDisabled(t *testing.T) {
 	t.Setenv("HOSTNAME", "asr-app-host")
 	fake := &fakeDocker{containerExists: true}
 	s := newFakeSupervisor(t, fake)
@@ -237,8 +237,8 @@ func TestInstallRestoresRestartPolicy(t *testing.T) {
 	if err := s.InstallASRSidecar(context.Background(), nil); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	if len(fake.updatedPolicies) != 1 || fake.updatedPolicies[0] != "unless-stopped" {
-		t.Fatalf("重启策略变更 = %v，期望恢复为 unless-stopped", fake.updatedPolicies)
+	if len(fake.updatedPolicies) != 1 || fake.updatedPolicies[0] != "no" {
+		t.Fatalf("重启策略变更 = %v，期望保持 no", fake.updatedPolicies)
 	}
 }
 
