@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -172,6 +173,41 @@ func TestActionKBIngestReadsUpstreamFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.SopGateRework, out.GateResult)
 	require.Contains(t, out.GateReason, "找不到")
+}
+
+// 事项运行的知识库写入动作：产物落在「事项编号 标题 运行日期」子文件夹。
+func TestActionKBIngestUsesItemRunFolder(t *testing.T) {
+	ws := t.TempDir()
+	inputsDir := filepath.Join(ws, "inputs")
+	require.NoError(t, os.MkdirAll(filepath.Join(inputsDir, "review"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(inputsDir, "review", "report.md"), []byte("# 报告"), 0o644))
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, db.AutoMigrate(&types.SopItem{}))
+	items := repository.NewSopItemRepo(db)
+	ctx := context.Background()
+	item := &types.SopItem{TenantID: 1, ProjectID: "p1", No: "TP-2", Title: "竞品分析"}
+	require.NoError(t, items.Create(ctx, item))
+
+	kn := &stubKnowledge{}
+	svc := NewActionService(ActionDeps{Knowledge: kn, Items: items})
+	run := &types.SopRun{
+		ID: "run-5", TenantID: 1, ItemID: item.ID,
+		CreatedAt: time.Date(2026, 12, 27, 10, 0, 0, 0, time.Local),
+	}
+	out, err := svc.ExecuteAction(ctx, actionReq(run, &types.SopNodeAction{
+		Type:     types.SopActionTypeKBIngest,
+		KBIngest: &types.SopActionKBIngest{KBID: "kb-1", Title: "评审报告归档", File: "report.md"},
+	}, ws, inputsDir))
+	require.NoError(t, err)
+	require.Equal(t, types.SopGatePass, out.GateResult)
+	require.Len(t, kn.payloads, 1)
+	require.Equal(t, "TP-2 竞品分析 2026-12-27", kn.payloads[0].FolderPath)
 }
 
 // 连接凭据 CRUD：更新时 secret 留空沿用旧密钥，删除后不可读。

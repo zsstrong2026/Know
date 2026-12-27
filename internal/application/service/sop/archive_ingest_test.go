@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -148,6 +149,7 @@ func TestIngestArtifactBackfillsAndIdempotent(t *testing.T) {
 	require.Equal(t, "sop", stub.channels[0])
 	require.Contains(t, stub.payloads[0].Content, "sha256:")
 	require.Equal(t, "publish", stub.payloads[0].Status)
+	require.Empty(t, stub.payloads[0].FolderPath, "非事项运行落在知识库根目录")
 
 	// 幂等：二次调用不再入库
 	_, err = svc.IngestArtifact(ctx, 1, "u1", run.ID, art.ID, "")
@@ -159,6 +161,23 @@ func TestIngestArtifactBackfillsAndIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "kn-1", reloaded.KnowledgeID)
 	require.Equal(t, "kb-p", reloaded.KBID)
+}
+
+// 事项运行的产物归档进「事项编号 标题 运行日期」子文件夹；非事项运行保持根目录。
+func TestIngestArtifactUsesItemRunFolder(t *testing.T) {
+	svc, db, stub, run, art := newArchiveIngestTestService(t)
+	ctx := context.Background()
+	item := &types.SopItem{TenantID: 1, ProjectID: run.ProjectID, No: "TP-1", Title: "知识库笔记"}
+	require.NoError(t, repository.NewSopItemRepo(db).Create(ctx, item))
+	fixed := time.Date(2026, 12, 27, 9, 0, 0, 0, time.Local)
+	require.NoError(t, db.Model(&types.SopRun{}).Where("id = ?", run.ID).Updates(map[string]any{
+		"item_id": item.ID, "created_at": fixed,
+	}).Error)
+
+	_, err := svc.IngestArtifact(ctx, 1, "u1", run.ID, art.ID, "")
+	require.NoError(t, err)
+	require.Len(t, stub.payloads, 1)
+	require.Equal(t, "TP-1 知识库笔记 2026-12-27", stub.payloads[0].FolderPath)
 }
 
 // 显式指定 kb_id 优先于绑定链。

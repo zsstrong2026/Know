@@ -407,6 +407,7 @@ func (s *ActionService) execKBIngest(
 	}
 	kn, err := s.d.Knowledge.CreateKnowledgeFromManual(ctx, kbID, &types.ManualKnowledgePayload{
 		Title: title, Content: content, Status: "publish", Channel: "sop",
+		FolderPath: ItemArchiveFolder(ctx, s.d.Items, req.Run),
 	}, "sop")
 	out := engine.ActionOutcome{Evidence: &types.SopNodeEvidence{
 		Type: types.SopActionTypeKBIngest, Summary: "写入知识库：" + title, At: time.Now(),

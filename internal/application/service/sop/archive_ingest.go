@@ -176,6 +176,7 @@ func (s *ArchiveService) IngestArtifact(
 	}
 	kn, err := s.d.Knowledge.CreateKnowledgeFromManual(ctx, targetKB, &types.ManualKnowledgePayload{
 		Title: art.Name, Content: md, Status: "publish", Channel: "sop",
+		FolderPath: ItemArchiveFolder(ctx, s.d.Items, run),
 	}, "sop")
 	if err != nil {
 		return nil, fmt.Errorf("写入知识库失败：%w", err)

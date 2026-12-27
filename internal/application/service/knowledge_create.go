@@ -804,6 +804,11 @@ func (s *knowledgeService) createKnowledgeFromManual(ctx context.Context,
 		return nil, werrors.NewValidationError("标题包含非法字符或超出长度限制")
 	}
 
+	folderPath, err := normalizeManualFolderPath(payload.FolderPath)
+	if err != nil {
+		return nil, err
+	}
+
 	status := strings.ToLower(strings.TrimSpace(payload.Status))
 	if status == "" {
 		status = types.ManualKnowledgeStatusDraft
@@ -843,6 +848,7 @@ func (s *knowledgeService) createKnowledgeFromManual(ctx context.Context,
 		Source:           types.KnowledgeTypeManual,
 		ParseStatus:      types.ManualKnowledgeStatusDraft,
 		EnableStatus:     "disabled",
+		FolderPath:       folderPath,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 		EmbeddingModelID: kb.EmbeddingModelID,
@@ -909,6 +915,20 @@ func (s *knowledgeService) createKnowledgeFromManual(ctx context.Context,
 	}
 
 	return knowledge, nil
+}
+
+// normalizeManualFolderPath 校验并规范化手工知识的目标文件夹（口径同上传路径）：
+// 空串表示知识库根目录；文件夹名会渲染成侧边栏标签，非法字符直接拒绝。
+func normalizeManualFolderPath(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	safe, ok := secutils.ValidateInput(trimmed)
+	if !ok {
+		return "", werrors.NewValidationError("文件夹路径包含非法字符")
+	}
+	return types.NormalizeKnowledgeFolderPath(safe), nil
 }
 
 // createKnowledgeFromPassageInternal consolidates the common logic for creating knowledge from passages.
