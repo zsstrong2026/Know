@@ -428,10 +428,6 @@
   width: 72px;
 }
 
-.sop-table .col-owner {
-  width: 78px;
-}
-
 .sop-table .col-actions {
   width: 232px;
 }
@@ -641,30 +637,6 @@ td.col-num {
 .sop-fails.is-bad {
   font-weight: 600;
   color: var(--sop-red);
-}
-
-.sop-owner {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  font-size: var(--app-text-xs);
-  color: var(--sop-ink-2);
-}
-
-.sop-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 19px;
-  height: 19px;
-  flex: none;
-  border-radius: var(--app-radius-pill);
-  background: var(--sop-moss-tint);
-  font-size: var(--app-text-2xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--sop-moss);
 }
 
 .sop-acts {
@@ -1032,12 +1004,6 @@ td.col-num {
 }
 
 // ---- 断点：先收列，再收留白 ----
-
-@media (max-width: 1340px) {
-  .sop-table .col-owner {
-    display: none;
-  }
-}
 
 @media (max-width: 1220px) {
   .sop-table .col-fails {

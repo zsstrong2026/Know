@@ -47,13 +47,6 @@
           :placeholder="$t('sop.sched.filterFreqAll')"
         />
         <t-select
-          v-model="ownerFilter"
-          class="sop-flt"
-          :class="{ 'is-active': !!ownerFilter }"
-          :options="ownerOptions"
-          :placeholder="$t('sop.sched.filterOwnerAll')"
-        />
-        <t-select
           v-model="resultFilter"
           class="sop-flt"
           :class="{ 'is-active': !!resultFilter }"
@@ -90,7 +83,6 @@
                     <span>{{ $t('sop.sched.colFails') }}</span>
                   </t-tooltip>
                 </th>
-                <th class="col-owner">{{ $t('sop.sched.colOwner') }}</th>
                 <th class="col-actions">{{ $t('sop.sched.colActions') }}</th>
               </tr>
             </thead>
@@ -155,13 +147,6 @@
                   <span class="sop-fails" :class="{ 'is-bad': (row.schedule_consecutive_fails || 0) > 0 }">
                     {{ $t('sop.sched.failRatio', { n: row.schedule_consecutive_fails || 0, max: FAIL_LIMIT }) }}
                   </span>
-                </td>
-                <td class="col-owner">
-                  <span v-if="ownerName(row)" class="sop-owner">
-                    <span class="sop-avatar">{{ ownerName(row).slice(0, 1) }}</span>
-                    {{ ownerName(row) }}
-                  </span>
-                  <span v-else class="sop-muted">—</span>
                 </td>
                 <td class="col-actions">
                   <div class="sop-acts">
@@ -242,7 +227,7 @@
                 </td>
               </tr>
               <tr v-if="!rows.length">
-                <td colspan="9" class="sop-sched-empty">
+                <td colspan="8" class="sop-sched-empty">
                   <div class="sop-sched-empty-title">
                     {{ items.length ? $t('sop.sched.emptyFiltered') : $t('sop.sched.empty') }}
                   </div>
@@ -447,7 +432,6 @@ const loading = ref(false);
 const keyword = ref('');
 const statKey = ref<StatKey>('all');
 const freqFilter = ref<FreqFilter>('');
-const ownerFilter = ref('');
 const resultFilter = ref('');
 
 const runningId = ref('');
@@ -564,13 +548,6 @@ const freqOptions = computed(() => [
   { value: 'custom', label: t('sop.sched.chipCustom') },
 ]);
 
-const ownerOptions = computed(() => {
-  const owners = Array.from(
-    new Set(items.value.map((row) => row.schedule_owner || row.owner).filter((value) => !!value)),
-  ).sort();
-  return [{ value: '', label: t('sop.sched.filterOwnerAll') }, ...owners.map((owner) => ({ value: owner, label: owner }))];
-});
-
 const resultOptions = computed(() => [
   { value: '', label: t('sop.sched.filterResultAll') },
   { value: 'succeeded', label: t('sop.sched.resultSuccess') },
@@ -591,11 +568,10 @@ const rows = computed(() => {
     if (statKey.value === 'paused' && row.schedule_status !== 'paused') return false;
     if (statKey.value === 'attention' && !needsAttention(row)) return false;
     if (freqFilter.value && freqKindOf(row) !== freqFilter.value) return false;
-    if (ownerFilter.value && (row.schedule_owner || row.owner) !== ownerFilter.value) return false;
     // 「最近结果」筛选只看定时轮次，与列口径保持一致
     if (resultFilter.value && row.scheduled_last_run_status !== resultFilter.value) return false;
     if (text) {
-      const haystack = [row.no, row.title, row.schedule_owner, row.owner].join(' ').toLowerCase();
+      const haystack = [row.no, row.title].join(' ').toLowerCase();
       if (!haystack.includes(text)) return false;
     }
     return true;
@@ -657,9 +633,6 @@ function statusPillClass(status: ScheduleStatus) {
 const todayLabel = computed(() =>
   new Date().toLocaleDateString(locale.value, { year: 'numeric', month: '2-digit', day: '2-digit' }),
 );
-
-/** 负责人展示名：定时配置里填的优先，其次事项负责人 */
-const ownerName = (row: SopItemWithDerived) => row.schedule_owner || row.owner || '';
 
 /** 最近一轮状态 → 圆点配色类名（颜色只写在 less 令牌里） */
 function runDotClass(status: RunStatus | ''): string {
