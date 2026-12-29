@@ -1,0 +1,1921 @@
+<!DOCTYPE html>
+<!--
+  墨匣 · 洞察 · 自我洞悉历史版本 交互原型（单文件，直接双击打开）
+  覆盖：
+    1) 自我洞悉首页：每次生成保存为不可变快照，以卡片展示历史生成记录（最新在前）
+       - 卡片：版本号 / 最新标记 / 生成时间 / 综合范围 / 维度覆盖 / 画像摘要 / L1–L7 覆盖条 / 与上一版变化
+       - 工具条：搜索、仅看有变化的版本、生成条件、生成新版本
+       - 生成中：顶部占位卡 + 进度条，完成后自动落为最新卡片
+    2) 历史版本详情：版式对齐「洞察报告」查看
+       - 顶栏返回 + 面包屑「洞察 / 自我洞悉 / 第 N 版」+ 存为文档 / 导出 / 打印 / 复制
+       - 封面「不可变快照 · 第 N 版」+ 生成元信息 + 画像 + L1–L7 覆盖条
+       - 编号章节 01 速览 / 02–08 L1–L7 / 09 贯穿视角 / 10 三元组 / 11 空白与下一步
+       - 右栏：目录 + 本版综合来源 + 按版本隔离的追问
+  说明：所有数据为演示数据；右上角「设计说明」可查看方案要点与待确认项。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>墨匣 · 洞察 · 自我洞悉历史版本原型</title>
+<style>
+/* ============ 设计令牌：沿用洞察重设计的纸感编辑风 ============ */
+:root{
+  --paper:#ffffff; --card:#ffffff; --soft:#f8f9f8; --mute:#f1f3f1; --track:#ecefec;
+  --ink:#161d18; --ink-2:#3b453d; --muted:#8b9088;
+  --line:#e6e1d5; --line-2:#d5cfc1;
+  --moss:#0b6b44; --moss-bright:#17b86f; --moss-tint:#eef5ef;
+  --amber:#a56a1c; --amber-bg:#f7edda;
+  --red:#b0452f; --red-bg:#f8e8e2;
+  --blue:#2b5d8a; --blue-bg:#eaf1f7;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,Georgia,serif;
+  --mono:"JetBrains Mono","SF Mono",Consolas,"Courier New",monospace;
+  --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --sh-panel:0 1px 0 rgba(22,29,24,.02),0 18px 40px -36px rgba(22,29,24,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;background:var(--paper);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+::selection{background:rgba(11,107,68,.14)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:transparent;border-radius:8px}
+*:hover::-webkit-scrollbar-thumb{background:var(--line-2)}
+.ico{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ico.sm{width:12px;height:12px}
+
+/* ============ 壳层 ============ */
+.app{display:flex;height:100vh;min-height:720px;overflow:hidden}
+.nav{width:236px;flex:none;display:flex;flex-direction:column;margin:12px 0 12px 12px;padding:14px 12px 12px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh-panel);min-height:0}
+.nav-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 12px}
+.brand{display:flex;align-items:baseline;gap:7px}
+.brand__mark{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border:1px solid var(--ink);border-radius:50%;font-family:var(--serif);font-size:11px;line-height:1;transform:translateY(1px)}
+.brand__word{font-family:var(--serif);font-size:15px;letter-spacing:.05em}
+.brand__beta{font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--moss);border:1px solid rgba(11,107,68,.24);border-radius:999px;padding:1px 5px;transform:translateY(-1px);background:var(--moss-tint)}
+.gear{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;color:var(--muted);transition:.18s}
+.gear:hover{color:var(--ink);background:var(--soft);border:1px solid var(--line)}
+.nav-new{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;margin:0 2px 12px;border:1px solid var(--line-2);border-radius:8px;background:var(--card);font-size:12.5px;color:var(--ink);transition:.18s}
+.nav-new:hover{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.nav-new .plus{font-family:var(--mono);color:var(--moss);font-size:14px}
+.nav-scroll{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
+.nav-item{position:relative;display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;margin-bottom:1px;border-radius:7px;font-size:12.5px;color:var(--ink-2);transition:background .16s,color .16s}
+.nav-item svg{width:15px;height:15px;flex:none;color:var(--muted);transition:color .16s}
+.nav-item:hover{background:var(--soft);color:var(--ink)}
+.nav-item:hover svg{color:var(--ink-2)}
+.nav-item.is-active{background:var(--moss-tint);color:var(--moss);font-weight:500}
+.nav-item.is-active svg{color:var(--moss)}
+.nav-item.is-active::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--moss)}
+.nav-count{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.nav-item.is-active .nav-count{color:var(--moss)}
+.nav-dot{margin-left:auto;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--red);color:#fff;font-family:var(--mono);font-size:9px;line-height:16px;text-align:center}
+.nav-group{display:flex;align-items:center;gap:8px;margin:16px 0 6px;padding:12px 9px 0;border-top:1px solid var(--line);font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--muted)}
+.nav-group .add{margin-left:auto;color:var(--muted);font-size:13px;line-height:1}
+.folder{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;font-size:12px;color:var(--ink-2)}
+.folder:hover{background:var(--soft)}
+.folder svg{width:13px;height:13px;color:var(--line-2)}
+.folder .n{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.nav-foot{padding-top:10px;border-top:1px solid var(--line)}
+.wk{display:flex;align-items:center;gap:9px;padding:8px;border:1px solid var(--line);border-radius:9px;background:#ffffff;width:100%;text-align:left;transition:.18s}
+.wk:hover{border-color:rgba(11,107,68,.35);background:var(--moss-tint)}
+.wk__icon{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:7px;background:var(--card);border:1px solid var(--line);color:var(--moss)}
+.wk__name{font-size:11.5px;color:var(--ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk__meta{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.02em}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.topbar{display:flex;align-items:center;gap:14px;height:52px;padding:0 28px;flex:none;border-bottom:1px solid var(--line);background:rgba(255,255,255,.9);backdrop-filter:blur(8px)}
+.crumb{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted);white-space:nowrap}
+.crumb b{color:var(--ink-2);font-weight:500;letter-spacing:.06em}
+.crumb .sep{color:var(--line-2)}
+/* 顶栏动作区：紧跟面包屑（对齐工作台 .wb-topbar-acts / 洞察 .ins-mode Teleport 位置） */
+.top-acts{flex:1;min-width:0;display:flex;align-items:center;gap:2px;margin-left:4px;padding-left:12px;border-left:1px solid var(--line)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.avatar{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--moss-tint);border:1px solid rgba(11,107,68,.2);color:var(--moss);font-family:var(--serif);font-size:11px}
+.view-host{flex:1;min-height:0;display:none;flex-direction:column}
+.view-host.is-on{display:flex}
+.page{flex:1;min-height:0;overflow-y:auto;padding:22px 28px 48px}
+.page-inner{max-width:1360px;margin:0 auto}
+
+/* ============ 通用组件 ============ */
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.7);font-size:10.5px;color:var(--ink-2)}
+.chip i{width:5px;height:5px;border-radius:50%;background:var(--moss);opacity:.75}
+.chip--ghost{color:var(--muted);border-style:dashed;background:transparent}
+.chip--ghost i{background:var(--line-2)}
+.eyebrow{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--muted)}
+.eyebrow .pulse{width:5px;height:5px;border-radius:50%;background:var(--moss-bright);animation:pulse 2.4s infinite}
+.eyebrow__date{margin-left:auto;color:var(--line-2)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(23,184,111,.4)}70%{box-shadow:0 0 0 6px rgba(23,184,111,0)}100%{box-shadow:0 0 0 0 rgba(23,184,111,0)}}
+.brief{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:28px;align-items:start;padding:20px 22px 18px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--sh-panel);margin-bottom:12px}
+.brief h1{margin:8px 0 0;font-family:var(--serif);font-weight:600;font-size:24px;line-height:1.35;letter-spacing:.02em}
+.brief h1 em{font-style:normal;color:var(--moss);font-variant-numeric:tabular-nums}
+.brief__sub{margin:8px 0 0;font-size:11.5px;line-height:1.75;color:var(--muted);max-width:48em}
+.brief__sub b{color:var(--ink-2);font-weight:500}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.stat{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:11px 12px 10px;background:var(--card);text-align:left;transition:background .18s}
+.stat.is-on{background:var(--moss-tint);box-shadow:inset 0 0 0 1px rgba(11,107,68,.2)}
+.stat__k{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted);white-space:nowrap}
+.stat__k i{width:5px;height:5px;border-radius:50%;background:var(--line-2)}
+.stat__v{font-family:var(--mono);font-size:21px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums}
+.stat__v small{font-family:var(--sans);font-size:9.5px;color:var(--muted);margin-left:3px;font-weight:400}
+.stat--all .stat__v{color:var(--moss)}
+.s-today i{background:var(--moss-bright)} .s-week i{background:var(--moss)} .s-pending i{background:var(--amber)} .s-star i{background:var(--blue)}
+
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.search{display:flex;align-items:center;width:250px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card);transition:border-color .18s,box-shadow .18s}
+.search:focus-within{border-color:rgba(11,107,68,.45);box-shadow:0 0 0 3px rgba(11,107,68,.06)}
+.search svg{margin:0 7px 0 10px;color:var(--muted);flex:none}
+.search input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:12px;color:var(--ink)}
+.search input::placeholder{color:var(--line-2)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:11.5px;color:var(--ink-2);transition:.16s;white-space:nowrap}
+.pill:hover{border-color:var(--line-2);color:var(--ink)}
+.pill.is-on{border-color:rgba(11,107,68,.35);background:var(--moss-tint);color:var(--moss);font-weight:500}
+.spacer{flex:1}
+.meta{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:500}
+.mode{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.mode button{position:relative;display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;font-size:11.5px;color:var(--muted);transition:.16s}
+.mode button + button{border-left:1px solid var(--line)}
+.mode button:hover{color:var(--ink)}
+.mode button.is-on{background:var(--moss-tint);color:var(--moss);font-weight:500}
+.mode .new{width:4px;height:4px;border-radius:50%;background:var(--moss-bright)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:11.5px;color:var(--ink-2);transition:.16s;white-space:nowrap}
+.btn:hover{border-color:var(--line-2);color:var(--ink)}
+.btn--primary{border-color:rgba(11,107,68,.35);background:var(--moss);color:#fff}
+.btn--primary:hover{background:#0a5c3a;color:#fff}
+.btn--sm{height:25px;padding:0 8px;font-size:10px;gap:4px}
+.btn--sm.danger{color:var(--red);border-color:rgba(176,69,47,.28)}
+.btn--sm.danger:hover{background:var(--red-bg);border-color:rgba(176,69,47,.45);color:var(--red)}
+.btn--danger{background:var(--red);border-color:var(--red);color:#fff}
+.btn--danger:hover{background:#9a3a27;border-color:#9a3a27;color:#fff}
+.btn[disabled]{opacity:.45;pointer-events:none}
+/* 删除确认弹窗 */
+.mask{position:fixed;inset:0;background:rgba(22,29,24,.32);display:none;align-items:center;justify-content:center;z-index:70;padding:24px}
+.mask.is-open{display:flex}
+.modal{width:min(430px,100%);background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 30px 80px -30px rgba(22,29,24,.5);padding:18px 20px}
+.modal h3{margin:0;font-family:var(--serif);font-size:16px;font-weight:600}
+.modal p{margin:8px 0 0;font-size:11.5px;line-height:1.8;color:var(--muted)}
+.modal p .warn{color:var(--red)}
+.modal__foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.gate{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:999px;background:var(--moss-tint);color:var(--moss);font-size:11px;font-weight:500;white-space:nowrap}
+
+.tag{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:4px;border:1px solid var(--line);font-size:9.5px;line-height:1;color:var(--ink-2);background:var(--card);white-space:nowrap}
+.tag.is-moss{background:var(--moss-tint);border-color:rgba(11,107,68,.22);color:var(--moss)}
+.tag.is-amber{background:var(--amber-bg);border-color:rgba(165,106,28,.22);color:var(--amber)}
+.tag.is-blue{background:var(--blue-bg);border-color:rgba(43,93,138,.2);color:var(--blue)}
+.tag.is-outline{background:transparent;color:var(--muted)}
+
+/* ============ 历史版本卡片 ============ */
+.vgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.vcard{position:relative;display:flex;flex-direction:column;gap:9px;padding:15px 16px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--sh-panel);cursor:pointer;transition:border-color .18s,box-shadow .18s,transform .18s;text-align:left}
+.vcard:hover{border-color:var(--line-2);box-shadow:0 14px 30px -26px rgba(22,29,24,.65);transform:translateY(-1.5px)}
+.vcard.is-latest{border-color:rgba(11,107,68,.32);background:linear-gradient(180deg,rgba(238,245,239,.72),#fff 44%)}
+.vcard__top{display:flex;align-items:center;gap:7px}
+.vchip{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;background:var(--ink);color:#fff;font-family:var(--mono);font-size:10px;letter-spacing:.04em}
+.vcard.is-latest .vchip{background:var(--moss)}
+.vcard__date{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.vcard__title{display:flex;align-items:baseline;gap:7px;font-family:var(--serif);font-size:17px;font-weight:600;letter-spacing:.02em;line-height:1.3}
+.vcard__title small{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.12em;font-weight:400}
+.vcard__meta{display:flex;flex-wrap:wrap;gap:5px}
+.vmeta{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border:1px solid var(--line);border-radius:999px;font-size:10px;color:var(--ink-2);background:rgba(255,255,255,.72);white-space:nowrap}
+.vmeta i{width:4px;height:4px;border-radius:50%;background:var(--moss);opacity:.8;flex:none}
+.vcard__portrait{margin:0;font-size:11.5px;line-height:1.8;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:41px}
+.vcard__portrait strong{font-weight:600;color:var(--moss)}
+.vbars{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:9px 0 8px;border-top:1px dashed var(--line)}
+.vbar .k{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:8px;color:var(--muted);letter-spacing:.02em}
+.vbar .track{height:3px;border-radius:99px;background:var(--track);margin-top:4px;overflow:hidden}
+.vbar .track i{display:block;height:100%;border-radius:99px;background:var(--moss)}
+.vbar.is-low .track i{background:var(--amber)}
+.vdelta{display:flex;gap:6px;align-items:flex-start;font-size:10.5px;line-height:1.65;color:var(--ink-2);padding:7px 9px;border-radius:7px;background:var(--soft);border:1px solid var(--line)}
+.vdelta .ico{flex:none;margin-top:2px;color:var(--moss)}
+.vdelta.is-base{color:var(--muted)}
+.vdelta.is-base .ico{color:var(--muted)}
+.vcard__foot{display:flex;align-items:center;gap:6px;margin-top:1px}
+.vopen{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--moss);font-weight:500}
+.vopen .ico{transition:transform .16s}
+.vcard:hover .vopen .ico{transform:translateX(2px)}
+.vcard__foot .sp{flex:1}
+.vcard.is-generating{cursor:default;border-style:dashed;border-color:rgba(11,107,68,.35);background:var(--soft);box-shadow:none;grid-column:1/-1}
+.vcard.is-generating:hover{transform:none;box-shadow:none;border-color:rgba(11,107,68,.35)}
+.vgen-head{display:flex;align-items:center;gap:7px}
+.vgen-head .spin{animation:spin 1s linear infinite;color:var(--moss)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.vgenbar{height:4px;border-radius:99px;background:var(--track);overflow:hidden;margin-top:2px}
+.vgenbar i{display:block;height:100%;width:30%;border-radius:99px;background:linear-gradient(90deg,var(--moss-bright),var(--moss));animation:indet 1.6s ease-in-out infinite}
+@keyframes indet{0%{transform:translateX(-110%)}100%{transform:translateX(380%)}}
+.vcard__note{font-size:10.5px;line-height:1.7;color:var(--muted)}
+
+.empty-box{padding:30px;border:1px dashed var(--line-2);border-radius:10px;text-align:center;color:var(--muted);font-size:11.5px;line-height:1.8}
+.empty-box b{display:block;font-family:var(--serif);font-size:14px;color:var(--ink-2);margin-bottom:4px}
+.privacy-note{margin-top:20px;display:flex;gap:8px;padding:10px 12px;border-radius:9px;background:var(--soft);color:var(--muted);font-size:11px;line-height:1.7}
+.privacy-note .ico{flex:none;margin-top:2px}
+
+/* ============ 详情：对齐洞察报告查看 ============ */
+.detail-top{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.92);backdrop-filter:blur(8px);flex:none}
+.icon-btn{width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;flex:none}
+.icon-btn:hover{background:var(--soft);color:var(--ink)}
+.detail-acts{margin-left:auto;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.report-layout{flex:1;min-height:0;display:flex}
+.report-scroll{flex:1;overflow-y:auto;min-width:0;scroll-behavior:smooth}
+.report{max-width:800px;margin:0 auto;padding:28px 28px 72px}
+.report-cover{padding-bottom:18px;border-bottom:1px solid var(--line)}
+.snapshot-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:11px}
+.snapshot{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--ink-2);font-size:10px;border:1px solid var(--line)}
+.report-cover h1{margin:0;font-family:var(--serif);font-size:25px;font-weight:600;letter-spacing:.01em;line-height:1.35}
+.report-meta{margin-top:9px;font-size:11px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;line-height:1.7}
+.disclaimer{margin-top:14px;padding:9px 11px;border-radius:8px;background:var(--soft);font-size:11px;line-height:1.7;color:var(--muted)}
+.portrait{margin:16px 0 0;font-family:var(--serif);font-size:14.5px;line-height:1.95;color:var(--ink)}
+.portrait strong{font-weight:600;color:var(--moss)}
+.layer-strip{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:14px}
+.layer-chip{display:block;border:1px solid var(--line);border-radius:9px;padding:8px 6px;background:var(--card);text-align:center;color:inherit}
+.layer-chip:hover{border-color:var(--moss)}
+.layer-chip .n{font-family:var(--mono);font-size:8.5px;color:var(--muted)}
+.layer-chip b{display:block;font-size:11px;margin-top:2px;font-weight:500;color:var(--ink-2);white-space:nowrap}
+.layer-chip .cov{display:block;margin-top:6px;height:3px;border-radius:99px;background:var(--track);overflow:hidden}
+.layer-chip .cov i{display:block;height:100%;border-radius:99px;background:var(--moss)}
+.layer-chip.is-low .cov i{background:var(--amber)}
+.r-sec{margin-top:28px;scroll-margin-top:12px}
+.r-sec-head{display:flex;align-items:flex-start;gap:8px;margin-bottom:12px}
+.r-sec-head .idx{font-family:var(--mono);font-size:10px;color:var(--moss);font-weight:600;letter-spacing:.06em;padding-top:3px}
+.r-sec-head h2{font-size:15px;font-weight:600;margin:0;line-height:1.5}
+.r-sec-head .aside{margin-left:auto;font-size:10.5px;color:var(--muted);padding-top:3px;white-space:nowrap}
+.r-sec-head .cov-tag{margin-left:auto;flex:none;margin-top:2px}
+.layer-title .q{margin-top:3px;font-size:10.5px;color:var(--muted)}
+.layer-lead{margin:0 0 10px;font-size:12.5px;line-height:1.9;color:var(--ink-2)}
+.overview-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.ov-card{border:1px solid var(--line);border-radius:10px;padding:12px}
+.ov-card .h{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.ov-card .h .ico{color:var(--moss)}
+.ov-card .h a{margin-left:auto;font-size:10px;font-weight:400;color:var(--muted)}
+.ov-card .h a:hover{color:var(--moss)}
+.ov-card p{margin:6px 0 0;font-size:12px;line-height:1.8;color:var(--ink-2)}
+.ov-card p b{color:var(--ink);font-weight:600}
+.ldim{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-top:8px}
+.ldim-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ldim-head b{font-size:12.5px;font-weight:600}
+.ldim-head .src{margin-left:auto;font-size:10px;color:var(--muted)}
+.ldim p{margin:5px 0 0;font-size:12px;line-height:1.8;color:var(--ink-2)}
+.ldim.is-blank{background:var(--soft);border-style:dashed}
+.ldim.is-blank p{color:var(--muted)}
+.cross-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.cross{border:1px solid var(--line);border-radius:10px;padding:12px}
+.cross .t{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.cross .t .ico{color:var(--moss)}
+.cross p{margin:6px 0 0;font-size:12px;line-height:1.8;color:var(--ink-2)}
+.trio{width:100%;border-collapse:collapse;font-size:12px}
+.trio th{background:var(--soft);text-align:left;font-size:10.5px;color:var(--muted);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--line)}
+.trio td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.75;color:var(--ink-2)}
+.trio td b{color:var(--ink);font-weight:600}
+.action{display:flex;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:9px;margin-bottom:8px;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+.action .n{width:19px;height:19px;flex:none;border-radius:50%;background:var(--moss-tint);color:var(--moss);display:grid;place-items:center;font-size:10px;font-weight:600;margin-top:1px}
+.action b{color:var(--ink);font-weight:600}
+.next-note{margin:12px 0 0;font-size:11.5px;line-height:1.8;color:var(--muted)}
+.report-end{margin-top:34px;padding-top:14px;border-top:1px dashed var(--line);font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--muted);text-align:center}
+
+/* ============ 右栏：目录 + 来源 + 追问 ============ */
+.ask-rail{width:332px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--soft)}
+.ask-head{padding:13px 15px 10px;border-bottom:1px solid var(--line)}
+.ask-head b{font-size:12.5px;display:flex;align-items:center;gap:6px}
+.ask-head b .ico{color:var(--moss)}
+.ask-head p{margin:4px 0 0;font-size:10.5px;color:var(--muted);line-height:1.6}
+/* 右栏 Tab：导航 / 本版综合了什么 互斥显示，把更多高度留给底部追问对话区 */
+.rail-tabs{display:flex;gap:4px;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}
+.rail-tab{flex:1;height:26px;border:1px solid transparent;border-radius:7px;background:transparent;font-size:11.5px;color:var(--muted);cursor:pointer}
+.rail-tab:hover{color:var(--ink)}
+.rail-tab.is-on{background:var(--card);border-color:var(--line);color:var(--moss);font-weight:600;box-shadow:var(--sh-panel)}
+.rail-panel{flex:none;height:184px;overflow-y:auto;border-bottom:1px solid var(--line)}
+.rail-panel.is-off{display:none}
+.toc2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;padding:8px 14px}
+.toc2 a{display:block;font-size:10.5px;color:var(--ink-2);padding:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toc2 a:hover{color:var(--moss)}
+.src-box{margin:10px 14px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.src-box b{display:block;font-size:10.5px;margin-bottom:4px;color:var(--ink-2)}
+.src-row{display:flex;align-items:center;font-size:10.5px;color:var(--ink-2);padding:1.5px 0}
+.src-row em{margin-left:auto;font-style:normal;color:var(--muted);font-size:10px}
+.src-row.divider{border-top:1px solid var(--line);margin-top:5px;padding-top:5px}
+.src-row.gate{color:var(--moss)}
+.src-row.gate em{color:var(--moss)}
+.chat{flex:1;min-height:200px;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.msg{font-size:11.5px;line-height:1.75}
+.msg.ai .ai-name{font-size:10px;color:var(--muted);margin-bottom:4px}
+.msg.ai .ai-body{background:var(--card);border:1px solid var(--line);border-radius:2px 10px 10px 10px;padding:9px 11px;color:var(--ink-2);white-space:pre-wrap}
+.msg.user{align-self:flex-end;max-width:86%;background:var(--moss-tint);color:var(--ink);padding:8px 10px;border-radius:10px 10px 2px 10px;white-space:pre-wrap}
+.ask-input{padding:10px 12px;border-top:1px solid var(--line);background:var(--card);flex:none}
+.ask-box{display:flex;align-items:flex-end;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 10px}
+.ask-box:focus-within{border-color:var(--moss);box-shadow:0 0 0 3px var(--moss-tint)}
+.ask-box textarea{flex:1;min-width:0;border:0;resize:none;height:40px;line-height:1.6;font-size:12px;background:transparent;outline:none;color:var(--ink);font-family:inherit}
+.ask-box .send{width:28px;height:28px;flex:none;border-radius:8px;background:var(--moss);color:#fff;display:grid;place-items:center}
+.ask-box .send:hover{background:#0a5c3a}
+.ask-box .send[disabled]{opacity:.4;pointer-events:none}
+
+/* ============ 我的改变：入口条 ============ */
+.change-entry{position:relative;display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:13px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--sh-panel);overflow:hidden}
+.change-entry.is-ready{border-color:rgba(11,107,68,.3);background:linear-gradient(90deg,rgba(238,245,239,.85),#fff 62%)}
+.change-entry.is-locked{background:var(--soft);border-style:dashed;box-shadow:none}
+.ce-icon{width:36px;height:36px;flex:none;border-radius:10px;display:grid;place-items:center;background:var(--moss-tint);color:var(--moss);border:1px solid rgba(11,107,68,.18)}
+.change-entry.is-locked .ce-icon{background:var(--card);color:var(--muted);border-color:var(--line)}
+.ce-main{flex:1;min-width:0}
+.ce-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-family:var(--serif);font-size:15px;font-weight:600;letter-spacing:.02em}
+.ce-title .tag{font-family:var(--sans);font-weight:500}
+.ce-main p{margin:4px 0 0;font-size:11.5px;line-height:1.7;color:var(--muted)}
+.ce-main p b{color:var(--ink-2);font-weight:500}
+.ce-side{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.ce-progress{font-family:var(--mono);font-size:10px;color:var(--muted);white-space:nowrap}
+.change-entry.is-ready .ce-progress{color:var(--moss)}
+.ce-lockbar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--track)}
+.ce-lockbar i{display:block;height:100%;background:var(--amber);border-radius:0 2px 2px 0}
+
+/* ============ 我的改变：版本选择弹窗 ============ */
+.modal.wide{width:min(560px,100%)}
+.pick-list{margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;max-height:300px;overflow-y:auto}
+.pick-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .15s}
+.pick-row:last-child{border-bottom:0}
+.pick-row:hover{background:var(--soft)}
+.pick-row.is-off{opacity:.55}
+.pick-box{width:15px;height:15px;flex:none;border:1px solid var(--line-2);border-radius:4px;display:grid;place-items:center;background:var(--card);color:#fff}
+.pick-box.is-on{background:var(--moss);border-color:var(--moss)}
+.pick-box .ico{width:10px;height:10px;stroke-width:2.6}
+.pick-main{flex:1;min-width:0}
+.pick-main b{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pick-main span{display:block;margin-top:2px;font-size:10.5px;color:var(--muted);line-height:1.6}
+.pick-meta{flex:none;font-family:var(--mono);font-size:9.5px;color:var(--muted);text-align:right;line-height:1.7}
+.modal-note{margin-top:12px;padding:8px 10px;border-radius:8px;background:var(--soft);font-size:10.5px;line-height:1.7;color:var(--muted);display:flex;gap:6px}
+.modal-note .ico{flex:none;margin-top:2px}
+.modal .hint{font-size:10.5px;color:var(--muted)}
+
+/* ============ 我的改变：生成中 ============ */
+.chg-gen{flex:1;overflow-y:auto;padding:36px 24px 60px}
+.chg-gen-inner{max-width:640px;margin:0 auto}
+.chg-gen h2{margin:8px 0 0;font-family:var(--serif);font-size:21px;font-weight:600}
+.chg-gen .sub{margin:6px 0 0;font-size:11.5px;line-height:1.75;color:var(--muted)}
+.chg-gen .bar{height:5px;border-radius:3px;background:var(--track);overflow:hidden;margin:18px 0 12px}
+.chg-gen .bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--moss-bright),var(--moss));transition:width .3s ease}
+.chg-steps{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.chg-step{display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+.chg-step:last-child{border-bottom:0}
+.chg-step .n{font-family:var(--mono);font-size:9px;color:var(--line-2)}
+.chg-step b{font-weight:500}
+.chg-step .st{margin-left:auto;font-family:var(--mono);font-size:9.5px}
+.chg-step.is-run{background:var(--moss-tint);color:var(--moss)}
+.chg-step.is-run b{color:var(--moss)}
+.chg-step.is-done b{color:var(--ink-2)}
+.chg-step.is-done .st{color:var(--moss)}
+.chg-foot{margin-top:14px;display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--muted)}
+
+/* ============ 我的改变：分析报告 ============ */
+.change-lead{margin:14px 0 0;padding:12px 14px;border-radius:10px;background:var(--moss-tint);border:1px solid rgba(11,107,68,.16);font-size:12.5px;line-height:1.9;color:var(--ink-2)}
+.change-lead b{color:var(--ink);font-weight:600}
+.cc-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.cc-card{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--card)}
+.cc-card .k{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9px;letter-spacing:.06em;color:var(--muted)}
+.cc-card .k .ico{color:var(--moss)}
+.cc-card .k .tag{margin-left:auto;font-family:var(--sans);letter-spacing:0}
+.cc-card b{display:block;margin-top:6px;font-size:12.5px;font-weight:600;line-height:1.6}
+.cc-card p{margin:5px 0 0;font-size:11.5px;line-height:1.8;color:var(--ink-2)}
+.cc-card p em{font-style:normal;color:var(--moss);font-weight:500}
+.change-item{border:1px solid var(--line);border-left:3px solid var(--moss);border-radius:0 10px 10px 0;padding:13px 14px;margin-bottom:10px}
+.change-item.is-strong{border-left-color:var(--amber)}
+.change-item-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.change-item-head h3{margin:0;font-size:13px;font-weight:600;line-height:1.5}
+.ci-compare{display:grid;grid-template-columns:1fr 24px 1fr;gap:8px;align-items:stretch;margin-top:9px}
+.ci-side{padding:9px 10px;border-radius:8px;background:var(--soft);font-size:11.5px;line-height:1.75;color:var(--ink-2)}
+.ci-side .lbl{display:block;font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;color:var(--muted);margin-bottom:4px}
+.ci-side.is-after{background:var(--moss-tint);color:var(--ink)}
+.ci-arrow{display:grid;place-items:center;color:var(--line-2)}
+.ci-refs{margin-top:8px;display:flex;flex-wrap:wrap;gap:5px}
+.ci-ref{display:inline-flex;align-items:center;height:20px;padding:0 7px;border:1px solid var(--line);border-radius:999px;font-size:10px;color:var(--muted);background:var(--card)}
+.matrix-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.matrix{width:100%;border-collapse:collapse;font-size:11px;min-width:640px}
+.matrix th{background:var(--soft);text-align:left;font-size:10px;color:var(--muted);font-weight:500;padding:8px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+.matrix td{padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:middle;color:var(--ink-2)}
+.matrix tr:last-child td{border-bottom:0}
+.matrix tr.m-layer td{background:var(--moss-tint);font-weight:600;font-size:11px;color:var(--ink);padding:6px 9px}
+.matrix .dim{font-weight:500;color:var(--ink-2)}
+.matrix .mcell{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:var(--muted);white-space:nowrap}
+.matrix .mcell i{width:6px;height:6px;border-radius:50%;background:var(--line-2);flex:none}
+.matrix .mcell.ok{color:var(--moss)}
+.matrix .mcell.ok i{background:var(--moss-bright)}
+.matrix .mcell.part{color:var(--amber)}
+.matrix .mcell.part i{background:var(--amber)}
+.matrix .mcell.blank{color:var(--line-2)}
+.matrix .chg{font-size:10px;white-space:nowrap;color:var(--muted)}
+.matrix .chg.new{color:var(--moss);font-weight:500}
+.bullet{display:flex;gap:8px;font-size:12px;line-height:1.85;color:var(--ink-2);margin-bottom:8px}
+.bullet i{width:4px;height:4px;border-radius:50%;background:var(--line-2);margin-top:9px;flex:none}
+.stable-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.stable-item{display:flex;align-items:flex-start;gap:8px;padding:10px 11px;border:1px solid var(--line);border-radius:9px;font-size:11.5px;line-height:1.7;color:var(--ink-2)}
+.stable-item .dot{width:6px;height:6px;border-radius:50%;background:var(--moss);margin-top:7px;flex:none}
+.stable-item b{color:var(--ink);font-weight:600}
+.stable-item .tag{margin-left:auto;flex:none}
+.change-empty{padding:18px;border:1px dashed var(--line-2);border-radius:10px;text-align:center;font-size:11.5px;color:var(--muted);line-height:1.8}
+
+/* ============ 我的改变：成长叙述版式 ============ */
+.growth-hint{margin:0 0 8px;font-size:11px;color:var(--muted);letter-spacing:.02em}
+.growth-quote{margin:0;padding:14px 16px;border:1px solid rgba(11,107,68,.18);border-radius:10px;background:linear-gradient(180deg,var(--moss-tint),#fff);font-family:var(--serif);font-size:17px;line-height:1.95;font-weight:500;color:var(--ink)}
+.growth-quote b{color:var(--moss);font-weight:600}
+.growth-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:10.5px;color:var(--muted)}
+.chip i{width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+.chip.is-done{color:var(--moss);border-color:rgba(11,107,68,.28);background:var(--moss-tint)}
+.chip.is-done i{background:var(--moss-bright)}
+.chip.is-loose{color:var(--amber);border-color:rgba(176,122,31,.3);background:var(--amber-bg)}
+.chip.is-loose i{background:var(--amber)}
+.growth-timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.tl-item{position:relative;padding-top:11px}
+.tl-item::before{content:'';position:absolute;left:0;top:0;width:7px;height:7px;border-radius:50%;background:var(--line-2)}
+.tl-item.is-last::before{background:var(--moss-bright);box-shadow:0 0 0 3px var(--moss-tint)}
+.tl-item b{display:block;font-size:12px;font-weight:600}
+.tl-ver{display:block;margin-top:2px;font-family:var(--mono);font-size:9px;color:var(--muted)}
+.tl-item p{margin:4px 0 0;font-size:10.5px;line-height:1.65;color:var(--muted)}
+.growth-theme{border-top:1px solid var(--line);padding:18px 0 2px;margin-top:4px}
+.growth-theme:first-of-type{border-top:0;padding-top:4px}
+.gt-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gt-idx{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 7px;background:var(--card)}
+.gt-head h3{margin:0;font-family:var(--serif);font-size:17px;font-weight:600;line-height:1.5}
+.gt-open{margin:9px 0 0;font-size:13px;line-height:1.95;color:var(--ink)}
+.gt-para{display:grid;grid-template-columns:50px 1fr;gap:10px;margin-top:10px}
+.gt-para b{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;color:var(--moss);padding-top:5px}
+.gt-para p{margin:0;font-size:12.5px;line-height:2;color:var(--ink-2)}
+.gt-ref{margin-top:11px;padding-top:8px;border-top:1px dashed var(--line);font-size:10px;line-height:1.7;color:var(--muted)}
+.gt-ref b{font-weight:500;color:var(--ink-3)}
+.loose-list{display:grid;gap:9px}
+.loose-item{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:0 10px 10px 0;padding:12px 14px;background:var(--card)}
+.li-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.li-head b{font-size:12.5px;font-weight:600}
+.li-head .tag{margin-left:auto}
+.loose-item p{margin:6px 0 0;font-size:12px;line-height:1.9;color:var(--ink-2)}
+.growth-stable{display:grid}
+.gs-item{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+.gs-item:last-child{border-bottom:0}
+.gs-item .n{font-family:var(--mono);font-size:10px;color:var(--moss);padding-top:3px}
+.gs-item b{display:block;font-size:12.5px;font-weight:600}
+.gs-item p{margin:4px 0 0;font-size:12px;line-height:1.9;color:var(--ink-2)}
+.appendix{margin-top:18px;border:1px solid var(--line);border-radius:10px;background:var(--soft);overflow:hidden}
+.appendix summary{cursor:pointer;padding:10px 13px;font-size:11.5px;font-weight:600;color:var(--ink-2);list-style:none}
+.appendix summary::-webkit-details-marker{display:none}
+.appendix summary::after{content:'展开';float:right;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.appendix[open] summary::after{content:'收起'}
+.appendix .matrix-wrap{margin:0 12px 10px;background:var(--card)}
+.appendix .next-note{margin:0 12px 12px}
+@media (max-width:900px){.gt-para{grid-template-columns:1fr;gap:2px}.gt-para b{padding-top:0}}
+
+/* ============ 设计说明抽屉 ============ */
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,92vw);background:var(--card);border-left:1px solid var(--line);box-shadow:-20px 0 60px -30px rgba(22,29,24,.4);transform:translateX(100%);transition:transform .25s ease;z-index:60;display:flex;flex-direction:column}
+.drawer.is-open{transform:none}
+.drawer__head{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.drawer__head b{font-family:var(--serif);font-size:14px}
+.drawer__head .btn{margin-left:auto}
+.drawer__body{flex:1;overflow-y:auto;padding:14px 16px 28px}
+.drawer h4{margin:16px 0 6px;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--muted);font-weight:500}
+.drawer h4:first-child{margin-top:0}
+.drawer ul{margin:0;padding-left:16px;font-size:11px;line-height:1.95;color:var(--ink-2)}
+.drawer ul li + li{margin-top:3px}
+.drawer ul b{color:var(--ink);font-weight:600}
+.drawer .pending{background:var(--amber-bg);border:1px solid rgba(165,106,28,.22);border-radius:9px;padding:10px 12px 10px 26px;color:#7a4d12}
+.drawer .pending b{color:#7a4d12}
+.drawer .foot-note{margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);font-size:10px;line-height:1.7;color:var(--muted)}
+
+@media (max-width:1180px){
+  .vgrid{grid-template-columns:minmax(0,1fr)}
+  .brief{grid-template-columns:minmax(0,1fr)}
+  .ask-rail{width:290px}
+}
+@media (max-width:1000px){
+  .ask-rail{display:none}
+}
+@media (max-width:900px){
+  .nav{display:none}
+  .overview-grid,.cross-grid,.cc-grid,.stable-grid{grid-template-columns:1fr}
+  .top-acts{display:none}
+  .change-entry{flex-wrap:wrap}
+  .ce-side{width:100%;justify-content:flex-start}
+  .ci-compare{grid-template-columns:1fr}
+  .ci-arrow{transform:rotate(90deg);height:18px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ 图标精灵 ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.3 6.2L12 17l-5.7 3 1.3-6.2L3 9.5l6.3-.8z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-spin" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ============ 左侧二级导航（沿用工作台壳层） ============ -->
+  <aside class="nav">
+    <div class="nav-head">
+      <div class="brand">
+        <span class="brand__mark">墨</span>
+        <span class="brand__word">墨匣</span>
+        <span class="brand__beta">BETA</span>
+      </div>
+      <button class="gear" aria-label="墨匣设置">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+    <button class="nav-new"><span class="plus">+</span>新建文档</button>
+    <div class="nav-scroll">
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>最近 <span class="nav-count">24</span></a>
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>Journals</a>
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>事项 <span class="nav-dot">3</span></a>
+      <a class="nav-item is-active" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>洞察 <span class="nav-count">7</span></a>
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>总结</a>
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>回声</a>
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.3 6.2L12 17l-5.7 3 1.3-6.2L3 9.5l6.3-.8z"/></svg>收藏 <span class="nav-count">6</span></a>
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>模板</a>
+      <a class="nav-item" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>回收站</a>
+      <div class="nav-group"><span>文件夹</span><button class="add" aria-label="新建文件夹">+</button></div>
+      <a class="folder" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>产品规划 <span class="n">8</span></a>
+      <a class="folder" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>客户访谈 <span class="n">5</span></a>
+      <a class="folder" href="#" onclick="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>会议纪要 <span class="n">12</span></a>
+    </div>
+    <div class="nav-foot">
+      <button class="wk">
+        <span class="wk__icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/></svg></span>
+        <span style="min-width:0"><span class="wk__name">我的工作知识库</span><span class="wk__meta">共 301 个文档</span></span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ============ 右侧主区 ============ -->
+  <main class="main">
+    <div class="topbar">
+      <div class="crumb"><span>墨匣</span><span class="sep">/</span><b>洞察</b></div>
+      <!-- 视图切换固定在工作台顶栏（面包屑右侧），与现有洞察页一致；进入详情后隐藏 -->
+      <div class="top-acts" id="topActs">
+        <div class="mode" role="group" aria-label="洞察视图">
+          <button onclick="toast('原型仅覆盖「自我洞悉」页签，主题洞察保持现状')">主题洞察</button>
+          <button class="is-on">自我洞悉 <span class="new"></span></button>
+          <button onclick="toast('原型仅覆盖「自我洞悉」页签，个性探索保持现状')">个性探索 <span class="new"></span></button>
+        </div>
+      </div>
+      <div class="top-right">
+        <span class="meta">演示数据 · 非真实用户</span>
+        <button class="btn btn--sm" onclick="openNotes()">设计说明</button>
+        <span class="avatar">墨</span>
+      </div>
+    </div>
+
+    <!-- ============ 首页：历史生成记录卡片 ============ -->
+    <div class="view-host is-on" id="viewHistory">
+      <div class="page">
+        <div class="page-inner">
+          <!-- 开篇简报：与主题洞察首页同一套纸感结构 -->
+          <section class="brief">
+            <div>
+              <div class="eyebrow">
+                <span class="pulse"></span>
+                <span>INSIGHTS · SELF AUDIT</span>
+                <span class="eyebrow__date">2026-12-26</span>
+              </div>
+              <h1>你的自我说明书，已留下 <em id="briefCount">4</em> 个版本</h1>
+              <p class="brief__sub">
+                每次生成都会保存为<b>不可变快照</b>，记录当时的主题报告、文档范围与结论；点击任意版本可回看全文，并与上一版对照变化。
+                历史版本仅你本人可见，管理员不可读，也不进入团队统计。
+              </p>
+              <div class="chips">
+                <span class="chip"><i></i>历史版本 <span id="briefCountChip">4</span> 个</span>
+                <span class="chip"><i></i>最新 <span id="briefLatest">2026-12-24 10:32</span></span>
+                <span class="chip"><i></i>最新覆盖 <span id="briefCov">19 / 24</span> 维度</span>
+                <span class="chip chip--ghost">管理员不可读 · 不进入团队统计</span>
+              </div>
+            </div>
+            <div class="stats">
+              <div class="stat stat--all is-on">
+                <span class="stat__k s-today"><i></i>历史版本</span>
+                <span class="stat__v" id="statVersions">4<small>个</small></span>
+              </div>
+              <div class="stat">
+                <span class="stat__k s-week"><i></i>最新版本</span>
+                <span class="stat__v" id="statLatest">第 4<small>版</small></span>
+              </div>
+              <div class="stat">
+                <span class="stat__k s-pending"><i></i>维度覆盖</span>
+                <span class="stat__v" id="statCov">19<small>/ 24</small></span>
+              </div>
+              <div class="stat">
+                <span class="stat__k s-star"><i></i>覆盖文档</span>
+                <span class="stat__v" id="statDocs">286<small>篇</small></span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 工具条 -->
+          <div class="toolbar">
+            <label class="search">
+              <svg class="ico"><use href="#i-search"/></svg>
+              <input id="vSearch" type="search" placeholder="搜索版本摘要、变化或关键词…" oninput="renderCards()" />
+            </label>
+            <button class="pill" id="onlyChanged" onclick="toggleOnlyChanged()">仅看有变化的版本</button>
+            <span class="spacer"></span>
+            <span class="meta">共 <b id="vCount">4</b> 个版本</span>
+            <span class="gate"><svg class="ico sm"><use href="#i-check"/></svg>生成条件 6 / 6 已完成</span>
+            <button class="btn btn--primary" id="genBtn" onclick="startGenerate()">
+              <svg class="ico sm"><use href="#i-spark"/></svg><span id="genBtnLabel">生成新版本</span>
+            </button>
+          </div>
+
+          <!-- 我的改变：入口条（至少 3 个历史版本解锁） -->
+          <div id="changeEntry"></div>
+
+          <!-- 历史版本卡片 -->
+          <div class="vgrid" id="cardsBox"></div>
+
+          <div class="privacy-note">
+            <svg class="ico"><use href="#i-lock"/></svg>
+            <span>历史版本仅你本人可见：版本内容、引用的主题报告与追问记录管理员不可读，也不进入团队统计。每次生成都会新增一个版本，不会覆盖旧版；删除版本会同时删除它的追问记录，删除后不可恢复。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 详情：参考洞察报告查看 ============ -->
+    <div class="view-host" id="viewDetail"></div>
+  </main>
+</div>
+
+<!-- ============ 删除历史版本确认弹窗 ============ -->
+<div class="mask" id="maskDelete" onclick="if(event.target===this)closeDelete()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+    <h3 id="deleteTitle">删除历史版本</h3>
+    <p id="deleteBody"></p>
+    <div class="modal__foot">
+      <button class="btn" onclick="closeDelete()">取消</button>
+      <button class="btn btn--danger" onclick="doDeleteVersion()">删除</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 我的改变：版本选择弹窗 ============ -->
+<div class="mask" id="maskChange" onclick="if(event.target===this)closeChangeConfig()">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="changeModalTitle">
+    <h3 id="changeModalTitle">分析我的改变</h3>
+    <p>只读取各版自我说明书的结构化内容，不重读文档原文；至少选择 3 个版本，最早选中的版本作为基线。</p>
+    <div id="changePickBox"></div>
+    <div class="modal__foot">
+      <span class="hint" id="changeModalHint" style="margin-right:auto;align-self:center"></span>
+      <button class="btn" onclick="closeChangeConfig()">取消</button>
+      <button class="btn btn--primary" id="changeStartBtn" onclick="startChangeAnalysis()">开始分析</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 设计说明抽屉 ============ -->
+<div class="drawer" id="notesDrawer">
+  <div class="drawer__head">
+    <b>设计说明 · 自我洞悉历史版本</b>
+    <button class="btn btn--sm" onclick="closeNotes()">关闭</button>
+  </div>
+  <div class="drawer__body">
+    <h4>本次方案</h4>
+    <ul>
+      <li><b>每次生成都留档</b>：自我洞悉生成成功后自动保存为一份不可变快照，版本号递增（第 1 版、第 2 版…）；重新生成不覆盖旧版，生成失败或取消不产生版本。</li>
+      <li><b>入口改为历史列表</b>：点击顶栏「自我洞悉」先看到历史生成记录卡片（时间倒序），最新版排在最前并标「最新」。</li>
+      <li><b>卡片信息</b>：版本号 + 生成时间、综合范围（6 个主题 / 报告份数 / 文档篇数）、维度覆盖（如 19 / 24）、画像摘要 2 行截断、L1–L7 覆盖条、与上一版的变化摘要；整卡可点击进详情，卡片底部保留导出 / 存为文档快捷操作。</li>
+      <li><b>详情参考洞察报告</b>：独立二级页；顶栏返回 + 面包屑「洞察 / 自我洞悉 / 第 N 版」+ 存为文档 / 导出 .md / 打印 PDF / 复制 Markdown；封面带「不可变快照 · 第 N 版」与生成元信息；编号章节 01 速览 / 02–08 L1–L7 / 09 贯穿视角 / 10 三元组 / 11 空白与下一步。</li>
+      <li><b>右栏布局</b>：「导航」与「本版综合了什么」用 Tab 切换显示，默认显示导航；两块内容互斥后把省出的高度让给底部洞察助手对话区，追问输入框同步加高。</li>
+      <li><b>追问按版本隔离</b>：追问上下文限定为当前查看的那一版说明书及其引用的报告，不读取最新版或其他版本；不同版本的对话互相独立。</li>
+      <li><b>生成中状态</b>：列表顶部出现「第 N 版 · 生成中」占位卡与进度条；完成后自动落为最新卡片并提示，无需刷新。</li>
+      <li><b>删除历史版本</b>：卡片底部与详情顶栏都提供「删除」入口，二次确认后移除该版本及其追问记录；不影响其他版本，也不改变其他版本的编号；在详情内删除后自动返回历史列表。</li>
+    </ul>
+
+    <h4>我的改变（新增，已确认）</h4>
+    <ul>
+      <li><b>入口与门禁</b>：自我洞悉历史卡片区上方增加「我的改变」入口条；按<b>当前保留的成功版本数</b>计数，满 3 版解锁；不足 3 版时入口条锁定并显示进度（X / 3 版），删除版本后不足 3 版会重新锁定。</li>
+      <li><b>版本选择</b>：点击「分析我的改变」先弹出配置弹窗，默认选中全部版本；可勾选 / 排除，至少保留 3 版；最早选中的版本作为基线；只读取各版自我说明书的结构化内容，不重读文档原文。</li>
+      <li><b>报告内容（成长叙述为主）</b>：约 70% 篇幅写成长本身，20% 写依据，10% 写不确定性与建议；正文用「早期的你 / 现在的你」叙述，版本号只在段末「依据」小字标注；素材以各版说明书为主，允许引用说明书中已引用的报告摘要与文档片段作为例证。</li>
+      <li><b>报告骨架</b>：01 一句话看变化（成长摘要 + 已发生 / 正在松动 / 基本没变 + 自我认知阶段时间线）/ 02 三条成长主线（每条写 过去 → 转折 → 现在 → 仍在拉扯）/ 03 正在松动的地方 / 04 没有变的部分 / 05 变化可能从哪里来（文档范围、生活事件、表述差异、反例）/ 06 接下来可以怎么走；24 维矩阵折叠进附录，不占正文主篇幅。</li>
+      <li><b>只保留最新一份</b>：每次分析直接覆盖上一份分析报告与追问记录，不保留历史分析列表；弹窗与详情都会明确提示「重新分析会覆盖」。</li>
+      <li><b>最新分析的入口</b>：报告生成后保存在服务端（原型用 localStorage 模拟），刷新或重新进入页面后，入口条仍提供「查看最新分析」，并显示上次分析时间；首次进入预置一份示例分析，便于直接查看入口与报告效果。</li>
+      <li><b>查看与追问</b>：报告页沿用洞察报告版式；顶栏提供存为文档 / 导出 .md / 打印 PDF / 复制 Markdown / 重新分析；右栏为「导航 / 本次分析范围」Tab 切换 + 追问，追问上下文限定为本次变化分析及其引用的版本。</li>
+    </ul>
+
+    <h4>待确认项</h4>
+    <ul class="pending">
+      <li><b>保留上限</b>：建议每用户保留最近 20 版，超出后自动淘汰最早版本；或改为不自动淘汰、仅手动删除。</li>
+      <li><b>版本对比</b>：是否需要独立的「与上一版对比」视图？本原型仅在卡片与详情元信息里展示变化摘要。</li>
+      <li><b>旧数据迁移</b>：上线时是否把当前已生成的自我洞悉自动落为第 1 版？建议自动落为第 1 版。</li>
+      <li><b>重新分析覆盖确认</b>：「重新分析」目前通过配置弹窗内提示告知会覆盖上一份；是否还需要点击「开始分析」时再加一次覆盖确认弹窗？</li>
+      <li><b>不足 3 版时的旧报告</b>：删除版本导致不足 3 版后入口重新锁定；此前生成的分析报告是否仍允许查看（当前按 Q1 锁定、不可进入）？</li>
+    </ul>
+
+    <h4>原型演示路径</h4>
+    <ul>
+      <li>首页：4 张历史版本卡片；搜索与「仅看有变化的版本」可筛选。</li>
+      <li>点击任意卡片 → 查看该版本详情（版式对齐洞察报告）；左上角返回可切换其他版本。</li>
+      <li>点击「生成新版本」→ 生成中占位卡 → 约 4 秒后落为「第 5 版 · 最新」。</li>
+      <li>详情页右栏可输入问题，体验按版本隔离的追问。</li>
+      <li>卡片底部或详情顶栏点击「删除」→ 二次确认 → 该版本从历史记录中移除；删除到不足 3 版时「我的改变」入口会重新锁定（可先删除再生成验证）。</li>
+      <li>点击「我的改变」入口 → 勾选版本（至少 3 版）→ 开始分析 → 生成中进度 → 变化分析报告；返回后入口条保留「查看最新分析」，刷新页面也仍可从该入口重新打开最新一次分析。</li>
+      <li>点「重新分析」→ 调整版本 → 开始分析，会覆盖上一份报告与追问记录，入口条上的「上次分析」时间同步更新。</li>
+    </ul>
+
+    <div class="foot-note">所有人物画像与内容均为演示数据，仅用于确认交互与信息结构。</div>
+  </div>
+</div>
+
+<script>
+/* ================= 工具 ================= */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+function nowFull(){ const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function toast(msg){
+  let el = document.getElementById('toastBox');
+  if (!el){
+    el = document.createElement('div');
+    el.id = 'toastBox';
+    el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:99;max-width:560px;background:#161d18;color:#fff;font-size:11px;line-height:1.6;padding:7px 13px;border-radius:7px;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.opacity = '0'; }, 2600);
+}
+function openNotes(){ document.getElementById('notesDrawer').classList.add('is-open'); }
+function closeNotes(){ document.getElementById('notesDrawer').classList.remove('is-open'); }
+
+/* ================= 自我说明书内容骨架（24 个维度，7 层） ================= */
+const LAYERS = [
+  {
+    no: 1, name: '内核层 · 我是谁', short: '内核', question: '我的默认值是什么？',
+    lead: '你的默认值是「高行动倾向 + 中高尽责 + 偏具体的信息偏好 + 内部归因」。四者组合起来，形成一个很稳定的风格：先把事推进，再解释为什么。这一层不是标签，而是你在没有余力刻意调整时的出厂反应。',
+    dims: [
+      { name: '气质与能量倾向', kind: 'green', source: '来源：MBTI 倾向报告、出差与会议记录', text: '连续两天高强度协作后，第三天会明显回避会议；独处 4 小时以上才回到基线。社交对你是消耗型而非充电型，但小范围、议题明确的交流不消耗。', blank: '' },
+      { name: '人格特质', kind: 'green', source: '来源：思维模式报告 + 9 篇复盘', text: '尽责性偏高（交付前平均多改 2–3 轮），开放性中等偏上，情绪稳定性中等。极端值出现在尽责性上：它带来质量，也带来启动慢与对合作者苛刻。', blank: '' },
+      { name: '认知风格', kind: 'green', source: '来源：思维模式报告', text: '信息不足时倾向先动起来；偏好具体案例，抽象原则通常只在复盘时出现。你做判断更信任推演，但会用一个最小实验去验证推演。', blank: '' },
+      { name: '核心价值观', kind: 'amber', source: '来源：价值观报告、个人笔记', text: '「把事做成」排在职位之前，其次是自主空间。但工作文档里几乎没有用它解释取舍——这更像一条自述价值，还没变成决策标准。', blank: '' },
+    ],
+  },
+  {
+    no: 2, name: '动力层 · 我为什么这样', short: '动力', question: '什么在推着我？',
+    lead: '比「行动优先」更能解释你的，是胜任需求与被看穿准备不足的恐惧。你反复用忙碌、提前准备和更长的交付打磨来换安全感——这不是勤奋，而是防御。',
+    dims: [
+      { name: '内在需求结构', kind: 'amber', source: '来源：价值观报告 + 决策记录', text: '权重最高的是胜任（我做得好），其次是自主（我说了算）；联结需求被明显低估——你很少主动求助，也很少在文档里写「需要谁帮忙」。', blank: '' },
+      { name: '防御机制', kind: 'amber', source: '来源：冲突类文档 4 篇', text: '被批评时第一反应是解释而不是追问；对协作方容易外投——「他们没把我们当合作方」是把内部焦虑转成对方动机的典型句式。', blank: '冲突类文档里还看不出稳定的防御方式，这一项暂不推断。建议回看最近三次被批评或被反对时的第一反应，以及事后如何解释。' },
+      { name: '恐惧图谱', kind: 'amber', source: '来源：拖延记录、汇报准备清单', text: '拖延集中在「需要被人评价但标准模糊」的任务上；过度准备集中出现在汇报、面试、跨部门对齐。两者共同指向同一个恐惧：准备不足被人看穿。', blank: '缺少关于拖延与过度准备的记录，这一项暂不推断。建议连续一周记录每次拖延超过 2 小时的任务，写下「我在怕什么被发现」。' },
+      { name: '欲望与羡慕', kind: 'blank', source: '', text: '', blank: '现有文档几乎没有羡慕类表述，这一项无法推断。建议记录最近三次明显的羡慕，以及具体羡慕对方身上哪一点。' },
+    ],
+  },
+  {
+    no: 3, name: '行为层 · 我实际怎么做', short: '行为', question: '记录里我是什么样？',
+    lead: '这一层是你最可信的部分，因为证据来自记录而不是回忆：决策快、启动成本低、收尾偏慢；白天时间被会议切碎，注意力主权偏低。',
+    dims: [
+      { name: '决策模式', kind: 'green', source: '来源：思维模式报告、5 个重要决定', text: '重大决定平均耗时不到 3 天，所需信息量偏少；更容易后悔「没做」而不是「做错」。这解释了为什么你宁愿先跑一版，也不愿多等两周信息。', blank: '' },
+      { name: '习惯回路与执行结构', kind: 'amber', source: '来源：待办完成记录', text: '写方案、改稿几乎不需要意志力；跨部门沟通类任务平均拖延 4 天以上，共同点是「可能被拒绝」与「没有明确反馈」。', blank: '' },
+      { name: '时间与注意力分配', kind: 'green', source: '来源：日历、周报 26 篇', text: '约 62% 的白天时间被会议占用；上午 9–11 点是唯一连续的深度工作段。你的自我叙述里「思考时间」很多，但记录里它主要发生在晚上。', blank: '' },
+      { name: '金钱脚本', kind: 'amber', source: '来源：账单记录、消费备注', text: '补看最近三个月的账单后，钱的用途指向很一致：你愿意花钱买回整块时间（通勤更短、外包杂事），而不是买身份符号。钱对你更像「自由券」，不是「安全垫」。', blank: '归档文档不涉及账单与消费，无法判断钱对你意味着安全垫、自由券还是地位证明。建议从「最痛的一类支出」和「最爽的一类支出」各找两笔。' },
+    ],
+  },
+  {
+    no: 4, name: '关系层 · 我怎么和人相处', short: '关系', question: '我在关系里的默认动作是什么？',
+    lead: '你靠近关系的方式是「先给价值」：通过一起把事做成建立连接，而不是通过自我暴露。拒绝的难度高，被拒绝后倾向冷处理而不是追问。',
+    dims: [
+      { name: '依恋与边界', kind: 'amber', source: '来源：三段亲近关系回顾', text: '三段亲近关系的开始方式高度同构——都因共同做成一件事而靠近；结束后都没有明确收尾，而是自然淡出。边界问题不在「不会拒绝」，而在「拒绝得太晚」。', blank: '' },
+      { name: '沟通与冲突策略', kind: 'amber', source: '来源：会议纪要与冲突记录', text: '面对强势方倾向绕开或拖延，面对弱势方直接给方案。冲突中的默认位是「回避 + 事后合理化」，只有在涉及交付质量时才会切换到竞争。', blank: '' },
+      { name: '给予与索取', kind: 'amber', source: '来源：求助记录、协作消息', text: '新补充的协作消息显示，你并非不需要别人，而是很少把需要说出口：三次向同事求助都发生在已经自行解决之后。你把「不麻烦别人」当作体面，但它也在缩小你可获得的支撑。', blank: '文档里求助记录极少，别人找你多为要方案与判断。无法判断你是「不需要」还是「不允许自己索取」——这两种动机的应对方式完全不同。' },
+    ],
+  },
+  {
+    no: 5, name: '情境层 · 哪里让我最好', short: '情境', question: '什么环境下我会变形？',
+    lead: '你表现最好的环境有三个共同点：单一清晰的目标、能自己拍板的空间、可控的会议密度。反过来，多头决策、目标模糊、高频对齐会让你明显掉性能——不是能力问题，是环境不匹配。',
+    dims: [
+      { name: '人—环境匹配', kind: 'amber', source: '来源：三段不同环境的横向对比', text: '发挥最好的半年：单一目标 + 直属上级放权。状态最差的时期：三方共管、需求每周变更。你在「结构化 + 快节奏」区间表现最好，在「混沌 + 快节奏」区间消耗最大。', blank: '缺少跨环境的横向对比，这一项暂不推断。建议各挑一段发挥最好与状态最差的时期，对照目标清晰度、决策权与会议密度。' },
+      { name: '压力与稀缺下的变形', kind: 'amber', source: '来源：连续加班两周后的周报与消息', text: '连续加班后，对协作方的耐心显著下降，动机判断增多；时间稀缺时明显短视，会砍掉所有非交付动作（包括复盘）。权力在手时的表现缺少证据。', blank: '缺少高压时期的连续记录，这一项暂不推断。建议回看最近一次连续加班两周后的周报与消息，留意对协作方的耐心变化。' },
+      { name: '角色适配', kind: 'blank', source: '', text: '', blank: '还分不清「演得好但耗竭」「演得舒服但被低估」「被期待但不是自己要的」三种角色。建议记录一周里最疲惫的那天在做什么，以及被夸奖时心里认同的比例。' },
+    ],
+  },
+  {
+    no: 6, name: '时间层 · 我怎么走到这', short: '时间', question: '什么剧情在重复？',
+    lead: '目前能命名的重复模式只有一个：第 16–20 个月想换环境。而两次真正的转折都是组织变化推动的，不是你主动选的——这本身可能就是一种模式。',
+    dims: [
+      { name: '重复模式与转折点', kind: 'amber', source: '来源：三段经历的时间轴', text: '三段经历都在第 16–20 个月出现「想换个环境」的表述；两次转折前都有同一个前提：直属上级更换。你倾向于把转折解释为机会，而不是被推着走。', blank: '三段经历的时间轴还没有整理，这一项暂不推断。建议列出每段经历的起止时间、离开原因与当时的直属上级。' },
+      { name: '生命阶段任务', kind: 'amber', source: '来源：近两年焦虑内容', text: '当前焦虑集中在「能力深度 vs 管理路径」，更像深耕期而不是转型期。你缺的不是机会，而是把一个方向做满两年的耐心与外部约束。', blank: '近两年的焦虑内容还不足以判断当前阶段任务。建议写下最近半年反复出现的三个担忧，看它们指向能力、路径还是关系。' },
+      { name: '成长曲线与学习方式', kind: 'blank', source: '', text: '', blank: '缺少跨十年的能力自评数据，无法判断你在高压、有师傅、允许失败、有明确反馈这四类条件下哪一种成长最快。' },
+    ],
+  },
+  {
+    no: 7, name: '意义层 · 我为了什么', short: '意义', question: '冲突时我最终牺牲哪一边？',
+    lead: '你对「做成一件被需要的事」的在意，明显高于头衔与影响力；但还没有形成稳定的贡献表述——这解释了为什么每次谈长期方向，你都会回到手头的交付。',
+    dims: [
+      { name: '遗憾与未完成', kind: 'amber', source: '来源：个人笔记 11 篇', text: '反复出现的是「没有把一件事做满两年」。遗憾指向的往往正是未被满足的核心价值：你想要的不是更多选择，而是更深的完成感。', blank: '' },
+      { name: '使命与贡献', kind: 'amber', source: '来源：个人笔记、周末时间记录', text: '补看周末自愿投入的时间后，出现一条稳定线索：你愿意为「把复杂的事讲清楚」花时间，即使没有回报。它比头衔更像你的贡献方向。', blank: '不产生收益时你主动花时间的事记录不足。建议回看最近三个月周末自愿投入时间的三件事，找出共同的问题类型。' },
+      { name: '遗产与死亡意识', kind: 'blank', source: '', text: '', blank: '没有相关证据。这一项不需要文档积累，直接回答「如果只剩五年，我会立刻停止做什么、立刻开始做什么」即可。' },
+    ],
+  },
+];
+
+const OVERVIEW = [
+  { icon: 'i-spark', title: '性格底色', link: '#self-l1', linkText: '详见 L1', text: '<b>偏内向的实干型</b>：对外收敛、对内高要求。进入新环境先观察后接管，情绪表达少，但情绪强度不低——不是冷淡，而是把能量留给具体的事。' },
+  { icon: 'i-star', title: '价值排序', link: '#self-l1', linkText: '详见 L1', text: '<b>做成事 &gt; 自主 &gt; 被认可 &gt; 稳定 &gt; 头衔</b>。愿意为把事做成承担加班与关系摩擦，但不愿为头衔做长期妥协；稳定是可以被牺牲的那一项。' },
+  { icon: 'i-layers', title: '优势', link: '#self-trio', linkText: '看适用条件', text: '行动力（先跑闭环）、高标准（交付前多改 2–3 轮）、结论先行（对齐成本低）、责任感（内部归因）。四项在<b>目标明确 + 有决策权</b>时会被同时放大。' },
+  { icon: 'i-info', title: '短板', link: '#self-trio', linkText: '看代价', text: '动机归因过早、长期视角薄弱、求助与授权不足、收尾与复盘最先被牺牲。它们不是优势的反义词，而是<b>同一套特质的背面</b>——环境一变，优势就变成代价。' },
+  { icon: 'i-book', title: '关系风格', link: '#self-l4', linkText: '详见 L4', text: '<b>先给价值，再建连接</b>：通过一起把事做成靠近别人，而不是自我暴露。拒绝偏晚，被拒绝后冷处理而不是追问，很少主动求助。' },
+  { icon: 'i-clock', title: '适配环境', link: '#self-l5', linkText: '详见 L5', text: '<b>最好</b>：单一清晰目标、放权充分、会议可控。<b>最差</b>：多头决策、目标每周变更、高频对齐。换环境比改性格更能提升你的表现。' },
+];
+
+const CROSS = [
+  { icon: 'i-layers', title: '张力：自主 vs 安全', text: '两者冲突时，你通常牺牲安全换自主，代价是长期规划被压缩。近半年长期表述下降 60%，就是这笔代价的账单。' },
+  { icon: 'i-info', title: '盲区：疲惫时的归因', text: '疲惫时你会把「没同步」直接解释为对方不重视，而这恰好是你为之辩护最多的部分——你会说「这不是敏感，是事实」。' },
+  { icon: 'i-clock', title: '资源：能量而非时间', text: '可支配能量集中在上午 9–11 点；社会资本偏向「能一起做事的人」，而不是「能提供信息和机会的人」，这会限制你的下一步选择。' },
+  { icon: 'i-search', title: '外部视角：反事实校验', text: '若留在上一份更稳定的工作，你可能有更深的专业积累，但会失去现在的决策速度与 ownership。这个对比支持「你更在意做成，而不是稳定」。' },
+];
+
+const TRIOS = [
+  ['行动优先', '信息不足但必须推进、需要抢窗口', '容易跳过验证；在需要共识的决策上显得独断'],
+  ['标准高', '质量敏感、需要长期口碑的领域', '启动慢、交付拖延；对合作者苛刻'],
+  ['内部归因', '复盘、自我改进、承担 ownership', '过度自责，容易忽视结构性因素'],
+  ['具象表达', '推动落地、对齐执行、减少歧义', '在需要愿景动员、争取资源时说服力不足'],
+];
+
+const THEME_NAMES = ['思维模式', '价值观', '思维陷阱', '价值澄清', 'MBTI 倾向', '主要矛盾'];
+
+/* ================= 历史版本数据（最新在前） ================= */
+let SEQ = 5;
+
+const VERSIONS = [
+  {
+    no: 4, created_at: '2026-12-24 10:32', reports: 12, docs: 286, model: 'deepseek-chat', changed: true,
+    cov: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 2, 6: 2, 7: 2 },
+    themes: [3, 2, 2, 2, 1, 2],
+    portrait: '你是一个<strong>用行动换确定性</strong>的人：习惯先跑最小闭环、再用反馈校准，把「把事做成」当作价值证明，而不是职位或表达。在目标清晰、能自己拍板的团队里，你最可靠；但在权力不对等、或需要判断他人动机的场合，容易先给出动机解释、再回头补事实。真正限制你的不是能力，而是<strong>长期判断的缺席</strong>——近半年你几乎没有把半年以上的方向写下来。新补充的记录显示，你并非不需要别人，而是<strong>很少把需要说出口</strong>。',
+    delta: '较第 3 版：L4「给予与索取」首次有证据 · 维度覆盖 +1（18 → 19）· 新增 2 份报告、72 篇文档',
+    leadOverrides: {},
+    next: {
+      q: '5 个维度还没有证据；先补影响最大的 3 个',
+      items: [
+        { title: '欲望与羡慕', text: '记录最近三次明显的羡慕，以及具体羡慕对方身上哪一点——这是区分「想要」与「应该要」最快的方式。' },
+        { title: '金钱脚本', text: '翻最近三个月账单，各找两笔「最痛」与「最爽」的支出，回答「钱替我解决了什么情绪」。' },
+        { title: '角色适配', text: '记录一周里最疲惫的那天在做什么，以及三次被夸奖时「心里认同 / 无感」的比例。' },
+      ],
+      note: '还有 2 个空白维度：成长曲线与学习方式、遗产与死亡意识。补完后重新生成，会保存为第 5 版，可在历史版本里对比变化。',
+    },
+    messages: [],
+  },
+  {
+    no: 3, created_at: '2026-12-17 09:15', reports: 10, docs: 214, model: 'deepseek-chat', changed: true,
+    cov: { 1: 4, 2: 3, 3: 3, 4: 2, 5: 2, 6: 2, 7: 2 },
+    themes: [3, 2, 2, 1, 1, 1],
+    portrait: '你是一个<strong>用行动换确定性</strong>的人：习惯先跑最小闭环、再用反馈校准，把「把事做成」当作价值证明。在目标清晰、能自己拍板的团队里，你最可靠；但在权力不对等、或需要判断他人动机的场合，容易先给出动机解释、再回头补事实。真正限制你的不是能力，而是<strong>长期判断的缺席</strong>——近半年你几乎没有把半年以上的方向写下来。',
+    delta: '较第 2 版：L2「恐惧图谱」、L7「使命与贡献」首次有证据 · 维度覆盖 +2（16 → 18）· 新增 2 份报告、46 篇文档',
+    leadOverrides: {},
+    next: {
+      q: '6 个维度还没有证据；先补影响最大的 3 个',
+      items: [
+        { title: '给予与索取', text: '翻最近一个月的协作消息，数一数你主动求助了几次、拒绝了几次；把「不想麻烦别人」和「不需要别人」分开写。' },
+        { title: '金钱脚本', text: '翻最近三个月账单，各找两笔「最痛」与「最爽」的支出，回答「钱替我解决了什么情绪」。' },
+        { title: '角色适配', text: '记录一周里最疲惫的那天在做什么，以及三次被夸奖时「心里认同 / 无感」的比例。' },
+      ],
+      note: '还有 3 个空白维度：欲望与羡慕、成长曲线与学习方式、遗产与死亡意识。补完后重新生成，会保存为第 4 版，可在历史版本里对比变化。',
+    },
+    messages: [],
+  },
+  {
+    no: 2, created_at: '2026-12-08 21:40', reports: 8, docs: 168, model: 'deepseek-chat', changed: true,
+    cov: { 1: 4, 2: 2, 3: 3, 4: 2, 5: 2, 6: 2, 7: 1 },
+    themes: [2, 2, 1, 1, 1, 1],
+    portrait: '你是一个<strong>用行动换确定性</strong>的人：习惯先跑最小闭环、再用反馈校准。你表现最好的时候，往往不是最忙的时候，而是目标单一、能自己拍板的时候。目前的记录还不足以判断你在压力下如何变形——这一块证据仍然偏少。',
+    delta: '较第 1 版：L5「人—环境匹配」、L6「重复模式与转折点」首次有证据 · 维度覆盖 +2（14 → 16）· 新增 1 份报告、36 篇文档',
+    leadOverrides: {
+      2: '动力层的证据还不多：能看到的只有胜任需求与防御方式的初步线索，恐惧与欲望仍是空白。',
+      7: '个人笔记里反复出现「没有把一件事做满两年」，但使命与贡献方向还看不清。',
+    },
+    next: {
+      q: '8 个维度还没有证据；先补影响最大的 3 个',
+      items: [
+        { title: '恐惧图谱', text: '连续一周记录每次拖延超过 2 小时的任务，写下「我在怕什么被发现」。这是解释力最强、也最容易补的一项。' },
+        { title: '金钱脚本', text: '翻最近三个月账单，各找两笔「最痛」与「最爽」的支出，回答「钱替我解决了什么情绪」。' },
+        { title: '角色适配', text: '记录一周里最疲惫的那天在做什么，以及三次被夸奖时「心里认同 / 无感」的比例。' },
+      ],
+      note: '还有 5 个空白维度：欲望与羡慕、给予与索取、成长曲线与学习方式、使命与贡献、遗产与死亡意识。补完后重新生成，会保存为第 3 版，可在历史版本里对比变化。',
+    },
+    messages: [],
+  },
+  {
+    no: 1, created_at: '2026-11-30 15:02', reports: 7, docs: 132, model: 'deepseek-chat', changed: false,
+    cov: { 1: 4, 2: 2, 3: 3, 4: 2, 5: 1, 6: 1, 7: 1 },
+    themes: [2, 1, 1, 1, 1, 1],
+    portrait: '你是一个<strong>用行动换确定性</strong>的人：遇到模糊先动手，再在过程中校准。这是第一份自我说明书，只有 7 份主题报告作为依据；关于关系、时间与意义的判断多数仍是推断，空白维度不会被编造。',
+    delta: '基线版本：首次生成，建立后续版本对比的起点',
+    leadOverrides: {
+      2: '动力层的证据还不多：能看到的只有胜任需求与防御方式的初步线索，其余仍是推断。',
+      4: '你靠近关系的方式初步看是「先给价值」：通过一起把事做成建立连接，但证据只有两段关系回顾。',
+      5: '目前只能看到一处环境对比：目标单一且放权时你发挥最好，其余仍待补充。',
+      6: '目前只整理出一段经历的时间线，重复模式还不能确认。',
+      7: '个人笔记里反复出现「没有把一件事做满两年」，但使命与贡献方向还看不清。',
+    },
+    next: {
+      q: '10 个维度还没有证据；先补影响最大的 3 个',
+      items: [
+        { title: '恐惧图谱', text: '连续一周记录每次拖延超过 2 小时的任务，写下「我在怕什么被发现」。这是解释力最强、也最容易补的一项。' },
+        { title: '金钱脚本', text: '翻最近三个月账单，各找两笔「最痛」与「最爽」的支出，回答「钱替我解决了什么情绪」。' },
+        { title: '角色适配', text: '记录一周里最疲惫的那天在做什么，以及三次被夸奖时「心里认同 / 无感」的比例。' },
+      ],
+      note: '还有 7 个空白维度：欲望与羡慕、给予与索取、压力与稀缺下的变形、生命阶段任务、成长曲线与学习方式、使命与贡献、遗产与死亡意识。',
+    },
+    messages: [],
+  },
+];
+
+const S = { view: 'history', current: null, generating: false, onlyChanged: false, asking: false, railTab: 'nav', pendingDelete: null, changeReport: null, changeDraft: null, changeTimer: null };
+
+/* ================= 计算与渲染：首页卡片 ================= */
+function evidenced(v){ return Object.values(v.cov).reduce((a, b) => a + b, 0); }
+function latest(){ return VERSIONS[0]; }
+function stripTags(html){ return String(html || '').replace(/<[^>]+>/g, ''); }
+
+function syncHeader(){
+  const v = latest();
+  document.getElementById('briefCount').textContent = VERSIONS.length;
+  document.getElementById('briefCountChip').textContent = VERSIONS.length;
+  document.getElementById('briefLatest').textContent = v ? v.created_at : '—';
+  document.getElementById('briefCov').textContent = v ? evidenced(v) + ' / 24' : '—';
+  document.getElementById('statVersions').innerHTML = VERSIONS.length + '<small>个</small>';
+  document.getElementById('statLatest').innerHTML = v ? '第 ' + v.no + '<small>版</small>' : '—';
+  document.getElementById('statCov').innerHTML = v ? evidenced(v) + '<small>/ 24</small>' : '—';
+  document.getElementById('statDocs').innerHTML = v ? v.docs + '<small>篇</small>' : '—';
+  document.getElementById('vCount').textContent = VERSIONS.length;
+  const btn = document.getElementById('genBtn');
+  btn.disabled = S.generating;
+  document.getElementById('genBtnLabel').textContent = S.generating ? '生成中…' : '生成新版本';
+}
+
+function layerBarsHTML(v){
+  return LAYERS.map(l => {
+    const c = v.cov[l.no] || 0, t = l.dims.length;
+    const pct = Math.round(c / t * 100);
+    return `<div class="vbar ${pct < 60 ? 'is-low' : ''}"><div class="k"><span>L${l.no}</span><span>${c}/${t}</span></div><div class="track"><i style="width:${pct}%"></i></div></div>`;
+  }).join('');
+}
+
+function cardHTML(v, isLatest){
+  const covN = evidenced(v);
+  const isBase = !v.changed && /基线/.test(v.delta);
+  return `<article class="vcard ${isLatest ? 'is-latest' : ''}" onclick="openDetail(${v.no})" title="查看第 ${v.no} 版详情">
+    <div class="vcard__top">
+      <span class="vchip">第 ${v.no} 版</span>
+      ${isLatest ? '<span class="tag is-amber">最新</span>' : ''}
+      ${v.changed ? '' : (isBase ? '<span class="tag is-outline">基线</span>' : '<span class="tag is-outline">无变化</span>')}
+      <span class="vcard__date">${esc(v.created_at)}</span>
+    </div>
+    <div class="vcard__title">自我说明书 <small>V${v.no}</small></div>
+    <div class="vcard__meta">
+      <span class="vmeta"><i></i>6 个主题 · ${v.reports} 份报告 · ${v.docs} 篇文档</span>
+      <span class="vmeta"><i></i>${covN} / 24 维度有证据</span>
+      <span class="vmeta"><i></i>${esc(v.model)}</span>
+    </div>
+    <p class="vcard__portrait">${v.portrait}</p>
+    <div class="vbars">${layerBarsHTML(v)}</div>
+    <div class="vdelta ${isBase ? 'is-base' : ''}">
+      <svg class="ico sm"><use href="#i-history"/></svg><span>${esc(v.delta)}</span>
+    </div>
+    <div class="vcard__foot">
+      <span class="vopen">查看详情 <svg class="ico sm"><use href="#i-arrow"/></svg></span>
+      <span class="sp"></span>
+      <button class="btn btn--sm" onclick="event.stopPropagation();toast('演示：导出第 ${v.no} 版自我说明书 .md')"><svg class="ico sm"><use href="#i-download"/></svg>导出</button>
+      <button class="btn btn--sm" onclick="event.stopPropagation();toast('演示：第 ${v.no} 版已存为墨匣文档')"><svg class="ico sm"><use href="#i-file"/></svg>存为文档</button>
+      <button class="btn btn--sm danger" onclick="event.stopPropagation();confirmDeleteVersion(${v.no})"><svg class="ico sm"><use href="#i-trash"/></svg>删除</button>
+    </div>
+  </article>`;
+}
+
+function generatingCardHTML(){
+  const base = latest();
+  const reports = base ? base.reports : 12;
+  const docs = base ? base.docs : 286;
+  return `<div class="vcard is-generating">
+    <div class="vgen-head">
+      <span class="vchip">第 ${SEQ} 版</span>
+      <span class="tag is-moss"><svg class="ico sm spin"><use href="#i-spin"/></svg>生成中…</span>
+      <span class="vcard__date">刚刚开始</span>
+    </div>
+    <div class="vcard__title">自我说明书 <small>V${SEQ}</small></div>
+    <p class="vcard__note">正在综合 6 个内置主题的 ${reports} 份报告与 ${docs} 篇文档，完成后自动保存为不可变快照${base ? '，不会覆盖第 ' + base.no + ' 版' : ''}。</p>
+    <div class="vgenbar"><i></i></div>
+    <div class="vcard__note">生成期间可以离开本页，任务在后台继续；失败或取消不会产生版本。</div>
+  </div>`;
+}
+
+function renderCards(){
+  const kw = (document.getElementById('vSearch').value || '').trim().toLowerCase();
+  let list = VERSIONS.filter(v => {
+    if (S.onlyChanged && !v.changed) return false;
+    if (!kw) return true;
+    const hay = ('第 ' + v.no + ' 版 自我说明书 v' + v.no + ' ' + v.created_at + ' ' + stripTags(v.portrait) + ' ' + v.delta).toLowerCase();
+    return hay.includes(kw);
+  });
+  const box = document.getElementById('cardsBox');
+  let html = S.generating ? generatingCardHTML() : '';
+  html += list.map(v => cardHTML(v, v === latest())).join('');
+  if (!VERSIONS.length && !S.generating){
+    html = `<div class="empty-box" style="grid-column:1/-1"><b>还没有历史版本</b>点击右上角「生成新版本」，生成成功后会保存为第 1 个不可变快照。</div>`;
+  } else if (!list.length && !S.generating){
+    html = `<div class="empty-box" style="grid-column:1/-1"><b>没有匹配的版本</b>换一个关键词，或取消「仅看有变化的版本」。</div>`;
+  }
+  box.innerHTML = html;
+  renderChangeEntry();
+}
+
+/* ================= 我的改变：入口条（至少 3 个版本解锁） ================= */
+function renderChangeEntry(){
+  const box = document.getElementById('changeEntry');
+  if (!box) return;
+  const count = VERSIONS.length;
+  const need = 3;
+  const asc = VERSIONS.slice().sort((a, b) => a.no - b.no);
+  const first = asc[0], last = asc[asc.length - 1];
+  if (count >= need){
+    const hasReport = !!S.changeReport;
+    box.innerHTML = `<div class="change-entry is-ready">
+      <span class="ce-icon"><svg class="ico" style="width:16px;height:16px"><use href="#i-spark"/></svg></span>
+      <div class="ce-main">
+        <div class="ce-title">我的改变 <span class="tag is-moss">已解锁</span>${hasReport ? '<span class="tag is-outline">上次分析 ' + esc(S.changeReport.created_at) + '</span>' : ''}</div>
+        <p>已积累 <b>${count} 个版本</b>（${esc(first.created_at.slice(0, 10))} → ${esc(last.created_at.slice(0, 10))}）。对比各版自我说明书，输出一份个人变化分析报告。</p>
+      </div>
+      <div class="ce-side">
+        <span class="ce-progress">已满足 ${count} / ${need} 版</span>
+        ${hasReport
+          ? '<button class="btn" onclick="openChangeReport()">查看最新分析</button><button class="btn btn--primary" onclick="openChangeConfig()"><svg class="ico sm"><use href="#i-spark"/></svg>重新分析</button>'
+          : '<button class="btn btn--primary" onclick="openChangeConfig()"><svg class="ico sm"><use href="#i-spark"/></svg>分析我的改变</button>'}
+      </div>
+    </div>`;
+  } else {
+    const pct = Math.round(count / need * 100);
+    const left = need - count;
+    box.innerHTML = `<div class="change-entry is-locked">
+      <span class="ce-icon"><svg class="ico" style="width:16px;height:16px"><use href="#i-lock"/></svg></span>
+      <div class="ce-main">
+        <div class="ce-title">我的改变 <span class="tag is-outline">未解锁</span></div>
+        <p>已积累 <b>${count} / ${need} 个版本</b>，再生成 ${left} 版即可分析各版本之间的变化。至少 3 个历史版本才能对比变化。${S.changeReport ? '上次分析报告仍保留，补足 3 版后可继续查看。' : ''}</p>
+      </div>
+      <div class="ce-side">
+        <span class="ce-progress">${count} / ${need} 版</span>
+        <button class="btn" disabled><svg class="ico sm"><use href="#i-lock"/></svg>分析我的改变</button>
+      </div>
+      <div class="ce-lockbar"><i style="width:${pct}%"></i></div>
+    </div>`;
+  }
+}
+
+/* ================= 我的改变：版本选择 → 生成中 → 报告 ================= */
+function openChangeConfig(){
+  if (VERSIONS.length < 3){ toast('至少需要 3 个历史版本才能分析我的改变'); return; }
+  S.changeDraft = new Set(VERSIONS.map(v => v.no));
+  renderChangePicker();
+  document.getElementById('maskChange').classList.add('is-open');
+}
+function closeChangeConfig(){ document.getElementById('maskChange').classList.remove('is-open'); }
+
+function renderChangePicker(){
+  const sel = S.changeDraft;
+  const asc = VERSIONS.slice().sort((a, b) => a.no - b.no);
+  const baseline = asc.find(v => sel.has(v.no));
+  const newest = latest();
+  const rows = VERSIONS.map(v => {
+    const on = sel.has(v.no);
+    return `<div class="pick-row ${on ? '' : 'is-off'}" onclick="toggleChangePick(${v.no})">
+      <span class="pick-box ${on ? 'is-on' : ''}">${on ? '<svg class="ico"><use href="#i-check"/></svg>' : ''}</span>
+      <div class="pick-main">
+        <b>第 ${v.no} 版 ${v === newest ? '<span class="tag is-amber">最新</span>' : ''}${baseline && baseline.no === v.no ? '<span class="tag is-moss">基线</span>' : ''}</b>
+        <span>${esc(v.created_at)} · ${evidenced(v)} / 24 维度有证据 · ${v.reports} 份报告 · ${v.docs} 篇文档</span>
+      </div>
+      <div class="pick-meta">${esc(v.model)}</div>
+    </div>`;
+  }).join('');
+  const note = S.changeReport
+    ? '重新分析会覆盖上一份分析报告（仅保留最新一份），已有追问记录也会清空。'
+    : '只保留最新一份分析报告，不保留历史分析记录；重新分析会直接覆盖上一份。';
+  document.getElementById('changePickBox').innerHTML =
+    `<div class="pick-list">${rows}</div><div class="modal-note"><svg class="ico"><use href="#i-info"/></svg><span>${note}</span></div>`;
+  document.getElementById('changeModalHint').textContent = '已选 ' + sel.size + ' / ' + VERSIONS.length + ' 版';
+  document.getElementById('changeStartBtn').disabled = sel.size < 3;
+}
+
+function toggleChangePick(no){
+  if (S.changeDraft.has(no)) S.changeDraft.delete(no); else S.changeDraft.add(no);
+  renderChangePicker();
+}
+
+function startChangeAnalysis(){
+  if (!S.changeDraft || S.changeDraft.size < 3){ toast('至少选择 3 个版本'); return; }
+  const nos = Array.from(S.changeDraft).sort((a, b) => a - b);
+  closeChangeConfig();
+  S.view = 'change';
+  S.railTab = 'nav';
+  document.getElementById('viewHistory').classList.remove('is-on');
+  document.getElementById('viewDetail').classList.add('is-on');
+  document.getElementById('topActs').style.display = 'none';
+  renderChangeGenerating(nos);
+}
+
+function cancelChangeAnalysis(){
+  if (S.changeTimer){ clearInterval(S.changeTimer); S.changeTimer = null; }
+  showHistory();
+  toast('已取消本次分析');
+}
+
+function renderChangeGenerating(nos){
+  const versions = nos.map(no => VERSIONS.find(v => v.no === no)).filter(Boolean);
+  const steps = ['读取所选版本的自我说明书', '对齐 24 个维度与七层覆盖状态', '识别首次出现、强化与稳定项', '生成个人变化分析报告'];
+  document.getElementById('viewDetail').innerHTML = `
+    <div class="detail-top">
+      <button class="icon-btn" onclick="cancelChangeAnalysis()" title="取消并返回" aria-label="取消并返回"><svg class="ico" style="width:16px;height:16px"><use href="#i-back"/></svg></button>
+      <div class="crumb">洞察 <span class="sep">/</span> 自我洞悉 <span class="sep">/</span> <b>我的改变</b></div>
+      <div class="detail-acts"><span class="tag is-outline"><svg class="ico" style="width:10px;height:10px"><use href="#i-lock"/></svg>仅你可见</span></div>
+    </div>
+    <div class="chg-gen">
+      <div class="chg-gen-inner">
+        <div class="eyebrow"><span class="pulse"></span><span>INSIGHTS · CHANGE ANALYSIS</span></div>
+        <h2>正在分析 ${versions.length} 个版本之间的变化</h2>
+        <p class="sub">将对比第 ${versions[0].no} 版 → 第 ${versions[versions.length - 1].no} 版，只读取各版自我说明书的结构化内容，不重读文档原文。</p>
+        <div class="bar"><i id="chgBar" style="width:4%"></i></div>
+        <div class="chg-steps" id="chgSteps">
+          ${steps.map((s, i) => `<div class="chg-step ${i === 0 ? 'is-run' : ''}" data-i="${i}"><span class="n">0${i + 1}</span><b>${esc(s)}</b><span class="st">${i === 0 ? '进行中' : '等待'}</span></div>`).join('')}
+        </div>
+        <div class="chg-foot"><svg class="ico sm"><use href="#i-info"/></svg><span>分析完成后会覆盖上一份分析报告（仅保留最新一份）。</span></div>
+      </div>
+    </div>`;
+  let pct = 4, step = 0;
+  S.changeTimer = setInterval(() => {
+    const bar = document.getElementById('chgBar');
+    if (!bar){ clearInterval(S.changeTimer); S.changeTimer = null; return; }
+    pct = Math.min(100, pct + 6 + Math.random() * 5);
+    bar.style.width = pct + '%';
+    const nextStep = Math.min(steps.length - 1, Math.floor(pct / 26));
+    if (nextStep !== step){
+      step = nextStep;
+      document.querySelectorAll('#chgSteps .chg-step').forEach((el, i) => {
+        el.classList.toggle('is-done', i < step);
+        el.classList.toggle('is-run', i === step);
+        el.querySelector('.st').textContent = i < step ? '已完成' : i === step ? '进行中' : '等待';
+      });
+    }
+    if (pct >= 100){
+      clearInterval(S.changeTimer);
+      S.changeTimer = null;
+      setTimeout(() => {
+        if (S.view !== 'change' || !document.getElementById('chgBar')) return;
+        S.changeReport = { created_at: nowFull(), model: 'deepseek-chat', versions: nos.slice(), messages: [] };
+        saveChangeReport();
+        renderChangeReport();
+        toast('已生成「我的改变」分析报告');
+      }, 260);
+    }
+  }, 260);
+}
+
+function openChangeReport(){
+  if (!S.changeReport){ openChangeConfig(); return; }
+  const valid = S.changeReport.versions.filter(no => VERSIONS.some(v => v.no === no));
+  if (valid.length < 3){
+    toast('上次分析引用的版本已不足 3 个，请重新分析');
+    openChangeConfig();
+    return;
+  }
+  S.changeReport.versions = valid;
+  S.view = 'change';
+  S.railTab = 'nav';
+  document.getElementById('viewHistory').classList.remove('is-on');
+  document.getElementById('viewDetail').classList.add('is-on');
+  document.getElementById('topActs').style.display = 'none';
+  renderChangeReport();
+  const sc = document.getElementById('reportScroll');
+  if (sc) sc.scrollTop = 0;
+}
+
+function toggleOnlyChanged(){
+  S.onlyChanged = !S.onlyChanged;
+  document.getElementById('onlyChanged').classList.toggle('is-on', S.onlyChanged);
+  renderCards();
+}
+
+/* ================= 生成新版本（演示） ================= */
+function makeNextVersion(no){
+  const base = latest();
+  /* 历史版本全部被删除后重新生成：作为新的起点，不引用已删除的版本 */
+  if (!base){
+    return {
+      no, created_at: nowFull(), reports: 7, docs: 132, model: 'deepseek-chat', changed: true,
+      cov: { 1: 4, 2: 2, 3: 3, 4: 2, 5: 1, 6: 1, 7: 1 },
+      themes: [2, 1, 1, 1, 1, 1],
+      portrait: '你是一个<strong>用行动换确定性</strong>的人：遇到模糊先动手，再在过程中校准。这是删除旧版本后重新生成的第一份说明书，空白维度不会被编造。',
+      delta: '重新生成：此前的历史版本已删除，本版作为新的起点',
+      leadOverrides: {},
+      next: {
+        q: '10 个维度还没有证据；先补影响最大的 3 个',
+        items: [
+          { title: '恐惧图谱', text: '连续一周记录每次拖延超过 2 小时的任务，写下「我在怕什么被发现」。' },
+          { title: '金钱脚本', text: '翻最近三个月账单，各找两笔「最痛」与「最爽」的支出。' },
+          { title: '角色适配', text: '记录一周里最疲惫的那天在做什么，以及被夸奖时心里认同的比例。' },
+        ],
+        note: '补完后重新生成，会保存为新的版本，可在历史版本里对比变化。',
+      },
+      messages: [],
+    };
+  }
+  const isFirstDemo = no === 5 && base.no === 4;
+  if (isFirstDemo){
+    return {
+      no: 5, created_at: nowFull(), reports: 13, docs: 301, model: 'deepseek-chat', changed: true,
+      cov: { 1: 4, 2: 3, 3: 4, 4: 3, 5: 2, 6: 2, 7: 2 },
+      themes: [3, 3, 2, 2, 1, 2],
+      portrait: '你是一个<strong>用行动换确定性</strong>的人：习惯先跑最小闭环、再用反馈校准，把「把事做成」当作价值证明，而不是职位或表达。在目标清晰、能自己拍板的团队里，你最可靠；但在权力不对等、或需要判断他人动机的场合，容易先给出动机解释、再回头补事实。真正限制你的不是能力，而是<strong>长期判断的缺席</strong>——不过新记录显示，你开始把钱花在「买回时间」上，这可能是价值排序松动的第一个信号。',
+      delta: '较第 4 版：L3「金钱脚本」首次有证据 · 维度覆盖 +1（19 → 20）· 新增 1 份报告、15 篇文档',
+      leadOverrides: {},
+      next: {
+        q: '4 个维度还没有证据；先补影响最大的 3 个',
+        items: [
+          { title: '欲望与羡慕', text: '记录最近三次明显的羡慕，以及具体羡慕对方身上哪一点——这是区分「想要」与「应该要」最快的方式。' },
+          { title: '角色适配', text: '记录一周里最疲惫的那天在做什么，以及三次被夸奖时「心里认同 / 无感」的比例。' },
+          { title: '成长曲线与学习方式', text: '挑一段进步最快的时期，写下当时是否有师傅、是否允许失败、反馈是否明确，找出你的成长条件。' },
+        ],
+        note: '还有 1 个空白维度：遗产与死亡意识。补完后重新生成，会保存为第 6 版。',
+      },
+      messages: [],
+    };
+  }
+  return {
+    no, created_at: nowFull(), reports: base.reports, docs: base.docs, model: base.model, changed: false,
+    cov: { ...base.cov }, themes: base.themes.slice(),
+    portrait: base.portrait,
+    delta: '较第 ' + base.no + ' 版：结论与维度覆盖持平 · 无新增报告与文档',
+    leadOverrides: { ...(base.leadOverrides || {}) },
+    next: base.next,
+    messages: [],
+  };
+}
+
+function startGenerate(){
+  if (S.generating) return;
+  S.generating = true;
+  syncHeader();
+  renderCards();
+  toast('已开始生成第 ' + SEQ + ' 版，完成后自动保存为不可变快照');
+  setTimeout(() => {
+    const v = makeNextVersion(SEQ++);
+    VERSIONS.unshift(v);
+    S.generating = false;
+    syncHeader();
+    renderCards();
+    toast('第 ' + v.no + ' 版已生成并保存，可在历史版本中回看');
+  }, 4500);
+}
+
+/* ================= 详情：参考洞察报告查看 ================= */
+function showHistory(){
+  if (S.changeTimer){ clearInterval(S.changeTimer); S.changeTimer = null; }
+  S.view = 'history';
+  S.current = null;
+  document.getElementById('viewHistory').classList.add('is-on');
+  document.getElementById('viewDetail').classList.remove('is-on');
+  document.getElementById('topActs').style.display = '';
+  syncHeader();
+  renderCards();
+}
+
+function openDetail(no){
+  const v = VERSIONS.find(x => x.no === no);
+  if (!v) return;
+  S.view = 'detail';
+  S.current = v;
+  S.railTab = 'nav';
+  if (!v.messages) v.messages = [];
+  document.getElementById('viewHistory').classList.remove('is-on');
+  document.getElementById('viewDetail').classList.add('is-on');
+  document.getElementById('topActs').style.display = 'none';
+  renderDetail(v);
+  const sc = document.getElementById('reportScroll');
+  if (sc) sc.scrollTop = 0;
+}
+
+function renderDetail(v){
+  const covN = evidenced(v);
+  const isLatest = v === latest();
+
+  /* 封面覆盖条 */
+  const strip = LAYERS.map(l => {
+    const c = v.cov[l.no] || 0, t = l.dims.length;
+    const pct = Math.round(c / t * 100);
+    return `<a class="layer-chip ${pct < 60 ? 'is-low' : ''}" href="#self-l${l.no}"><span class="n">L${l.no}</span><b>${esc(l.short)}</b><span class="cov"><i style="width:${pct}%"></i></span></a>`;
+  }).join('');
+
+  /* 01 速览 */
+  const overviewHTML = OVERVIEW.map(o => `<div class="ov-card">
+      <div class="h"><svg class="ico sm"><use href="#${o.icon}"/></svg>${esc(o.title)}<a href="${o.link}">${esc(o.linkText)}</a></div>
+      <p>${o.text}</p>
+    </div>`).join('');
+
+  /* 02–08 七层 */
+  const layersHTML = LAYERS.map((layer, idx) => {
+    const c = v.cov[layer.no] || 0, t = layer.dims.length;
+    const lead = (v.leadOverrides && v.leadOverrides[layer.no]) || layer.lead;
+    const dims = layer.dims.map((d, i) => {
+      if (i < c){
+        const isAmber = d.kind === 'amber';
+        return `<div class="ldim">
+          <div class="ldim-head"><b>${esc(d.name)}</b><span class="tag ${isAmber ? 'is-amber' : 'is-moss'}">${isAmber ? '部分证据' : '有证据'}</span><span class="src">${esc(d.source)}</span></div>
+          <p>${esc(d.text)}</p>
+        </div>`;
+      }
+      return `<div class="ldim is-blank">
+        <div class="ldim-head"><b>${esc(d.name)}</b><span class="tag is-outline">待补证据</span></div>
+        <p>${esc(d.blank)}</p>
+      </div>`;
+    }).join('');
+    const tone = c === t ? 'is-moss' : c >= t / 2 ? 'is-amber' : 'is-outline';
+    return `<section class="r-sec" id="self-l${layer.no}">
+      <div class="r-sec-head">
+        <span class="idx">${pad(idx + 2)}</span>
+        <div class="layer-title"><h2>L${layer.no} ${esc(layer.name)}</h2><div class="q">核心提问：${esc(layer.question)}</div></div>
+        <span class="tag cov-tag ${tone}">${c} / ${t} 有证据</span>
+      </div>
+      <p class="layer-lead">${esc(lead)}</p>
+      ${dims}
+    </section>`;
+  }).join('');
+
+  const crossHTML = CROSS.map(c => `<div class="cross">
+      <div class="t"><svg class="ico sm"><use href="#${c.icon}"/></svg>${esc(c.title)}</div>
+      <p>${esc(c.text)}</p>
+    </div>`).join('');
+
+  const trioHTML = TRIOS.map(t => `<tr><td><b>${esc(t[0])}</b></td><td>${esc(t[1])}</td><td>${esc(t[2])}</td></tr>`).join('');
+
+  const nextHTML = v.next.items.map((n, i) => `<div class="action"><span class="n">${i + 1}</span><span><b>${esc(n.title)}</b>：${esc(n.text)}</span></div>`).join('');
+
+  /* 右栏目录 */
+  const tocItems = [{ id: 'self-overview', label: '01 关于我的速览' }]
+    .concat(LAYERS.map((l, i) => ({ id: 'self-l' + l.no, label: pad(i + 2) + ' L' + l.no + ' ' + l.short })))
+    .concat([
+      { id: 'self-cross', label: '09 四类贯穿性视角' },
+      { id: 'self-trio', label: '10 用三元组替代优缺点' },
+      { id: 'self-next', label: '11 空白区与下一步' },
+    ]);
+  const tocHTML = tocItems.map(t => `<a href="#${t.id}" title="${esc(t.label)}">${esc(t.label)}</a>`).join('');
+
+  /* 本版综合来源 */
+  const srcHTML = v.themes.map((c, i) => `<div class="src-row"><span>${esc(THEME_NAMES[i])}</span><em>${c} 份报告</em></div>`).join('')
+    + `<div class="src-row divider"><span>工作知识库</span><em>${v.docs} 篇文档</em></div>`
+    + `<div class="src-row gate"><span>生成条件</span><em>6 / 6 已满足</em></div>`;
+
+  const detail = document.getElementById('viewDetail');
+  detail.innerHTML = `
+    <div class="detail-top">
+      <button class="icon-btn" onclick="showHistory()" title="返回历史版本" aria-label="返回历史版本"><svg class="ico" style="width:16px;height:16px"><use href="#i-back"/></svg></button>
+      <div class="crumb">洞察 <span class="sep">/</span> 自我洞悉 <span class="sep">/</span> <b>第 ${v.no} 版</b></div>
+      <div class="detail-acts">
+        <button class="btn btn--sm" onclick="toast('演示：第 ${v.no} 版已存为墨匣文档')"><svg class="ico sm"><use href="#i-file"/></svg>存为文档</button>
+        <button class="btn btn--sm" onclick="toast('演示：导出第 ${v.no} 版自我说明书 .md')"><svg class="ico sm"><use href="#i-download"/></svg>导出 .md</button>
+        <button class="btn btn--sm" onclick="toast('演示：打开浏览器打印对话框（第 ${v.no} 版）')"><svg class="ico sm"><use href="#i-print"/></svg>打印 / PDF</button>
+        <button class="btn btn--sm" onclick="toast('演示：已复制第 ${v.no} 版 Markdown')"><svg class="ico sm"><use href="#i-copy"/></svg>复制 Markdown</button>
+        <button class="btn btn--sm danger" onclick="confirmDeleteVersion(${v.no})"><svg class="ico sm"><use href="#i-trash"/></svg>删除</button>
+      </div>
+    </div>
+    <div class="report-layout">
+      <div class="report-scroll" id="reportScroll">
+        <article class="report">
+          <div class="report-cover">
+            <div class="snapshot-row">
+              <span class="snapshot"><svg class="ico" style="width:10px;height:10px"><use href="#i-lock"/></svg>不可变快照 · 第 ${v.no} 版</span>
+              ${isLatest ? '<span class="tag is-amber">最新版本</span>' : ''}
+              <span class="tag is-outline">仅你可见</span>
+            </div>
+            <h1>自我说明书 · 第 ${v.no} 版</h1>
+            <div class="report-meta">
+              <span>${esc(v.created_at)}</span><span>·</span>
+              <span>${esc(v.model)}</span><span>·</span>
+              <span>综合 6 个内置主题 · ${v.reports} 份报告</span><span>·</span>
+              <span>${v.docs} 篇文档</span><span>·</span>
+              <span>${covN} / 24 维度有证据</span>
+            </div>
+            <div class="disclaimer">
+              本说明书是基于你归档文档的倾向性总结，不是心理测量结果，也不构成任何专业或医疗建议。此版本为不可变快照，之后重新生成不会修改这里的内容。
+            </div>
+            <p class="portrait">${v.portrait}</p>
+            <div class="layer-strip">${strip}</div>
+          </div>
+
+          <section class="r-sec" id="self-overview">
+            <div class="r-sec-head"><span class="idx">01</span><h2>关于我的速览</h2><span class="aside">6 个结论 · 先看结论再往下看证据</span></div>
+            <div class="overview-grid">${overviewHTML}</div>
+          </section>
+
+          ${layersHTML}
+
+          <section class="r-sec" id="self-cross">
+            <div class="r-sec-head"><span class="idx">09</span><h2>四类贯穿性视角</h2><span class="aside">不属于任何单层，但决定可信度</span></div>
+            <div class="cross-grid">${crossHTML}</div>
+          </section>
+
+          <section class="r-sec" id="self-trio">
+            <div class="r-sec-head"><span class="idx">10</span><h2>用三元组替代优缺点</h2><span class="aside">同一特质在不同情境下既是资产也是负债</span></div>
+            <table class="trio">
+              <thead><tr><th style="width:22%">特质</th><th style="width:40%">适用情境</th><th>代价 / 失效条件</th></tr></thead>
+              <tbody>${trioHTML}</tbody>
+            </table>
+          </section>
+
+          <section class="r-sec" id="self-next">
+            <div class="r-sec-head"><span class="idx">11</span><h2>空白区与下一步</h2><span class="aside">${esc(v.next.q)}</span></div>
+            ${nextHTML}
+            <p class="next-note">${esc(v.next.note)}</p>
+          </section>
+
+          <div class="report-end">第 ${v.no} 版 · 生成于 ${esc(v.created_at)} · 不可变快照</div>
+        </article>
+      </div>
+      <aside class="ask-rail">
+        <div class="ask-head">
+          <b><svg class="ico"><use href="#i-spark"/></svg>就这一版说明书追问</b>
+          <p>上下文限定为第 ${v.no} 版说明书 + 它引用的主题报告与证据集，不读取其他版本。</p>
+        </div>
+        <!-- Tab 切换：导航 / 本版综合了什么 互斥显示，默认导航；省出的高度留给下方追问对话区 -->
+        <div class="rail-tabs" role="tablist">
+          <button type="button" role="tab" class="rail-tab ${S.railTab === 'nav' ? 'is-on' : ''}" id="railTabNav" aria-selected="${S.railTab === 'nav'}" onclick="switchRailTab('nav')">导航</button>
+          <button type="button" role="tab" class="rail-tab ${S.railTab === 'src' ? 'is-on' : ''}" id="railTabSrc" aria-selected="${S.railTab === 'src'}" onclick="switchRailTab('src')">本版综合了什么</button>
+        </div>
+        <div class="rail-panel ${S.railTab === 'nav' ? '' : 'is-off'}" id="railPanelNav">
+          <div class="toc2">${tocHTML}</div>
+        </div>
+        <div class="rail-panel ${S.railTab === 'src' ? '' : 'is-off'}" id="railPanelSrc">
+          <div class="src-box">
+            <b>本版综合了什么</b>
+            ${srcHTML}
+          </div>
+        </div>
+        <div class="chat" id="railChat"></div>
+        <div class="ask-input">
+          <div class="ask-box">
+            <textarea id="askInput" placeholder="比如：这一版和第 3 版最大的变化是什么？" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAsk()}"></textarea>
+            <button class="send" id="askSend" onclick="sendAsk()" aria-label="发送"><svg class="ico sm"><use href="#i-arrow"/></svg></button>
+          </div>
+        </div>
+      </aside>
+    </div>`;
+  renderChat();
+}
+
+function renderChangeReport(){
+  const r = S.changeReport;
+  if (!r) return;
+  const versions = r.versions.map(no => VERSIONS.find(v => v.no === no)).filter(Boolean);
+  if (versions.length < 3){ showHistory(); toast('所选版本已不足 3 个，请重新选择'); return; }
+  const asc = versions.slice().sort((a, b) => a.no - b.no);
+  r.versions = asc.map(v => v.no);
+  const first = asc[0], last = asc[asc.length - 1];
+  const n = asc.length;
+  const firstEv = evidenced(first), lastEv = evidenced(last);
+
+  /* 结构层判断：支撑「已发生 / 正在松动 / 基本没变」三类成长结论 */
+  const newly = [], stable = [], disappeared = [], blanks = [];
+  LAYERS.forEach(layer => {
+    layer.dims.forEach((d, idx) => {
+      const flags = asc.map(v => idx < (v.cov[layer.no] || 0));
+      if (flags.every(Boolean)) stable.push({ layer, dim: d });
+      else if (!flags[0] && flags[flags.length - 1]) newly.push({ layer, dim: d, firstNo: asc[flags.indexOf(true)].no });
+      else if (flags[0] && !flags[flags.length - 1]) disappeared.push({ layer, dim: d });
+      else if (!flags.some(Boolean)) blanks.push({ layer, dim: d });
+    });
+  });
+  const loosening = stable.filter(x => x.dim.kind === 'amber');
+  const steady = stable.filter(x => x.dim.kind !== 'amber');
+
+  /* 版本 → 自我认知阶段（分析命名，仅用于阅读） */
+  const stageMap = { 14: ['证明期', '用产出确认价值'], 16: ['调整期', '看见环境与重复模式'], 18: ['松动期', '承认恐惧与使命'], 19: ['整合期', '把给予与边界放在一起'], 20: ['扩展期', '补上金钱脚本'] };
+  const timelineHTML = asc.map((v, i) => {
+    const st = stageMap[evidenced(v)] || ['第 ' + v.no + ' 版', '维度覆盖 ' + evidenced(v) + ' / 24'];
+    return `<div class="tl-item ${i === asc.length - 1 ? 'is-last' : ''}">
+      <b>${esc(st[0])}</b>
+      <span class="tl-ver">第 ${v.no} 版 · ${esc(v.created_at.slice(0, 10))} · ${evidenced(v)} / 24</span>
+      <p>${esc(st[1])}</p>
+    </div>`;
+  }).join('');
+
+  /* 成长主线需要的版本线索 */
+  const firstWith = pred => asc.find(pred);
+  const vEnv = firstWith(v => (v.cov[5] || 0) >= 1);
+  const vFear = firstWith(v => (v.cov[2] || 0) >= 3);
+  const vMission = firstWith(v => (v.cov[7] || 0) >= 2);
+  const vGive = firstWith(v => (v.cov[4] || 0) >= 3);
+  const vMoney = firstWith(v => (v.cov[3] || 0) >= 4);
+  const hasMoney = (last.cov[3] || 0) >= 4;
+  const hasMission = (last.cov[7] || 0) >= 2;
+
+  /* 02 三条成长主线：过去 → 转折 → 现在 → 仍在拉扯 */
+  const theme1 = `<article class="growth-theme">
+    <div class="gt-head"><span class="gt-idx">主线一</span><h3>从「证明自己」到「表达自己」</h3><span class="tag is-moss">已发生</span></div>
+    <p class="gt-open">你并不是突然变得自信，而是慢慢不再把「被需要」当成唯一的价值证明。</p>
+    <div class="gt-para"><b>过去</b><p>早期的你，价值感几乎全部建立在产出上：先给价值、先扛责任，别人满意你才安心。你很少谈自己想要什么，因为那听起来像不够努力。第 ${first.no} 版的画像里，「行动优先」和「内部归因」几乎出现在每一段判断里。</p></div>
+    <div class="gt-para"><b>转折</b><p>${vEnv ? '第 ' + vEnv.no + ' 版第一次出现「人—环境匹配」：你意识到自己不是不能扛，而是长期待在一个只奖励硬扛的环境里。' : '中间几版开始出现「环境」这个变量：你不再只问自己够不够努力，也开始问这个地方是否适合你。'}${vGive ? '第 ' + vGive.no + ' 版补上「给予与索取」后，你第一次把「我给了多少」和「我得到了什么」放在同一张桌上。' : ''}</p></div>
+    <div class="gt-para"><b>现在</b><p>你开始在做完之前就说出来：这件事我需要帮忙、这个方案我还没想清楚。你仍然重视结果，但不再用透支自己来换。第 ${last.no} 版的画像里，「先给价值」还在，但后面多了「要求对等」这半句。</p></div>
+    <div class="gt-para"><b>仍在拉扯</b><p>被表扬时，你还是会下意识多做一些；拒绝别人之后，仍会反复解释。变化是真的，但还没有稳定到不需要提醒。</p></div>
+    <div class="gt-ref"><b>依据</b>：第 ${first.no} 版 L1 核心价值观 / L2 内在需求结构${vGive ? '；第 ' + vGive.no + ' 版 L4 给予与索取' : ''}；引用《协作中的给予与消耗》报告摘要 2 段、工作文档 3 篇。</div>
+  </article>`;
+
+  const theme2 = `<article class="growth-theme">
+    <div class="gt-head"><span class="gt-idx">主线二</span><h3>从「硬扛」到「会求助」</h3><span class="tag is-amber">正在稳定</span></div>
+    <p class="gt-open">你过去把求助等同于「不够专业」，现在开始把它当成一种资源配置。</p>
+    <div class="gt-para"><b>过去</b><p>第 ${first.no} 版里，压力被描述成「自己再顶一下」；内部归因很强，出问题先找自己的责任。你并不是不知道累，而是觉得说出来会让别人失望。</p></div>
+    <div class="gt-para"><b>转折</b><p>${vFear ? '第 ' + vFear.no + ' 版「恐惧图谱」第一次有证据：你怕的不是任务本身，而是被看见「撑不住」。' : '中间版本开始出现「怕被看轻」的线索：你怕的不是任务本身，而是被看见撑不住。'}${vMission ? '同一时期「使命与贡献」出现，说明你开始问「这件事值不值得我扛」。' : ''}</p></div>
+    <div class="gt-para"><b>现在</b><p>你会在截止前说出风险，也会把一部分事交出去；你不再把「全部自己做完」当作负责。第 ${last.no} 版的判断是：你的边界感在变强，但求助仍然偏晚。</p></div>
+    <div class="gt-para"><b>仍在拉扯</b><p>真到关键节点，你还是倾向自己上；求助通常发生在压力累积之后，而不是一开始。这不是退回原样，而是新习惯还没长牢。</p></div>
+    <div class="gt-ref"><b>依据</b>：第 ${first.no} 版 L2 内在需求结构${vEnv ? '；第 ' + vEnv.no + ' 版 L5 人—环境匹配' : ''}${vFear ? '；第 ' + vFear.no + ' 版 L2 恐惧图谱' : ''}${vMission ? '；第 ' + vMission.no + ' 版 L7 使命与贡献' : ''}。</div>
+  </article>`;
+
+  let theme3 = '';
+  if (hasMoney){
+    theme3 = `<article class="growth-theme">
+      <div class="gt-head"><span class="gt-idx">主线三</span><h3>对钱：从「安全垫」到「自由券」</h3><span class="tag is-moss">刚出现</span></div>
+      <p class="gt-open">你很少谈钱，好像谈钱会破坏做事的纯粹；但在最新一版里，它第一次有了清晰的形状。</p>
+      <div class="gt-para"><b>过去</b><p>在你补上这块之前，「金钱脚本」一直标记为「待补证据」。不是你没有金钱观，而是它一直没有进入你对自己的描述。</p></div>
+      <div class="gt-para"><b>转折</b><p>第 ${vMoney ? vMoney.no : last.no} 版第一次有证据：你开始把钱看作「选择权」——它让你能拒绝不合适的事，而不是只用来防身。</p></div>
+      <div class="gt-para"><b>现在</b><p>你愿意为学习、健康和节省时间付费，也会计算「这件事值不值得我用时间换」。钱从背景变量变成了决策变量。</p></div>
+      <div class="gt-para"><b>仍在拉扯</b><p>给自己花钱时仍会有一丝不安；收入波动时，第一反应还是缩紧。新的金钱脚本已经出现，但旧的稀缺反射还在。</p></div>
+      <div class="gt-ref"><b>依据</b>：第 ${vMoney ? vMoney.no : last.no} 版 L3 金钱脚本；引用账单与消费记录摘要 2 段。</div>
+    </article>`;
+  } else if (hasMission){
+    theme3 = `<article class="growth-theme">
+      <div class="gt-head"><span class="gt-idx">主线三</span><h3>从「把事做好」到「做值得的事」</h3><span class="tag is-moss">已发生</span></div>
+      <p class="gt-open">你依然在意把事做好，但「值不值得」开始进入你的判断。</p>
+      <div class="gt-para"><b>过去</b><p>早期的你，目标是把事情做到位、让人放心；「我愿不愿意长期做」很少被拿出来讨论。责任来了先接住，意义可以以后再想。</p></div>
+      <div class="gt-para"><b>转折</b><p>${vMission ? '第 ' + vMission.no + ' 版「使命与贡献」第一次有证据：你开始区分「我能做好」和「我愿意长期做」。' : '最近一版开始出现「使命与贡献」的判断：你开始区分「我能做好」和「我愿意长期做」。'}</p></div>
+      <div class="gt-para"><b>现在</b><p>你会主动筛掉一些看起来不错、但与你长期方向无关的机会；对「贡献」的理解从交付结果转向影响他人。</p></div>
+      <div class="gt-para"><b>仍在拉扯</b><p>面对明确的责任和期待，你还是会先接下，再回头问自己是否愿意。意义感在长出来，但还没有成为第一道筛子。</p></div>
+      <div class="gt-ref"><b>依据</b>：${vMission ? '第 ' + vMission.no + ' 版 L7 使命与贡献' : '第 ' + last.no + ' 版 L7 使命与贡献'}；第 ${first.no} 版 L1 核心价值观；引用《长期主义与现实压力》报告摘要。</div>
+    </article>`;
+  } else {
+    theme3 = `<article class="growth-theme">
+      <div class="gt-head"><span class="gt-idx">主线三</span><h3>从「完成任务」到「选择战场」</h3><span class="tag is-amber">正在松动</span></div>
+      <p class="gt-open">你仍然可靠，但开始把「做得好」与「做得对」分开看。</p>
+      <div class="gt-para"><b>过去</b><p>早期的你，习惯用完成度证明自己：任务清单越长，越说明你有价值。选择做什么，往往让位于把手里的事做好。</p></div>
+      <div class="gt-para"><b>转折</b><p>中间版本开始出现「目标与反馈」以外的判断：你会问这件事对谁有意义，而不只是问它是否按时交付。</p></div>
+      <div class="gt-para"><b>现在</b><p>你会为一两件真正重要的事留出时间，也愿意放弃一些看起来不错的机会。</p></div>
+      <div class="gt-para"><b>仍在拉扯</b><p>当责任明确、期待具体时，你还是会先接下；「选择战场」目前更像一个念头，还没有变成稳定动作。</p></div>
+      <div class="gt-ref"><b>依据</b>：第 ${first.no} 版 L3 目标与反馈；第 ${last.no} 版 L7 使命与贡献（部分证据）。</div>
+    </article>`;
+  }
+
+  /* 03 正在松动的地方 */
+  const looseItems = [
+    { title: '拒绝之后的解释冲动', text: '你已经能拒绝，但拒绝后仍会写很长一段说明，像是在为边界道歉。第 ' + (vGive ? vGive.no : last.no) + ' 版「给予与索取」有证据，但仍是部分证据——边界建立了，内疚还没退场。' },
+    { title: '求助的时机', text: '你会在撑不住时求助，而不是一开始就求助。' + (vFear ? '第 ' + vFear.no + ' 版「恐惧图谱」说明你怕被看见「撑不住」，这条还没完全松开。' : '你怕的不是任务本身，而是被看见「撑不住」，这条还没完全松开。') },
+    { title: hasMoney ? '为自己花钱' : '被表扬时的过度交付', text: hasMoney ? '金钱脚本刚有证据，但给自己花钱时仍会闪过「是不是浪费」；选择权意识已经出现，稀缺反射还在。' : '被表扬时，你还是会下意识多做一些，用额外付出来回应认可；你已经开始察觉这个动作，但还没停下。' },
+  ];
+  const looseHTML = looseItems.map(it => `<div class="loose-item">
+    <div class="li-head"><b>${esc(it.title)}</b><span class="tag is-amber">正在松动</span></div>
+    <p>${esc(it.text)}</p>
+  </div>`).join('');
+
+  /* 04 没有变的部分 */
+  const steadyHTML = `<div class="growth-stable">
+    <div class="gs-item"><span class="n">01</span><div><b>行动优先</b><p>遇到模糊先动手，再在过程中校准。这一点从第 ${first.no} 版到第 ${last.no} 版没有反转，是你最稳定的工作方式。</p></div></div>
+    <div class="gs-item"><span class="n">02</span><div><b>内部归因</b><p>出问题先看自己的责任。它让你可靠，也让你容易多扛；变化不是丢掉它，而是开始给它加一个上限。</p></div></div>
+    <div class="gs-item"><span class="n">03</span><div><b>先给价值</b><p>你仍然习惯先贡献再谈条件；变化是你开始要求对等，而不是停止给予。</p></div></div>
+  </div>
+  <p class="next-note">L1 内核层的四项在所选 ${n} 个版本中始终保持有证据；共 ${steady.length} 个维度没有发生方向性变化。</p>`;
+
+  /* 05 变化可能从哪里来 */
+  const docGrowth = first.docs ? Math.round((last.docs - first.docs) / first.docs * 100) : 0;
+  const origins = [
+    `文档范围：工作知识库从 ${first.docs} 篇增加到 ${last.docs} 篇（+${docGrowth}%），主题报告从 ${first.reports} 份增加到 ${last.reports} 份。新增证据可能部分来自记录变多，而不只是你变了。`,
+    '生活与工作事件：中间版本里新增的「人—环境匹配」「恐惧图谱」「使命与贡献」，往往对应换项目、承担更大责任或一次协作摩擦；报告只能看到说明书里的线索，看不到事件全貌。',
+    `表述差异：各版本均由 ${esc(r.model)} 生成，同一模型每次仍会有措辞与侧重差异；本报告只采纳连续多个版本都出现的方向，单次出现的说法标为「待确认」。`,
+    disappeared.length ? `反例：${disappeared.map(x => '「' + x.dim.name + '」').join('、')} 在早期版本有证据、最新所选版本变为空白，需要回看原文确认原因。` : '反例：所选版本中未出现「早期有证据、后期反而消失」的维度；如果你觉得某条描述不像自己，以你的感受为准。',
+  ];
+  const originsHTML = origins.map(t => `<div class="bullet"><i></i><span>${esc(t)}</span></div>`).join('');
+
+  /* 06 接下来可以怎么走 */
+  const nextItems = [
+    { title: '给「表达自己」一点练习', text: '下一次想说「我可以」之前，先停三秒，问自己是否真的愿意；不愿意时，只解释一次。' },
+    { title: '把求助提前', text: '在任务开始时就说清风险和需要的支持，而不是等到截止前；先从一件小事试。' },
+    { title: '下次复看时只盯三件事', text: '再生成一版自我洞悉后重新分析，重点看「正在松动」的三件事有没有变成「已发生」。报告只保留最新一份，想留档请先导出。' },
+  ];
+  const nextHTML = nextItems.map((it, i) => `<div class="action"><span class="n">${i + 1}</span><span><b>${esc(it.title)}</b>：${esc(it.text)}</span></div>`).join('');
+
+  /* 附录：逐维度变化表（不占正文主篇幅） */
+  const matrixHead = asc.map(v => `<th>第 ${v.no} 版</th>`).join('');
+  const matrixBody = LAYERS.map(layer => {
+    const cf = first.cov[layer.no] || 0, cl = last.cov[layer.no] || 0;
+    const layerRow = `<tr class="m-layer"><td colspan="${n + 2}">L${layer.no} ${esc(layer.name)}<span style="font-weight:400;color:var(--muted);margin-left:8px">${cf} → ${cl} / ${layer.dims.length} 有证据</span></td></tr>`;
+    const trs = layer.dims.map((d, idx) => {
+      const flags = asc.map(v => idx < (v.cov[layer.no] || 0));
+      let change = '稳定', cls = '';
+      if (!flags.every(Boolean)){
+        if (!flags[0] && flags[flags.length - 1]){
+          change = '首次出现 · 第 ' + asc[flags.indexOf(true)].no + ' 版';
+          cls = 'new';
+        } else if (flags[0] && !flags[flags.length - 1]) change = '消失';
+        else if (!flags.some(Boolean)) change = '仍空白';
+        else change = '有变化';
+      }
+      const cells = flags.map(on => {
+        if (!on) return '<td><span class="mcell blank"><i></i>—</span></td>';
+        const part = d.kind === 'amber';
+        return `<td><span class="mcell ${part ? 'part' : 'ok'}"><i></i>${part ? '部分' : '有证据'}</span></td>`;
+      }).join('');
+      return `<tr><td class="dim">${esc(d.name)}</td>${cells}<td class="chg ${cls}">${esc(change)}</td></tr>`;
+    }).join('');
+    return layerRow + trs;
+  }).join('');
+
+  /* 右栏：导航 / 本次分析范围 */
+  const tocItems = [
+    { id: 'chg-1', label: '01 一句话看变化' },
+    { id: 'chg-2', label: '02 三条成长主线' },
+    { id: 'chg-3', label: '03 正在松动的地方' },
+    { id: 'chg-4', label: '04 没有变的部分' },
+    { id: 'chg-5', label: '05 变化可能从哪里来' },
+    { id: 'chg-6', label: '06 接下来可以怎么走' },
+  ];
+  const tocHTML = tocItems.map(t => `<a href="#${t.id}">${esc(t.label)}</a>`).join('');
+  const rangeRows = asc.map(v => `<div class="src-row"><span>第 ${v.no} 版${v.no === first.no ? '（基线）' : ''}${v.no === last.no ? '（最新）' : ''}</span><em>${evidenced(v)} / 24 维度</em></div>`).join('')
+    + `<div class="src-row divider"><span>已发生</span><em>${newly.length} 项新证据</em></div>`
+    + `<div class="src-row"><span>正在松动 / 基本没变</span><em>${loosening.length} / ${steady.length} 项</em></div>`
+    + `<div class="src-row"><span>模型</span><em>${esc(r.model)}</em></div>`
+    + `<div class="src-row"><span>保留方式</span><em>仅保留最新一份</em></div>`;
+
+  const summaryQuote = `这 ${n} 个版本里，你最大的变化不是「变得更努力」，而是开始把<b>「证明自己」</b>换成<b>「表达自己」</b>：更能说出需要，也更敢承认怕被看轻。对钱和长期方向，你还在寻找答案。`;
+
+  document.getElementById('viewDetail').innerHTML = `
+    <div class="detail-top">
+      <button class="icon-btn" onclick="showHistory()" title="返回自我洞悉" aria-label="返回自我洞悉"><svg class="ico" style="width:16px;height:16px"><use href="#i-back"/></svg></button>
+      <div class="crumb">洞察 <span class="sep">/</span> 自我洞悉 <span class="sep">/</span> <b>我的改变</b></div>
+      <div class="detail-acts">
+        <button class="btn btn--sm" onclick="toast('演示：变化分析报告已存为墨匣文档')"><svg class="ico sm"><use href="#i-file"/></svg>存为文档</button>
+        <button class="btn btn--sm" onclick="toast('演示：已导出变化分析报告 .md')"><svg class="ico sm"><use href="#i-download"/></svg>导出 .md</button>
+        <button class="btn btn--sm" onclick="toast('演示：打开浏览器打印对话框（变化分析报告）')"><svg class="ico sm"><use href="#i-print"/></svg>打印 / PDF</button>
+        <button class="btn btn--sm" onclick="toast('演示：已复制变化分析报告 Markdown')"><svg class="ico sm"><use href="#i-copy"/></svg>复制 Markdown</button>
+        <button class="btn btn--sm" onclick="openChangeConfig()"><svg class="ico sm"><use href="#i-spark"/></svg>重新分析</button>
+      </div>
+    </div>
+    <div class="report-layout">
+      <div class="report-scroll" id="reportScroll">
+        <article class="report">
+          <div class="report-cover">
+            <div class="snapshot-row">
+              <span class="snapshot"><svg class="ico" style="width:10px;height:10px"><use href="#i-lock"/></svg>基于 ${n} 个版本 · 第 ${first.no} 版 → 第 ${last.no} 版</span>
+              <span class="tag is-amber">最新分析</span>
+              <span class="tag is-outline">仅你可见</span>
+            </div>
+            <h1>我的改变 · 个人变化分析报告</h1>
+            <div class="report-meta">
+              <span>${esc(r.created_at)}</span><span>·</span>
+              <span>${esc(r.model)}</span><span>·</span>
+              <span>分析 ${n} 个版本（${esc(first.created_at.slice(0, 10))} → ${esc(last.created_at.slice(0, 10))}）</span><span>·</span>
+              <span>维度覆盖 ${firstEv} → ${lastEv}</span>
+            </div>
+            <div class="disclaimer">
+              这是一份关于你如何变化的成长观察，不是各版说明书的变更记录。变化可能来自文档范围扩大、生活事件或模型表述差异，不构成心理诊断；如果你觉得某条描述不像自己，以你的感受为准。
+            </div>
+          </div>
+
+          <section class="r-sec" id="chg-1">
+            <div class="r-sec-head"><span class="idx">01</span><h2>一句话看变化</h2><span class="aside">先给结论，后面展开</span></div>
+            <p class="growth-hint">如果只留一句话：</p>
+            <div class="growth-quote">${summaryQuote}</div>
+            <div class="growth-chips">
+              <span class="chip is-done"><i></i>已发生 ${newly.length} 项</span>
+              <span class="chip is-loose"><i></i>正在松动 ${loosening.length} 项</span>
+              <span class="chip"><i></i>基本没变 ${steady.length} 项</span>
+            </div>
+            <div class="growth-timeline">${timelineHTML}</div>
+            <p class="next-note">阶段名为分析命名，仅用于阅读，不代表人生阶段判定。</p>
+          </section>
+
+          <section class="r-sec" id="chg-2">
+            <div class="r-sec-head"><span class="idx">02</span><h2>三条成长主线</h2><span class="aside">${n} 个版本里的变化轨迹</span></div>
+            ${theme1}
+            ${theme2}
+            ${theme3}
+          </section>
+
+          <section class="r-sec" id="chg-3">
+            <div class="r-sec-head"><span class="idx">03</span><h2>正在松动的地方</h2><span class="aside">${looseItems.length} 件事正在变化中</span></div>
+            <p class="layer-lead">这些不是缺点，是变化正在发生的位置：旧习惯还没退场，新反应已经出现。</p>
+            <div class="loose-list">${looseHTML}</div>
+          </section>
+
+          <section class="r-sec" id="chg-4">
+            <div class="r-sec-head"><span class="idx">04</span><h2>没有变的部分</h2><span class="aside">${steady.length} 个维度基本没变</span></div>
+            <p class="layer-lead">成长不是全盘换人。以下部分在所选版本中保持稳定，它们既是你可靠的原因，也可能是你需要留意的惯性。</p>
+            ${steadyHTML}
+          </section>
+
+          <section class="r-sec" id="chg-5">
+            <div class="r-sec-head"><span class="idx">05</span><h2>变化可能从哪里来</h2><span class="aside">替代解释与反例</span></div>
+            ${originsHTML}
+          </section>
+
+          <section class="r-sec" id="chg-6">
+            <div class="r-sec-head"><span class="idx">06</span><h2>接下来可以怎么走</h2><span class="aside">把变化落到下一步</span></div>
+            ${nextHTML}
+            <p class="next-note">本报告只保留最新一份：再次分析会覆盖当前内容；如需留档，请先「存为文档」或导出 .md。</p>
+          </section>
+
+          <details class="appendix">
+            <summary>附录 · 逐维度变化表（24 维 × ${n} 版）</summary>
+            <div class="matrix-wrap">
+              <table class="matrix">
+                <thead><tr><th style="width:24%">维度</th>${matrixHead}<th style="width:20%">变化</th></tr></thead>
+                <tbody>${matrixBody}</tbody>
+              </table>
+            </div>
+            <p class="next-note">图例：有证据 = 记录足以支撑判断；部分 = 只有初步或间接证据；— = 待补证据。变化列以所选版本中的最早一版为基线。</p>
+          </details>
+
+          <div class="report-end">基于第 ${asc.map(v => v.no).join('、')} 版 · 生成于 ${esc(r.created_at)} · 仅保留最新一份</div>
+        </article>
+      </div>
+      <aside class="ask-rail">
+        <div class="ask-head">
+          <b><svg class="ico"><use href="#i-spark"/></svg>就这份成长报告追问</b>
+          <p>上下文限定为本次变化分析 + 它引用的 ${n} 个版本（第 ${asc.map(v => v.no).join('、')} 版），不读取其他版本。</p>
+        </div>
+        <div class="rail-tabs" role="tablist">
+          <button type="button" role="tab" class="rail-tab ${S.railTab === 'nav' ? 'is-on' : ''}" id="railTabNav" aria-selected="${S.railTab === 'nav'}" onclick="switchRailTab('nav')">导航</button>
+          <button type="button" role="tab" class="rail-tab ${S.railTab === 'src' ? 'is-on' : ''}" id="railTabSrc" aria-selected="${S.railTab === 'src'}" onclick="switchRailTab('src')">本次分析范围</button>
+        </div>
+        <div class="rail-panel ${S.railTab === 'nav' ? '' : 'is-off'}" id="railPanelNav">
+          <div class="toc2">${tocHTML}</div>
+        </div>
+        <div class="rail-panel ${S.railTab === 'src' ? '' : 'is-off'}" id="railPanelSrc">
+          <div class="src-box">
+            <b>本次分析范围</b>
+            ${rangeRows}
+          </div>
+        </div>
+        <div class="chat" id="railChat"></div>
+        <div class="ask-input">
+          <div class="ask-box">
+            <textarea id="askInput" placeholder="比如：这条成长主线有哪些依据？" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAsk()}"></textarea>
+            <button class="send" id="askSend" onclick="sendAsk()" aria-label="发送"><svg class="ico sm"><use href="#i-arrow"/></svg></button>
+          </div>
+        </div>
+      </aside>
+    </div>`;
+  renderChat();
+}
+
+/** 右栏 Tab：导航 / 本版综合了什么，互斥显示（默认导航）。 */
+function switchRailTab(tab){
+  S.railTab = tab;
+  document.getElementById('railTabNav').classList.toggle('is-on', tab === 'nav');
+  document.getElementById('railTabSrc').classList.toggle('is-on', tab === 'src');
+  document.getElementById('railTabNav').setAttribute('aria-selected', tab === 'nav');
+  document.getElementById('railTabSrc').setAttribute('aria-selected', tab === 'src');
+  document.getElementById('railPanelNav').classList.toggle('is-off', tab !== 'nav');
+  document.getElementById('railPanelSrc').classList.toggle('is-off', tab !== 'src');
+}
+
+/** 追问对象：版本详情取当前版本；变化分析取最新一份分析报告（按对象隔离对话）。 */
+function currentAskTarget(){
+  return S.view === 'change' ? S.changeReport : S.current;
+}
+
+function renderChat(){
+  const v = currentAskTarget();
+  if (!v) return;
+  const box = document.getElementById('railChat');
+  if (!box) return;
+  const isChange = S.view === 'change';
+  let html = '';
+  if (!v.messages.length){
+    const hint = isChange
+      ? `可以问：哪条变化最确定、哪些可能只是文档变多导致的、某个维度为什么首次有证据。回答只使用本次变化分析与其引用的 ${v.versions.length} 个版本。`
+      : `可以问：这一版里某个维度为什么这样判断、与上一版有什么变化、哪条结论证据还不足。回答只使用第 ${v.no} 版说明书与它引用的报告摘要。`;
+    html = `<div class="msg ai"><div class="ai-name">洞察助手</div><div class="ai-body">${hint}</div></div>`;
+  } else {
+    html = v.messages.map(m => m.role === 'user'
+      ? `<div class="msg user">${esc(m.text)}</div>`
+      : `<div class="msg ai"><div class="ai-name">洞察助手</div><div class="ai-body">${esc(m.text)}</div></div>`
+    ).join('');
+  }
+  if (S.asking){
+    const thinking = isChange ? '正在基于本次变化分析作答…' : `正在基于第 ${v.no} 版说明书作答…`;
+    html += `<div class="msg ai"><div class="ai-name">洞察助手</div><div class="ai-body">${thinking}</div></div>`;
+  }
+  box.innerHTML = html;
+  box.scrollTop = box.scrollHeight;
+}
+
+function demoAnswer(v, q){
+  if (S.view === 'change'){
+    const asc = v.versions.map(no => VERSIONS.find(x => x.no === no)).filter(Boolean).sort((a, b) => a.no - b.no);
+    const first = asc[0], last = asc[asc.length - 1];
+    if (/文档|范围|变多|干扰|报告数/.test(q) && first && last){
+      return '（演示回答）本次分析对比了第 ' + first.no + ' 版到第 ' + last.no + ' 版；工作知识库文档数从 ' + first.docs + ' 篇增加到 ' + last.docs + ' 篇，因此新增证据有一部分可能来自文档范围扩大，报告已在「变化可能从哪里来」里单独列出。';
+    }
+    return '（演示回答）这份变化分析基于第 ' + v.versions.join('、') + ' 版自我说明书的结构化内容；追问只读取本次变化分析及其引用的这几个版本，不会混用其他版本。';
+  }
+  if (/变化|版本|上一版|区别|对比|第\s*\d+\s*版/.test(q)){
+    return '（演示回答）第 ' + v.no + ' 版的变化记录：' + v.delta + '。更早的版本只用于对照，不会作为这一版的证据被引用。';
+  }
+  return '（演示回答）这一判断来自第 ' + v.no + ' 版说明书里对应层级的维度，以及它引用的主题报告摘要；追问只读取这一版说明书及其引用的报告，不会混用其他版本的内容。';
+}
+
+function sendAsk(){
+  const v = currentAskTarget();
+  if (!v || S.asking) return;
+  const input = document.getElementById('askInput');
+  const q = (input.value || '').trim();
+  if (!q) return;
+  v.messages.push({ role: 'user', text: q });
+  input.value = '';
+  S.asking = true;
+  renderChat();
+  setTimeout(() => {
+    v.messages.push({ role: 'assistant', text: demoAnswer(v, q) });
+    S.asking = false;
+    renderChat();
+    if (v === S.changeReport) saveChangeReport();
+  }, 600);
+}
+
+/* ================= 删除历史版本 ================= */
+function confirmDeleteVersion(no){
+  const v = VERSIONS.find(x => x.no === no);
+  if (!v) return;
+  S.pendingDelete = no;
+  document.getElementById('deleteTitle').textContent = '删除第 ' + no + ' 版？';
+  document.getElementById('deleteBody').innerHTML =
+    '将删除「自我说明书 · 第 ' + no + ' 版」（' + esc(v.created_at) + ' 生成）及其追问记录，<span class="warn">删除后不可恢复</span>。不影响其他版本，也不会改变其他版本的编号。';
+  document.getElementById('maskDelete').classList.add('is-open');
+}
+function closeDelete(){
+  S.pendingDelete = null;
+  document.getElementById('maskDelete').classList.remove('is-open');
+}
+function doDeleteVersion(){
+  const no = S.pendingDelete;
+  if (no == null) return;
+  const idx = VERSIONS.findIndex(x => x.no === no);
+  if (idx >= 0) VERSIONS.splice(idx, 1);
+  const inDetail = S.view === 'detail' && S.current && S.current.no === no;
+  closeDelete();
+  if (inDetail){
+    S.current = null;
+    showHistory();
+  } else {
+    syncHeader();
+    renderCards();
+  }
+  toast('已删除第 ' + no + ' 版');
+}
+
+/* ================= 我的改变：最新一份分析报告持久化 ================= */
+const CHANGE_LS_KEY = 'mozha:insight:self:change:v1';
+
+function saveChangeReport(){
+  try { localStorage.setItem(CHANGE_LS_KEY, JSON.stringify(S.changeReport)); } catch (e) {}
+}
+
+function loadChangeReport(){
+  try {
+    const raw = localStorage.getItem(CHANGE_LS_KEY);
+    if (!raw) return null;
+    const r = JSON.parse(raw);
+    if (!r || !Array.isArray(r.versions)) return null;
+    const valid = r.versions.filter(no => VERSIONS.some(v => v.no === no));
+    if (valid.length < 3) return null;
+    return {
+      created_at: r.created_at || nowFull(),
+      model: r.model || 'deepseek-chat',
+      versions: valid,
+      messages: Array.isArray(r.messages) ? r.messages.filter(m => m && m.role && typeof m.text === 'string') : [],
+    };
+  } catch (e) { return null; }
+}
+
+/* ================= 启动 ================= */
+S.changeReport = loadChangeReport();
+/* 首次进入预置一份示例最新分析，方便直接查看「查看最新分析」入口 */
+if (!S.changeReport && VERSIONS.length >= 3){
+  S.changeReport = { created_at: '2026-12-26 13:41', model: 'deepseek-chat', versions: VERSIONS.map(v => v.no).sort((a, b) => a - b), messages: [] };
+}
+syncHeader();
+renderCards();
+</script>
+</body>
+</html>
