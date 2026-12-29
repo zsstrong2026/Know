@@ -270,11 +270,13 @@ func (e *meetingEngine) buildArtifactExecutor(
 		kbIDs, e.meetingArtifactRerankModelID(ctx), webSearch,
 	)
 	if a.AgentID == "" || e.agentRepo == nil {
+		applyArtifactSkillSelection(&fallback.Config, a.SkillNames)
 		return fallback
 	}
 	agent, err := e.agentRepo.GetAgentByID(ctx, a.AgentID, room.TenantID)
 	if err != nil || agent == nil {
 		logger.Warnf(ctx, "meeting artifact generator agent unavailable, room=%s agent=%s err=%v", room.ID, a.AgentID, err)
+		applyArtifactSkillSelection(&fallback.Config, a.SkillNames)
 		return fallback
 	}
 	clone := *agent
@@ -290,8 +292,9 @@ func (e *meetingEngine) buildArtifactExecutor(
 	if cfg.SandboxConfigID == "" {
 		cfg.SandboxConfigID = e.meetingArtifactSandboxConfigID(ctx, room.TenantID)
 	}
-	// 统一打开沙箱已装技能：文件形态依赖技能产出，避免智能体自身技能集缺失交付能力
-	cfg.SkillsSelectionMode = "all"
+	// 技能范围：请求显式给出 skill_names 时按所选子集执行；未指定时沿用智能体自身绑定的技能配置，
+	// 不再强制放开沙箱全部已安装技能。
+	applyArtifactSkillSelection(&cfg, a.SkillNames)
 	cfg.WebSearchEnabled = webSearch
 	if len(kbIDs) > 0 {
 		if cfg.RerankModelID == "" {
@@ -317,6 +320,23 @@ func (e *meetingEngine) buildArtifactExecutor(
 		clone.Name = a.AgentName
 	}
 	return &clone
+}
+
+// applyArtifactSkillSelection 将持久化的本次技能白名单应用到执行体副本：
+// 空切片表示显式禁用技能；非空列表切到 selected 并作为本次白名单。
+// raw 为空（历史数据或未传 skill_names）时保留智能体自身绑定配置。
+func applyArtifactSkillSelection(cfg *types.CustomAgentConfig, raw types.JSON) {
+	if cfg == nil || len(raw) == 0 || string(raw) == "null" {
+		return
+	}
+	names := decodeArtifactSkillNames(raw)
+	if len(names) == 0 {
+		cfg.SkillsSelectionMode = "none"
+		cfg.SelectedSkills = nil
+		return
+	}
+	cfg.SkillsSelectionMode = "selected"
+	cfg.SelectedSkills = names
 }
 
 // buildMeetingArtifactResearchAgent 构造第一段「资料核验」智能体（合成、不落库）。
@@ -523,6 +543,10 @@ func (e *meetingEngine) runMeetingAgentQA(ctx context.Context, room *types.Meeti
 		}
 		return nil
 	})
+	var pinnedSkills []string
+	if agent != nil && agent.Config.SkillsSelectionMode == "selected" {
+		pinnedSkills = agent.Config.SelectedSkills
+	}
 	req := &types.QARequest{
 		Session:            &types.Session{ID: sessionID, TenantID: room.TenantID},
 		Query:              query,
@@ -530,6 +554,8 @@ func (e *meetingEngine) runMeetingAgentQA(ctx context.Context, room *types.Meeti
 		CustomAgent:        agent,
 		// 请求侧开关与智能体配置为合取关系，二者同时为真才注册搜索工具
 		WebSearchEnabled: webSearch,
+		// 仅 selected 模式同步 @Skill 优先级提示（must_use），避免 all 模式残留列表误导模型
+		SkillNames: pinnedSkills,
 	}
 	if err := e.sessionService.AgentQA(ctx, req, eventBus); err != nil {
 		return "", err

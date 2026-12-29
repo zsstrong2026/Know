@@ -140,7 +140,7 @@ func (s *Service) exportZIP(ctx context.Context, asset *types.CompileAsset) (*ty
 	if err != nil {
 		return nil, err
 	}
-	skillName := "compile-" + strings.ToLower(strings.ReplaceAll(asset.ID[:8], "-", ""))
+	skillName := compileSkillName(asset)
 	skillMD := buildSkillMarkdown(skillName, asset, len(entities), len(relations))
 	folder := skillName + "/"
 

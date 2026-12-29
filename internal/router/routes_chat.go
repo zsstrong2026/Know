@@ -180,7 +180,12 @@ func RegisterAssistantVoiceRoutes(r *gin.RouterGroup, handler *session.Handler, 
 	{
 		voice.POST("/transcribe", handler.TranscribeVoiceDialog)
 		voice.POST("/synthesize", handler.SynthesizeVoiceDialog)
+		voice.POST("/warmup", handler.WarmupVoiceDialog)
 		voice.GET("/asr-status", handler.VoiceDialogASRStatus)
+		// 本地 TTS（GPT-SoVITS）手动启停：经宿主机引擎控制器执行，不随开机自启
+		voice.GET("/local-tts/status", handler.VoiceDialogLocalTTSStatus)
+		voice.POST("/local-tts/start", handler.StartVoiceDialogLocalTTS)
+		voice.POST("/local-tts/stop", handler.StopVoiceDialogLocalTTS)
 		voice.GET("/sessions", handler.ListVoiceDialogSessions)
 	}
 }

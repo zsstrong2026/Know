@@ -39,6 +39,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
 	"github.com/Tencent/WeKnora/internal/adapters/asrsupervisor"
+	"github.com/Tencent/WeKnora/internal/adapters/hostsensevoice"
 	"github.com/Tencent/WeKnora/internal/agent/approval"
 	"github.com/Tencent/WeKnora/internal/agent/hitl"
 	"github.com/Tencent/WeKnora/internal/agent/operations"
@@ -358,6 +359,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		if supervisor, err := asrsupervisor.New(os.Getenv("ASR_SIDECAR_CONTAINER")); err == nil {
 			svc = svc.WithSidecar(supervisor)
 		}
+		// 宿主机本地 ASR（SenseVoiceASR）由 tools/engine_supervisor.py 托管：
+		// 回声页一键启动/关闭 sidecar 时一并拉起/停掉，新对话语音输入才同时可用。
+		svc = svc.WithHostASR(hostsensevoice.NewFromEnv())
 		if itemRepo != nil {
 			svc = svc.WithItemGuard(meetingItemGuard{inner: itemRepo})
 		}
@@ -1682,6 +1686,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		return sop.NewApprovalService(eng, extras).WithAggregateSources(sop.AggregateDeps{
 			Runs: runs, Projects: projects, Items: items,
 			Prompts: sop.NewOpenPromptLister(db), Automations: sop.NewAutomationApprovalLister(db),
+			DB: db,
 		})
 	}))
 	// 审批中心待办巡检：事件推送漏发时按未发送审计补发微信提醒。

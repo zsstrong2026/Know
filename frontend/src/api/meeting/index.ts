@@ -172,6 +172,8 @@ export interface MeetingArtifact {
   // 生成该产物的参会智能体（为空表示使用内置产物生成器）
   agent_id: string;
   agent_name: string;
+  // 本次启用的技能白名单：null/缺省表示未指定（沿用智能体绑定），[] 表示不使用技能
+  skill_names?: string[] | null;
   content: string;
 }
 
@@ -285,6 +287,34 @@ export function isModelHomogeneous(modelKeys: Array<string | undefined | null>):
 // 组装发言请求体：@ 提及可选；adjust_flow 仅待确认状态下的「调整流程」模式为 true
 export function buildMessagePayload(content: string, mentionAgentIds: string[] = [], adjustFlow = false) {
   return { content, mentioned_agent_ids: mentionAgentIds, adjust_flow: adjustFlow };
+}
+
+// 组装产物生成请求体：skillNames 为 undefined 时不传字段（后端沿用智能体配置）；
+// 传入空数组则明确表示本次不使用技能。
+export function buildRequestArtifactPayload(
+  kindType: ArtifactKindType, title: string, requirement: string, agentId = '', skillNames?: string[],
+) {
+  return {
+    kind_type: kindType,
+    title,
+    requirement,
+    agent_id: agentId,
+    ...(skillNames !== undefined ? { skill_names: skillNames } : {}),
+  };
+}
+
+// 计算生成产物弹窗可选的「智能体绑定技能」：只保留该沙箱内实际已安装且可用的技能。
+// all 模式绑定范围为该沙箱全部可用技能；selected 模式仅取 selected_skills；none/未开启为空。
+export function filterBoundArtifactSkills(
+  config: { skills_selection_mode?: string; selected_skills?: string[] } | undefined,
+  usable: Array<{ name: string; description?: string }>,
+): Array<{ label: string; value: string; description?: string }> {
+  const mode = config?.skills_selection_mode;
+  if (!mode || mode === 'none') return [];
+  const bound = mode === 'selected' ? new Set(config?.selected_skills ?? []) : null;
+  return usable
+    .filter((s) => s?.name && (!bound || bound.has(s.name)))
+    .map((s) => ({ label: s.name, value: s.name, description: s.description }));
 }
 
 // 判断主持人是否仍在分析议题（开场消息尚未回流）。
@@ -540,14 +570,16 @@ export async function exportArtifact(roomId: string, artifactId: string): Promis
 }
 
 // 发起产物生成（后端 202 异步；终态经 SSE artifact.created / artifact.failed 推送）
-// agentId 指定由哪位参会智能体生成并署名；为空时后端沿用内置产物生成器
+// agentId 指定由哪位参会智能体生成并署名；skillNames 指定本次启用的技能子集（空数组禁用技能）
 export async function requestArtifact(
-  roomId: string, kindType: ArtifactKindType, title: string, requirement: string, agentId = '',
+  roomId: string, kindType: ArtifactKindType, title: string, requirement: string,
+  agentId = '', skillNames?: string[],
 ) {
   const { post } = await loadRequest();
-  return post<{ data: MeetingArtifact }>(`/api/v1/meetings/${roomId}/artifacts`, {
-    kind_type: kindType, title, requirement, agent_id: agentId,
-  }).then((r) => r.data);
+  return post<{ data: MeetingArtifact }>(
+    `/api/v1/meetings/${roomId}/artifacts`,
+    buildRequestArtifactPayload(kindType, title, requirement, agentId, skillNames),
+  ).then((r) => r.data);
 }
 
 // 按原参数重新生成（202 异步，沿用原产物行）

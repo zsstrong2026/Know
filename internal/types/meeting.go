@@ -342,6 +342,8 @@ type MeetingArtifact struct {
 	// ---- 生成者（迁移 000186）：指定参会智能体生成时记录其 ID 与展示名 ----
 	AgentID   string `gorm:"type:varchar(36)" json:"agent_id"`
 	AgentName string `gorm:"type:varchar(128)" json:"agent_name"`
+	// SkillNames 为本次实际生效的技能白名单：nil 表示历史未指定，[] 表示不使用技能。
+	SkillNames JSON `gorm:"type:jsonb" json:"skill_names,omitempty"`
 }
 
 func (MeetingArtifact) TableName() string { return "meeting_artifacts" }

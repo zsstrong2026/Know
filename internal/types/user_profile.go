@@ -122,6 +122,8 @@ var ProfileFacetCatalog = []ProfileFacetSpec{
 	{Key: "habit.schedule", Name: "作息与节奏", Domain: ProfileDomainPerson, ValueShape: "struct"},
 	{Key: "habit.response", Name: "响应习惯", Domain: ProfileDomainPerson, ValueShape: "struct"},
 	{Key: "persona.personality", Name: "性格倾向", Domain: ProfileDomainPerson, ValueShape: "text"},
+	// 兴趣与生活：收录爱好、宠物、生日、居住环境、饮食偏好等生活类信息（语音对话里常聊到）。
+	{Key: "persona.interests", Name: "兴趣与生活", Domain: ProfileDomainPerson, ValueShape: "list"},
 	{Key: "relation.collaborators", Name: "协作关系", Domain: ProfileDomainPerson, ValueShape: "list"},
 	// 事
 	{Key: "focus.current", Name: "当前主线", Domain: ProfileDomainWork, ValueShape: "list"},

@@ -19,6 +19,7 @@ const (
 	ReasonExecuteStopped  = "the run was interrupted while the approved tool was running; its outcome is unknown"
 	ReasonPromptExpired   = "the prompt expired before it was answered"
 	ReasonPromptSupersede = "the user moved on without answering this prompt"
+	ReasonRunEnded        = "the run ended before this prompt was answered"
 )
 
 // RunHooks finish the assistant message of a run the reaper or a supersede

@@ -134,6 +134,21 @@ func TestPushTokenExpired(t *testing.T) {
 	}
 }
 
+// TestPushSessionExpiredAudit：iLink ret=-2 prepare failed 要单独记为 session_expired，
+// 返回带激活提示的哨兵错误，供调用方日志与前端区分「会话过期」和普通发送失败。
+func TestPushSessionExpiredAudit(t *testing.T) {
+	a := &stubAdapter{err: errors.New("ilink api /ilink/bot/sendmessage returned ret=-2 errcode=0: prepare failed")}
+	ps := boundPushService(t, a)
+	audit := &recordingAudit{}
+	ps.WithAudit(audit)
+
+	err := ps.PushApproval(context.Background(), 1, "wechat", "wx-1", "待审批")
+	require.ErrorIs(t, err, ErrWeChatSessionExpired)
+	require.Contains(t, err.Error(), "发一条消息")
+	require.Len(t, audit.entries, 1)
+	require.Equal(t, types.PushOutcomeSessionExpired, audit.entries[0].Outcome)
+}
+
 // TestPushReminderBlockedInQuietHours 验证夜间提醒被拦下且不发送；
 // 审批是唯一能穿透免打扰的类型。
 func TestPushReminderBlockedInQuietHours(t *testing.T) {

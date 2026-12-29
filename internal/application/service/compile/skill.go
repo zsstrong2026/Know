@@ -10,16 +10,75 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 )
 
 // compileSkillEmbeddedMaxBytes 自包含数据包大小上限，避免技能目录与数据库存储过大。
 const compileSkillEmbeddedMaxBytes = 16 << 20
+
+// compileSkillSlugMaxRunes 资产名在 Skill 名称中的最大长度，避免名称过长超出 Skill 名称上限。
+const compileSkillSlugMaxRunes = 32
+
+// compileSkillName 生成可读且唯一的 Skill 名称：compile-<资产名 slug>-<资产 ID 短码>。
+// 资产名保留中英文与数字，其余字符归一为连字符；短码保证同名资产在技能目录中不互相覆盖。
+func compileSkillName(asset *types.CompileAsset) string {
+	shortID := compileSkillShortID(asset.ID)
+	slug := compileSkillSlug(asset.Name)
+	// 资产名为空或命中 Skill 校验的保留词时，退回短码命名
+	if slug == "" || strings.Contains(slug, "anthropic") || strings.Contains(slug, "claude") {
+		return "compile-" + shortID
+	}
+	return "compile-" + slug + "-" + shortID
+}
+
+// compileSkillSlug 把资产名清洗为 Skill 名称片段，仅保留字母（含中文）、数字与连字符。
+func compileSkillSlug(name string) string {
+	var b strings.Builder
+	lastHyphen := true // 开头不写连字符
+	count := 0
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if count >= compileSkillSlugMaxRunes {
+			break
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			lastHyphen = false
+			count++
+			continue
+		}
+		// 连续的非字母数字字符只归一为一个连字符
+		if !lastHyphen {
+			b.WriteByte('-')
+			lastHyphen = true
+			count++
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// compileSkillShortID 取资产 ID 的字母数字前缀作为短码。
+func compileSkillShortID(assetID string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(assetID) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			if b.Len() == 6 {
+				break
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return "asset"
+	}
+	return b.String()
+}
 
 // normalizeCompileSkillMode 规范化 Skill 数据模式；缺省为自包含数据包。
 func normalizeCompileSkillMode(mode string) (string, error) {
@@ -93,7 +152,7 @@ func (s *Service) GenerateSkill(
 	if err != nil {
 		return nil, err
 	}
-	name := "compile-" + strings.ToLower(strings.ReplaceAll(asset.ID[:8], "-", ""))
+	name := compileSkillName(asset)
 	version := fmt.Sprintf("1.%d.0", revision.Version)
 	var description string
 	var archive []byte
@@ -140,6 +199,7 @@ func (s *Service) GenerateSkill(
 			return nil, err
 		}
 	} else {
+		oldCatalogID, oldName := existing.CatalogID, existing.Name
 		existing.CatalogID = catalogID
 		existing.Name = name
 		existing.Description = description
@@ -147,6 +207,12 @@ func (s *Service) GenerateSkill(
 		existing.UpdatedAt = now
 		if err := s.repo.UpdateSkill(ctx, existing); err != nil {
 			return nil, err
+		}
+		// 名称变化后清理旧目录条目，避免技能目录残留旧名称（旧条目已有安装记录时删除会被拒绝，忽略即可）
+		if oldCatalogID != "" && oldCatalogID != catalogID && oldName != name {
+			if delErr := s.skillRegistrar.DeleteCatalog(ctx, compileTenantID(ctx), oldCatalogID); delErr != nil {
+				logger.Warnf(ctx, "compile skill %s: delete stale catalog %s failed: %v", existing.ID, oldCatalogID, delErr)
+			}
 		}
 		skill = existing
 	}

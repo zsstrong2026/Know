@@ -197,6 +197,45 @@
   color: var(--sop-muted);
 }
 
+/* ===== 本地 TTS 服务启停 ===== */
+.local-tts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  padding: 2px var(--app-space-2) var(--app-space-1);
+
+  .mini-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.local-tts__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  min-width: 0;
+  font-size: var(--app-text-sm);
+  color: var(--sop-muted);
+
+  &.is-on {
+    color: var(--sop-moss);
+  }
+
+  &.is-err {
+    color: var(--sop-amber);
+  }
+}
+
+.local-tts__dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .tag {
   display: inline-flex;
   align-items: center;

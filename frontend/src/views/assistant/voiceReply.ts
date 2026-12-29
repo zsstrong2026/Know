@@ -25,6 +25,25 @@ export function cleanVoiceReply(raw: string): string {
 }
 
 /**
+ * 在首句还没等到句末标点时，寻找第一个自然停顿（逗号/分号/冒号）作为首片段切点，
+ * 用于提前送 TTS 合成、缩短首句出声等待。
+ * 返回切点下标（包含该停顿标点）；若先遇到句末标点，或停顿前的片段太短（如「嗯，」），
+ * 则继续找下一个停顿；始终找不到返回 0（表示不提前切分，交给 splitReplySentences）。
+ */
+export function findLeadingClauseEnd(text: string): number {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    // 先遇到句末标点/换行：说明首句已完整，无需按停顿提前切
+    if (ch === '。' || ch === '！' || ch === '？' || ch === '!' || ch === '?' || ch === '\n') return 0
+    if ('，,；;：:'.includes(ch)) {
+      // 片段太短（如「嗯，」）单独朗读太突兀，继续向后找下一个停顿
+      if (text.slice(0, i).trim().length >= 3) return i + 1
+    }
+  }
+  return 0
+}
+
+/**
  * 按句切分（句末标点或换行）。
  * final=false 时只返回已经完整的句子（流式过程中不出半句）。
  */

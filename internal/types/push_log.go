@@ -19,7 +19,10 @@ const (
 	PushOutcomeUnbound      = "unbound"
 	PushOutcomeNoChannel    = "no_channel"
 	PushOutcomeTokenExpired = "token_expired"
-	PushOutcomeEmptyText    = "empty_text"
+	// PushOutcomeSessionExpired 表示微信 iLink 会话上下文已过期（ret=-2 prepare failed）：
+	// 机器人凭证本身没失效，需要用户在微信里给助手发一条消息刷新 context_token。
+	PushOutcomeSessionExpired = "session_expired"
+	PushOutcomeEmptyText      = "empty_text"
 	PushOutcomeSendError    = "send_error"
 	// PushOutcomeDuplicate 表示同一条推送在幂等窗口内已经发过，本次被跳过。
 	PushOutcomeDuplicate = "duplicate"

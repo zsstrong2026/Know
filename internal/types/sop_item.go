@@ -90,6 +90,9 @@ type SopItem struct {
 	ParentID string `gorm:"type:varchar(36)" json:"parent_id"`
 	// SplitSource 拆分来源：manual / ai / template（独立事项为空）。
 	SplitSource string `gorm:"type:varchar(16)" json:"split_source"`
+	// ContextIsolated 独立事项开关：true 表示运行时只注入项目概况、置顶决策/风险
+	// 与本事项自身内容，不带其他事项的进度、标题与运行结论；默认 false（共享现状）。
+	ContextIsolated bool `gorm:"not null;default:false" json:"context_isolated"`
 
 	// ---- 定时调度（两阶段挂载）----
 	// ScheduleStatus 为空串表示「未加入定时清单」：这类事项走原有单次执行路径，行为完全不变；

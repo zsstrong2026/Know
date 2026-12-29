@@ -208,6 +208,7 @@ func RegisterSOPAdminRoutes(v1 *gin.RouterGroup, h *handler.SOPHandler, g *rbacG
 
 	read.GET("/approvals", g.Viewer(), h.ListApprovals)
 	read.GET("/approvals/summary", g.Viewer(), h.ListApprovalSummary)
+	read.GET("/approvals/history", g.Viewer(), h.ListApprovalHistory)
 	read.GET("/projects/:id/trigger-config", g.Viewer(), h.GetTriggerConfig)
 	read.GET("/projects/:id/trigger-logs", g.Viewer(), h.ListTriggerLogs)
 	// CLI 安装状态是只读探测（设置页展示），不需要管理权限。

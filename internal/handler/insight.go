@@ -262,9 +262,28 @@ func (h *WorkbenchInsightHandler) UpdatePrivacy(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": privacy})
 }
 
-// ListSelfMessages GET /api/v1/workbench/insights/self/messages
+// GetSelfVersion GET /api/v1/workbench/insights/self/versions/:id
+func (h *WorkbenchInsightHandler) GetSelfVersion(c *gin.Context) {
+	version, err := h.service.GetSelfVersion(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": version})
+}
+
+// DeleteSelfVersion DELETE /api/v1/workbench/insights/self/versions/:id
+func (h *WorkbenchInsightHandler) DeleteSelfVersion(c *gin.Context) {
+	if err := h.service.DeleteSelfVersion(c.Request.Context(), c.Param("id")); err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// ListSelfMessages GET /api/v1/workbench/insights/self/versions/:id/messages
 func (h *WorkbenchInsightHandler) ListSelfMessages(c *gin.Context) {
-	items, err := h.service.ListSelfMessages(c.Request.Context())
+	items, err := h.service.ListSelfMessages(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		h.fail(c, err)
 		return
@@ -275,16 +294,73 @@ func (h *WorkbenchInsightHandler) ListSelfMessages(c *gin.Context) {
 	})
 }
 
-// AskSelf POST /api/v1/workbench/insights/self/ask
+// AskSelf POST /api/v1/workbench/insights/self/versions/:id/ask
 //
-// 上下文限定为当前自我说明书与主题报告摘要；不重新检索工作知识库。
+// 上下文限定为这一版自我说明书与它生成时引用的主题报告摘要；不读取其他版本。
 func (h *WorkbenchInsightHandler) AskSelf(c *gin.Context) {
 	var req types.AskInsightSelfRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(apperrors.NewValidationError("Invalid request data").WithDetails(err.Error()))
 		return
 	}
-	answer, err := h.service.AskSelf(c.Request.Context(), req.Question)
+	answer, err := h.service.AskSelf(c.Request.Context(), c.Param("id"), req.Question)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    types.AskInsightReportResponse{Answer: answer},
+	})
+}
+
+// GetSelfChange GET /api/v1/workbench/insights/self/change
+func (h *WorkbenchInsightHandler) GetSelfChange(c *gin.Context) {
+	change, err := h.service.GetSelfChange(c.Request.Context())
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": change})
+}
+
+// GenerateSelfChange POST /api/v1/workbench/insights/self/change/generate
+func (h *WorkbenchInsightHandler) GenerateSelfChange(c *gin.Context) {
+	var req types.GenerateInsightSelfChangeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(apperrors.NewValidationError("Invalid request data").WithDetails(err.Error()))
+		return
+	}
+	if err := h.service.GenerateSelfChange(c.Request.Context(), req); err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": gin.H{"ok": true}})
+}
+
+// ListSelfChangeMessages GET /api/v1/workbench/insights/self/change/messages
+func (h *WorkbenchInsightHandler) ListSelfChangeMessages(c *gin.Context) {
+	items, err := h.service.ListSelfChangeMessages(c.Request.Context())
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    types.InsightSelfChangeMessageList{Items: items},
+	})
+}
+
+// AskSelfChange POST /api/v1/workbench/insights/self/change/ask
+//
+// 上下文限定为本次变化分析报告与它引用的版本说明书；不读取其他版本。
+func (h *WorkbenchInsightHandler) AskSelfChange(c *gin.Context) {
+	var req types.AskInsightSelfRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(apperrors.NewValidationError("Invalid request data").WithDetails(err.Error()))
+		return
+	}
+	answer, err := h.service.AskSelfChange(c.Request.Context(), req.Question)
 	if err != nil {
 		h.fail(c, err)
 		return

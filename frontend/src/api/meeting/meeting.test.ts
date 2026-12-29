@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildCreatePayload, buildMessagePayload, streamUrl, isModelHomogeneous, isOpeningAnalyzing,
+  buildCreatePayload, buildMessagePayload, buildRequestArtifactPayload, filterBoundArtifactSkills,
+  streamUrl, isModelHomogeneous, isOpeningAnalyzing,
   artifactDownloadUrl, type CreateMeetingInput,
 } from './index';
 
@@ -74,4 +75,28 @@ test('streamUrl 指向会议室 SSE 端点', () => {
 
 test('artifactDownloadUrl 指向会议产物下载端点', () => {
   assert.equal(artifactDownloadUrl('room-1', 'art-9'), '/api/v1/meetings/room-1/artifacts/art-9/download');
+});
+
+test('buildRequestArtifactPayload 区分未指定技能与显式空选择', () => {
+  const legacy = buildRequestArtifactPayload('docx', '报告', '', 'ag1');
+  assert.equal('skill_names' in legacy, false);
+
+  const empty = buildRequestArtifactPayload('docx', '报告', '', 'ag1', []);
+  assert.deepEqual(empty.skill_names, []);
+
+  const picked = buildRequestArtifactPayload('docx', '报告', '要求', 'ag1', ['docx', 'pdf']);
+  assert.deepEqual(picked, {
+    kind_type: 'docx', title: '报告', requirement: '要求', agent_id: 'ag1', skill_names: ['docx', 'pdf'],
+  });
+});
+
+test('filterBoundArtifactSkills 只返回智能体绑定且沙箱可用的技能', () => {
+  const usable = [{ name: 'docx' }, { name: 'pdf' }, { name: 'pptx' }];
+  assert.deepEqual(
+    filterBoundArtifactSkills({ skills_selection_mode: 'selected', selected_skills: ['pdf', 'missing'] }, usable),
+    [{ label: 'pdf', value: 'pdf', description: undefined }],
+  );
+  assert.equal(filterBoundArtifactSkills({ skills_selection_mode: 'all' }, usable).length, 3);
+  assert.deepEqual(filterBoundArtifactSkills({ skills_selection_mode: 'none' }, usable), []);
+  assert.deepEqual(filterBoundArtifactSkills(undefined, usable), []);
 });

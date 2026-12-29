@@ -235,6 +235,47 @@ func TestBriefTriggerDebounces(t *testing.T) {
 	require.Equal(t, 1, fk.createCalls, "同项目窗口内的多次触发合并成一次")
 }
 
+// 隔离事项的范围简报：只留本事项自身行、置顶决策/风险与本事项自己的运行结论；
+// 兄弟事项、非置顶决策、其他事项的运行结论一律不进。简报本体 Render 仍是全量。
+func TestBriefForItemScopesToOwnContext(t *testing.T) {
+	db := newBriefTestDB(t)
+	svc := newTestBriefService(t, db, &fakeBriefKnowledge{})
+	ctx := context.Background()
+
+	p := seedNotesProject(t, db, 1, "")
+	items := repository.NewSopItemRepo(db)
+	other := &types.SopItem{TenantID: 1, ProjectID: p.ID, No: "KNOW-1", Title: "无关的兄弟事项"}
+	require.NoError(t, items.Create(ctx, other))
+	target := &types.SopItem{TenantID: 1, ProjectID: p.ID, No: "KNOW-2", Title: "独立事项"}
+	require.NoError(t, items.Create(ctx, target))
+
+	notes := repository.NewSopProjectNoteRepo(db)
+	for _, n := range []*types.SopProjectNote{
+		{TenantID: 1, ProjectID: p.ID, Kind: types.SopNoteKindDecision, Title: "全局置顶决策", Body: "全项目约束", Pinned: true},
+		{TenantID: 1, ProjectID: p.ID, Kind: types.SopNoteKindDecision, Title: "普通决策", Body: "其他事项的"},
+		{TenantID: 1, ProjectID: p.ID, Kind: types.SopNoteKindRisk, Title: "置顶风险", Body: "全项目风险", Pinned: true},
+		{TenantID: 1, ProjectID: p.ID, Kind: types.SopNoteKindRunSummary, Title: "运行结论：无关的兄弟事项", Body: "兄弟结论", ItemID: other.ID},
+		{TenantID: 1, ProjectID: p.ID, Kind: types.SopNoteKindRunSummary, Title: "运行结论：独立事项", Body: "自己的结论", ItemID: target.ID},
+	} {
+		require.NoError(t, notes.Create(ctx, n))
+	}
+
+	md, err := svc.ProjectBriefForItem(ctx, 1, p.ID, target.ID)
+	require.NoError(t, err)
+	require.Contains(t, md, "独立事项")
+	require.Contains(t, md, "全局置顶决策")
+	require.Contains(t, md, "置顶风险")
+	require.Contains(t, md, "自己的结论")
+	require.NotContains(t, md, "无关的兄弟事项")
+	require.NotContains(t, md, "普通决策")
+	require.NotContains(t, md, "兄弟结论")
+
+	full, err := svc.Render(ctx, 1, p.ID)
+	require.NoError(t, err)
+	require.Contains(t, full, "无关的兄弟事项", "简报本体保持项目全量视图")
+	require.Contains(t, full, "普通决策")
+}
+
 func itemListerOf(t *testing.T, db *gorm.DB) *ItemService {
 	t.Helper()
 	return NewItemService(

@@ -35,20 +35,25 @@
       </button>
     </div>
 
-    <!-- 推送 -->
-    <section v-if="activeCategory === 'push'" class="card">
-      <div class="card__head">
-        <h4>{{ $t('assistant.log.today') }}</h4>
-        <span class="card__hint">{{ $t('assistant.log.attempts', { n: pushes.length }) }}</span>
-      </div>
-      <div v-for="r in pushRows" :key="r.id" class="push-row">
-        <span class="push-row__dot" :class="`is-${r.outcome}`" />
-        <span class="push-row__text">{{ r.text }}</span>
-        <span class="pill" :class="pillClass(r.outcome)">{{ outcomeLabel(r.outcome) }}</span>
-        <span class="push-row__time">{{ r.time }}</span>
-      </div>
-      <p v-if="!pushRows.length" class="card__empty">{{ $t('assistant.overview.empty') }}</p>
-    </section>
+    <!-- 推送：按本地自然日分组（今天 / 昨天 / 更早），避免把 7 天记录都算进「今天」 -->
+    <template v-if="activeCategory === 'push'">
+      <section v-for="g in pushGroups" :key="g.key" class="card">
+        <div class="card__head">
+          <h4>{{ g.label }}</h4>
+          <span class="card__hint">{{ $t('assistant.log.attempts', { n: g.total }) }}</span>
+          <button v-if="g.canToggle" type="button" class="card__more" @click="togglePushGroup(g.key)">
+            {{ expandedGroups[g.key] ? $t('assistant.log.collapse') : $t('assistant.log.expand') }}
+          </button>
+        </div>
+        <div v-for="r in g.rows" :key="r.id" class="push-row">
+          <span class="push-row__dot" :class="`is-${r.outcome}`" />
+          <span class="push-row__text">{{ r.text }}</span>
+          <span class="pill" :class="pillClass(r.outcome)">{{ outcomeLabel(r.outcome) }}</span>
+          <span class="push-row__time">{{ r.time }}</span>
+        </div>
+        <p v-if="!g.rows.length" class="card__empty">{{ $t('assistant.overview.empty') }}</p>
+      </section>
+    </template>
 
     <!-- 待办候选 -->
     <section v-else-if="activeCategory === 'candidate'" class="card">
@@ -142,6 +147,18 @@
           </span>
           <span class="voice-row__snippet">{{ s.snippet || '—' }}</span>
         </span>
+        <!-- 删除按钮：阻止冒泡，避免触发整行打开详情 -->
+        <button
+          type="button"
+          class="voice-row__del"
+          :disabled="deletingVoiceIds.includes(s.id)"
+          :aria-label="$t('assistant.log.voiceDelete')"
+          :title="$t('assistant.log.voiceDelete')"
+          @click.stop="confirmDeleteVoice(s)"
+          @keydown.enter.stop
+        >
+          <t-icon name="delete" />
+        </button>
       </div>
       <p v-if="voiceLoaded && !voiceSessions.length" class="card__empty voice-empty">{{ $t('assistant.log.voiceEmpty') }}</p>
       <p v-else-if="!voiceLoaded" class="card__empty">{{ $t('assistant.overview.empty') }}</p>
@@ -193,6 +210,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import {
   listPushes,
   listCandidates,
@@ -205,7 +223,7 @@ import {
   type TodoUpdate,
   type SopRunBrief,
 } from '@/api/workbench-todo'
-import { listVoiceSessions, type VoiceSessionItem } from '@/api/assistant-voice'
+import { deleteVoiceSession, listVoiceSessions, type VoiceSessionItem } from '@/api/assistant-voice'
 import { getMessageList } from '@/api/chat'
 
 type Category = 'push' | 'candidate' | 'mirror' | 'update' | 'run'
@@ -243,6 +261,47 @@ async function loadVoiceSessions() {
 function switchRecordTab(tab: 'log' | 'voice') {
   recordTab.value = tab
   if (tab === 'voice') void loadVoiceSessions()
+}
+
+// 正在删除的语音记录 ID：防止同一条记录重复点击触发多次删除请求
+const deletingVoiceIds = ref<string[]>([])
+
+/** 删除语音对话记录：先二次确认，再调用会话删除接口并同步列表。 */
+function confirmDeleteVoice(s: VoiceSessionItem) {
+  if (deletingVoiceIds.value.includes(s.id)) return
+  const dialog = DialogPlugin.confirm({
+    header: t('assistant.log.voiceDeleteTitle'),
+    body: t('assistant.log.voiceDeleteBody', {
+      title: s.title || t('assistant.log.voiceUntitled'),
+    }),
+    theme: 'warning',
+    confirmBtn: { content: t('assistant.log.voiceDelete'), theme: 'danger' },
+    cancelBtn: t('assistant.log.voiceCancel'),
+    onConfirm: async () => {
+      dialog.destroy()
+      await removeVoiceSession(s)
+    },
+  })
+}
+
+async function removeVoiceSession(s: VoiceSessionItem) {
+  if (deletingVoiceIds.value.includes(s.id)) return
+  deletingVoiceIds.value = [...deletingVoiceIds.value, s.id]
+  try {
+    await deleteVoiceSession(s.id)
+    // 本地移除，记录数与列表即时更新，不整页刷新
+    voiceSessions.value = voiceSessions.value.filter((row) => row.id !== s.id)
+    // 正在查看的详情若被删除，一并关闭弹窗，避免停留在已删数据上
+    if (voiceDetailVisible.value && voiceDetailItem.value?.id === s.id) {
+      voiceDetailVisible.value = false
+      voiceDetailItem.value = null
+    }
+    MessagePlugin.success(t('assistant.log.voiceDeleteDone'))
+  } catch {
+    MessagePlugin.error(t('assistant.log.voiceDeleteFailed'))
+  } finally {
+    deletingVoiceIds.value = deletingVoiceIds.value.filter((id) => id !== s.id)
+  }
 }
 
 /** 时长展示：{m} 分 {ss} 秒 */
@@ -316,9 +375,60 @@ const categories = computed(() => {
   return rows.map((c) => ({ ...c, count: loadedCategories.value.has(c.key) ? c.count : null }))
 })
 
-const pushRows = computed(() =>
-  blockedOnly.value ? pushes.value.filter((r) => r.outcome !== 'sent') : pushes.value,
-)
+// ---- 推送分组：按浏览器本地自然日拆成 今天 / 昨天 / 更早 ----
+type PushGroupKey = 'today' | 'yesterday' | 'earlier'
+
+// 非「今天」分组默认只露出前几条，可展开查看全部（对齐原型：昨天折叠 2 条）
+const PUSH_GROUP_PREVIEW = 2
+const expandedGroups = ref<Record<PushGroupKey, boolean>>({ today: true, yesterday: false, earlier: false })
+
+function togglePushGroup(key: PushGroupKey) {
+  expandedGroups.value = { ...expandedGroups.value, [key]: !expandedGroups.value[key] }
+}
+
+/** 本地自然日 00:00 的时间戳（按浏览器时区，而非 UTC） */
+function startOfLocalDay(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+}
+
+const pushGroups = computed(() => {
+  const now = new Date()
+  const todayStart = startOfLocalDay(now)
+  const yesterdayStart = startOfLocalDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
+  const buckets: Record<PushGroupKey, PushLogEntry[]> = { today: [], yesterday: [], earlier: [] }
+  const totals: Record<PushGroupKey, number> = { today: 0, yesterday: 0, earlier: 0 }
+  for (const r of pushes.value) {
+    const ts = new Date(r.created_at).getTime()
+    // 时间无法解析的归入「更早」，绝不误算进今天
+    const key: PushGroupKey =
+      Number.isNaN(ts) || ts < yesterdayStart ? 'earlier' : ts < todayStart ? 'yesterday' : 'today'
+    totals[key] += 1
+    if (!blockedOnly.value || r.outcome !== 'sent') buckets[key].push(r)
+  }
+  const defs: { key: PushGroupKey; label: string }[] = [
+    { key: 'today', label: t('assistant.log.today') },
+    { key: 'yesterday', label: t('assistant.log.yesterday') },
+    { key: 'earlier', label: t('assistant.log.earlier') },
+  ]
+  return defs
+    // 昨天 / 更早为空时不渲染空卡片；今天始终保留，明确展示「今天 0 次尝试」
+    .filter((d) => d.key === 'today' || totals[d.key] > 0)
+    .map((d) => {
+      const all = buckets[d.key].map((r) => ({
+        ...r,
+        // 更早的记录补上日期，避免只看到时分而误判成今天
+        time: d.key === 'earlier' ? fmtDate(r.created_at) : fmtTime(r.created_at),
+      }))
+      const collapsible = d.key !== 'today'
+      const expanded = expandedGroups.value[d.key]
+      return {
+        ...d,
+        total: totals[d.key],
+        rows: collapsible && !expanded ? all.slice(0, PUSH_GROUP_PREVIEW) : all,
+        canToggle: collapsible && all.length > PUSH_GROUP_PREVIEW,
+      }
+    })
+})
 
 function fmtTime(iso: string): string {
   if (!iso) return ''
@@ -350,6 +460,7 @@ function outcomeLabel(outcome: string): string {
     case 'unbound': return t('assistant.log.outcomeUnbound')
     case 'no_channel': return t('assistant.log.outcomeNoChannel')
     case 'token_expired': return t('assistant.log.outcomeExpired')
+    case 'session_expired': return t('assistant.log.outcomeSessionExpired')
     default: return outcome
   }
 }
@@ -419,7 +530,7 @@ function openRun(id: string) {
 function pillClass(outcome: string): string {
   if (outcome === 'sent') return 'pill--ok'
   if (outcome === 'quiet_hours') return 'pill--danger'
-  if (outcome === 'daily_limit') return 'pill--warn'
+  if (outcome === 'daily_limit' || outcome === 'session_expired') return 'pill--warn'
   return ''
 }
 
@@ -429,7 +540,8 @@ async function loadCategory(cat: Category) {
   try {
     if (cat === 'push') {
       const res = await listPushes(7)
-      pushes.value = res.items.map((r) => ({ ...r, time: r.time || fmtTime(r.created_at) }))
+      // 展示时间在分组时按组计算（今天/昨天只显示时分，更早补日期），这里保留原始条目
+      pushes.value = res.items
     } else if (cat === 'candidate') {
       const res = await listCandidates()
       candidates.value = res.items
@@ -519,6 +631,18 @@ onMounted(() => {
 
   &__hint { font-size: 11px; color: var(--td-text-color-placeholder); }
   &__empty { margin: 8px 0; font-size: 12px; color: var(--td-text-color-placeholder); }
+
+  &__more {
+    margin-left: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-size: 11px;
+    color: var(--td-text-color-placeholder);
+    cursor: pointer;
+
+    &:hover { color: var(--td-brand-color); }
+  }
 }
 
 .push-row {
@@ -819,6 +943,38 @@ onMounted(() => {
   font-family: var(--sop-mono);
   font-size: var(--app-text-xs);
   color: var(--sop-muted);
+}
+
+.voice-row__del {
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--app-radius-pill);
+  background: transparent;
+  color: var(--sop-muted);
+  cursor: pointer;
+  transition: color var(--app-motion-base), background var(--app-motion-base);
+
+  &:hover {
+    background: var(--td-error-color-1);
+    color: var(--td-error-color);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--sop-moss);
+    outline-offset: -2px;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
 }
 
 .voice-row__snippet {

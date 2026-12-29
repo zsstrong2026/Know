@@ -27,6 +27,11 @@ const (
 	InsightSelfStatusGenerating = "generating"
 	InsightSelfStatusReady      = "ready"
 	InsightSelfStatusFailed     = "failed"
+
+	// InsightSelfVersionLimit 是每个用户保留的自我洞悉历史版本上限，超出后淘汰最早版本。
+	InsightSelfVersionLimit = 20
+	// InsightSelfChangeMinVersions 是「我的改变」解锁与生成所需的最少版本数。
+	InsightSelfChangeMinVersions = 3
 )
 
 // 洞察执行口径。数值与接口文档一致，避免服务层各处写魔法数字。
@@ -154,7 +159,8 @@ type InsightReport struct {
 // TableName 固定表名。
 func (InsightReport) TableName() string { return "insight_reports" }
 
-// InsightSelf 是用户的自我洞悉快照，同一用户唯一。
+// InsightSelf 是用户的自我洞悉当前状态与最新内容指针，同一用户唯一。
+// 历史快照存放在 insight_self_versions；这里只保留最近一次生成任务的状态。
 type InsightSelf struct {
 	ID          string    `json:"id"           gorm:"type:varchar(36);primaryKey"`
 	TenantID    uint64    `json:"-"            gorm:"column:tenant_id"`
@@ -163,12 +169,94 @@ type InsightSelf struct {
 	ContentJSON JSON      `json:"-"            gorm:"column:content_json;type:json"`
 	Error       string    `json:"error"        gorm:"type:text"`
 	ModelID     string    `json:"model_id"     gorm:"column:model_id;type:varchar(64)"`
+	VersionSeq  int       `json:"version_seq"  gorm:"column:version_seq"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // TableName 固定表名。
 func (InsightSelf) TableName() string { return "insight_self" }
+
+// InsightSelfVersion 是一次成功生成保存的不可变快照。
+type InsightSelfVersion struct {
+	ID          string    `json:"id"           gorm:"type:varchar(36);primaryKey"`
+	TenantID    uint64    `json:"-"            gorm:"column:tenant_id"`
+	OwnerID     string    `json:"-"            gorm:"column:owner_id"`
+	VersionNo   int       `json:"version_no"   gorm:"column:version_no"`
+	ContentJSON JSON      `json:"-"            gorm:"column:content_json;type:json"`
+	MetaJSON    JSON      `json:"-"            gorm:"column:meta_json;type:json"`
+	ModelID     string    `json:"model_id"     gorm:"column:model_id;type:varchar(64)"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// TableName 固定表名。
+func (InsightSelfVersion) TableName() string { return "insight_self_versions" }
+
+// InsightSelfThemeCount 是某版综合时单个内置主题的报告份数。
+type InsightSelfThemeCount struct {
+	Name    string `json:"name"`
+	Reports int    `json:"reports"`
+}
+
+// InsightSelfLayerCoverage 是某一层的维度覆盖情况（有证据维度数 / 总维度数）。
+type InsightSelfLayerCoverage struct {
+	No        int    `json:"no"`
+	Name      string `json:"name"`
+	Evidenced int    `json:"evidenced"`
+	Total     int    `json:"total"`
+}
+
+// InsightSelfReportDigest 是版本生成时引用的主题报告结论摘要。
+type InsightSelfReportDigest struct {
+	ThemeName    string `json:"theme_name"`
+	Title        string `json:"title"`
+	CoverageNote string `json:"coverage_note"`
+	Conclusion   string `json:"conclusion"`
+}
+
+// InsightSelfVersionMeta 是随快照保存的摘要元信息，列表与卡片无需解析完整正文。
+type InsightSelfVersionMeta struct {
+	Reports       int                        `json:"reports"`
+	Docs          int                        `json:"docs"`
+	Themes        []InsightSelfThemeCount    `json:"themes"`
+	Digests       []InsightSelfReportDigest  `json:"digests"`
+	GateCompleted int                        `json:"gate_completed"`
+	GateRequired  int                        `json:"gate_required"`
+	Evidenced     int                        `json:"evidenced"`
+	Total         int                        `json:"total"`
+	Layers        []InsightSelfLayerCoverage `json:"layers"`
+	Portrait      string                     `json:"portrait"`
+	Delta         string                     `json:"delta"`
+	Changed       bool                       `json:"changed"`
+	Baseline      bool                       `json:"baseline"`
+}
+
+// InsightSelfVersionSummary 是历史版本列表/卡片展示所需的信息。
+type InsightSelfVersionSummary struct {
+	ID            string                     `json:"id"`
+	VersionNo     int                        `json:"version_no"`
+	CreatedAt     time.Time                  `json:"created_at"`
+	ModelID       string                     `json:"model_id"`
+	Reports       int                        `json:"reports"`
+	Docs          int                        `json:"docs"`
+	Themes        []InsightSelfThemeCount    `json:"themes"`
+	GateCompleted int                        `json:"gate_completed"`
+	GateRequired  int                        `json:"gate_required"`
+	Evidenced     int                        `json:"evidenced"`
+	Total         int                        `json:"total"`
+	Layers        []InsightSelfLayerCoverage `json:"layers"`
+	Portrait      string                     `json:"portrait"`
+	Delta         string                     `json:"delta"`
+	Changed       bool                       `json:"changed"`
+	Baseline      bool                       `json:"baseline"`
+	Latest        bool                       `json:"latest"`
+}
+
+// InsightSelfVersionDetail 是单个历史版本的完整内容。
+type InsightSelfVersionDetail struct {
+	InsightSelfVersionSummary
+	Content JSON `json:"content"`
+}
 
 // InsightThemeView 是主题列表/详情的对外结构，附带派生的报告计数与运行状态。
 type InsightThemeView struct {
@@ -319,14 +407,15 @@ type InsightReportMessageList struct {
 	Items []*InsightReportMessage `json:"items"`
 }
 
-// InsightSelfMessage 是自我洞悉说明书内追问的一条会话消息。
+// InsightSelfMessage 是某一版自我洞悉说明书内追问的一条会话消息。
 //
-// 自我洞悉是“一人一份、覆盖更新”的快照，所以归属直接用 tenant + owner，
-// 不挂 self_id；重新生成时旧会话由服务层一并清空，避免追问残留旧结论。
+// 归属 tenant + owner，并挂到具体版本 version_id：不同版本的追问互相隔离，
+// 删除版本时同步删除它的追问记录。
 type InsightSelfMessage struct {
 	ID        string    `json:"id"         gorm:"type:varchar(36);primaryKey"`
 	TenantID  uint64    `json:"-"          gorm:"column:tenant_id"`
 	OwnerID   string    `json:"-"          gorm:"column:owner_id"`
+	VersionID string    `json:"version_id" gorm:"column:version_id;type:varchar(36)"`
 	Role      string    `json:"role"       gorm:"type:varchar(16)"`
 	Content   string    `json:"content"    gorm:"type:text"`
 	CreatedAt time.Time `json:"created_at"`
@@ -352,14 +441,69 @@ type InsightSelfGate struct {
 	Missing   []string `json:"missing"`
 }
 
-// InsightSelfView 是 GET /self 的响应体。
+// InsightSelfView 是 GET /self 的响应体：门槛、最近一次生成状态与历史版本列表。
 type InsightSelfView struct {
-	Gate      InsightSelfGate `json:"gate"`
-	Status    string          `json:"status"`
-	UpdatedAt *time.Time      `json:"updated_at"`
-	Error     string          `json:"error"`
-	ModelID   string          `json:"model_id"`
-	Content   JSON            `json:"content"`
+	Gate          InsightSelfGate              `json:"gate"`
+	Status        string                       `json:"status"`
+	UpdatedAt     *time.Time                   `json:"updated_at"`
+	Error         string                       `json:"error"`
+	ModelID       string                       `json:"model_id"`
+	Versions      []*InsightSelfVersionSummary `json:"versions"`
+	VersionCount  int                          `json:"version_count"`
+	NextVersionNo int                          `json:"next_version_no"`
+}
+
+// InsightSelfChange 是「我的改变」最新一份分析，每人唯一，重新分析覆盖。
+type InsightSelfChange struct {
+	ID           string    `json:"id"            gorm:"type:varchar(36);primaryKey"`
+	TenantID     uint64    `json:"-"             gorm:"column:tenant_id"`
+	OwnerID      string    `json:"-"             gorm:"column:owner_id"`
+	Status       string    `json:"status"        gorm:"type:varchar(24)"`
+	ContentJSON  JSON      `json:"-"             gorm:"column:content_json;type:json"`
+	ModelID      string    `json:"model_id"      gorm:"column:model_id;type:varchar(64)"`
+	VersionsJSON JSON      `json:"-"             gorm:"column:versions_json;type:json"`
+	Error        string    `json:"error"         gorm:"type:text"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// TableName 固定表名。
+func (InsightSelfChange) TableName() string { return "insight_self_change" }
+
+// InsightSelfChangeMessage 是「我的改变」分析报告内追问的一条会话消息。
+type InsightSelfChangeMessage struct {
+	ID        string    `json:"id"         gorm:"type:varchar(36);primaryKey"`
+	TenantID  uint64    `json:"-"          gorm:"column:tenant_id"`
+	OwnerID   string    `json:"-"          gorm:"column:owner_id"`
+	Role      string    `json:"role"       gorm:"type:varchar(16)"`
+	Content   string    `json:"content"    gorm:"type:text"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// TableName 固定表名。
+func (InsightSelfChangeMessage) TableName() string { return "insight_self_change_messages" }
+
+// GenerateInsightSelfChangeRequest 是生成「我的改变」分析的请求体。
+type GenerateInsightSelfChangeRequest struct {
+	VersionIDs []string `json:"version_ids"`
+}
+
+// InsightSelfChangeView 是 GET /self/change 的响应体。
+type InsightSelfChangeView struct {
+	Status      string                       `json:"status"`
+	Content     JSON                         `json:"content"`
+	ModelID     string                       `json:"model_id"`
+	VersionNos  []int                        `json:"version_nos"`
+	Versions    []*InsightSelfVersionSummary `json:"versions"`
+	Error       string                       `json:"error"`
+	CreatedAt   *time.Time                   `json:"created_at"`
+	UpdatedAt   *time.Time                   `json:"updated_at"`
+	MinVersions int                          `json:"min_versions"`
+}
+
+// InsightSelfChangeMessageList 是「我的改变」追问消息列表响应。
+type InsightSelfChangeMessageList struct {
+	Items []*InsightSelfChangeMessage `json:"items"`
 }
 
 // InsightPrivacy 是洞察导出层的脱敏设置。

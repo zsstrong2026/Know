@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/agent/skills"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -67,6 +69,27 @@ func TestBuildSkillMarkdownIsValidSkill(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "compile-abc12345", parsed.Name)
 	require.Contains(t, parsed.Description, "设备本体")
+}
+
+func TestCompileSkillName(t *testing.T) {
+	asset := &types.CompileAsset{ID: "2d5f47a1-9c3e-4b2a-8f10-1e2d3c4b5a6f", Name: "本体 Schema · 国际标准属性"}
+	name := compileSkillName(asset)
+	require.Equal(t, "compile-本体-schema-国际标准属性-2d5f47", name)
+	// 生成的名称需能通过 Skill 校验
+	md := buildSkillMarkdown(name, asset, 1, 0)
+	parsed, err := skills.ParseSkillFile(md)
+	require.NoError(t, err)
+	require.Equal(t, name, parsed.Name)
+
+	// 命中保留词或资产名为空时退回短码命名
+	require.Equal(t, "compile-2d5f47", compileSkillName(&types.CompileAsset{ID: asset.ID, Name: "Claude 助手"}))
+	require.Equal(t, "compile-2d5f47", compileSkillName(&types.CompileAsset{ID: asset.ID}))
+
+	// 超长资产名截断后仍需满足 Skill 名称长度上限
+	long := compileSkillName(&types.CompileAsset{ID: asset.ID, Name: strings.Repeat("超长名称", 20)})
+	require.LessOrEqual(t, utf8.RuneCountInString(long), skills.MaxNameLength)
+	require.True(t, strings.HasPrefix(long, "compile-超长名称"))
+	require.True(t, strings.HasSuffix(long, "-2d5f47"))
 }
 
 func TestValidateExtractionResultQualityFlags(t *testing.T) {

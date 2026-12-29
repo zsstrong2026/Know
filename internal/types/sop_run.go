@@ -128,7 +128,10 @@ type SopRun struct {
 	Input            map[string]any         `gorm:"serializer:json" json:"input"`
 	HumanContext     []SopHumanContextEntry `gorm:"serializer:json" json:"human_context"`
 	// ProjectContext 本次运行注入任务书的「项目现状」文本（T64 写入）。
-	ProjectContext  string     `gorm:"type:text" json:"project_context"`
+	ProjectContext string `gorm:"type:text" json:"project_context"`
+	// ContextIsolated 创建运行时从事项冻结的「独立事项」快照：同一 run 所有节点
+	// 按此判定是否裁剪项目上下文，事后改事项开关只影响下次运行。
+	ContextIsolated bool       `gorm:"not null;default:false" json:"context_isolated"`
 	WorkspaceDir    string     `gorm:"type:varchar(500)" json:"workspace_dir"`
 	LeaseUntil      *time.Time `json:"lease_until"`
 	HeartbeatAt     *time.Time `json:"heartbeat_at"`

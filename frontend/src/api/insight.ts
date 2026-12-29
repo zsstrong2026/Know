@@ -189,13 +189,146 @@ export interface InsightSelfContent {
   next: { title: string; text: string }[]
 }
 
+/** 某一版综合时单个内置主题的报告份数。 */
+export interface InsightSelfThemeCount {
+  name: string
+  reports: number
+}
+
+/** 某一层的维度覆盖情况。 */
+export interface InsightSelfLayerCoverage {
+  no: number
+  name: string
+  evidenced: number
+  total: number
+}
+
+/** 自我洞悉历史版本摘要（列表卡片用）。 */
+export interface InsightSelfVersionSummary {
+  id: string
+  version_no: number
+  created_at: string
+  model_id: string
+  reports: number
+  docs: number
+  themes: InsightSelfThemeCount[]
+  gate_completed: number
+  gate_required: number
+  evidenced: number
+  total: number
+  layers: InsightSelfLayerCoverage[]
+  portrait: string
+  delta: string
+  changed: boolean
+  baseline: boolean
+  latest: boolean
+}
+
+/** 单个历史版本详情（含完整说明书正文）。 */
+export interface InsightSelfVersionDetail extends InsightSelfVersionSummary {
+  content: InsightSelfContent
+}
+
 export interface InsightSelf {
   gate: InsightSelfGate
   status: 'idle' | 'generating' | 'ready' | 'failed'
   updated_at: string | null
   error: string
   model_id: string
-  content: InsightSelfContent | null
+  versions: InsightSelfVersionSummary[]
+  version_count: number
+  /** 下一份新版本将使用的版本号（删除旧版后也不复用）。 */
+  next_version_no: number
+}
+
+/* ================= 我的改变（最新一份个人变化分析） ================= */
+
+export interface InsightSelfChangeTimelineItem {
+  version_no: number
+  stage: string
+  note: string
+}
+
+export interface InsightSelfChangeTheme {
+  title: string
+  tag: string
+  opening: string
+  past: string
+  turning: string
+  now: string
+  tension: string
+  refs: string
+}
+
+export interface InsightSelfChangeNote {
+  title: string
+  text: string
+}
+
+export interface InsightSelfChangeVersionRef {
+  version_no: number
+  created_at: string
+  model_id: string
+  evidenced: number
+  total: number
+  docs: number
+  reports: number
+}
+
+export interface InsightSelfChangeMatrixDim {
+  name: string
+  cells: string[]
+  change: string
+  change_kind: string
+}
+
+export interface InsightSelfChangeMatrixLayer {
+  no: number
+  name: string
+  evidenced_from: number
+  evidenced_to: number
+  total: number
+  dims: InsightSelfChangeMatrixDim[]
+}
+
+export interface InsightSelfChangeStructure {
+  versions: InsightSelfChangeVersionRef[]
+  layers: InsightSelfChangeMatrixLayer[]
+  new_count: number
+  loosening_count: number
+  steady_count: number
+  total_dims: number
+}
+
+export interface InsightSelfChangeContent {
+  summary: string
+  timeline: InsightSelfChangeTimelineItem[]
+  themes: InsightSelfChangeTheme[]
+  loosening: InsightSelfChangeNote[]
+  stable: InsightSelfChangeNote[]
+  origins: string[]
+  next: InsightSelfChangeNote[]
+  structure: InsightSelfChangeStructure
+}
+
+export interface InsightSelfChange {
+  status: 'idle' | 'generating' | 'ready' | 'failed'
+  content: InsightSelfChangeContent | null
+  model_id: string
+  version_nos: number[]
+  versions: InsightSelfVersionSummary[]
+  error: string
+  created_at: string | null
+  updated_at: string | null
+  min_versions: number
+}
+
+/** 「我的改变」追问的一条会话消息。 */
+export interface InsightSelfChangeMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  created_at: string
 }
 
 /** 导出层脱敏设置；只作用于复制 / 导出 / 存为文档。 */
@@ -345,6 +478,57 @@ export function generateInsightSelf(): Promise<void> {
   return post<{ success: boolean }>(`${BASE}/self/generate`).then(() => undefined)
 }
 
+export function getInsightSelfVersion(id: string): Promise<InsightSelfVersionDetail> {
+  return get<{ success: boolean; data: InsightSelfVersionDetail }>(
+    `${BASE}/self/versions/${id}`,
+  ).then((r) => r.data)
+}
+
+/** 删除单个历史版本及其追问记录；不影响其他版本编号。 */
+export function deleteInsightSelfVersion(id: string): Promise<void> {
+  return del<{ success: boolean }>(`${BASE}/self/versions/${id}`).then(() => undefined)
+}
+
+export function listInsightSelfMessages(versionId: string): Promise<InsightSelfMessage[]> {
+  return get<{ success: boolean; data: { items: InsightSelfMessage[] } }>(
+    `${BASE}/self/versions/${versionId}/messages`,
+  ).then((r) => r.data.items ?? [])
+}
+
+/** 自我洞悉追问：服务端只使用这一版说明书与它引用的报告摘要作答。 */
+export function askInsightSelf(versionId: string, question: string): Promise<string> {
+  return post<{ success: boolean; data: { answer: string } }>(
+    `${BASE}/self/versions/${versionId}/ask`,
+    { question },
+  ).then((r) => r.data.answer)
+}
+
+export function getInsightSelfChange(): Promise<InsightSelfChange> {
+  return get<{ success: boolean; data: InsightSelfChange }>(`${BASE}/self/change`).then(
+    (r) => r.data,
+  )
+}
+
+/** 生成「我的改变」：覆盖上一份分析与追问记录，异步生成需轮询 getInsightSelfChange。 */
+export function generateInsightSelfChange(versionIds: string[]): Promise<void> {
+  return post<{ success: boolean }>(`${BASE}/self/change/generate`, {
+    version_ids: versionIds,
+  }).then(() => undefined)
+}
+
+export function listInsightSelfChangeMessages(): Promise<InsightSelfChangeMessage[]> {
+  return get<{ success: boolean; data: { items: InsightSelfChangeMessage[] } }>(
+    `${BASE}/self/change/messages`,
+  ).then((r) => r.data.items ?? [])
+}
+
+/** 变化分析追问：服务端只使用本次分析报告与它引用的版本说明书作答。 */
+export function askInsightSelfChange(question: string): Promise<string> {
+  return post<{ success: boolean; data: { answer: string } }>(`${BASE}/self/change/ask`, {
+    question,
+  }).then((r) => r.data.answer)
+}
+
 export function getInsightPrivacy(): Promise<InsightPrivacy> {
   return get<{ success: boolean; data: InsightPrivacy }>(`${BASE}/privacy`).then((r) => r.data)
 }
@@ -353,19 +537,6 @@ export function updateInsightPrivacy(payload: InsightPrivacy): Promise<InsightPr
   return put<{ success: boolean; data: InsightPrivacy }>(`${BASE}/privacy`, payload).then(
     (r) => r.data,
   )
-}
-
-export function listInsightSelfMessages(): Promise<InsightSelfMessage[]> {
-  return get<{ success: boolean; data: { items: InsightSelfMessage[] } }>(
-    `${BASE}/self/messages`,
-  ).then((r) => r.data.items ?? [])
-}
-
-/** 自我洞悉追问：服务端只使用当前说明书与主题报告摘要作答。 */
-export function askInsightSelf(question: string): Promise<string> {
-  return post<{ success: boolean; data: { answer: string } }>(`${BASE}/self/ask`, {
-    question,
-  }).then((r) => r.data.answer)
 }
 
 /* ================= 个性探索 ================= */

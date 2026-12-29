@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cleanVoiceReply, splitReplySentences } from './voiceReply'
+import { cleanVoiceReply, findLeadingClauseEnd, splitReplySentences } from './voiceReply'
 
 test('cleanVoiceReply strips tool-result fragments, literal \\n and markdown', () => {
   const raw =
@@ -29,4 +29,19 @@ test('cleanVoiceReply drops dangling punctuation after removing a link', () => {
   const cleaned = cleanVoiceReply('详见：https://example.com/a。今天晴。')
   assert.ok(!cleaned.includes('http'))
   assert.ok(!cleaned.includes('：。'))
+})
+
+test('findLeadingClauseEnd picks the first natural pause before any sentence end', () => {
+  // 首个逗号：切点包含逗号
+  assert.equal(findLeadingClauseEnd('济南今天晴，-9℃到0℃'), '济南今天晴，'.length)
+  // 逗号前片段太短（如「嗯，」）跳过，继续找下一个停顿
+  assert.equal(findLeadingClauseEnd('嗯，好的，我来看看'), '嗯，好的，'.length)
+  // 分号/冒号同样可作为停顿
+  assert.equal(findLeadingClauseEnd('有两个原因：一是天气'), '有两个原因：'.length)
+  // 先遇到句末标点：不提前切分
+  assert.equal(findLeadingClauseEnd('可以。今天晴，'), 0)
+  // 没有任何停顿：返回 0
+  assert.equal(findLeadingClauseEnd('我先看一下情况'), 0)
+  // 前面还有太短的停顿且后面没有更长片段：返回 0
+  assert.equal(findLeadingClauseEnd('嗯，好'), 0)
 })

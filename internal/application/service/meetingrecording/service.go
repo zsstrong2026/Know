@@ -59,6 +59,8 @@ type Service struct {
 	cfg     config.MeetingRecordingConfig
 	itemAPI ItemGuard
 	sidecar SidecarStarter
+	// hostASR 启停宿主机上的对话语音输入 ASR（SenseVoiceASR），可为 nil。
+	hostASR HostASRStarter
 
 	// 一键安装（asr_status.go）的进度状态：由后台 goroutine 写入、
 	// asr-status 接口读取，必须走 installMu。

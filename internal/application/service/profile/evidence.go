@@ -158,6 +158,14 @@ func memoryRelevantToFacet(spec types.ProfileFacetSpec, m MemoryRef) bool {
 		return m.Kind == types.MemoryKindTask || m.Kind == types.MemoryKindFact
 	case "persona.personality":
 		return m.Kind == types.MemoryKindProfile
+	case "persona.interests":
+		// 兴趣与生活：生活类记忆多为 profile/preference/fact/interest 四种形态
+		switch m.Kind {
+		case types.MemoryKindProfile, types.MemoryKindPreference, types.MemoryKindFact, types.MemoryKindInterest:
+			return true
+		default:
+			return false
+		}
 	case "relation.collaborators":
 		return m.Kind == types.MemoryKindFact
 	case "focus.current", "focus.long_term":

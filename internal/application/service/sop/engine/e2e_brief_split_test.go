@@ -204,10 +204,18 @@ func (env *briefEnv) createRun(t *testing.T, itemID string) *types.SopRun {
 	ctx := context.Background()
 	rev, err := env.Engine.Deps().Templates.GetRevision(ctx, 1, env.Tpl.PublishedRevisionID)
 	require.NoError(t, err)
+	// 模拟 RunService.Create 创建运行时从事项冻结的独立开关（Q8）。
+	isolated := false
+	if itemID != "" {
+		if it, ierr := env.Items.Get(ctx, 1, itemID); ierr == nil {
+			isolated = it.ContextIsolated
+		}
+	}
 	run := &types.SopRun{
 		TenantID: 1, ProjectID: env.Project.ID, TemplateID: env.Tpl.ID, RevisionID: rev.ID,
 		WorkflowSnapshot: rev.Definition, Status: types.SopRunQueued,
 		TriggerKind: types.SopRunTriggerManual, Input: map[string]any{}, ItemID: itemID,
+		ContextIsolated: isolated,
 	}
 	require.NoError(t, env.Engine.Deps().Runs.CreateRun(ctx, run))
 	return run
@@ -296,6 +304,69 @@ func TestSharedContextFlowsToNodesAndBriefToKB(t *testing.T) {
 	require.NoError(t, env.Brief.EnsureInitial(ctx, 1, env.Project.ID))
 	require.Equal(t, 1, env.KB.updateCalls)
 	require.Equal(t, 1, env.KB.createCalls, "简报永远只有一份文档")
+}
+
+// TestIsolatedItemGetsScopedContext 覆盖「独立事项」主线（Q1b/Q3/Q4a/Q8/Q10）：
+// 任务书与物化简报都只带项目概况、置顶决策/风险与本事项自身内容；
+// 兄弟事项的标题/进度/运行结论、非置顶决策不进；运行中改开关仍按创建时快照走。
+func TestIsolatedItemGetsScopedContext(t *testing.T) {
+	env := newBriefEnv(t)
+	ctx := context.Background()
+
+	other, err := env.Items.Create(ctx, 1, "u1", env.Project.ID, sop.CreateItemInput{Title: "无关的兄弟事项"})
+	require.NoError(t, err)
+	for _, to := range []string{types.SopItemStatusTodo, types.SopItemStatusInProgress} {
+		require.NoError(t, env.Items.UpdateStatus(ctx, 1, other.ID, to))
+	}
+	target, err := env.Items.Create(ctx, 1, "u1", env.Project.ID, sop.CreateItemInput{
+		Title: "独立执行的事项", ContextIsolated: true,
+	})
+	require.NoError(t, err)
+	require.True(t, target.ContextIsolated, "新建时开关要落库")
+	for _, to := range []string{types.SopItemStatusTodo, types.SopItemStatusInProgress} {
+		require.NoError(t, env.Items.UpdateStatus(ctx, 1, target.ID, to))
+	}
+
+	// 黑板：置顶决策 + 非置顶决策 + 兄弟事项运行结论 + 自己的历史运行结论
+	for _, n := range []*types.SopProjectNote{
+		{ProjectID: env.Project.ID, Kind: types.SopNoteKindDecision, Title: "全局置顶决策", Body: "所有人都要遵守", Pinned: true},
+		{ProjectID: env.Project.ID, Kind: types.SopNoteKindDecision, Title: "普通决策", Body: "只属于兄弟事项"},
+		{ProjectID: env.Project.ID, Kind: types.SopNoteKindRunSummary, Title: "运行结论：无关的兄弟事项", Body: "兄弟事项的结论", ItemID: other.ID},
+		{ProjectID: env.Project.ID, Kind: types.SopNoteKindRunSummary, Title: "运行结论：独立执行的事项", Body: "自己的历史结论", ItemID: target.ID},
+	} {
+		require.NoError(t, env.Notes.Create(ctx, 1, "u1", n))
+	}
+
+	run := env.createRun(t, target.ID)
+	// Q8 冻结：run 创建后把事项关回共享，本轮仍按创建时快照走裁剪口径。
+	off := false
+	_, err = env.Items.Update(ctx, 1, "u1", target.ID, sop.UpdateItemInput{ContextIsolated: &off})
+	require.NoError(t, err)
+	require.NoError(t, env.Engine.Start(ctx))
+	defer func() { _ = env.Engine.Stop(ctx) }()
+	require.Eventually(t, func() bool { return env.runStatus(t, run.ID) == types.SopRunSucceeded },
+		20*time.Second, 200*time.Millisecond)
+
+	joined := strings.Join(env.Agent.prompts, "\n----\n")
+	require.Contains(t, joined, "全局置顶决策", "置顶决策是全项目约束，仍要注入")
+	require.NotContains(t, joined, "无关的兄弟事项", "兄弟事项标题不得进入独立事项任务书")
+	require.NotContains(t, joined, "普通决策", "非置顶决策不进隔离任务书")
+	require.NotContains(t, joined, "兄弟事项的结论", "其他事项运行结论不得进入")
+	require.NotContains(t, joined, "兄弟事项进度", "隔离时不出兄弟事项进度段")
+
+	got, err := env.Engine.Deps().Runs.GetRun(ctx, 1, run.ID)
+	require.NoError(t, err)
+	briefFile := filepath.Join(got.WorkspaceDir, "inputs", "project-brief.md")
+	raw, err := os.ReadFile(briefFile)
+	require.NoError(t, err)
+	scoped := string(raw)
+	require.Contains(t, scoped, "独立执行的事项")
+	require.Contains(t, scoped, "全局置顶决策")
+	require.Contains(t, scoped, "自己的历史结论", "本事项自己的运行结论保留")
+	require.NotContains(t, scoped, "无关的兄弟事项")
+	require.NotContains(t, scoped, "普通决策")
+	require.NotContains(t, scoped, "兄弟事项的结论")
+	require.NotContains(t, got.ProjectContext, "无关的兄弟事项", "运行详情回写的项目现状也应是裁剪版")
 }
 
 // TestSplitThreeChildrenEachRunIndependently 覆盖 spec §16.24 拆分主线：

@@ -128,9 +128,11 @@ export interface PushLogEntry {
 }
 
 export async function listPushes(days = 7): Promise<{ items: PushLogEntry[] }> {
-  const res = await get<{ items: PushLogEntry[] }>(`${BASE}/pushes?days=${days}`)
-  const items = (res as any)?.items ?? []
-  return { items }
+  // 接口返回 { success, data: { items } }，需先取 data 再取 items（直接取 res.items 永远为空）
+  const res = await get<{ success: boolean; data: { items: PushLogEntry[] } }>(
+    `${BASE}/pushes?days=${days}`,
+  )
+  return { items: res?.data?.items ?? [] }
 }
 
 /** 本人全部提醒镜像（不限状态，最新优先），记录页用。 */

@@ -59,18 +59,44 @@ type InsightRepository interface {
 	) error
 	DeleteReportMessages(ctx context.Context, tenantID uint64, ownerID, reportID string) error
 
-	// 自我洞悉
+	// 自我洞悉当前状态
 	GetSelf(ctx context.Context, tenantID uint64, ownerID string) (*types.InsightSelf, error)
 	SaveSelf(ctx context.Context, tenantID uint64, ownerID string, self *types.InsightSelf) error
 
-	// 自我洞悉追问会话
-	ListSelfMessages(
-		ctx context.Context, tenantID uint64, ownerID string, limit int,
+	// 自我洞悉历史版本（不可变快照）
+	ListSelfVersions(ctx context.Context, tenantID uint64, ownerID string) ([]*types.InsightSelfVersion, error)
+	CountSelfVersions(ctx context.Context, tenantID uint64, ownerID string) (int64, error)
+	GetSelfVersion(ctx context.Context, tenantID uint64, ownerID, id string) (*types.InsightSelfVersion, error)
+	GetSelfVersionByNo(
+		ctx context.Context, tenantID uint64, ownerID string, versionNo int,
+	) (*types.InsightSelfVersion, error)
+	LatestSelfVersion(ctx context.Context, tenantID uint64, ownerID string) (*types.InsightSelfVersion, error)
+	CreateSelfVersion(ctx context.Context, tenantID uint64, ownerID string, version *types.InsightSelfVersion) error
+	DeleteSelfVersion(ctx context.Context, tenantID uint64, ownerID, id string) error
+	// PruneSelfVersions 只保留最近 keep 个版本，淘汰更早的版本及其追问记录。
+	PruneSelfVersions(ctx context.Context, tenantID uint64, ownerID string, keep int) error
+
+	// 自我洞悉追问会话（按版本隔离）
+	ListSelfMessagesByVersion(
+		ctx context.Context, tenantID uint64, ownerID, versionID string, limit int,
 	) ([]*types.InsightSelfMessage, error)
 	CreateSelfMessage(
 		ctx context.Context, tenantID uint64, ownerID string, msg *types.InsightSelfMessage,
 	) error
-	DeleteSelfMessages(ctx context.Context, tenantID uint64, ownerID string) error
+	DeleteSelfMessagesByVersion(ctx context.Context, tenantID uint64, ownerID, versionID string) error
+	// AssignSelfMessagesToVersion 把历史未归属版本的追问挂到指定版本（旧数据迁移用）。
+	AssignSelfMessagesToVersion(ctx context.Context, tenantID uint64, ownerID, versionID string) error
+
+	// 我的改变（最新一份分析）
+	GetSelfChange(ctx context.Context, tenantID uint64, ownerID string) (*types.InsightSelfChange, error)
+	SaveSelfChange(ctx context.Context, tenantID uint64, ownerID string, change *types.InsightSelfChange) error
+	ListSelfChangeMessages(
+		ctx context.Context, tenantID uint64, ownerID string, limit int,
+	) ([]*types.InsightSelfChangeMessage, error)
+	CreateSelfChangeMessage(
+		ctx context.Context, tenantID uint64, ownerID string, msg *types.InsightSelfChangeMessage,
+	) error
+	DeleteSelfChangeMessages(ctx context.Context, tenantID uint64, ownerID string) error
 
 	// 导出层脱敏设置
 	GetPrivacy(ctx context.Context, tenantID uint64, ownerID string) (*types.InsightPrivacy, error)

@@ -322,9 +322,125 @@ func (r *insightRepository) SaveSelf(
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "owner_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{
-			"status", "content_json", "error", "model_id", "updated_at",
+			"status", "content_json", "error", "model_id", "version_seq", "updated_at",
 		}),
 	}).Create(self).Error
+}
+
+// ListSelfVersions 列出全部历史版本（版本号倒序），不加载正文，避免列表传输大 JSON。
+func (r *insightRepository) ListSelfVersions(
+	ctx context.Context, tenantID uint64, ownerID string,
+) ([]*types.InsightSelfVersion, error) {
+	var items []*types.InsightSelfVersion
+	err := r.db.WithContext(ctx).
+		Select("id, tenant_id, owner_id, version_no, meta_json, model_id, created_at").
+		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+		Order("version_no DESC").
+		Find(&items).Error
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// CountSelfVersions 统计当前用户保留的历史版本数。
+func (r *insightRepository) CountSelfVersions(
+	ctx context.Context, tenantID uint64, ownerID string,
+) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&types.InsightSelfVersion{}).
+		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+		Count(&count).Error
+	return count, err
+}
+
+// GetSelfVersion 按 (tenant, owner, id) 取单个版本（含正文）。
+func (r *insightRepository) GetSelfVersion(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+) (*types.InsightSelfVersion, error) {
+	var version types.InsightSelfVersion
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ? AND id = ?", tenantID, ownerID, id).
+		First(&version).Error
+	if err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
+// GetSelfVersionByNo 按 (tenant, owner, version_no) 取版本（含正文）。
+func (r *insightRepository) GetSelfVersionByNo(
+	ctx context.Context, tenantID uint64, ownerID string, versionNo int,
+) (*types.InsightSelfVersion, error) {
+	var version types.InsightSelfVersion
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ? AND version_no = ?", tenantID, ownerID, versionNo).
+		First(&version).Error
+	if err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
+// LatestSelfVersion 取版本号最大的历史版本（含正文）。
+func (r *insightRepository) LatestSelfVersion(
+	ctx context.Context, tenantID uint64, ownerID string,
+) (*types.InsightSelfVersion, error) {
+	var version types.InsightSelfVersion
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+		Order("version_no DESC").
+		First(&version).Error
+	if err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
+// CreateSelfVersion 插入一份不可变快照。
+func (r *insightRepository) CreateSelfVersion(
+	ctx context.Context, tenantID uint64, ownerID string, version *types.InsightSelfVersion,
+) error {
+	version.TenantID = tenantID
+	version.OwnerID = ownerID
+	return r.db.WithContext(ctx).Create(version).Error
+}
+
+// DeleteSelfVersion 硬删单个版本；调用方负责先删该版本的追问记录。
+func (r *insightRepository) DeleteSelfVersion(
+	ctx context.Context, tenantID uint64, ownerID, id string,
+) error {
+	return r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ? AND id = ?", tenantID, ownerID, id).
+		Delete(&types.InsightSelfVersion{}).Error
+}
+
+// PruneSelfVersions 只保留最近 keep 个版本，淘汰更早的版本及其追问记录。
+func (r *insightRepository) PruneSelfVersions(
+	ctx context.Context, tenantID uint64, ownerID string, keep int,
+) error {
+	if keep <= 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var ids []string
+		if err := tx.Model(&types.InsightSelfVersion{}).
+			Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+			Order("version_no DESC").
+			Offset(keep).
+			Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		if err := tx.Where("tenant_id = ? AND owner_id = ? AND version_id IN ?", tenantID, ownerID, ids).
+			Delete(&types.InsightSelfMessage{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("tenant_id = ? AND owner_id = ? AND id IN ?", tenantID, ownerID, ids).
+			Delete(&types.InsightSelfVersion{}).Error
+	})
 }
 
 // insightPrivacyRow 是脱敏设置的存储行：整份设置以 JSON 存在一列里。
@@ -435,13 +551,13 @@ func (r *insightRepository) DeleteReportMessages(
 		Delete(&types.InsightReportMessage{}).Error
 }
 
-// ListSelfMessages 取自我洞悉最近的会话消息（倒序，由服务层翻正）。
-func (r *insightRepository) ListSelfMessages(
-	ctx context.Context, tenantID uint64, ownerID string, limit int,
+// ListSelfMessagesByVersion 取某一版说明书最近的会话消息（倒序，由服务层翻正）。
+func (r *insightRepository) ListSelfMessagesByVersion(
+	ctx context.Context, tenantID uint64, ownerID, versionID string, limit int,
 ) ([]*types.InsightSelfMessage, error) {
 	var items []*types.InsightSelfMessage
 	query := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+		Where("tenant_id = ? AND owner_id = ? AND version_id = ?", tenantID, ownerID, versionID).
 		Order("created_at DESC")
 	if limit > 0 {
 		query = query.Limit(limit)
@@ -461,11 +577,85 @@ func (r *insightRepository) CreateSelfMessage(
 	return r.db.WithContext(ctx).Create(msg).Error
 }
 
-// DeleteSelfMessages 清空用户的自我洞悉会话；重新生成说明书时同步调用。
-func (r *insightRepository) DeleteSelfMessages(
+// DeleteSelfMessagesByVersion 删除某一版的全部追问消息；删除版本时同步调用。
+func (r *insightRepository) DeleteSelfMessagesByVersion(
+	ctx context.Context, tenantID uint64, ownerID, versionID string,
+) error {
+	return r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ? AND version_id = ?", tenantID, ownerID, versionID).
+		Delete(&types.InsightSelfMessage{}).Error
+}
+
+// AssignSelfMessagesToVersion 把旧数据里未归属版本的追问挂到第 1 版。
+func (r *insightRepository) AssignSelfMessagesToVersion(
+	ctx context.Context, tenantID uint64, ownerID, versionID string,
+) error {
+	return r.db.WithContext(ctx).
+		Model(&types.InsightSelfMessage{}).
+		Where("tenant_id = ? AND owner_id = ? AND (version_id = '' OR version_id IS NULL)", tenantID, ownerID).
+		Update("version_id", versionID).Error
+}
+
+// GetSelfChange 取当前用户的「我的改变」最新分析。
+func (r *insightRepository) GetSelfChange(
+	ctx context.Context, tenantID uint64, ownerID string,
+) (*types.InsightSelfChange, error) {
+	var change types.InsightSelfChange
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+		First(&change).Error
+	if err != nil {
+		return nil, err
+	}
+	return &change, nil
+}
+
+// SaveSelfChange 覆盖写入「我的改变」分析；唯一索引 (tenant_id, owner_id) 保证一人一份。
+func (r *insightRepository) SaveSelfChange(
+	ctx context.Context, tenantID uint64, ownerID string, change *types.InsightSelfChange,
+) error {
+	change.TenantID = tenantID
+	change.OwnerID = ownerID
+	change.UpdatedAt = time.Now()
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "owner_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"status", "content_json", "model_id", "versions_json", "error", "created_at", "updated_at",
+		}),
+	}).Create(change).Error
+}
+
+// ListSelfChangeMessages 取「我的改变」追问最近的会话消息（倒序，由服务层翻正）。
+func (r *insightRepository) ListSelfChangeMessages(
+	ctx context.Context, tenantID uint64, ownerID string, limit int,
+) ([]*types.InsightSelfChangeMessage, error) {
+	var items []*types.InsightSelfChangeMessage
+	query := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
+		Order("created_at DESC")
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	if err := query.Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// CreateSelfChangeMessage 追加一条「我的改变」追问消息。
+func (r *insightRepository) CreateSelfChangeMessage(
+	ctx context.Context, tenantID uint64, ownerID string, msg *types.InsightSelfChangeMessage,
+) error {
+	msg.TenantID = tenantID
+	msg.OwnerID = ownerID
+	return r.db.WithContext(ctx).Create(msg).Error
+}
+
+// DeleteSelfChangeMessages 清空「我的改变」追问；重新分析时同步调用。
+func (r *insightRepository) DeleteSelfChangeMessages(
 	ctx context.Context, tenantID uint64, ownerID string,
 ) error {
 	return r.db.WithContext(ctx).
 		Where("tenant_id = ? AND owner_id = ?", tenantID, ownerID).
-		Delete(&types.InsightSelfMessage{}).Error
+		Delete(&types.InsightSelfChangeMessage{}).Error
 }

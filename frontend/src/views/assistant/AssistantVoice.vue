@@ -170,6 +170,39 @@
           <div class="pop-note">{{ t('assistant.voice.ttsHalfDuplexNote') }}</div>
 
           <div class="pop-divider" />
+          <div class="pop-title">{{ t('assistant.voice.localTtsTitle') }}</div>
+          <div class="local-tts">
+            <span
+              class="local-tts__state"
+              :class="{
+                'is-on': localTts.running,
+                'is-err': localTts.checked && (!localTts.supervisorAvailable || !localTts.installed),
+              }"
+            >
+              <i class="local-tts__dot" />{{ localTtsStateText }}
+            </span>
+            <button
+              v-if="localTts.running || localTts.starting"
+              type="button"
+              class="mini-btn"
+              :disabled="localTts.busy"
+              @click="onLocalTtsStop"
+            >
+              {{ t('assistant.voice.localTtsStop') }}
+            </button>
+            <button
+              v-else
+              type="button"
+              class="mini-btn mini-btn--solid"
+              :disabled="localTts.busy || (localTts.checked && (!localTts.supervisorAvailable || !localTts.installed))"
+              @click="onLocalTtsStart"
+            >
+              {{ t('assistant.voice.localTtsStart') }}
+            </button>
+          </div>
+          <div class="pop-note">{{ localTtsHint }}</div>
+
+          <div class="pop-divider" />
           <div class="pop-meta">
             {{ t('assistant.voice.transcribed') }}
             <span class="mono">{{ fmtClock(Math.round(transcribedSeconds)) }}</span>
@@ -374,14 +407,19 @@ import { listModels, type ModelConfig } from '@/api/model'
 import { createSessions, stopSession, updateSession } from '@/api/chat'
 import { useStream } from '@/api/chat/streame'
 import {
+  deleteVoiceSession,
+  getLocalTTSStatus,
   getVoiceASRStatus,
+  startLocalTTS,
+  stopLocalTTS,
   synthesizeVoice,
   transcribeVoiceDialog,
+  warmupVoiceDialog,
   type VoiceASRBackend,
   type VoiceASRMode,
 } from '@/api/assistant-voice'
 import { useVoiceDialog, type VoiceDialogCaptureError } from '@/composables/useVoiceDialog'
-import { cleanVoiceReply, splitReplySentences } from './voiceReply'
+import { cleanVoiceReply, findLeadingClauseEnd, splitReplySentences } from './voiceReply'
 
 type VoiceStatus = 'listening' | 'recognizing' | 'answering' | 'paused'
 
@@ -423,6 +461,17 @@ const asrMode = ref<VoiceASRMode>(
   (localStorage.getItem('myra-voice-asr-mode') as VoiceASRMode) || 'auto',
 )
 const localStatus = reactive({ checked: false, ready: false, checking: false })
+// 本地 TTS 服务（GPT-SoVITS）启停状态：打开面板时探测，启动期间轮询直到运行
+const localTts = reactive({
+  checked: false,
+  supervisorAvailable: false,
+  running: false,
+  starting: false,
+  installed: true,
+  busy: false,
+})
+let localTtsPollTimer: number | null = null
+let localTtsStartAt = 0
 const backendUsed = ref<VoiceASRBackend>('vendor')
 const modelUsed = ref('')
 const transcribedSeconds = ref(0)
@@ -456,6 +505,10 @@ let cameraAgentWarned = false
 
 // 非响应式运行时状态
 let sessionId: string | null = null
+// 预创建的语音会话（进入页面即发起）：首轮提问直接复用，省一次建会话往返
+let precreatedSession: Promise<string | null> | null = null
+// 当前会话是否已发过提问：结束时据此区分「更新标题」与「清理空会话」
+let sessionSpoken = false
 let assistantMessageId = ''
 let answerRaw = ''
 let currentAnswer: VoiceMessage | null = null
@@ -471,16 +524,24 @@ let speechEpoch = 0
 // 朗读队列项：blob 为预取的合成结果（null 表示尚未发起预取）
 interface SpeechItem {
   text: string
+  // 估算播放时长（秒），用于按时间提前量决定预取范围
+  estSec: number
   blob: Promise<Blob | null> | null
 }
-// 预取窗口：播放当前句时提前合成后续 1~2 句，避免句间等待 TTS 网络往返（串行会导致明显停顿）
-const SPEECH_PREFETCH_AHEAD = 2
+// 按时间提前量预取：保持队列头部约 18 秒音频已发起/已就绪。
+// 实测 TTS 合成 p50≈3.2s，慢时段单句可到 8~14s，提前量需覆盖多句才能在播放期间不断供
+const SPEECH_LEAD_SECONDS = 18
+// TTS 请求并发上限：同时最多 2 个在途，避免厂商并发长尾（实测 3 并发时有请求卡满超时）
+const SPEECH_MAX_CONCURRENCY = 2
 // 单句过长时按字符硬切，避免超过 TTS 接口/厂商单次合成上限导致整句被跳过
 const SPEECH_MAX_CHARS = 450
 let speechQueue: SpeechItem[] = []
 let speechPlaying = false
 // 在途合成请求的取消控制器：打断/切轮次时主动 abort，让后端也取消对厂商的调用
 let speechSynthControllers: AbortController[] = []
+// TTS 请求并发闸门：speechFetchActive 是已发放的槽位数，waiters 是排队等槽位的回调
+let speechFetchActive = 0
+let speechFetchWaiters: Array<() => boolean> = []
 // 朗读执行序号：stopSpeech 时自增，旧 runner 立刻失效并允许新队列马上启动
 let speechRunnerSeq = 0
 let speechAudio: HTMLAudioElement | null = null
@@ -489,6 +550,8 @@ let speechAbort: (() => void) | null = null
 let speechPausedCapture = false
 // 当前回答里已经入队朗读的句子数（流式重算时避免重复入队）
 let spokenSentenceCount = 0
+// 首句提前切分点（0 表示未切分）：首句未到句末标点时先按逗号级停顿切出首片段提前合成
+let speechEarlyEnd = 0
 
 // ---------------- 对话者解析：Myra 绑定 → 微信渠道绑定 → 内置天禄助手 ----------------
 const tenantKey = computed(() => String(auth.effectiveTenantId ?? auth.user?.tenant_id ?? ''))
@@ -551,6 +614,23 @@ const ttsModelId = computed(() => bound.value?.tts_model_id || '')
 // 当前对话者是否允许携带图片（后端只对开启「图片上传」的智能体接收 images 字段）
 const cameraAttachEnabled = computed(() => !!effectiveAgent.value.config?.image_upload_enabled)
 const localWarnVisible = computed(() => asrMode.value === 'local' && localStatus.checked && !localStatus.ready)
+
+// 本地 TTS 面板状态文案与提示（按优先级：未探测 → 控制器 → 未安装 → 运行/启动/停止）
+const localTtsStateText = computed(() => {
+  if (!localTts.checked) return t('assistant.voice.localTtsChecking')
+  if (!localTts.supervisorAvailable) return t('assistant.voice.localTtsSupervisorDown')
+  if (!localTts.installed) return t('assistant.voice.localTtsNotInstalled')
+  if (localTts.running) return t('assistant.voice.localTtsStateRunning')
+  if (localTts.starting) return t('assistant.voice.localTtsStateStarting')
+  return t('assistant.voice.localTtsStateStopped')
+})
+const localTtsHint = computed(() => {
+  if (localTts.checked && !localTts.supervisorAvailable) return t('assistant.voice.localTtsSupervisorHint')
+  if (localTts.checked && !localTts.installed) return t('assistant.voice.localTtsNotInstalledHint')
+  if (localTts.running) return t('assistant.voice.localTtsRunningHint')
+  if (localTts.starting) return t('assistant.voice.localTtsStartingHint')
+  return t('assistant.voice.localTtsHint')
+})
 
 // ---------------- 提示文案与计费 ----------------
 const hintText = computed(() => {
@@ -703,12 +783,17 @@ function stopSpeech() {
     try { ctrl.abort() } catch { /* 忽略 */ }
   }
   speechSynthControllers = []
+  // 重置并发闸门：丢弃等待槽位的旧请求（其唤醒回调会因 epoch 变化自动放弃）
+  speechFetchActive = 0
+  const waiters = speechFetchWaiters.splice(0)
+  for (const wake of waiters) wake()
   speechQueue = []
   const audio = speechAudio
   speechAudio = null
   if (audio) {
     audio.onended = null
     audio.onerror = null
+    audio.ontimeupdate = null
     try { audio.pause() } catch { /* 忽略 */ }
     if (audio.src) URL.revokeObjectURL(audio.src)
   }
@@ -732,6 +817,7 @@ function playSpeechBlob(blob: Blob, epoch: number): Promise<void> {
     speaking.value = true
     pauseCaptureForSpeech()
     const done = () => {
+      audio.ontimeupdate = null
       URL.revokeObjectURL(url)
       if (speechAudio === audio) speechAudio = null
       speechAbort = null
@@ -740,28 +826,68 @@ function playSpeechBlob(blob: Blob, epoch: number): Promise<void> {
     speechAbort = done
     audio.onended = done
     audio.onerror = done
+    // 播放期间持续推进预取窗口：否则后面的句子要等当前句播完才开始合成，容易断供停顿
+    audio.ontimeupdate = () => prefetchSpeech()
     void audio.play().catch(done)
   })
 }
 
-/** 单句合成（失败重试一次），失败解析为 null，播放时静默跳过，避免偶发网络/限流造成漏读。 */
+/** 估算一句音频的播放时长（秒）：中文口语约 4.5 字/秒，最短按 1.2 秒计。 */
+function estimateSpeechSeconds(text: string): number {
+  const chars = Array.from(text).length
+  return Math.max(1.2, chars / 4.5)
+}
+
+/** 获取一个 TTS 请求并发槽位（最多 SPEECH_MAX_CONCURRENCY 个在途）；返回是否成功获得。 */
+function acquireSpeechSlot(epoch: number): Promise<boolean> {
+  if (epoch !== speechEpoch) return Promise.resolve(false)
+  if (speechFetchActive < SPEECH_MAX_CONCURRENCY) {
+    speechFetchActive++
+    return Promise.resolve(true)
+  }
+  // 槽位已满：排队等待释放；唤醒时若已切轮次则放弃
+  return new Promise((resolve) => {
+    speechFetchWaiters.push(() => {
+      const ok = epoch === speechEpoch
+      resolve(ok)
+      return ok
+    })
+  })
+}
+
+/** 释放并发槽位：优先直接转交给仍在等待的同轮次请求，否则归还计数。 */
+function releaseSpeechSlot(epoch: number) {
+  if (epoch !== speechEpoch) return // 旧轮次的槽位已由 stopSpeech 重置
+  while (speechFetchWaiters.length) {
+    const wake = speechFetchWaiters.shift()!
+    if (wake()) return // 槽位已转交，计数不变
+  }
+  speechFetchActive = Math.max(0, speechFetchActive - 1)
+}
+
+/** 单句合成（最多尝试 3 次），全部失败解析为 null，播放时静默跳过，避免厂商波动导致整句漏读。 */
 async function synthesizeSpeechSafe(text: string, epoch: number): Promise<Blob | null> {
   const modelId = ttsModelId.value
   if (!modelId) return null
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     // 已被打断/切到新一轮：旧句不再重试，避免浪费请求占用在途名额
     if (epoch !== speechEpoch) return null
+    // 通过并发闸门控制同时最多 2 个在途 TTS 请求
+    const granted = await acquireSpeechSlot(epoch)
+    if (!granted) return null
     const ctrl = new AbortController()
     speechSynthControllers.push(ctrl)
     try {
       return await synthesizeVoice(text, modelId, ctrl.signal)
     } catch {
-      if (attempt === 0 && epoch === speechEpoch) {
+      // 失败（含厂商超时）：短暂等待后重试，重试时往往能快速成功
+      if (attempt < 2 && epoch === speechEpoch) {
         await new Promise((resolve) => window.setTimeout(resolve, 350))
       }
     } finally {
       const idx = speechSynthControllers.indexOf(ctrl)
       if (idx >= 0) speechSynthControllers.splice(idx, 1)
+      releaseSpeechSlot(epoch)
     }
   }
   return null
@@ -779,18 +905,23 @@ function splitLongSpeechText(text: string): string[] {
   return parts
 }
 
-/** 为队列里最早的若干句提前发起 TTS 合成（结果失败时解析为 null，播放时静默跳过）。 */
+/**
+ * 按时间提前量预取：从队首累加估算播放时长直到达到 SPEECH_LEAD_SECONDS，
+ * 为这段范围内的句子发起合成（未发起的才发起）。
+ * 同时最多 2 个请求在途，多余的请求会在并发闸门处排队，保证句首优先级最高。
+ */
 function prefetchSpeech() {
   if (!ttsModelId.value) return
-  let started = 0
-  for (const item of speechQueue) {
-    if (started >= SPEECH_PREFETCH_AHEAD) break
-    if (item.blob) {
-      started++
-      continue
+  const epoch = speechEpoch
+  let leadSec = 0
+  for (let i = 0; i < speechQueue.length; i++) {
+    const item = speechQueue[i]
+    // 已累计足够提前量：不再为更后面的句子发起（队首始终至少处理一次）
+    if (i > 0 && leadSec >= SPEECH_LEAD_SECONDS) break
+    if (!item.blob) {
+      item.blob = synthesizeSpeechSafe(item.text, epoch)
     }
-    item.blob = synthesizeSpeechSafe(item.text, speechEpoch)
-    started++
+    leadSec += item.estSec
   }
 }
 
@@ -802,9 +933,9 @@ async function runSpeechQueue(epoch: number) {
   try {
     while (speechQueue.length && !stale()) {
       const item = speechQueue.shift()!
-      // 播放当前句的同时，提前合成后面 1~2 句，实现句间无缝衔接
-      prefetchSpeech()
+      // 当前句优先发起（避免被后续预取请求挤在并发等待队列后面），再补齐剩余提前量
       if (!item.blob) item.blob = synthesizeSpeechSafe(item.text, epoch)
+      prefetchSpeech()
       const blob = await item.blob
       if (stale() || !blob) continue
       await playSpeechBlob(blob, epoch)
@@ -829,7 +960,7 @@ function enqueueSpeech(sentences: string[]) {
     const s = sentences[i].trim()
     if (!s) continue
     for (const part of splitLongSpeechText(s)) {
-      speechQueue.push({ text: part, blob: null })
+      speechQueue.push({ text: part, estSec: estimateSpeechSeconds(part), blob: null })
     }
   }
   if (speechQueue.length) {
@@ -845,7 +976,19 @@ function flushSentences(final: boolean) {
   // 先整理再按句切分：去掉工具结果片段（url=/title=/裸链接）、Markdown 记号与字面量 \n。
   // 每次都从完整原文重算，避免清洗规则跨流式分片失效；已有句子按索引复用 DOM，不重复入场动画。
   const cleaned = cleanVoiceReply(answerRaw)
-  const sentences = splitReplySentences(cleaned, final)
+  // 首句还没出现句末标点时，先按第一个自然停顿切出首片段，提前送 TTS 合成以缩短首句等待；
+  // 切点一旦确定就固定，后续内容从切点之后继续按句切分，保证不重复不漏读。
+  if (!final && speechEarlyEnd === 0 && cleaned && !splitReplySentences(cleaned, false).length) {
+    speechEarlyEnd = findLeadingClauseEnd(cleaned)
+  }
+  let sentences: string[]
+  if (speechEarlyEnd > 0 && cleaned.length >= speechEarlyEnd) {
+    const first = cleaned.slice(0, speechEarlyEnd).trim()
+    const rest = splitReplySentences(cleaned.slice(speechEarlyEnd), final)
+    sentences = first ? [first, ...rest] : rest
+  } else {
+    sentences = splitReplySentences(cleaned, final)
+  }
   ans.sentences = sentences
   if (sentences.length) {
     scrollToBottomIfPinned()
@@ -877,6 +1020,7 @@ function handleChunk(data: any) {
       // 整段替换：清掉旧句子的朗读队列与游标
       stopSpeech()
       spokenSentenceCount = 0
+      speechEarlyEnd = 0
     } else {
       answerRaw += content
     }
@@ -923,6 +1067,7 @@ function interruptAnswer() {
   answerTurn++
   stopSpeech()
   spokenSentenceCount = 0
+  speechEarlyEnd = 0
   finalizeCurrentAnswer(true)
   pushSystem(t('assistant.voice.interruptedChip'))
   status.value = 'listening'
@@ -936,6 +1081,7 @@ async function askAgent(text: string, originSeq: number) {
   const myTurn = ++answerTurn
   stopSpeech()
   spokenSentenceCount = 0
+  speechEarlyEnd = 0
   // 上一轮回答还没收尾（例如连续说了两句、没停顿就触发新一轮）：先把旧回答标记打断并停掉旧 SSE，
   // 否则旧气泡的「…」会永远残留，形成两条回答同时卡死
   if (currentAnswer || status.value === 'answering') {
@@ -943,11 +1089,17 @@ async function askAgent(text: string, originSeq: number) {
     pushSystem(t('assistant.voice.interruptedChip'))
   }
   if (!sessionId) {
-    try {
-      const res: any = await createSessions({ kind: 'assistant_voice' })
-      sessionId = res?.data?.id || null
-    } catch {
-      sessionId = null
+    // 优先复用进入页面时预创建的会话（可能仍在创建中）；预创建失败或未发起时回退现场创建
+    const pre = precreatedSession
+    precreatedSession = null
+    sessionId = pre ? await pre : null
+    if (!sessionId) {
+      try {
+        const res: any = await createSessions({ kind: 'assistant_voice' })
+        sessionId = res?.data?.id || null
+      } catch {
+        sessionId = null
+      }
     }
     // 等待建会话期间，用户可能已开始下一句 / 点了暂停 / 又发起了新提问
     if (myTurn !== answerTurn || originSeq !== utteranceSeq || (status.value as VoiceStatus) === 'paused') return
@@ -958,6 +1110,8 @@ async function askAgent(text: string, originSeq: number) {
     }
   }
   pushMessage({ role: 'user', text })
+  // 本轮已进入正式提问：结束对话时保留该会话并更新标题
+  sessionSpoken = true
   answerRaw = ''
   assistantMessageId = ''
   const ans = pushMessage({ role: 'assistant', sentences: [], streaming: true })
@@ -1088,6 +1242,8 @@ async function startCapture() {
   if (ok) {
     captureStarted.value = true
     status.value = 'listening'
+    // 开始收音时确保会话已预创建（结束上一段对话后重新开始时也提前建好）
+    precreateSession()
   }
 }
 
@@ -1096,6 +1252,7 @@ function cancelOngoing() {
   answerTurn++
   stopSpeech()
   spokenSentenceCount = 0
+  speechEarlyEnd = 0
   finalizeCurrentAnswer(false, false)
   interimText.value = ''
   interimInFlight = false
@@ -1130,6 +1287,104 @@ function togglePause() {
 // ---------------- 对话者 / 转写后端 ----------------
 function toggleMenu() {
   menuOpen.value = !menuOpen.value
+  if (menuOpen.value) {
+    void probeLocalTts()
+  } else {
+    stopLocalTtsPolling()
+  }
+}
+
+// ---------------- 本地 TTS 服务（GPT-SoVITS）手动启停 ----------------
+function stopLocalTtsPolling() {
+  if (localTtsPollTimer) {
+    window.clearInterval(localTtsPollTimer)
+    localTtsPollTimer = null
+  }
+}
+
+function ensureLocalTtsPolling() {
+  if (localTtsPollTimer) return
+  localTtsPollTimer = window.setInterval(() => {
+    void probeLocalTts()
+  }, 2000)
+}
+
+/** 探测本地 TTS 状态；启动期间自动轮询，运行后或超时停止轮询。 */
+async function probeLocalTts() {
+  try {
+    const res = await getLocalTTSStatus()
+    const data = res?.data
+    localTts.supervisorAvailable = !!data?.supervisor_available
+    localTts.running = !!data?.running
+    localTts.starting = !!data?.starting
+    localTts.installed = data?.installed !== false
+  } catch {
+    // 探测请求本身失败：按控制器不可用处理
+    localTts.supervisorAvailable = false
+    localTts.running = false
+    localTts.starting = false
+  } finally {
+    localTts.checked = true
+  }
+  if (localTts.running) {
+    localTts.starting = false
+    localTtsStartAt = 0
+    stopLocalTtsPolling()
+    return
+  }
+  if (localTts.starting) {
+    // 面板打开时若已在启动中，从首次观察到的时间开始计时
+    if (!localTtsStartAt) localTtsStartAt = Date.now()
+    if (Date.now() - localTtsStartAt > 180000) {
+      localTts.starting = false
+      localTtsStartAt = 0
+      stopLocalTtsPolling()
+      MessagePlugin.warning(t('assistant.voice.localTtsStartTimeout'))
+      return
+    }
+    ensureLocalTtsPolling()
+    return
+  }
+  localTtsStartAt = 0
+  stopLocalTtsPolling()
+}
+
+async function onLocalTtsStart() {
+  if (localTts.busy) return
+  localTts.busy = true
+  try {
+    const res = await startLocalTTS()
+    if (!res?.success) {
+      MessagePlugin.warning(res?.message || t('assistant.voice.localTtsStartFailed'))
+      return
+    }
+    localTts.starting = true
+    localTtsStartAt = Date.now()
+    ensureLocalTtsPolling()
+  } catch {
+    MessagePlugin.warning(t('assistant.voice.localTtsStartFailed'))
+  } finally {
+    localTts.busy = false
+  }
+}
+
+async function onLocalTtsStop() {
+  if (localTts.busy) return
+  localTts.busy = true
+  try {
+    const res = await stopLocalTTS()
+    if (!res?.success) {
+      MessagePlugin.warning(res?.message || t('assistant.voice.localTtsStopFailed'))
+    }
+  } catch {
+    MessagePlugin.warning(t('assistant.voice.localTtsStopFailed'))
+  } finally {
+    localTts.busy = false
+    localTts.starting = false
+    localTtsStartAt = 0
+    stopLocalTtsPolling()
+    void probeLocalTts()
+  }
 }
 
 async function loadAgents() {
@@ -1378,19 +1633,55 @@ function captureCameraFrame(): string | null {
   }
 }
 
+/** 预创建语音会话：进入页面时发起，首轮提问直接复用（省一次建会话往返）；失败返回 null。 */
+function precreateSession() {
+  if (precreatedSession || sessionId) return
+  precreatedSession = (async () => {
+    try {
+      const res: any = await createSessions({ kind: 'assistant_voice' })
+      return res?.data?.id ? String(res.data.id) : null
+    } catch {
+      return null
+    }
+  })()
+}
+
+/**
+ * 脱离当前会话并重置会话状态：返回会话 ID 与是否发过提问（含仍在途的预创建会话）。
+ * 结束对话与离开页面时据此决定「更新标题」还是「删除空会话」。
+ */
+async function detachSession(): Promise<{ sid: string | null; spoken: boolean }> {
+  const spoken = sessionSpoken
+  let sid = sessionId
+  sessionId = null
+  sessionSpoken = false
+  const pending = precreatedSession
+  precreatedSession = null
+  if (!sid && pending) sid = await pending
+  return { sid, spoken }
+}
+
 async function endDiscussion() {
   cancelOngoing()
   stopSpeech()
   capture.pause()
   status.value = 'paused'
-  const sid = sessionId
-  sessionId = null
+  // 预创建但从未提问的空会话直接删除，避免语音记录列表出现空记录；发过言的会话更新标题留档
+  const { sid, spoken } = await detachSession()
   if (sid) {
-    const title = `${t('assistant.voice.recordTitlePrefix')} · ${effectiveAgent.value.name}`
-    try {
-      await updateSession(sid, { title })
-    } catch {
-      // 标题保存失败不影响结束
+    if (spoken) {
+      const title = `${t('assistant.voice.recordTitlePrefix')} · ${effectiveAgent.value.name}`
+      try {
+        await updateSession(sid, { title })
+      } catch {
+        // 标题保存失败不影响结束
+      }
+    } else {
+      try {
+        await deleteVoiceSession(sid)
+      } catch {
+        // 空会话清理失败不影响结束
+      }
     }
   }
   messages.value = []
@@ -1407,7 +1698,9 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 function closeMenu() {
+  if (!menuOpen.value) return
   menuOpen.value = false
+  stopLocalTtsPolling()
 }
 
 // ---------------- 生命周期 ----------------
@@ -1429,10 +1722,19 @@ onMounted(async () => {
   if (asrMode.value === 'local') void probeLocal(false)
   // 进入页面默认不开启语音：保持「已暂停」状态，等用户点麦克风按钮再申请权限并开始收音
   status.value = 'paused'
+  // 进入页面即预创建语音会话并预热后端（记忆召回/对话模型/TTS 配置）：
+  // 首轮提问直接复用会话，缩短首句等待；预热失败静默，不影响正常对话
+  precreateSession()
+  void warmupVoiceDialog({
+    agentId: effectiveAgent.value.id,
+    agentSourceTenantId: effectiveAgent.value.sourceTenantId,
+    ttsModelId: ttsModelId.value,
+  })
 })
 
 onBeforeUnmount(() => {
   if (clockTimer) window.clearInterval(clockTimer)
+  stopLocalTtsPolling()
   stopScrollAnim()
   streamObserver?.disconnect()
   streamObserver = null
@@ -1442,6 +1744,10 @@ onBeforeUnmount(() => {
   stopStream()
   stopCamera()
   capture.stop()
+  // 离开页面：清理预创建但从未提问的空会话，避免记录列表出现空记录
+  void detachSession().then(({ sid, spoken }) => {
+    if (sid && !spoken) void deleteVoiceSession(sid).catch(() => undefined)
+  })
 })
 </script>
 

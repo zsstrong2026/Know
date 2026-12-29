@@ -665,6 +665,9 @@ func (s *AgentCollaboration) finishInterruptedParent(ctx context.Context, b *col
 			return err
 		}
 	}
+	// 消息已经收口，仍挂在这条消息上的提示再也无法恢复执行；不关掉就会留在
+	// 审批中心变成点不动的待办（答复后恢复失败，只留下一条误报成功）。
+	s.closeOpenPrompts(persistCtx, b.Scope.SessionID, g.ParentMessageID)
 	// Retry terminal delivery even when persistence succeeded on an earlier
 	// attempt. Stable event IDs prevent a retry from creating another turn.
 
@@ -689,4 +692,38 @@ func (s *AgentCollaboration) finishInterruptedParent(ctx context.Context, b *col
 		}
 	}
 	return nil
+}
+
+// closeOpenPrompts 关闭挂在一条已收口消息上的开放提示（pending / suspended），
+// 让审批中心不再把它当成还能处理的待办。关闭原因统一记为 ReasonRunEnded。
+func (s *AgentCollaboration) closeOpenPrompts(ctx context.Context, sessionID, messageID string) {
+	if s.broker == nil || sessionID == "" || messageID == "" {
+		return
+	}
+	prompts, err := s.broker.SessionPrompts(ctx, sessionID, []string{
+		types.AgentPromptPending, types.AgentPromptSuspended,
+	})
+	if err != nil {
+		logger.Warnf(ctx, "list open prompts of closed message %s: %v", messageID, err)
+		return
+	}
+	now := time.Now()
+	reason := hitl.ReasonRunEnded
+	for _, p := range prompts {
+		if p == nil || p.AssistantMessageID != messageID {
+			continue
+		}
+		if _, err := s.broker.Store().Transition(ctx, p.ID, types.AgentPromptTransition{
+			From:        []string{types.AgentPromptPending, types.AgentPromptSuspended},
+			To:          types.AgentPromptCanceled,
+			CloseReason: &reason,
+			ResolvedAt:  &now,
+		}); err != nil {
+			logger.Warnf(ctx, "close prompt %s of closed message %s: %v", p.ID, messageID, err)
+			continue
+		}
+		if err := s.broker.Suspensions().Delete(ctx, p.AssistantMessageID, p.ID); err != nil {
+			logger.Warnf(ctx, "drop run state of closed prompt %s: %v", p.ID, err)
+		}
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -16,6 +17,8 @@ const (
 	// jsonCompletionBudget 是 JSON 类输出（证据抽取、报告、自我说明书）的单次生成上限。
 	// 4096 会把长报告截断成不完整 JSON；推理模型的思考内容也占用同一预算，需留足余量。
 	jsonCompletionBudget = 16384
+	// changeCompletionBudget 是「我的改变」长报告（3000–5000 字）的生成上限，需要更大余量。
+	changeCompletionBudget = 24576
 	// textCompletionBudget 是追问等短文本回答的生成上限。
 	textCompletionBudget = 4096
 )
@@ -71,6 +74,54 @@ type selfOutput struct {
 	Cross    []json.RawMessage `json:"cross"`
 	Trios    []json.RawMessage `json:"trios"`
 	Next     []json.RawMessage `json:"next"`
+}
+
+// changeOutput 是「我的改变」个人变化分析报告的结构化输出。
+type changeOutput struct {
+	Summary   string               `json:"summary"`
+	Timeline  []changeTimelineItem `json:"timeline"`
+	Themes    []changeThemeItem    `json:"themes"`
+	Loosening []changeNoteItem     `json:"loosening"`
+	Stable    []changeNoteItem     `json:"stable"`
+	Origins   []string             `json:"origins"`
+	Next      []changeNoteItem     `json:"next"`
+}
+
+// changeTimelineItem 是版本 → 自我认知阶段的时间线项（阶段名为分析命名）。
+type changeTimelineItem struct {
+	VersionNo int    `json:"version_no"`
+	Stage     string `json:"stage"`
+	Note      string `json:"note"`
+}
+
+// changeThemeItem 是一条成长主线：过去 → 转折 → 现在 → 仍在拉扯。
+type changeThemeItem struct {
+	Title   string `json:"title"`
+	Tag     string `json:"tag"`
+	Opening string `json:"opening"`
+	Past    string `json:"past"`
+	Turning string `json:"turning"`
+	Now     string `json:"now"`
+	Tension string `json:"tension"`
+	Refs    string `json:"refs"`
+}
+
+// changeNoteItem 是带标题与正文的条目（松动 / 稳定 / 下一步）。
+type changeNoteItem struct {
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+// changeVersionInput 是生成变化分析时单个版本的输入快照。
+type changeVersionInput struct {
+	VersionNo int
+	CreatedAt time.Time
+	ModelID   string
+	Reports   int
+	Docs      int
+	Evidenced int
+	Total     int
+	Content   types.JSON
 }
 
 // buildEvidenceMessages 组装阶段一的证据抽取提示词。
@@ -194,6 +245,198 @@ func buildSelfMessages(inputs []selfThemeInput, docCount int, missing []string) 
 	}
 }
 
+// selfContentForChange 是生成变化分析时读取的说明书结构（只取成长叙述需要的字段）。
+type selfContentForChange struct {
+	Portrait string `json:"portrait"`
+	Overview []struct {
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	} `json:"overview"`
+	Layers []struct {
+		No   flexInt `json:"no"`
+		Name string  `json:"name"`
+		Lead string  `json:"lead"`
+		Dims []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+			Text   string `json:"text"`
+			Source string `json:"source"`
+		} `json:"dims"`
+	} `json:"layers"`
+	Cross []struct {
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	} `json:"cross"`
+	Trios []struct {
+		Trait     string `json:"trait"`
+		Situation string `json:"situation"`
+		Cost      string `json:"cost"`
+	} `json:"trios"`
+	Next []struct {
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	} `json:"next"`
+}
+
+// compactSelfVersionForChange 把一版说明书压成适合模型阅读的紧凑文本。
+// 20 版全文会超出上下文，这里按维度截断正文但保留状态、来源与空白提示。
+func compactSelfVersionForChange(content types.JSON, maxTextRunes int) string {
+	if maxTextRunes <= 0 {
+		maxTextRunes = 160
+	}
+	var parsed selfContentForChange
+	if len(content) > 0 {
+		_ = json.Unmarshal(content, &parsed)
+	}
+	var b strings.Builder
+	if strings.TrimSpace(parsed.Portrait) != "" {
+		fmt.Fprintf(&b, "【画像】%s\n", stripSelfEmphasis(parsed.Portrait))
+	}
+	if len(parsed.Overview) > 0 {
+		b.WriteString("【速览】\n")
+		for _, item := range parsed.Overview {
+			fmt.Fprintf(&b, "- %s：%s\n", item.Title, truncateRunes(item.Text, maxTextRunes))
+		}
+	}
+	for _, layer := range parsed.Layers {
+		fmt.Fprintf(&b, "L%d %s\n", int(layer.No), layer.Name)
+		if strings.TrimSpace(layer.Lead) != "" {
+			fmt.Fprintf(&b, "  层导读：%s\n", truncateRunes(layer.Lead, maxTextRunes))
+		}
+		for _, dim := range layer.Dims {
+			status := strings.TrimSpace(dim.Status)
+			if status == "" {
+				status = "blank"
+			}
+			text := truncateRunes(dim.Text, maxTextRunes)
+			source := ""
+			if strings.TrimSpace(dim.Source) != "" {
+				source = "（" + truncateRunes(dim.Source, 60) + "）"
+			}
+			fmt.Fprintf(&b, "  - %s[%s]：%s%s\n", dim.Name, status, text, source)
+		}
+	}
+	if len(parsed.Cross) > 0 {
+		b.WriteString("【贯穿视角】\n")
+		for _, item := range parsed.Cross {
+			fmt.Fprintf(&b, "- %s：%s\n", item.Title, truncateRunes(item.Text, maxTextRunes))
+		}
+	}
+	if len(parsed.Trios) > 0 {
+		b.WriteString("【三元组】\n")
+		for _, item := range parsed.Trios {
+			fmt.Fprintf(&b, "- %s × %s：%s\n", item.Trait, item.Situation, truncateRunes(item.Cost, maxTextRunes))
+		}
+	}
+	if len(parsed.Next) > 0 {
+		b.WriteString("【下一步】\n")
+		for _, item := range parsed.Next {
+			fmt.Fprintf(&b, "- %s：%s\n", item.Title, truncateRunes(item.Text, maxTextRunes))
+		}
+	}
+	if b.Len() == 0 {
+		return content.ToString()
+	}
+	return b.String()
+}
+
+// stripSelfEmphasis 去掉画像里的少量强调标签，避免干扰模型阅读。
+func stripSelfEmphasis(text string) string {
+	replacer := strings.NewReplacer("<strong>", "", "</strong>", "", "<b>", "", "</b>", "")
+	return replacer.Replace(text)
+}
+
+// buildSelfChangeMessages 组装「我的改变」个人变化分析报告提示词。
+// 只读各版自我说明书结构化内容，不重读文档原文；允许引用说明书里已出现的来源。
+func buildSelfChangeMessages(versions []changeVersionInput) []chat.Message {
+	var metaLines strings.Builder
+	for _, v := range versions {
+		fmt.Fprintf(&metaLines, "- 第 %d 版：生成于 %s，模型 %s，综合 %d 份报告 / %d 篇文档，维度覆盖 %d / %d\n",
+			v.VersionNo, v.CreatedAt.Format("2006-01-02"), v.ModelID, v.Reports, v.Docs, v.Evidenced, v.Total)
+	}
+	var materials strings.Builder
+	for _, v := range versions {
+		fmt.Fprintf(&materials, "\n=== 第 %d 版 ===\n%s\n", v.VersionNo, compactSelfVersionForChange(v.Content, 160))
+	}
+	system := `你是「墨匣·洞察」的个人成长分析师。下面给出同一个人按时间先后排列的若干份自我说明书快照（含画像、七层 24 维度判断与空白项）。
+请写一份关于「这个人如何变化、成长了什么」的个人变化分析报告，而不是逐版变更日志。
+
+写作要求：
+- 报告正文约 3000–5000 字；约 70% 篇幅写成长本身，20% 写依据，10% 写不确定性与建议。
+- 正文用「早期的你 / 现在的你」叙述，不要把版本号当主语；版本号只在每条成长主线末尾的 refs「依据」里标注（如「第 1 版 L1 核心价值观；第 3 版 L4 给予与索取」）。
+- 只依据给出的各版说明书内容；允许引用说明书中已经出现的报告摘要、文档来源或片段作为例证，但不得编造新的事实、人名、数字、时间或事件。
+- 做有保留的成长解读：区分「已发生」「正在松动」「基本没变」；证据弱或只在一版出现的说法要明确标为推测或待确认。
+- 这不是心理诊断，不使用病理化标签；提示读者如果觉得某条描述不像本人，以本人感受为准。
+- 不要输出 Markdown、不要代码围栏，只输出单个合法 JSON 对象。
+
+输出 JSON 结构：
+{"summary":"01 一句话看变化：1-2 句成长摘要，可用 <strong>关键词</strong> 强调，不超过 120 字","timeline":[{"version_no":1,"stage":"阶段名（2-4 字）","note":"一句话说明这一阶段的成长主题"}],"themes":[{"title":"主线标题，如 从「证明自己」到「表达自己」","tag":"已发生|正在松动|正在稳定|刚出现","opening":"一句话开场，点出这条主线的核心变化","past":"早期的你：结合具体维度写过去的样子","turning":"转折：哪一版、哪条证据让变化开始出现","now":"现在的你：写当下的状态","tension":"仍在拉扯：变化还没有稳定的部分","refs":"第 1 版 L1 核心价值观；第 3 版 L4 给予与索取"}],"loosening":[{"title":"正在松动的一件事","text":"为什么说它正在松动，旧习惯与新反应各是什么"}],"stable":[{"title":"基本没变的部分","text":"从早期到现在的稳定表现与它的意义"}],"origins":["变化可能从哪里来：替代解释，覆盖文档范围变化、生活/工作事件可能、表述差异、反例与不确定性"],"next":[{"title":"接下来可以怎么走","text":"具体、可在一周内开始的行动"}]}
+
+硬性规则：
+- themes 固定 3 条，每条按 过去 → 转折 → 现在 → 仍在拉扯 展开，合计占正文主要篇幅；
+- timeline 必须覆盖给定的每一个版本；阶段名是分析命名，仅用于阅读，不代表人生阶段判定；
+- loosening 写 2-4 条，stable 写 2-5 条，next 写 3 条，origins 写 3-4 条；
+- 所有判断都必须能对应到给定说明书里的维度、画像或来源；
+- 严格输出 JSON 对象，不要任何解释、前缀或 Markdown 代码围栏。`
+
+	user := fmt.Sprintf("分析范围：第 %d 版 → 第 %d 版，共 %d 个版本。\n版本元信息（用于判断文档范围变化）：\n%s\n各版自我说明书内容（按版本升序）：%s",
+		versions[0].VersionNo, versions[len(versions)-1].VersionNo, len(versions),
+		metaLines.String(), materials.String())
+	return []chat.Message{
+		{Role: "system", Content: system},
+		{Role: "user", Content: user},
+	}
+}
+
+// buildSelfChangeAskMessages 组装「我的改变」追问上下文：只含本次分析报告 + 它引用的版本说明书。
+func buildSelfChangeAskMessages(
+	reportContent types.JSON, versions []changeVersionInput,
+	history []*types.InsightSelfChangeMessage, question string,
+) []chat.Message {
+	content := "{}"
+	if len(reportContent) > 0 {
+		content = reportContent.ToString()
+	}
+	var materials strings.Builder
+	for _, v := range versions {
+		fmt.Fprintf(&materials, "\n=== 第 %d 版（%s）===\n%s\n",
+			v.VersionNo, v.CreatedAt.Format("2006-01-02"), compactSelfVersionForChange(v.Content, 140))
+	}
+	if materials.Len() == 0 {
+		materials.WriteString("（本次分析引用的版本已不存在）")
+	}
+	system := fmt.Sprintf(`你是「墨匣·洞察」的个人变化分析解读助手。只依据下面这份变化分析报告与它引用的版本说明书回答追问。
+
+规则：
+- 不重新检索工作知识库，不使用报告与所引用版本之外的事实；
+- 找不到依据时直接说“这份变化分析里没有足够证据”，并指出缺什么，不要编造；
+- 引用时点明版本、层级或维度（如「第 3 版 L4 给予与索取」）；
+- 不做人格诊断，不提供医疗或法律建议；
+- 先给结论再给依据，回答控制在 300 字以内；
+- 只输出纯文本：不要 Markdown 标记（井号标题、星号加粗、减号列表、反引号、引用符号、表格、代码围栏），需要列举时用“1. 2. 3.”或直接分行。
+
+变化分析报告（JSON）：
+%s
+
+引用的版本说明书（节选）：
+%s`, content, materials.String())
+
+	messages := make([]chat.Message, 0, len(history)+2)
+	messages = append(messages, chat.Message{Role: "system", Content: system})
+	for _, msg := range history {
+		if msg == nil || strings.TrimSpace(msg.Content) == "" {
+			continue
+		}
+		role := "user"
+		if msg.Role == types.InsightMessageRoleAssistant {
+			role = "assistant"
+		}
+		messages = append(messages, chat.Message{Role: role, Content: msg.Content})
+	}
+	messages = append(messages, chat.Message{Role: "user", Content: question})
+	return messages
+}
+
 // documentTitle 取文档展示标题，兜底用文件名。
 func documentTitle(doc *types.Knowledge) string {
 	if doc == nil {
@@ -210,10 +453,17 @@ func documentTitle(doc *types.Knowledge) string {
 
 // callChatJSON 调用模型并解析 JSON；解析失败或被截断时追加“只输出完整 JSON”重试一次。
 func callChatJSON(ctx context.Context, model chat.Chat, messages []chat.Message, out interface{}) error {
-	raw, finish, err := chatCall(ctx, model, messages, jsonCompletionBudget)
+	return callChatJSONBudget(ctx, model, messages, jsonCompletionBudget, out)
+}
+
+// callChatJSONBudget 与 callChatJSON 相同，但允许调用方指定 token 预算（长报告需要更大余量）。
+func callChatJSONBudget(
+	ctx context.Context, model chat.Chat, messages []chat.Message, budget int, out interface{},
+) error {
+	raw, finish, err := chatCall(ctx, model, messages, budget)
 	if err == nil {
 		if isTruncatedFinish(finish) {
-			err = fmt.Errorf("%w (budget=%d)", errInsightOutputTruncated, jsonCompletionBudget)
+			err = fmt.Errorf("%w (budget=%d)", errInsightOutputTruncated, budget)
 		} else if strings.TrimSpace(raw) == "" {
 			err = errors.New("model returned empty content")
 		} else if decodeErr := decodeJSONObject(raw, out); decodeErr == nil {
@@ -225,13 +475,13 @@ func callChatJSON(ctx context.Context, model chat.Chat, messages []chat.Message,
 	retryMessages := make([]chat.Message, 0, len(messages)+1)
 	retryMessages = append(retryMessages, messages...)
 	retryMessages = append(retryMessages, chat.Message{Role: "user", Content: jsonRetryInstruction})
-	rawRetry, finishRetry, retryErr := chatCall(ctx, model, retryMessages, jsonCompletionBudget)
+	rawRetry, finishRetry, retryErr := chatCall(ctx, model, retryMessages, budget)
 	if retryErr != nil {
 		return retryErr
 	}
 	if isTruncatedFinish(finishRetry) {
 		return fmt.Errorf("%w (budget=%d, first attempt: %v)",
-			errInsightOutputTruncated, jsonCompletionBudget, err)
+			errInsightOutputTruncated, budget, err)
 	}
 	if strings.TrimSpace(rawRetry) == "" {
 		return errors.New("model returned empty content")
@@ -377,13 +627,8 @@ func buildReportAskMessages(
 	return messages
 }
 
-// selfReportDigest 是自我洞悉追问时可引用的单份主题报告摘要。
-type selfReportDigest struct {
-	ThemeName    string
-	Title        string
-	CoverageNote string
-	Conclusion   string
-}
+// selfReportDigest 是自我洞悉追问时可引用的单份主题报告摘要（与版本 meta 共用结构）。
+type selfReportDigest = types.InsightSelfReportDigest
 
 // buildSelfAskMessages 组装自我洞悉追问的上下文。
 //

@@ -5,6 +5,7 @@
 // 函数区返回**解包后的 data**（后端包络为 { success, data }）。
 import { buildAuthHeaders, del, get, patch, post, postUpload, put } from '@/utils/request';
 import { getApiBaseUrl } from '@/utils/api-base';
+import type { AskUserField } from '@/utils/askUser';
 
 export const SOP_BASE = '/api/v1/sop';
 
@@ -170,6 +171,8 @@ export interface SopItem {
   is_big: boolean;
   parent_id: string;
   split_source: string;
+  /** 独立事项：运行时只注入项目概况、置顶决策/风险与自身内容，不带兄弟事项。 */
+  context_isolated: boolean;
   /** 定时属性组：schedule_status 为空串表示未加入定时清单。 */
   schedule_status: ScheduleStatus;
   schedule_mode: ScheduleMode | '';
@@ -342,6 +345,8 @@ export interface SopItemInput {
   domain_data?: Record<string, unknown>;
   is_big?: boolean;
   parent_id?: string;
+  /** 独立事项开关（不传=不改）。 */
+  context_isolated?: boolean;
 }
 
 export interface SopBulkResult {
@@ -689,6 +694,15 @@ export interface ApprovalEntry {
   current_node?: string;
   waiting_since: string;
   actions: string[];
+  /** 以下仅 agent_prompt 行有值：智能体追问的完整提问与可答形式。 */
+  prompt_kind?: 'ask_user' | 'tool_approval' | 'mcp_oauth' | string;
+  question?: string;
+  options?: string[];
+  multi_select?: boolean;
+  allow_free_text?: boolean;
+  fields?: AskUserField[];
+  /** 追问所在会话的标题（读不到为空）。 */
+  session_title?: string;
   /** 以下为执行/产出/进度汇总字段，非 SOP 行为零值。 */
   progress_done: number;
   progress_total: number;
@@ -700,6 +714,26 @@ export interface ApprovalEntry {
 }
 
 /** 审批中心顶部三维汇总（执行 / 产出 / 进度），与列表同源聚合。 */
+/** 审批中心「历史」里的一条已处理记录（对应后端 approval_history.go）。 */
+export interface ApprovalHistoryEntry {
+  id: string;
+  kind: 'sop' | 'agent_prompt' | 'automation';
+  ref_id: string;
+  title: string;
+  question?: string;
+  answer?: string;
+  /** approved | rejected | reworked | terminated | answered | failed | canceled | expired | superseded | executing */
+  outcome: string;
+  close_reason?: string;
+  session_id?: string;
+  session_title?: string;
+  project_name?: string;
+  item_title?: string;
+  actor?: string;
+  waiting_since: string;
+  resolved_at?: string | null;
+}
+
 export interface ApprovalSummary {
   pending_total: number;
   kind_counts: Record<string, number>;
@@ -1636,6 +1670,18 @@ export async function listApprovals(): Promise<ApprovalEntry[]> {
 
 export async function approvalSummary(): Promise<ApprovalSummary> {
   return get<{ data: ApprovalSummary }>(`${SOP_BASE}/approvals/summary`).then((r) => r.data);
+}
+
+/** 审批中心历史：已处理的提示 / SOP 决定 / 自动化审批（时间倒序）。 */
+export async function listApprovalHistory(params?: {
+  kind?: string;
+  limit?: number;
+}): Promise<ApprovalHistoryEntry[]> {
+  const query = new URLSearchParams();
+  if (params?.kind) query.set('kind', params.kind);
+  if (params?.limit) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return get<{ data: ApprovalHistoryEntry[] }>(`${SOP_BASE}/approvals/history${qs ? `?${qs}` : ''}`).then((r) => r.data);
 }
 
 export async function getTriggerConfig(projectId: string): Promise<SopTriggerConfig> {

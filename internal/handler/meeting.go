@@ -698,6 +698,8 @@ type requestArtifactRequest struct {
 	Requirement string `json:"requirement"`
 	// AgentID 由哪位参会智能体生成并署名；为空时沿用内置产物生成器
 	AgentID string `json:"agent_id"`
+	// SkillNames 本次启用的技能白名单（可选）：nil 沿用智能体绑定，空数组禁用技能，非空仅启用勾选项
+	SkillNames []string `json:"skill_names"`
 }
 
 // writeArtifactError 产物端点统一错误映射（按服务层哨兵判等）
@@ -708,7 +710,8 @@ func (h *MeetingHandler) writeArtifactError(c *gin.Context, err error) {
 	case err == service.ErrArtifactBusy:
 		c.Error(errors.NewConflictError("已有产物正在生成，请稍候再试"))
 	case err == service.ErrInvalidArtifactKind, err == service.ErrNotRegenerable,
-		err == service.ErrNoDiscussionMessages, err == service.ErrInvalidArtifactAgent:
+		err == service.ErrNoDiscussionMessages, err == service.ErrInvalidArtifactAgent,
+		err == service.ErrInvalidArtifactSkills:
 		c.Error(errors.NewBadRequestError(err.Error()))
 	case stderrors.Is(err, apprepo.ErrMeetingRoomNotFound), stderrors.Is(err, apprepo.ErrMeetingArtifactNotFound):
 		// 会议不存在/跨租户与产物不存在统一 404：与守卫契约及读路径语义保持一致，避免回传内部错误原文
@@ -728,7 +731,7 @@ func (h *MeetingHandler) RequestArtifact(c *gin.Context) {
 		c.Error(errors.NewBadRequestError(err.Error()))
 		return
 	}
-	a, err := h.meetingService.RequestArtifact(ctx, tenantID, c.Param("id"), userID, req.KindType, req.Title, req.Requirement, req.AgentID)
+	a, err := h.meetingService.RequestArtifact(ctx, tenantID, c.Param("id"), userID, req.KindType, req.Title, req.Requirement, req.AgentID, req.SkillNames)
 	if err != nil {
 		h.writeArtifactError(c, err)
 		return

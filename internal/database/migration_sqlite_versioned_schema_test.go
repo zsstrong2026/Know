@@ -112,6 +112,10 @@ var versionedSQLiteTables = []string{
 	"compile_usage_events",
 	// 000115（对应 PG 000218）IM 平台上下文令牌（微信 iLink context_token）。
 	"im_context_tokens",
+	// 000116（对应 PG 000219）自我洞悉历史版本与「我的改变」分析。
+	"insight_self_versions",
+	"insight_self_change",
+	"insight_self_change_messages",
 }
 
 // versionedSQLiteColumns maps each existing table to the columns that the
@@ -162,10 +166,13 @@ var versionedSQLiteColumns = map[string][]string{
 	"sop_projects": { // 000068 / 000084 / 000114（对应 PG 000217）
 		"kb_owner", "brief_knowledge_id", "brief_rendered_seq", "default_agent_id", "compile_asset_ids",
 	},
-	"sop_items":         {"parent_id", "split_source"},                      // 000069
-	"compile_entities":  {"quality_flags"},                                  // 000109（对应 PG 000212）
-	"compile_relations": {"quality_flags"},                                  // 000109（对应 PG 000212）
-	"compile_spaces":    {"auto_approve_enabled", "auto_approve_threshold"}, // 000110（对应 PG 000213）
+	"sop_items":             {"parent_id", "split_source", "context_isolated"},  // 000069 / 000117（对应 PG 000220）
+	"sop_runs":              {"context_isolated"},                               // 000117（对应 PG 000220）
+	"compile_entities":      {"quality_flags"},                                  // 000109（对应 PG 000212）
+	"compile_relations":     {"quality_flags"},                                  // 000109（对应 PG 000212）
+	"compile_spaces":        {"auto_approve_enabled", "auto_approve_threshold"}, // 000110（对应 PG 000213）
+	"insight_self":          {"version_seq"},                                    // 000116（对应 PG 000219）
+	"insight_self_messages": {"version_id"},                                     // 000116（对应 PG 000219）
 }
 
 // expectedSQLiteMigrationVersion 跟随目录内最高 sqlite 迁移号。
@@ -186,8 +193,11 @@ var versionedSQLiteColumns = map[string][]string{
 // 000110（知识编译 P1-A：自动通过开关 + 轻量 Skill，对应 PG 000213）后为 110；
 // 000113（P4-C：编译消费效果事件，对应 PG 000216）后为 113；
 // 000114（编译资产引用：sop_projects.compile_asset_ids，对应 PG 000217）后为 114；
-// 000115（IM 平台上下文令牌 im_context_tokens，对应 PG 000218）后为 115。
-const expectedSQLiteMigrationVersion = 115
+// 000115（IM 平台上下文令牌 im_context_tokens，对应 PG 000218）后为 115；
+// 000116（自我洞悉历史版本与「我的改变」分析，对应 PG 000219）后为 116；
+// 000117（独立事项开关 context_isolated，对应 PG 000220）后为 117；
+// 000118（会议产物技能列占位，对应 PG 000221，SQLite 不建会议室产物表）后为 118。
+const expectedSQLiteMigrationVersion = 118
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

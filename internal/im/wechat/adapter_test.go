@@ -64,10 +64,11 @@ func TestDownloadFileAcceptsEncryptedAttachmentAboveCallbackCap(t *testing.T) {
 // made proactive pushes drop silently on token expiry.
 func TestClassifyILinkBody(t *testing.T) {
 	tests := []struct {
-		name        string
-		body        string
-		wantErr     bool
-		wantExpired bool
+		name               string
+		body               string
+		wantErr            bool
+		wantExpired        bool
+		wantSessionExpired bool
 	}{
 		{
 			name:        "errcode -14 means token expired",
@@ -120,6 +121,19 @@ func TestClassifyILinkBody(t *testing.T) {
 			body:    `{"ret":0,"errcode":0,"errmsg":"ok"}`,
 			wantErr: false,
 		},
+		{
+			// ret=-2 prepare failed 表示会话上下文过期，需要用户发消息刷新 context_token。
+			name:               "ret -2 prepare failed means session expired",
+			body:               `{"ret":-2,"errcode":0,"errmsg":"prepare failed"}`,
+			wantErr:            true,
+			wantSessionExpired: true,
+		},
+		{
+			name:               "errmsg prepare failed means session expired",
+			body:               `{"ret":0,"errcode":0,"errmsg":"prepare failed"}`,
+			wantErr:            true,
+			wantSessionExpired: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -133,6 +147,15 @@ func TestClassifyILinkBody(t *testing.T) {
 			}
 
 			msg := err.Error()
+			if tt.wantSessionExpired {
+				if !errors.Is(err, im.ErrWeChatSessionExpired) {
+					t.Errorf("error %q must wrap im.ErrWeChatSessionExpired", msg)
+				}
+				if !strings.Contains(msg, "会话已过期") {
+					t.Errorf("error %q must explain that the WeChat session expired", msg)
+				}
+				return
+			}
 			if tt.wantExpired {
 				// im.isExpiredCredentialError matches these substrings.
 				if !strings.Contains(msg, "session timeout") {

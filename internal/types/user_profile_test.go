@@ -26,6 +26,16 @@ func TestProfileFacetCatalogHasThreeDomains(t *testing.T) {
 	}
 }
 
+func TestProfileFacetCatalogHasInterestsFacet(t *testing.T) {
+	spec, ok := LookupFacetSpec("persona.interests")
+	if !ok {
+		t.Fatal("persona.interests must be registered")
+	}
+	if spec.Name != "兴趣与生活" || spec.Domain != ProfileDomainPerson || spec.ValueShape != "list" {
+		t.Fatalf("unexpected interests spec: %+v", spec)
+	}
+}
+
 func TestLookupFacetSpecRejectsUnknown(t *testing.T) {
 	if _, ok := LookupFacetSpec("trait.iq"); ok {
 		t.Fatal("unknown key must not resolve")

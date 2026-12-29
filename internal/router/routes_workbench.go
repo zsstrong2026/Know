@@ -207,8 +207,16 @@ func RegisterWorkbenchRoutes(
 
 		group.GET("/insights/self", g.Viewer(), insightHandler.GetSelf)
 		group.POST("/insights/self/generate", g.Viewer(), insightHandler.GenerateSelf)
-		group.GET("/insights/self/messages", g.Viewer(), insightHandler.ListSelfMessages)
-		group.POST("/insights/self/ask", g.Viewer(), insightHandler.AskSelf)
+		// 历史版本：查看 / 删除 / 按版本隔离的追问
+		group.GET("/insights/self/versions/:id", g.Viewer(), insightHandler.GetSelfVersion)
+		group.DELETE("/insights/self/versions/:id", g.Viewer(), insightHandler.DeleteSelfVersion)
+		group.GET("/insights/self/versions/:id/messages", g.Viewer(), insightHandler.ListSelfMessages)
+		group.POST("/insights/self/versions/:id/ask", g.Viewer(), insightHandler.AskSelf)
+		// 我的改变：最新一份个人变化分析（覆盖更新）+ 追问
+		group.GET("/insights/self/change", g.Viewer(), insightHandler.GetSelfChange)
+		group.POST("/insights/self/change/generate", g.Viewer(), insightHandler.GenerateSelfChange)
+		group.GET("/insights/self/change/messages", g.Viewer(), insightHandler.ListSelfChangeMessages)
+		group.POST("/insights/self/change/ask", g.Viewer(), insightHandler.AskSelfChange)
 		group.GET("/insights/privacy", g.Viewer(), insightHandler.GetPrivacy)
 		group.PUT("/insights/privacy", g.Viewer(), insightHandler.UpdatePrivacy)
 

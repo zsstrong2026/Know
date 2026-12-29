@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/Tencent/WeKnora/internal/adapters/asrsupervisor"
+	"github.com/Tencent/WeKnora/internal/logger"
 )
 
 // ErrASRSidecarUnsupported 表示当前部署没有容器控制能力（未挂载 docker socket）。
@@ -29,6 +30,20 @@ var ErrASRTranscribingBusy = errors.New("还有录音正在转写，请等待完
 // WithSidecar 注入按需启动器；不注入时一键安装返回 ErrASRSidecarUnsupported。
 func (s *Service) WithSidecar(starter SidecarStarter) *Service {
 	s.sidecar = starter
+	return s
+}
+
+// HostASRStarter 启停宿主机上的对话语音输入 ASR 服务（SenseVoiceASR）。
+// 它与 sidecar 容器相互独立，由宿主机引擎控制器托管；调用是尽力而为，
+// 失败只记日志，不影响回声转写 sidecar 的启停结果。
+type HostASRStarter interface {
+	StartHostASR(ctx context.Context) error
+	StopHostASR(ctx context.Context) error
+}
+
+// WithHostASR 注入宿主机 ASR 启停器；不注入时只启停 sidecar 容器。
+func (s *Service) WithHostASR(starter HostASRStarter) *Service {
+	s.hostASR = starter
 	return s
 }
 
@@ -125,17 +140,26 @@ func (s *Service) runInstall(ctx context.Context) {
 		s.install.Detail = p.Detail
 	})
 
-	s.installMu.Lock()
-	defer s.installMu.Unlock()
 	if err != nil {
+		s.installMu.Lock()
 		s.install = ASRInstallState{State: installFailed, Stage: s.install.Stage, Error: err.Error()}
+		s.installMu.Unlock()
 		return
 	}
+	// 回声页的「启动语音转写」同时拉起宿主机 SenseVoiceASR，让新对话的语音输入一并可用；
+	// 宿主机控制器不可达只记录日志，不能把已成功的容器安装标成失败。
+	if s.hostASR != nil {
+		if hostErr := s.hostASR.StartHostASR(ctx); hostErr != nil {
+			logger.Warnf(ctx, "meeting: start host ASR failed: %v", hostErr)
+		}
+	}
 	// 容器已起来但模型仍在加载：交给前端继续探测 available，这里标成成功。
+	s.installMu.Lock()
 	s.install = ASRInstallState{
 		State: installDone,
 		Stage: string(asrsupervisor.StageWaitEngine),
 	}
+	s.installMu.Unlock()
 }
 
 func (s *Service) installSnapshot() ASRInstallState {
@@ -168,6 +192,12 @@ func (s *Service) StopASRSidecar(ctx context.Context) error {
 	}
 	if err := s.sidecar.StopASRSidecar(ctx); err != nil {
 		return err
+	}
+	// 与启动对称：关闭服务时一并停掉宿主机 SenseVoiceASR，释放它占用的内存与 CPU。
+	if s.hostASR != nil {
+		if hostErr := s.hostASR.StopHostASR(ctx); hostErr != nil {
+			logger.Warnf(ctx, "meeting: stop host ASR failed: %v", hostErr)
+		}
 	}
 	// 停止后安装状态回到 idle：前端不该再显示上一次安装的进度或失败原因。
 	s.installMu.Lock()

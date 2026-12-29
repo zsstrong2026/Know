@@ -3,6 +3,7 @@ package sop
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -330,6 +331,60 @@ func TestListPendingRejectsZeroTenant(t *testing.T) {
 	require.Contains(t, err.Error(), "租户")
 }
 
+// 智能体追问要带出完整问题与可答形式：标题只留短摘要，选项/自由文本原样给前端渲染。
+func TestListPendingCarriesAskUserQuestion(t *testing.T) {
+	question := "画像我只有读取权限，写不进去。要不要我改成记到墨星的「个人知识库」里，还是先只输出方案？"
+	svc := NewApprovalService(&stubApprover{}, nil).WithAggregateSources(AggregateDeps{
+		Prompts: aggPromptLister{prompts: []*types.AgentPrompt{{
+			ID: "p-1", TenantID: 1, SessionID: "s1", Kind: types.AgentPromptKindAskUser,
+			Request: types.JSON(`{"question":"` + question + `",` +
+				`"options":["记到个人知识库","只输出方案"],"allow_free_text":true}`),
+			Status: types.AgentPromptSuspended, CreatedAt: time.Now(),
+		}}},
+	})
+	entries, err := svc.ListPending(context.Background(), 1)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	e := entries[0]
+	require.Equal(t, types.AgentPromptKindAskUser, e.PromptKind)
+	require.Equal(t, question, e.Question, "完整问题不能被截断")
+	require.True(t, strings.HasSuffix(e.Title, "…"), "标题只保留短摘要")
+	require.Less(t, len([]rune(e.Title)), len([]rune(question)))
+	require.Equal(t, []string{"记到个人知识库", "只输出方案"}, e.Options)
+	require.True(t, e.AllowFreeText)
+}
+
+// 追问卡片带出来源会话标题，便于判断上下文；会话缺失时不影响待办列表。
+func TestListPendingPromptCarriesSessionTitle(t *testing.T) {
+	db := newAggregateAdapterDB(t)
+	ctx := context.Background()
+	require.NoError(t, db.Exec("CREATE TABLE sessions (id varchar(36), tenant_id integer, title text)").Error)
+	require.NoError(t, db.Exec("INSERT INTO sessions (id, tenant_id, title) VALUES ('s1', 1, '个人知识库整理')").Error)
+	require.NoError(t, db.Create(&types.AgentPrompt{
+		TenantID: 1, SessionID: "s1", Kind: types.AgentPromptKindAskUser,
+		Request: types.JSON(`{"question":"选哪个？"}`), Status: types.AgentPromptSuspended,
+	}).Error)
+	require.NoError(t, db.Create(&types.AgentPrompt{
+		TenantID: 1, SessionID: "s-missing", Kind: types.AgentPromptKindAskUser,
+		Request: types.JSON(`{"question":"选哪个？"}`), Status: types.AgentPromptSuspended,
+	}).Error)
+
+	svc := NewApprovalService(&stubApprover{}, nil).WithAggregateSources(AggregateDeps{
+		Prompts: NewOpenPromptLister(db),
+	})
+	entries, err := svc.ListPending(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	// 列表按随机 UUID 排序，按 SessionID 匹配断言避免顺序偶发失败。
+	titlesBySession := map[string]string{}
+	for _, e := range entries {
+		titlesBySession[e.SessionID] = e.SessionTitle
+	}
+	require.Equal(t, "个人知识库整理", titlesBySession["s1"])
+	require.Empty(t, titlesBySession["s-missing"], "会话查不到时留空，不阻断待办")
+}
+
 // 旧模块口径：工单审批与 MCP 授权没配问题文本时，标题要能说出「谁在请求」。
 func TestListPendingToolApprovalTitle(t *testing.T) {
 	svc := NewApprovalService(&stubApprover{}, nil).WithAggregateSources(AggregateDeps{
@@ -356,12 +411,16 @@ func newInsightTestService() *ApprovalService {
 	started := now.Add(-42 * time.Minute)
 	def := types.SopDefinition{Nodes: []types.SopNode{
 		{ID: "n1", Name: "信息采集", Type: types.SopNodeTypeAgent},
-		{ID: "n2", Name: "方案生成", Type: types.SopNodeTypeAgent},
-		{ID: "n3", Name: "校验", Type: types.SopNodeTypeAgent},
-		{ID: "n4", Name: "验收关口", Type: types.SopNodeTypeApproval,
+		{ID: "n2", Name: "方案生成", Type: types.SopNodeTypeAgent,
 			ArtifactOutputs: []types.SopArtifactOutput{
-				{Name: "验收报告", Path: "out/report.md", Required: true},
-				{Name: "索引清单", Path: "out/index.csv", Required: false},
+				{Name: "方案报告", Path: "out/report.md", Required: true},
+				{Name: "索引清单", Path: "out/index.csv", Required: true},
+			}},
+		{ID: "n3", Name: "校验", Type: types.SopNodeTypeAgent},
+		{ID: "n4", Name: "验收关口", Type: types.SopNodeTypeApproval},
+		{ID: "n5", Name: "归档", Type: types.SopNodeTypeAgent,
+			ArtifactOutputs: []types.SopArtifactOutput{
+				{Name: "归档报告", Path: "out/archive.md", Required: true},
 			}},
 	}}
 	return NewApprovalService(&stubApprover{}, nil).WithAggregateSources(AggregateDeps{
@@ -376,10 +435,11 @@ func newInsightTestService() *ApprovalService {
 				{TenantID: 1, RunID: "run1", NodeID: "n3", Status: types.SopNodeSucceeded},
 				{TenantID: 1, RunID: "run1", NodeID: "n4", Status: types.SopNodeWaitingApproval,
 					UpdatedAt: now.Add(-32 * time.Minute)},
+				{TenantID: 1, RunID: "run1", NodeID: "n5", Status: types.SopNodePending},
 			}},
 			artifacts: map[string][]types.SopArtifact{"run1": {
-				{ID: "a1", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "调研摘要", Path: "./out/summary.md"},
-				{ID: "a2", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "索引", Path: "out/index.csv",
+				{ID: "a1", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "调研摘要", Path: "./out/n2/summary.md"},
+				{ID: "a2", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "索引", Path: "out/n2/index.csv",
 					KnowledgeID: "k1"},
 			}},
 		},
@@ -398,25 +458,41 @@ func TestListPendingCarriesRunInsight(t *testing.T) {
 	e := entries[0]
 	require.Equal(t, "n4", e.NodeID)
 	require.Equal(t, "验收关口", e.CurrentNode, "当前环节取等待节点名")
-	require.Equal(t, 4, e.ProgressTotal, "总节点数取快照")
+	require.Equal(t, 5, e.ProgressTotal, "总节点数取快照")
 	require.Equal(t, 4, e.ProgressDone, "等待审批节点自身算已到达")
 	require.Equal(t, 2, e.ArtifactCount)
 	require.Equal(t, 1, e.PendingIngest, "只有未入库的那件计入待入库")
-	require.Equal(t, 1, e.MissingArtifact, "必需的 out/report.md 未产出")
+	require.Equal(t, 1, e.MissingArtifact, "已执行节点里只缺 out/report.md，审批后的归档节点不参与缺失统计")
 	require.NotNil(t, e.RunStartedAt)
 	require.GreaterOrEqual(t, e.RunDurationMinutes, 41, "已跑约 42 分钟")
 	require.Equal(t, "p1", e.ProjectID)
 	require.Equal(t, "i1", e.ItemID)
 }
 
-// 产物路径带 "./" 前缀时不能判成两份：缺失统计要看归一后的路径。
-func TestRunInsightNormalizesArtifactPath(t *testing.T) {
+// 产物落库路径按节点隔离（out/<node_id>/x），比对快照声明路径（out/x）时要按同一布局；
+// 带 "./" 前缀时也不能判成两份。
+func TestRunInsightMatchesScopedArtifactPath(t *testing.T) {
 	svc := newInsightTestService()
 	entries, err := svc.ListPending(context.Background(), 1)
 	require.NoError(t, err)
-	// out/index.csv 已用 "out/index.csv" 入库，若未归一，"./out/index.csv" 会被当成缺失
+	// 快照声明 out/index.csv，落库为 out/n2/index.csv，若未按节点隔离会被误判缺失
 	require.Equal(t, 1, entries[0].MissingArtifact,
 		"只有真的没产的 out/report.md 算缺失")
+}
+
+// 历史运行产物未按节点隔离（直接落 out/x）时也要能对上，不误报缺失。
+func TestRunInsightMatchesLegacyUnscopedArtifactPath(t *testing.T) {
+	svc := newInsightTestService()
+	repo := svc.aggregates.Runs.(aggRunRepo)
+	repo.artifacts = map[string][]types.SopArtifact{"run1": {
+		{ID: "a1", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "调研摘要", Path: "out/summary.md"},
+		{ID: "a2", TenantID: 1, RunID: "run1", NodeID: "n2", Name: "索引", Path: "out/index.csv"},
+	}}
+	svc.aggregates.Runs = repo
+	entries, err := svc.ListPending(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, entries[0].MissingArtifact,
+		"out/index.csv 以未隔离路径存在，仍算已产出")
 }
 
 // 顶部汇总：口径必须与列表同源（条数一致、运行/事项/项目去重）。
@@ -437,8 +513,8 @@ func TestSummarizeMatchesListPending(t *testing.T) {
 	require.Equal(t, 1, sum.PendingIngest)
 	require.Equal(t, 1, sum.MissingArtifact)
 	require.Equal(t, 4, sum.ProgressDone)
-	require.Equal(t, 4, sum.ProgressTotal)
-	require.InDelta(t, 100.0, sum.ProgressPercent, 0.01)
+	require.Equal(t, 5, sum.ProgressTotal)
+	require.InDelta(t, 80.0, sum.ProgressPercent, 0.01)
 	require.GreaterOrEqual(t, sum.AvgRunMinutes, 41)
 	require.NotNil(t, sum.OldestWaitingSince)
 }

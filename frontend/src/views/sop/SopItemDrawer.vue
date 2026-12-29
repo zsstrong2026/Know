@@ -17,6 +17,10 @@
           </t-tooltip>
           <span class="sop-pill sop-pill--gray">{{ item.priority }}</span>
           <span class="sop-pill sop-pill--plain">{{ SOURCE_LABELS[item.source] || item.source }}</span>
+          <!-- 独立事项是默认关的例外态：抽屉顶部给可见标记，避免对着没区别的内容纳闷 -->
+          <span v-if="item.context_isolated" class="sop-pill sop-pill--blue" :title="$t('sop.isolated.hint')">
+            {{ $t('sop.isolated.tag') }}
+          </span>
         </div>
         <h2 class="sop-dh-title">{{ item.title }}</h2>
         <!-- 副行：负责人 / 模板 / 更新时间；缺哪项就整段省略，不留空占位 -->
@@ -182,6 +186,11 @@
               />
             </div>
             <div class="sop-fld sop-fld--wide">
+              <span class="k">{{ $t('sop.isolated.label') }}</span>
+              <t-switch v-model="overviewDraft.context_isolated" size="small" :disabled="item.is_big" />
+              <small class="sop-hint">{{ $t('sop.isolated.hint') }}</small>
+            </div>
+            <div class="sop-fld sop-fld--wide">
               <span class="k">{{ $t('sop.drawer.description') }}</span>
               <textarea v-model="overviewDraft.description" class="sop-textarea" rows="8" />
             </div>
@@ -213,6 +222,22 @@
                 :options="templateOptions"
                 @update:model-value="changeTemplate"
               />
+            </div>
+            <div class="sop-fld sop-fld--wide">
+              <span class="k">{{ $t('sop.isolated.label') }}</span>
+              <div class="sop-isolated-view">
+                <t-switch
+                  :value="item.context_isolated"
+                  :loading="busy"
+                  :disabled="item.is_big"
+                  size="small"
+                  @change="toggleIsolated"
+                />
+                <span class="sop-isolated-hints">
+                  <small class="sop-hint">{{ $t('sop.isolated.hint') }}</small>
+                  <small class="sop-hint">{{ $t('sop.isolated.kbRisk') }}</small>
+                </span>
+              </div>
             </div>
             <div class="sop-fld">
               <span class="k">{{ $t('sop.drawer.kb') }}</span>
@@ -742,6 +767,8 @@ const overviewDraft = reactive({
   kind: '',
   /** 模板方式下拉绑定值：__default__ / __none__ / 模板 id */
   template_binding: '',
+  /** 独立事项开关（默认关=共享）。 */
+  context_isolated: false,
 });
 // AI 分析对话弹窗：autoStart 用于底部「AI 分析」入口直接跑一轮。
 const analysisVisible = ref(false);
@@ -908,6 +935,23 @@ async function changeTemplate(value: any) {
     emit('changed');
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('sop.items.templateUpdateFailed'));
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** 切换独立事项开关：只影响下一次运行（在途 run 已冻结创建时的取值）。 */
+async function toggleIsolated(value: boolean) {
+  const it = item.value;
+  if (!it) return;
+  busy.value = true;
+  try {
+    const updated = await updateItem(it.id, { context_isolated: !!value });
+    item.value = { ...it, ...updated };
+    MessagePlugin.success(t('sop.isolated.updated'));
+    emit('changed');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('sop.isolated.updateFailed'));
   } finally {
     busy.value = false;
   }
@@ -1242,6 +1286,7 @@ function startEditingOverview() {
   overviewDraft.priority = it.priority || '';
   overviewDraft.kind = it.kind || '';
   overviewDraft.template_binding = templateBindingOf(it);
+  overviewDraft.context_isolated = !!it.context_isolated;
   editingOverview.value = true;
 }
 
@@ -1264,6 +1309,7 @@ async function saveOverview() {
       priority: overviewDraft.priority,
       kind: overviewDraft.kind,
       ...templatePayloadOf(overviewDraft.template_binding),
+      context_isolated: overviewDraft.context_isolated,
     });
     item.value = { ...it, ...updated };
     editingOverview.value = false;

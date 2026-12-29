@@ -193,6 +193,8 @@ func (s *RunService) Create(
 		Status:           types.SopRunQueued,
 		CreatedBy:        userID,
 		Input:            resolvedInput,
+		// 独立事项开关在运行创建时冻结：同一 run 所有节点口径一致（Q8）。
+		ContextIsolated: item != nil && item.ContextIsolated,
 	}
 	if item != nil {
 		if run.ProjectID == "" {

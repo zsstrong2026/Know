@@ -369,7 +369,7 @@ func nodeScoped(def *types.SopNode) *types.SopNode {
 		}
 	}
 	for i := range out.ArtifactOutputs {
-		out.ArtifactOutputs[i].Path = scopeOutPath(def.ID, out.ArtifactOutputs[i].Path)
+		out.ArtifactOutputs[i].Path = ScopeOutPath(def.ID, out.ArtifactOutputs[i].Path)
 		if out.ArtifactOutputs[i].Check.Type == types.SopArtifactCheckCommand {
 			out.ArtifactOutputs[i].Check.Command = scopeOutRefs(def.ID, out.ArtifactOutputs[i].Check.Command)
 		}
@@ -379,8 +379,9 @@ func nodeScoped(def *types.SopNode) *types.SopNode {
 	return &out
 }
 
-// scopeOutPath 把声明路径里的 out/ 前缀改写到 out/<node_id>/（无前缀原样返回）。
-func scopeOutPath(nodeID, rel string) string {
+// ScopeOutPath 把声明路径里的 out/ 前缀改写到 out/<node_id>/（无前缀原样返回）。
+// 导出供审批聚合等只读方按同一布局比对声明产物与落库产物。
+func ScopeOutPath(nodeID, rel string) string {
 	p := filepath.ToSlash(strings.TrimSpace(rel))
 	if p == "" {
 		return p
@@ -1227,7 +1228,7 @@ func previewEntryGap(ws *Workspace, node *types.SopNode) string {
 	if entry == "" {
 		entry = types.SopDefaultPreviewEntry
 	}
-	full, err := SafeWorkspacePath(ws, scopeOutPath(node.ID, entry))
+	full, err := SafeWorkspacePath(ws, ScopeOutPath(node.ID, entry))
 	if err != nil {
 		return "预览入口页路径不合法：" + entry
 	}

@@ -93,6 +93,21 @@ func (s *BriefService) ProjectBrief(ctx context.Context, tenantID uint64, projec
 	return s.Render(ctx, tenantID, projectID)
 }
 
+// ProjectBriefForItem 是隔离事项（context_isolated）的简报读取面：只渲染本事项相关范围。
+//
+// 裁剪口径（Q4a）：事项只留本事项自身一行；黑板只留置顶决策/风险（全项目约束）
+// 与本事项自身的运行结论；非置顶决策/风险、其他事项的进度/标题/运行结论一律不带。
+// 简报本体（面板 / 同步知识库）不走这里，仍是项目全量视图。
+func (s *BriefService) ProjectBriefForItem(
+	ctx context.Context, tenantID uint64, projectID, itemID string,
+) (string, error) {
+	proj, items, notes, err := s.load(ctx, tenantID, projectID)
+	if err != nil {
+		return "", err
+	}
+	return types.RenderProjectBrief(briefInputForItem(proj, items, notes, itemID)), nil
+}
+
 // load 拉项目、派生事项与黑板（Render 与 EnsureInitial 共用）。
 func (s *BriefService) load(
 	ctx context.Context, tenantID uint64, projectID string,
@@ -150,6 +165,31 @@ func briefInputOf(
 		rows = append(rows, row)
 	}
 	return types.BriefInput{Project: *proj, Items: rows, Notes: notes}
+}
+
+// briefInputForItem 把项目全量简报入参裁成隔离事项的范围视图（只供隔离事项运行注入）。
+func briefInputForItem(
+	proj *types.SopProject, items []types.SopItemWithDerived, notes []types.SopProjectNote, itemID string,
+) types.BriefInput {
+	scopedItems := make([]types.SopItemWithDerived, 0, 1)
+	for _, it := range items {
+		if it.ID != itemID {
+			continue
+		}
+		// 子项在项目视图里被汇总进父项行、不单独占行；隔离视图要让它有自己的行。
+		it.ParentID = ""
+		scopedItems = append(scopedItems, it)
+	}
+	scopedNotes := make([]types.SopProjectNote, 0, len(notes))
+	for _, n := range notes {
+		switch {
+		case (n.Kind == types.SopNoteKindDecision || n.Kind == types.SopNoteKindRisk) && n.Pinned:
+			scopedNotes = append(scopedNotes, n)
+		case n.Kind == types.SopNoteKindRunSummary && itemID != "" && n.ItemID == itemID:
+			scopedNotes = append(scopedNotes, n)
+		}
+	}
+	return briefInputOf(proj, scopedItems, scopedNotes)
 }
 
 // EnsureInitial 同步简报：seq 未变零写入，未绑库降级为 no-op。

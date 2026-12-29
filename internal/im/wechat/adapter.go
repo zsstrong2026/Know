@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/im"
@@ -334,12 +335,26 @@ func classifyILinkBody(path string, respBody []byte) error {
 		// this package.
 		return fmt.Errorf("ilink api %s: session timeout (ret=%d errcode=%d): %w",
 			path, probe.Ret, probe.ErrCode, ErrTokenExpired)
+	case isILinkSessionExpired(probe.Ret, probe.ErrCode, probe.ErrMsg):
+		// ret=-2 prepare failed：机器人凭证仍有效，但会话上下文（context_token）已过期，
+		// 用户需要在微信里给助手发一条消息刷新后才能继续主动推送。
+		return fmt.Errorf("ilink api %s returned ret=%d errcode=%d: %s: %w",
+			path, probe.Ret, probe.ErrCode, probe.ErrMsg, im.ErrWeChatSessionExpired)
 	case probe.Ret == 0 && probe.ErrCode == 0:
 		return nil
 	default:
 		return fmt.Errorf("ilink api %s returned ret=%d errcode=%d: %s",
 			path, probe.Ret, probe.ErrCode, probe.ErrMsg)
 	}
+}
+
+// isILinkSessionExpired 识别 iLink 的「会话上下文过期」拒绝：ret/errcode=-2
+// 或 errmsg 为 prepare failed。
+func isILinkSessionExpired(ret, errcode int, errmsg string) bool {
+	if ret == -2 || errcode == -2 {
+		return true
+	}
+	return strings.Contains(strings.ToLower(errmsg), "prepare failed")
 }
 
 // setAuthHeaders sets the required iLink Bot authentication headers.

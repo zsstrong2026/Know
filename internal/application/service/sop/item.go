@@ -89,6 +89,8 @@ type CreateItemInput struct {
 	KBID         string
 	IsBig        bool
 	ParentID     string
+	// ContextIsolated 独立事项：运行时不注入其他事项的进度与结论（默认 false = 共享）。
+	ContextIsolated bool
 }
 
 // UpdateItemInput 修改事项可编辑字段（状态不在此：唯一入口是 UpdateStatus）。
@@ -106,6 +108,8 @@ type UpdateItemInput struct {
 	KBID         *string
 	Outcome      *map[string]any
 	DomainData   *map[string]any
+	// ContextIsolated 独立事项开关（nil 不修改）。
+	ContextIsolated *bool
 }
 
 // BulkResult 批量迁移结果：成功与被跳过（状态机不允许 / 正在执行 / 不存在）分开返回。
@@ -242,23 +246,24 @@ func (s *ItemService) Create(
 		return nil, fmt.Errorf("分配事项编号失败：%w", err)
 	}
 	it := &types.SopItem{
-		TenantID:     tenantID,
-		ProjectID:    projectID,
-		No:           fmt.Sprintf("%s-%d", proj.Code, no),
-		Title:        title,
-		Status:       types.SopItemStatusBacklog,
-		Kind:         firstNonEmptyStr(in.Kind, "requirement"),
-		Priority:     firstNonEmptyStr(in.Priority, "P2"),
-		Source:       firstNonEmptyStr(in.Source, sopSourceInternal),
-		Proposer:     in.Proposer,
-		Owner:        in.Owner,
-		Tags:         in.Tags,
-		TemplateID:   tplID,
-		TemplateMode: tplMode,
-		KBID:         in.KBID,
-		IsBig:        in.IsBig,
-		ParentID:     strings.TrimSpace(in.ParentID),
-		CreatedBy:    userID,
+		TenantID:        tenantID,
+		ProjectID:       projectID,
+		No:              fmt.Sprintf("%s-%d", proj.Code, no),
+		Title:           title,
+		Status:          types.SopItemStatusBacklog,
+		Kind:            firstNonEmptyStr(in.Kind, "requirement"),
+		Priority:        firstNonEmptyStr(in.Priority, "P2"),
+		Source:          firstNonEmptyStr(in.Source, sopSourceInternal),
+		Proposer:        in.Proposer,
+		Owner:           in.Owner,
+		Tags:            in.Tags,
+		TemplateID:      tplID,
+		TemplateMode:    tplMode,
+		KBID:            in.KBID,
+		IsBig:           in.IsBig,
+		ParentID:        strings.TrimSpace(in.ParentID),
+		ContextIsolated: in.ContextIsolated,
+		CreatedBy:       userID,
 	}
 	it.Description = in.Description
 	if it.ParentID != "" {
@@ -360,6 +365,9 @@ func (s *ItemService) Update(
 	}
 	if in.DomainData != nil {
 		it.DomainData = *in.DomainData
+	}
+	if in.ContextIsolated != nil {
+		it.ContextIsolated = *in.ContextIsolated
 	}
 	if err := s.items.Update(ctx, it); err != nil {
 		return nil, err

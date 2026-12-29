@@ -3,6 +3,7 @@ package im
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -18,6 +19,12 @@ import (
 // "session timeout" response). Callers surface this to an administrator
 // instead of retrying: only re-issuing the credential helps.
 var ErrWeChatTokenExpired = errors.New("im push: bot token expired")
+
+// ErrWeChatSessionExpired reports that WeChat iLink refused a proactive push
+// because the conversation context is stale (ret=-2 prepare failed). Unlike an
+// expired bot credential (-14), this recovers as soon as the user sends any
+// message to the bot in WeChat, which refreshes the persisted context_token.
+var ErrWeChatSessionExpired = errors.New("im push: 微信会话已过期，请在微信给助手发一条消息激活会话")
 
 // errEmptyPushText 拦截空文案：推一条空消息既无意义，又会被平台静默丢弃。
 var errEmptyPushText = errors.New("im push: empty text")
@@ -246,6 +253,12 @@ func (s *PushService) push(
 			s.record(ctx, base, types.PushOutcomeTokenExpired, "")
 			return ErrWeChatTokenExpired
 		}
+		// 会话过期（ret=-2 prepare failed）单独标记：不是机器人凭证失效，等用户
+		// 在微信给助手发一条消息刷新 context_token 后，下一轮重试即可送达。
+		if isSessionExpiredError(err) {
+			s.record(ctx, base, types.PushOutcomeSessionExpired, err.Error())
+			return fmt.Errorf("%w: %v", ErrWeChatSessionExpired, err)
+		}
 		s.record(ctx, base, types.PushOutcomeSendError, err.Error())
 		return err
 	}
@@ -308,4 +321,17 @@ func isExpiredCredentialError(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "session timeout") || strings.Contains(msg, "-14")
+}
+
+// isSessionExpiredError recognises iLink's stale-conversation rejection
+// (ret=-2 prepare failed). The sentinel is preferred; the substring fallback
+// keeps alternative adapters working.
+func isSessionExpiredError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrWeChatSessionExpired) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "prepare failed")
 }

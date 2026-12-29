@@ -9,23 +9,29 @@ import { defineStore } from 'pinia'
 import {
   askInsightReport,
   askInsightSelf,
+  askInsightSelfChange,
   cancelInsightRun,
   confirmInsightRun,
   createInsightTheme,
   deleteInsightReport,
   deleteInsightRun,
+  deleteInsightSelfVersion,
   deleteInsightTheme,
   excludeInsightEvidence,
   generateInsightSelf,
+  generateInsightSelfChange,
   getInsightCheckup,
   getInsightPrivacy,
   getInsightReport,
   getInsightRun,
   getInsightSelf,
+  getInsightSelfChange,
+  getInsightSelfVersion,
   listInsightEvidence,
   listInsightReportMessages,
   listInsightReports,
   listInsightRuns,
+  listInsightSelfChangeMessages,
   listInsightSelfMessages,
   listInsightThemes,
   startInsightRun,
@@ -42,7 +48,10 @@ import {
   type InsightRun,
   type InsightScope,
   type InsightSelf,
+  type InsightSelfChange,
+  type InsightSelfChangeMessage,
   type InsightSelfMessage,
+  type InsightSelfVersionDetail,
   type InsightTheme,
   type StartRunPayload,
 } from '@/api/insight'
@@ -71,7 +80,10 @@ export const useInsightStore = defineStore('insight', () => {
   const report = ref<InsightReportDetail | null>(null)
   const reportMessages = ref<InsightReportMessage[]>([])
   const self = ref<InsightSelf | null>(null)
+  const selfVersion = ref<InsightSelfVersionDetail | null>(null)
   const selfMessages = ref<InsightSelfMessage[]>([])
+  const selfChange = ref<InsightSelfChange | null>(null)
+  const selfChangeMessages = ref<InsightSelfChangeMessage[]>([])
   /** 导出层脱敏设置；页面展示与追问不读它。 */
   const privacy = ref<InsightPrivacy>({
     persons: [],
@@ -261,27 +273,67 @@ export const useInsightStore = defineStore('insight', () => {
     return privacy.value
   }
 
-  async function loadSelfMessages() {
+  /** 打开一个历史版本：取完整内容并加载该版本的追问记录。 */
+  async function openSelfVersion(versionId: string) {
+    selfVersion.value = await getInsightSelfVersion(versionId)
+    await loadSelfMessages(versionId)
+    return selfVersion.value
+  }
+
+  async function loadSelfMessages(versionId: string) {
     try {
-      selfMessages.value = await listInsightSelfMessages()
+      selfMessages.value = await listInsightSelfMessages(versionId)
     } catch {
       // 会话记录失败不影响说明书正文
       selfMessages.value = []
     }
   }
 
-  /** 自我洞悉追问：服务端上下文限定为当前说明书 + 主题报告摘要。 */
-  async function askSelf(question: string) {
-    const answer = await askInsightSelf(question)
-    await loadSelfMessages()
+  /** 自我洞悉追问：服务端上下文限定为这一版说明书 + 它引用的报告摘要。 */
+  async function askSelf(versionId: string, question: string) {
+    const answer = await askInsightSelf(versionId, question)
+    await loadSelfMessages(versionId)
     return answer
   }
 
-  /** 重新生成会清空旧会话，本地同步清空，避免看到基于旧结论的问答。 */
+  /** 删除单个历史版本（同时删除其追问），随后刷新列表。 */
+  async function removeSelfVersion(versionId: string) {
+    await deleteInsightSelfVersion(versionId)
+    if (selfVersion.value?.id === versionId) selfVersion.value = null
+    await loadSelf()
+  }
+
+  /** 重新生成会保存为新版本，不覆盖旧版；本地只刷新最新状态。 */
   async function regenerateSelf() {
     await generateInsightSelf()
-    selfMessages.value = []
     await loadSelf()
+  }
+
+  async function loadSelfChange() {
+    selfChange.value = await getInsightSelfChange()
+    return selfChange.value
+  }
+
+  async function loadSelfChangeMessages() {
+    try {
+      selfChangeMessages.value = await listInsightSelfChangeMessages()
+    } catch {
+      selfChangeMessages.value = []
+    }
+  }
+
+  /** 生成「我的改变」：覆盖上一份分析与追问，异步生成需轮询 loadSelfChange。 */
+  async function generateSelfChange(versionIds: string[]) {
+    await generateInsightSelfChange(versionIds)
+    selfChangeMessages.value = []
+    await loadSelfChange()
+  }
+
+  /** 变化分析追问：服务端上下文限定为本次分析 + 它引用的版本。 */
+  async function askSelfChange(question: string) {
+    const answer = await askInsightSelfChange(question)
+    await loadSelfChangeMessages()
+    return answer
   }
 
   return {
@@ -303,7 +355,10 @@ export const useInsightStore = defineStore('insight', () => {
     report,
     reportMessages,
     self,
+    selfVersion,
     selfMessages,
+    selfChange,
+    selfChangeMessages,
     privacy,
     loading,
     loadThemes,
@@ -328,10 +383,16 @@ export const useInsightStore = defineStore('insight', () => {
     askReport,
     removeReport,
     loadSelf,
-    loadPrivacy,
-    savePrivacy,
+    openSelfVersion,
     loadSelfMessages,
     askSelf,
+    removeSelfVersion,
+    loadSelfChange,
+    loadSelfChangeMessages,
+    generateSelfChange,
+    askSelfChange,
+    loadPrivacy,
+    savePrivacy,
     regenerateSelf,
   }
 })

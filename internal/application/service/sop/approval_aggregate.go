@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/service/sop/engine"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
@@ -51,6 +52,17 @@ type ApprovalEntry struct {
 	CurrentNode  string    `json:"current_node,omitempty"`
 	WaitingSince time.Time `json:"waiting_since"`
 	Actions      []string  `json:"actions"` // sop: approve|reject|rework|terminate|answer；automation: approve|reject；agent_prompt: answer
+
+	// 以下仅 agent_prompt 行使用：智能体追问的完整提问与可答形式。
+	// 前端据此原样渲染选项 / 表单 / 自由文本，而不是只给一个看不到问题全貌的输入框。
+	PromptKind    string               `json:"prompt_kind,omitempty"` // ask_user | tool_approval | mcp_oauth
+	Question      string               `json:"question,omitempty"`    // ask_user 的完整问题文本
+	Options       []string             `json:"options,omitempty"`
+	MultiSelect   bool                 `json:"multi_select,omitempty"`
+	AllowFreeText bool                 `json:"allow_free_text,omitempty"`
+	Fields        []types.AskUserField `json:"fields,omitempty"`
+	// SessionTitle 追问所在会话的标题，帮助判断上下文；读不到为空。
+	SessionTitle string `json:"session_title,omitempty"`
 
 	// 以下为「整体了解执行/产出/进度」的汇总字段：由运行快照与产物表现算，
 	// 避免前端逐条回查运行详情（N+1）。非 SOP 行保持零值。
@@ -157,6 +169,8 @@ type AggregateDeps struct {
 	Items       ItemGetter
 	Prompts     OpenPromptLister
 	Automations AutomationApprovalLister
+	// DB 供「审批历史」只读查询已处理记录（提示/事项活动/自动化运行）。
+	DB *gorm.DB
 }
 
 // WithAggregateSources 装配聚合源（返回自身，便于构造链式）。
@@ -412,15 +426,35 @@ func (s *ApprovalService) runInsight(
 			out.PendingIngest++
 		}
 	}
-	// 缺失必需产物：以快照里各节点的 artifact_outputs 为准（只统计 required）。
+	// 缺失必需产物：以快照里各节点的 artifact_outputs 为准（只统计 required），
+	// 且只统计已执行完（成功/失败）的节点——排在审批之后的节点尚未到达，
+	// 算进去会让每次正常待审批都误报缺失。
+	executed := make(map[string]bool, len(nrs))
+	for i := range nrs {
+		switch nrs[i].Status {
+		case types.SopNodeSucceeded, types.SopNodeFailed:
+			executed[nrs[i].NodeID] = true
+		}
+	}
 	for i := range run.WorkflowSnapshot.Nodes {
-		for _, want := range run.WorkflowSnapshot.Nodes[i].ArtifactOutputs {
+		node := &run.WorkflowSnapshot.Nodes[i]
+		if !executed[node.ID] {
+			continue
+		}
+		for _, want := range node.ArtifactOutputs {
 			if !want.Required {
 				continue
 			}
-			if p := normalizeArtifactPath(want.Path); p != "" && !produced[p] {
-				out.MissingRequired++
+			// 落库产物按节点隔离到 out/<node_id>/x，快照里仍是声明路径 out/x；
+			// 两种都认，兼容历史未隔离运行的产物。
+			scoped := normalizeArtifactPath(engine.ScopeOutPath(node.ID, want.Path))
+			if scoped == "" || produced[scoped] {
+				continue
 			}
+			if legacy := normalizeArtifactPath(want.Path); legacy != "" && produced[legacy] {
+				continue
+			}
+			out.MissingRequired++
 		}
 	}
 	return out
@@ -504,29 +538,80 @@ func (s *ApprovalService) listPromptPending(
 		logger.Warnf(ctx, "[sop-approval] 审批中心读取智能体挂起失败：%v", err)
 		return nil
 	}
+	// 会话标题批量补齐：卡片上能看出追问来自哪个对话，读不到不影响列表。
+	titles := promptSessionTitles(ctx, s.aggregates.Prompts, tenantID, prompts)
 	out := make([]ApprovalEntry, 0, len(prompts))
 	for _, p := range prompts {
 		if p == nil || dedupe.hit(p) {
 			continue
 		}
-		out = append(out, ApprovalEntry{
+		entry := ApprovalEntry{
 			Kind:         ApprovalKindAgentPrompt,
 			RefID:        p.ID,
 			SessionID:    p.SessionID,
+			PromptKind:   p.Kind,
 			Title:        promptTitle(p),
 			Reason:       promptReason(p),
+			SessionTitle: titles[p.SessionID],
 			WaitingSince: p.CreatedAt,
 			Actions:      []string{ApprovalActionAnswer},
-		})
+		}
+		// ask_user 的完整问题与可答形式单独带出：标题只留短摘要，正文展示全文，
+		// 选项/表单按提问原样渲染，避免长问题被截断后无从作答。
+		if p.Kind == types.AgentPromptKindAskUser {
+			if q := askUserQuestion(p); q != nil {
+				entry.Title = promptShortTitle(q.Question)
+				entry.Question = q.Question
+				entry.Options = q.Options
+				entry.MultiSelect = q.MultiSelect
+				entry.AllowFreeText = q.AllowFreeText
+				entry.Fields = q.Fields
+			}
+		}
+		out = append(out, entry)
 	}
 	return out
 }
 
-// promptTitle 从提示请求里取问题；解析不出时按种类给更具体的白话兜底。
+// askUserQuestion 解析 ask_user 的提问内容；解析失败或问题为空返回 nil。
+func askUserQuestion(p *types.AgentPrompt) *types.AskUserPromptRequest {
+	if p == nil || len(p.Request) == 0 {
+		return nil
+	}
+	var q types.AskUserPromptRequest
+	if json.Unmarshal(p.Request, &q) != nil {
+		return nil
+	}
+	q.Question = strings.TrimSpace(q.Question)
+	if q.Question == "" {
+		return nil
+	}
+	return &q
+}
+
+// promptShortTitle 取问题首行并截断成卡片标题：完整提问由 Question 承载，
+// 长问题不至于把标题行撑破，也不至于只剩半句看不到后文。
+func promptShortTitle(question string) string {
+	q := strings.TrimSpace(question)
+	if q == "" {
+		return ""
+	}
+	if i := strings.IndexAny(q, "\r\n"); i >= 0 {
+		q = strings.TrimSpace(q[:i])
+	}
+	const maxRunes = 40
+	runes := []rune(q)
+	if len(runes) <= maxRunes {
+		return q
+	}
+	return string(runes[:maxRunes]) + "…"
+}
+
+// promptTitle 从提示请求里取问题摘要；解析不出时按种类给更具体的白话兜底。
 func promptTitle(p *types.AgentPrompt) string {
 	var req types.AskUserPromptRequest
 	if len(p.Request) > 0 && json.Unmarshal(p.Request, &req) == nil {
-		if q := strings.TrimSpace(req.Question); q != "" {
+		if q := promptShortTitle(req.Question); q != "" {
 			return q
 		}
 	}
@@ -562,6 +647,35 @@ func promptReason(p *types.AgentPrompt) string {
 	default:
 		return "智能体提问，等待回答"
 	}
+}
+
+// PromptSessionTitleSource 是提示列表器的可选能力：批量补会话标题。
+// 独立成接口，测试里的轻量 stub 不必实现也能正常工作。
+type PromptSessionTitleSource interface {
+	SessionTitles(ctx context.Context, tenantID uint64, sessionIDs []string) map[string]string
+}
+
+// promptSessionTitles 批量取追问所属会话的标题；列表器不支持或查询失败时返回空表。
+func promptSessionTitles(
+	ctx context.Context, lister OpenPromptLister, tenantID uint64, prompts []*types.AgentPrompt,
+) map[string]string {
+	src, ok := lister.(PromptSessionTitleSource)
+	if !ok {
+		return nil
+	}
+	seen := make(map[string]bool, len(prompts))
+	ids := make([]string, 0, len(prompts))
+	for _, p := range prompts {
+		if p == nil || p.SessionID == "" || seen[p.SessionID] {
+			continue
+		}
+		seen[p.SessionID] = true
+		ids = append(ids, p.SessionID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return src.SessionTitles(ctx, tenantID, ids)
 }
 
 // listAutomationPending 收集自动化待审批运行。
@@ -626,6 +740,32 @@ func (l *promptLister) ListOpenByTenant(ctx context.Context, tenantID uint64) ([
 		Order("created_at ASC").Order("id ASC").
 		Find(&rows).Error
 	return rows, err
+}
+
+// SessionTitles 批量取会话标题（只读 sessions 表；失败时返回空表，不影响待办列表）。
+func (l *promptLister) SessionTitles(
+	ctx context.Context, tenantID uint64, sessionIDs []string,
+) map[string]string {
+	out := map[string]string{}
+	if l == nil || l.db == nil || len(sessionIDs) == 0 {
+		return out
+	}
+	var rows []struct {
+		ID    string `gorm:"column:id"`
+		Title string `gorm:"column:title"`
+	}
+	if err := l.db.WithContext(ctx).Table("sessions").
+		Select("id, title").
+		Where("tenant_id = ? AND id IN ?", tenantID, sessionIDs).
+		Scan(&rows).Error; err != nil {
+		return out
+	}
+	for _, r := range rows {
+		if title := strings.TrimSpace(r.Title); title != "" {
+			out[r.ID] = title
+		}
+	}
+	return out
 }
 
 // automationLister 按租户列自动化待审批运行（连表取自动化名）。

@@ -123,6 +123,18 @@
             </label>
           </div>
 
+          <!-- 独立事项：与项目其他事项无任务关系时开启，运行时不带兄弟事项内容（默认关=共享） -->
+          <div class="sop-field">
+            <span class="sop-field-label">
+              <b>{{ $t('sop.isolated.label') }}</b>
+              <small class="sop-field-hint">{{ $t('sop.isolated.hint') }}</small>
+            </span>
+            <div class="sop-isolated-row">
+              <t-switch v-model="form.context_isolated" size="small" />
+              <small class="sop-hint">{{ $t('sop.isolated.kbRisk') }}</small>
+            </div>
+          </div>
+
           <div class="sop-field">
             <span class="sop-field-label">
               <b>{{ $t('sop.create.attachments') }}</b>
@@ -385,6 +397,8 @@ const form = reactive({
   /** 下拉绑定值：TEMPLATE_DEFAULT / TEMPLATE_NONE / 模板 id */
   templateBinding: '',
   parent_id: '',
+  /** 独立事项：默认关（共享项目上下文，行为同现状）。 */
+  context_isolated: false,
 });
 
 /** 各类型自带模板（KIND_LABELS 的每一项都有），用于识别「描述仍是模板原样」的未编辑状态。 */
@@ -1018,6 +1032,7 @@ async function submit(status: ItemStatus) {
       kind: form.kind,
       ...templatePayload(),
       parent_id: form.parent_id || undefined,
+      context_isolated: form.context_isolated,
       outcome: {},
       domain_data: {},
     });

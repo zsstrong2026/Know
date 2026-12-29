@@ -54,6 +54,23 @@ func TestBuildProjectContextEmpty(t *testing.T) {
 	require.Empty(t, BuildProjectContext(nil, nil, projectBriefPath))
 }
 
+// 隔离事项的「项目现状」块：只留置顶决策/风险；事项传 nil 时不出兄弟事项进度段（Q10）。
+func TestIsolatedProjectContextKeepsPinnedOnly(t *testing.T) {
+	notes := []types.SopProjectNote{
+		{Kind: types.SopNoteKindDecision, Title: "置顶决策", Body: "全项目约束", Pinned: true, Seq: 3},
+		{Kind: types.SopNoteKindDecision, Title: "普通决策", Body: "其他事项的", Seq: 4},
+		{Kind: types.SopNoteKindRisk, Title: "普通风险", Body: "未置顶", Seq: 5},
+		{Kind: types.SopNoteKindRunSummary, Title: "运行结论：别的", Body: "别人的结论", ItemID: "other", Seq: 6},
+	}
+	out := BuildProjectContext(nil, isolatedBoardNotes(notes), projectBriefPath)
+	require.Contains(t, out, "置顶决策")
+	require.Contains(t, out, "inputs/project-brief.md")
+	require.NotContains(t, out, "普通决策")
+	require.NotContains(t, out, "普通风险")
+	require.NotContains(t, out, "别人的结论")
+	require.NotContains(t, out, "兄弟事项进度")
+}
+
 // 物化简报：写进 inputs/project-brief.md，路径在输入目录下。
 func TestMaterializeProjectBrief(t *testing.T) {
 	root := t.TempDir()

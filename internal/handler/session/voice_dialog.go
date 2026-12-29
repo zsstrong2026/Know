@@ -10,14 +10,17 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/adapters/asrclient"
+	"github.com/Tencent/WeKnora/internal/adapters/hosttts"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/asr"
+	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/models/tts"
 	"github.com/Tencent/WeKnora/internal/types"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
@@ -279,6 +282,77 @@ func (h *Handler) VoiceDialogASRStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": resp})
 }
 
+// VoiceDialogLocalTTSStatusResponse 是本地 TTS 服务（GPT-SoVITS）的状态快照。
+type VoiceDialogLocalTTSStatusResponse struct {
+	// SupervisorAvailable 表示宿主机引擎控制器（engine_supervisor.py）是否可达。
+	SupervisorAvailable bool `json:"supervisor_available"`
+	Running             bool `json:"running"`
+	Starting            bool `json:"starting"`
+	// Installed 指向 GPT-SoVITS 目录是否存在；为空表示该引擎未声明安装目录。
+	Installed *bool `json:"installed,omitempty"`
+}
+
+// VoiceDialogLocalTTSStatus godoc
+// @Summary      本地 TTS 服务状态
+// @Description  经宿主机引擎控制器探测本地 GPT-SoVITS（9880）与转换网关（9881）的运行状态。
+// @Tags         会话
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}  "data: VoiceDialogLocalTTSStatusResponse"
+// @Security     Bearer
+// @Router       /assistant/voice/local-tts/status [get]
+func (h *Handler) VoiceDialogLocalTTSStatus(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 4*time.Second)
+	defer cancel()
+	resp := VoiceDialogLocalTTSStatusResponse{}
+	status, err := hosttts.NewClientFromEnv().Status(ctx)
+	if err != nil {
+		// 控制器不可达：前端提示宿主机控制器未启动，而不是报错
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": resp})
+		return
+	}
+	resp.SupervisorAvailable = true
+	resp.Running = status.Running
+	resp.Starting = status.Starting
+	resp.Installed = status.Installed
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": resp})
+}
+
+// StartVoiceDialogLocalTTS godoc
+// @Summary      启动本地 TTS 服务
+// @Description  请求宿主机引擎控制器异步启动 GPT-SoVITS 与转换网关（首次需加载模型）；通过状态接口轮询进度。
+// @Tags         会话
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}
+// @Security     Bearer
+// @Router       /assistant/voice/local-tts/start [post]
+func (h *Handler) StartVoiceDialogLocalTTS(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 4*time.Second)
+	defer cancel()
+	if err := hosttts.NewClientFromEnv().Start(ctx); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"state": "starting"}})
+}
+
+// StopVoiceDialogLocalTTS godoc
+// @Summary      停止本地 TTS 服务
+// @Description  请求宿主机引擎控制器结束本地 GPT-SoVITS 与转换网关进程，释放显存。
+// @Tags         会话
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}
+// @Security     Bearer
+// @Router       /assistant/voice/local-tts/stop [post]
+func (h *Handler) StopVoiceDialogLocalTTS(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 4*time.Second)
+	defer cancel()
+	if err := hosttts.NewClientFromEnv().Stop(ctx); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"state": "stopped"}})
+}
+
 // voiceDialogSynthesizeRequest 是语音对话朗读合成的入参。
 type voiceDialogSynthesizeRequest struct {
 	Text       string `json:"text"`
@@ -360,6 +434,78 @@ func (h *Handler) SynthesizeVoiceDialog(c *gin.Context) {
 	c.Data(http.StatusOK, result.ContentType, result.Audio)
 }
 
+// voiceDialogWarmupRequest 是语音对话页预热请求体（字段均可选，缺失时跳过对应预热项）。
+type voiceDialogWarmupRequest struct {
+	AgentID             string `json:"agent_id"`
+	AgentSourceTenantID uint64 `json:"agent_source_tenant_id"`
+	TTSModelID          string `json:"tts_model_id"`
+}
+
+// WarmupVoiceDialog godoc
+// @Summary      语音对话预热
+// @Description  进入语音对话页时尽力而为地预热：记忆召回检索链路、对话模型连接（一次极小探测调用）、TTS 模型配置。
+// @Description  所有预热项的失败都被忽略，不影响后续正常对话；整体最多等待 8 秒。
+// @Tags         会话
+// @Accept       json
+// @Produce      json
+// @Param        request  body      voiceDialogWarmupRequest  false  "预热参数"
+// @Success      200      {object}  map[string]interface{}
+// @Security     Bearer
+// @Router       /assistant/voice/warmup [post]
+func (h *Handler) WarmupVoiceDialog(c *gin.Context) {
+	ctx := c.Request.Context()
+	var req voiceDialogWarmupRequest
+	// 请求体允许为空或格式异常：解析失败也继续按默认预热
+	_ = c.ShouldBindJSON(&req)
+
+	// 需要读取 gin.Context 里的登录态/租户信息，解析智能体必须在主协程完成
+	chatModelID := ""
+	if agentID := strings.TrimSpace(req.AgentID); agentID != "" {
+		if agent, _, ok := h.resolveAgent(ctx, c, agentID, req.AgentSourceTenantID); ok && agent != nil {
+			chatModelID = strings.TrimSpace(agent.Config.ModelID)
+		}
+	}
+	ttsModelID := strings.TrimSpace(req.TTSModelID)
+
+	// 整体最多等待 8 秒：探测类请求即使卡住也不能拖累页面
+	warmCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	// 1) 记忆召回：触发 embedding 检索链路（向量模型/索引）的就绪
+	if h.memoryService != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = h.memoryService.Recall(warmCtx, "语音对话预热")
+		}()
+	}
+	// 2) 对话模型：加载模型实例并发一次极小请求，预热服务端连接与并发槽位
+	if h.modelService != nil && chatModelID != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			chatModel, err := h.modelService.GetChatModel(warmCtx, chatModelID)
+			if err != nil || chatModel == nil {
+				return
+			}
+			_, _ = chatModel.Chat(warmCtx, []chat.Message{
+				{Role: "user", Content: "ping"},
+			}, &chat.ChatOptions{MaxTokens: 8})
+		}()
+	}
+	// 3) TTS 模型配置：提前加载，失败忽略（真正朗读时还会再加载）
+	if h.modelService != nil && ttsModelID != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = h.modelService.GetTTSModel(warmCtx, ttsModelID)
+		}()
+	}
+	wg.Wait()
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
 // ListVoiceDialogSessions godoc
 // @Summary      语音对话记录
 // @Description  列出当前用户的 Myra 语音对话记录（kind=assistant_voice），带首句摘要与时长。
@@ -393,8 +539,15 @@ func (h *Handler) ListVoiceDialogSessions(c *gin.Context) {
 	}
 	rows, _ := result.Data.([]*types.SessionListItem)
 	items := make([]*VoiceDialogSessionItem, 0, len(rows))
+	skipped := 0
 	for _, row := range rows {
 		if row == nil {
+			continue
+		}
+		snippet := h.voiceSessionSnippet(ctx, row.ID)
+		// 跳过尚未产生任何提问的空会话（例如预创建后未发言），避免记录列表出现空行
+		if snippet == "" {
+			skipped++
 			continue
 		}
 		item := &VoiceDialogSessionItem{
@@ -402,14 +555,18 @@ func (h *Handler) ListVoiceDialogSessions(c *gin.Context) {
 			Title:     row.Title,
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,
-			Snippet:   h.voiceSessionSnippet(ctx, row.ID),
+			Snippet:   snippet,
 		}
 		if d := row.UpdatedAt.Sub(row.CreatedAt); d > 0 {
 			item.DurationSeconds = int64(d.Seconds())
 		}
 		items = append(items, item)
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": items, "total": result.Total})
+	total := result.Total - int64(skipped)
+	if total < 0 {
+		total = 0
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": items, "total": total})
 }
 
 // voiceSessionSnippet 取该会话第一条用户消息作为列表摘要（读不到就返回空串）。

@@ -88,6 +88,7 @@ func (r *SopItemRepo) ListByProjectNo(ctx context.Context, tenantID uint64, proj
 var sopItemEditableColumns = []string{
 	"title", "description", "kind", "priority", "source", "proposer", "owner",
 	"tags", "template_id", "template_mode", "kb_id", "knowledge_id", "outcome", "domain_data",
+	"context_isolated",
 }
 
 // sopItemUpdateColumns 是 Update 实际下发的 SET 列：可编辑列 + updated_at。

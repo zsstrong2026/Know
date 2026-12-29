@@ -134,6 +134,8 @@ func (e *Engine) ensureChildRun(
 		TriggerRefID:     node.ID,
 		Status:           types.SopRunQueued,
 		Input:            run.Input,
+		// 子流程沿用父运行的独立事项快照，避免同一事项的父子运行口径分叉。
+		ContextIsolated: run.ContextIsolated,
 	}
 	if err := e.deps.Runs.CreateRun(ctx, child); err != nil {
 		return nil, false, fmt.Errorf("创建子流程运行失败：%w", err)

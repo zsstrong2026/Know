@@ -596,6 +596,122 @@
       color: var(--sop-amber);
     }
   }
+
+  // 追问全文：不截断，保留模型提问里的换行与长句
+  &.is-full .txt {
+    display: block;
+    overflow: visible;
+    -webkit-line-clamp: unset;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* 智能体追问作答区：选项 / 表单按提问原样渲染，避免只剩一个猜着填的输入框 */
+.ap-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ap-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ap-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-ink-2);
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--app-motion-fast), color var(--app-motion-fast),
+    background var(--app-motion-fast);
+
+  &:hover:not(:disabled) {
+    border-color: var(--sop-line-2);
+    color: var(--sop-ink);
+  }
+
+  &.is-on {
+    border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.ap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+
+  :deep(.t-input),
+  :deep(.t-select__wrap) {
+    max-width: 320px;
+  }
+}
+
+.ap-field-label {
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+
+  em {
+    margin-left: 2px;
+    font-style: normal;
+    color: var(--sop-red);
+  }
+}
+
+.ap-hint {
+  font-size: var(--app-text-xs);
+  color: var(--sop-muted);
+}
+
+/* 自由文本回答：与意见输入同款纸感输入框，但允许多行 */
+.ap-answer {
+  flex: 1 1 320px;
+  min-width: 200px;
+  max-width: 560px;
+
+  :deep(.t-textarea__inner) {
+    min-height: 30px;
+    padding: 5px 10px;
+    border: 1px solid var(--sop-line);
+    border-radius: var(--app-radius-sm);
+    background: var(--sop-card);
+    box-shadow: none;
+    font-size: var(--app-text-xs);
+    line-height: 1.55;
+    color: var(--sop-ink);
+
+    &:hover {
+      border-color: var(--sop-line-2);
+    }
+
+    &:focus {
+      border-color: color-mix(in srgb, var(--sop-moss) 45%, transparent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--sop-moss) 6%, transparent);
+    }
+
+    &::placeholder {
+      color: var(--sop-muted);
+    }
+  }
 }
 
 /* 运行编号：靛蓝等宽下划线，点开去看这一轮到底发生了什么 */
@@ -887,6 +1003,146 @@
   }
 }
 
+/* ---------- 视图切换：待处理 / 历史 ---------- */
+.sop-view-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-md);
+  background: var(--sop-card);
+
+  .vt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 var(--app-space-3);
+    border: none;
+    border-radius: var(--app-radius-sm);
+    background: transparent;
+    color: var(--sop-muted);
+    font-size: var(--app-text-xs);
+    cursor: pointer;
+    transition: color var(--app-motion-fast), background var(--app-motion-fast);
+
+    b {
+      font-family: var(--sop-mono);
+      font-size: var(--app-text-2xs);
+      font-weight: 500;
+    }
+
+    &:hover {
+      color: var(--sop-ink);
+    }
+
+    &.on {
+      background: var(--sop-moss-tint);
+      color: var(--sop-moss);
+    }
+  }
+}
+
+/* ---------- 历史卡片 ---------- */
+.ap-history-time {
+  margin-left: auto;
+  font-family: var(--sop-mono);
+  font-size: var(--app-text-2xs);
+  color: var(--sop-muted);
+  white-space: nowrap;
+}
+
+.ap-history-answer {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 7px 10px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+
+  .k {
+    flex: 0 0 auto;
+    font-family: var(--sop-mono);
+    font-size: var(--app-text-2xs);
+    letter-spacing: 0.08em;
+    color: var(--sop-muted);
+  }
+
+  .v {
+    flex: 1;
+    min-width: 0;
+    color: var(--sop-ink-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.ap-history-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px dashed color-mix(in srgb, var(--sop-red) 30%, transparent);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-red-bg);
+  color: var(--sop-red);
+  font-size: var(--app-text-xs);
+  line-height: 1.55;
+
+  .ico {
+    flex: 0 0 auto;
+    font-family: var(--sop-mono);
+    font-size: var(--app-text-2xs);
+  }
+
+  .txt {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.ap-outcome {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--sop-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--sop-card);
+  color: var(--sop-muted);
+  font-size: var(--app-text-2xs);
+  white-space: nowrap;
+
+  &.is-ok {
+    border-color: color-mix(in srgb, var(--sop-moss) 28%, transparent);
+    background: var(--sop-moss-tint);
+    color: var(--sop-moss);
+  }
+
+  &.is-warn {
+    border-color: color-mix(in srgb, var(--sop-amber) 28%, transparent);
+    background: var(--sop-amber-bg);
+    color: var(--sop-amber);
+  }
+
+  &.is-danger {
+    border-color: color-mix(in srgb, var(--sop-red) 28%, transparent);
+    background: var(--sop-red-bg);
+    color: var(--sop-red);
+  }
+
+  &.is-muted {
+    background: var(--sop-surface-mute);
+    color: var(--sop-slate);
+  }
+}
+
 /* ---------- 窄屏：汇总折两列、指标折单列 ---------- */
 @media (max-width: 1280px) {
   .sop-summary {
@@ -940,6 +1196,10 @@
   }
 
   .sop-comment {
+    max-width: none;
+  }
+
+  .ap-answer {
     max-width: none;
   }
 

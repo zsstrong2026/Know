@@ -96,6 +96,8 @@
         </div>
 
         <div v-if="!kbBound" class="sop-brief-hint">{{ $t('sop.brief.unboundHint') }}</div>
+        <!-- 简报本体是项目全量视图：独立事项运行注入的是裁剪版，这里把规则说显 -->
+        <div class="sop-brief-hint">{{ $t('sop.brief.isolatedHint') }}</div>
 
         <div class="sop-brief-doc">
           <PmMarkdown v-if="markdown.trim()" :content="markdown" />

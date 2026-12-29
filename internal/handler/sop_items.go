@@ -30,6 +30,8 @@ type sopItemPayload struct {
 	KBID         *string         `json:"kb_id"`
 	Outcome      *map[string]any `json:"outcome"`
 	DomainData   *map[string]any `json:"domain_data"`
+	// ContextIsolated 独立事项开关（创建时可传 bool，更新时 nil=不改）。
+	ContextIsolated *bool `json:"context_isolated"`
 	// IsBig/ParentID 只在创建时生效（创建态字段，后续修改走拆分/标记专有接口）。
 	IsBig    bool   `json:"is_big"`
 	ParentID string `json:"parent_id"`
@@ -81,6 +83,9 @@ func applyItemPayload(in *sop.CreateItemInput, req sopItemPayload) {
 	str(&in.KBID, req.KBID)
 	if req.Tags != nil {
 		in.Tags = *req.Tags
+	}
+	if req.ContextIsolated != nil {
+		in.ContextIsolated = *req.ContextIsolated
 	}
 }
 
@@ -169,6 +174,7 @@ func (h *SOPHandler) UpdateItem(c *gin.Context) {
 		Source: req.Source, Proposer: req.Proposer, Owner: req.Owner, Tags: req.Tags,
 		TemplateID: req.TemplateID, TemplateMode: req.TemplateMode,
 		KBID: req.KBID, Outcome: req.Outcome, DomainData: req.DomainData,
+		ContextIsolated: req.ContextIsolated,
 	})
 	if err != nil {
 		sopFail(c, err, "事项不存在")

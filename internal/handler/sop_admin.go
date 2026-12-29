@@ -12,6 +12,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -50,6 +51,29 @@ func (h *SOPHandler) ListApprovalSummary(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": sum})
+}
+
+// ListApprovalHistory 审批中心「历史」：已处理的提示 / SOP 决定 / 自动化审批。
+//
+// 查询参数：kind 可选（sop | agent_prompt | automation），limit 默认 50、最大 200。
+func (h *SOPHandler) ListApprovalHistory(c *gin.Context) {
+	tenantID := sopTenantID(c)
+	if tenantID == 0 || h.approvals == nil {
+		return
+	}
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	entries, err := h.approvals.ListHistory(c.Request.Context(), tenantID,
+		strings.TrimSpace(c.Query("kind")), limit)
+	if err != nil {
+		sopAbort(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": entries})
 }
 
 // ---- 触发配置 ----

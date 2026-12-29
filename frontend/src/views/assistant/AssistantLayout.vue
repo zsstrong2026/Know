@@ -28,6 +28,24 @@
         <t-button size="small" variant="outline" @click="bindingOpen = true">
           {{ bound ? $t('assistant.binding.manage') : $t('assistant.binding.bind') }}
         </t-button>
+        <t-popup v-model:visible="notifyOpen" trigger="click" placement="bottom-right"
+          :overlay-inner-style="{ padding: 0 }">
+          <t-button size="small" variant="outline">{{ $t('assistant.notifySettings.title') }}</t-button>
+          <template #content>
+            <div class="assistant-notify">
+              <p class="assistant-notify__title">{{ $t('assistant.notifySettings.title') }}</p>
+              <p class="assistant-notify__hint">{{ $t('assistant.notifySettings.hint') }}</p>
+              <div v-for="cat in NOTIFICATION_CATEGORIES" :key="cat" class="assistant-notify__row">
+                <span>{{ $t(`assistant.notifySettings.categories.${cat}`) }}</span>
+                <t-switch :value="prefs[cat]" :loading="saving[cat]" @change="(v: unknown) => toggle(cat, !!v)" />
+              </div>
+              <p class="assistant-notify__state">
+                {{ bound ? $t('assistant.binding.bound', { platform: platformText }) : $t('assistant.binding.unbound') }}
+              </p>
+              <p class="assistant-notify__hint">{{ $t('assistant.notifySettings.wechatHint') }}</p>
+            </div>
+          </template>
+        </t-popup>
         <t-button size="small" theme="primary" :loading="refreshing" @click="onRefresh">
           {{ $t('assistant.refreshProfile') }}
         </t-button>
@@ -56,11 +74,20 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
 import AssistantBindingModal from '@/components/AssistantBindingModal.vue'
 import { useIMAccountBinding } from '@/composables/useIMAccountBinding'
+import { useNotificationPrefs, NOTIFICATION_CATEGORIES } from '@/composables/useNotificationPrefs'
 import { getProfileSummary, refreshProfile } from '@/api/user-profile'
 
 const { t } = useI18n()
 const route = useRoute()
 const { bound, pendingVerification, countdownText, platformText, ensureLoaded } = useIMAccountBinding()
+
+// 主动通知开关（待办到期 / SOP 审批 / 自动化审批），按工作区隔离，每次打开弹层时校准。
+const notifyOpen = ref(false)
+const { prefs, saving, load: loadNotifyPrefs, toggle } = useNotificationPrefs()
+watch(notifyOpen, (open) => {
+  if (!open) return
+  void loadNotifyPrefs()
+})
 
 const bindingOpen = ref(false)
 const refreshing = ref(false)
@@ -279,5 +306,45 @@ watch(() => route.name, (n) => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+// 顶栏「通知设置」弹层（复用 useNotificationPrefs 的共享状态）
+.assistant-notify {
+  width: 280px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &__title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--td-text-color-primary);
+  }
+
+  &__hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--td-text-color-placeholder);
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--td-text-color-primary);
+  }
+
+  &__state {
+    margin: 4px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--td-component-border);
+    font-size: 12px;
+    color: var(--td-text-color-secondary);
+  }
 }
 </style>

@@ -192,6 +192,32 @@ func TestRunCreateWithItem(t *testing.T) {
 	require.Contains(t, err.Error(), "事项不存在")
 }
 
+// 独立事项开关在创建运行时冻结：创建后改事项开关不影响已创建的运行（Q8）。
+func TestRunCreateFreezesItemIsolation(t *testing.T) {
+	svc, db := newRunTestService(t)
+	ctx := context.Background()
+	tpl := seedPublishedTemplate(t, db, nil)
+
+	proj := &types.SopProject{TenantID: 1, Name: "P", Code: "TP"}
+	require.NoError(t, repository.NewSopProjectRepo(db).Create(ctx, proj))
+	item := &types.SopItem{
+		TenantID: 1, ProjectID: proj.ID, No: "TP-1", Title: "独立事项", Status: "todo",
+		ContextIsolated: true,
+	}
+	require.NoError(t, repository.NewSopItemRepo(db).Create(ctx, item))
+
+	run, err := svc.Create(ctx, 1, "u1", CreateRunInput{TemplateID: tpl.ID, ItemID: item.ID})
+	require.NoError(t, err)
+	require.True(t, run.ContextIsolated, "run 创建时从事项冻结独立开关")
+
+	// 创建后把事项关回共享：已创建的 run 快照不变，只影响下一次运行。
+	item.ContextIsolated = false
+	require.NoError(t, repository.NewSopItemRepo(db).Update(ctx, item))
+	got, err := svc.Get(ctx, 1, run.ID)
+	require.NoError(t, err)
+	require.True(t, got.ContextIsolated, "提交后的开关不得改写已冻结的 run 快照")
+}
+
 // 触发器可覆盖（T35 定时派发复用同一入口）。
 func TestRunCreateHonorsTrigger(t *testing.T) {
 	svc, db := newRunTestService(t)

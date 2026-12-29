@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -16,12 +18,16 @@ var (
 	ErrNotRegenerable = errors.New("meeting: only generated artifacts can be regenerated")
 	// ErrInvalidArtifactAgent 指定的生成智能体不是本会议参会智能体（handler 判等映射 400）
 	ErrInvalidArtifactAgent = errors.New("meeting: artifact generator is not a participant agent")
+	// ErrInvalidArtifactSkills 选择的技能超出所选智能体绑定的技能范围（handler 判等映射 400）
+	ErrInvalidArtifactSkills = errors.New("meeting: selected skills exceed agent bound skills")
 )
 
 // RequestArtifact 发起产物生成：房间/形态校验 → 互斥预检 → 落 generating 行（version 共用序列）
 // → 广播 artifact.generating → 异步执行引擎链路。
 // agentID 指定由哪位参会智能体生成并署名；为空时沿用内置产物生成器。
-func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, roomID string, userID string, kindType, title, requirement, agentID string) (*types.MeetingArtifact, error) {
+// skillNames 为 nil 时沿用旧行为（兼容未传该字段的调用方）；非 nil 时仅允许所选智能体绑定的技能，
+// 空切片表示本次显式不使用技能，并随产物持久化供 RegenerateArtifact 回放。
+func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, roomID string, userID string, kindType, title, requirement, agentID string, skillNames []string) (*types.MeetingArtifact, error) {
 	room, err := s.roomRepo.GetByID(ctx, roomID, tenantID)
 	if err != nil {
 		return nil, err // 租户校验（仓储按 tenant+created_by 过滤）
@@ -45,6 +51,18 @@ func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, r
 	if err != nil {
 		return nil, err
 	}
+	var storedSkills types.JSON
+	if skillNames != nil {
+		cleaned := normalizeArtifactSkillNames(skillNames)
+		if err := s.validateArtifactSkillScope(ctx, room.TenantID, agentID, cleaned); err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(cleaned)
+		if err != nil {
+			return nil, err
+		}
+		storedSkills = types.JSON(raw)
+	}
 	running, err := s.engine.IsArtifactRunning(ctx, roomID)
 	if err != nil {
 		return nil, err
@@ -61,7 +79,7 @@ func (s *meetingService) RequestArtifact(ctx context.Context, tenantID uint64, r
 		MeetingRoomID: roomID, Version: version,
 		Kind: types.MeetingArtifactKindGenerated, KindType: kindType,
 		Title: title, Requirement: requirement,
-		AgentID: agentID, AgentName: agentName,
+		AgentID: agentID, AgentName: agentName, SkillNames: storedSkills,
 		Status:    types.MeetingArtifactStatusGenerating,
 		CreatedBy: userID,
 	}
@@ -117,6 +135,68 @@ func (s *meetingService) RegenerateArtifact(ctx context.Context, tenantID uint64
 	snapshot := *a // 同 RequestArtifact：快照后再交后台，避免并发读写同一结构
 	s.spawnArtifactGeneration(ctx, room, a)
 	return &snapshot, nil
+}
+
+// normalizeArtifactSkillNames 去空白、去空项并按首次出现去重；保证空输入返回非 nil 空切片。
+func normalizeArtifactSkillNames(names []string) []string {
+	seen := make(map[string]struct{}, len(names))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	return out
+}
+
+// decodeArtifactSkillNames 还原持久化白名单：nil 表示历史未指定，非 nil 空切片表示禁用技能。
+func decodeArtifactSkillNames(raw types.JSON) []string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil || names == nil {
+		return []string{}
+	}
+	return normalizeArtifactSkillNames(names)
+}
+
+// validateArtifactSkillScope 校验勾选的技能属于智能体绑定范围：selected 仅允许 SelectedSkills，
+// all 允许沙箱已安装技能（运行时仍与沙箱可用技能求交），none/空模式不允许启用任何技能。
+func (s *meetingService) validateArtifactSkillScope(ctx context.Context, tenantID uint64, agentID string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if agentID == "" || s.agentRepo == nil {
+		return ErrInvalidArtifactSkills
+	}
+	agent, err := s.agentRepo.GetAgentByID(ctx, agentID, tenantID)
+	if err != nil || agent == nil {
+		return ErrInvalidArtifactSkills
+	}
+	switch agent.Config.SkillsSelectionMode {
+	case "all":
+		return nil
+	case "selected":
+		bound := make(map[string]struct{}, len(agent.Config.SelectedSkills))
+		for _, name := range agent.Config.SelectedSkills {
+			bound[strings.TrimSpace(name)] = struct{}{}
+		}
+		for _, name := range names {
+			if _, ok := bound[name]; !ok {
+				return ErrInvalidArtifactSkills
+			}
+		}
+		return nil
+	default:
+		return ErrInvalidArtifactSkills
+	}
 }
 
 // resolveArtifactGenerator 校验并解析产物生成智能体：必须是本会议参会 agent。

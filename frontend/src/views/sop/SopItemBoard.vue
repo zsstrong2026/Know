@@ -279,6 +279,13 @@
               </button>
               <span class="sop-title">{{ row.item.title }}</span>
               <span v-if="row.child" class="sop-badge">{{ $t('sop.split.childBadge') }}</span>
+              <span
+                v-if="row.item.context_isolated"
+                class="sop-badge"
+                :title="$t('sop.isolated.hint')"
+              >
+                {{ $t('sop.isolated.tag') }}
+              </span>
               <span class="sop-kind">{{ KIND_LABELS[row.item.kind] || row.item.kind }}</span>
               <!-- 来源 / 关联模板 / 负责人收进标题下的副行，主行只保留判断依据 -->
               <div class="sop-item-meta">

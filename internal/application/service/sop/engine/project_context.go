@@ -16,6 +16,9 @@ const projectContextCap = 1500
 // BriefProvider 是「项目简报正文」的读取面（真实实现 = sop.BriefService）。
 type BriefProvider interface {
 	ProjectBrief(ctx context.Context, tenantID uint64, projectID string) (string, error)
+	// ProjectBriefForItem 是隔离事项（run.ContextIsolated）的范围版简报：
+	// 只含项目概况、本事项自身行、置顶决策/风险与本事项自身运行结论。
+	ProjectBriefForItem(ctx context.Context, tenantID uint64, projectID, itemID string) (string, error)
 }
 
 // projectBriefPath 是简报物化到工作区后的相对路径（太长的完整简报放这里）。
@@ -148,7 +151,16 @@ func (e *Engine) projectContextFor(ctx context.Context, run *types.SopRun, ws *W
 	}
 	parts := make([]string, 0, 2)
 	if e.deps.BriefProvider != nil {
-		md, err := e.deps.BriefProvider.ProjectBrief(ctx, run.TenantID, run.ProjectID)
+		// 独立事项（run 创建时冻结的 ContextIsolated）：简报与项目现状都按本事项裁剪，
+		// 不带兄弟事项进度、标题与运行结论（Q1b/Q3/Q4a）。
+		isolated := run.ContextIsolated && strings.TrimSpace(run.ItemID) != ""
+		var md string
+		var err error
+		if isolated {
+			md, err = e.deps.BriefProvider.ProjectBriefForItem(ctx, run.TenantID, run.ProjectID, run.ItemID)
+		} else {
+			md, err = e.deps.BriefProvider.ProjectBrief(ctx, run.TenantID, run.ProjectID)
+		}
 		if err != nil {
 			log.Printf("[sop-engine] 运行 %s 读取项目简报失败：%v", run.ID, err)
 		} else if strings.TrimSpace(md) != "" {
@@ -160,6 +172,12 @@ func (e *Engine) projectContextFor(ctx context.Context, run *types.SopRun, ws *W
 				log.Printf("[sop-engine] 运行 %s 物化项目简报失败：%v", run.ID, err)
 			}
 			items, notes := e.projectSnapshot(ctx, run)
+			if isolated {
+				// 隔离事项：事项传 nil → 「兄弟事项进度」段自然不出（Q10）；
+				// 黑板只留置顶决策/风险（全项目约束）。
+				items = nil
+				notes = isolatedBoardNotes(notes)
+			}
 			contextText := BuildProjectContext(items, notes, briefPath)
 			// 沙箱快照重建后 inputs/project-brief.md 可能丢失，模型只拿到路径就会空转。
 			// 这里把简报正文直接内联进「项目现状」，保证输入文件失效时仍有素材。
@@ -188,6 +206,17 @@ func (e *Engine) compileReferencesContext(ctx context.Context, run *types.SopRun
 		return ""
 	}
 	return strings.TrimSpace(block)
+}
+
+// isolatedBoardNotes 隔离事项在「项目现状」块可见的黑板：仅置顶决策/风险。
+func isolatedBoardNotes(notes []types.SopProjectNote) []types.SopProjectNote {
+	out := make([]types.SopProjectNote, 0, len(notes))
+	for _, n := range notes {
+		if (n.Kind == types.SopNoteKindDecision || n.Kind == types.SopNoteKindRisk) && n.Pinned {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // projectSnapshot 取「兄弟事项 + 黑板」用于项目现状（读取失败按空处理）。
